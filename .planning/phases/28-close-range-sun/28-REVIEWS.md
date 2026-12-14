@@ -4254,3 +4254,709 @@ No new divergence.
 ### Round 5 single-reviewer items (verify before acting)
 - Step-5: the stored per-bin node values need a stated size bound.
 - Codex: the 7 R precision case bypasses the production mesh. This is covered by concern 4's per-ring comparison together with the 2 R attribute pin.
+
+---
+
+# Round 6 — narrow review of the round-5 replan diff a6e53427..26fba5e3 (2026-12-14T20:14:48Z)
+
+Reviewers: claude-opus (claude-opus-5-5), claude-fable (claude-fable-5-2), opencode-subq (opencode-go/subq-savant-1.4-free), opencode-deepseek (opencode-go/deepseek-v4.1-flash), opencode-step5 (nvidia/stepfun-ai/step-5-preview, reasoning=high), codex-sol (gpt-6.2-sol, reasoning=high). Brief: `.review-diagnostics/20261214-round6/brief.md`.
+
+## Claude Opus Review (round 6)
+
+### Phase 28, round 6: narrow review of the round-5 replan (a6e53427..26fba5e3)
+
+I read the plans with `git show 26fba5e3:...` and changed nothing in the repository. I ran two scratch checks: a Docker run of `ooliteLevelOfHdr` / `ooliteHdrForLevel` from `src/render/oolite-output.ts`, and a scratch git repository for the guard's pathspecs. Both were deleted.
+
+**Confirmed correct:**
+- **Rank-crossing values:** the Docker run gives ray red levels with the dither of 146.1087, 147.6887 and 147.2676, matching 28-05's 147.27 and 147.69.
+- **Member seed:** `ensembleMemberSeed(1)` is 0x514e28b7.
+- **Remote wrapper quoting:** `wegolite-remote-run.sh` quotes arguments with `printf %q`, so the escaped `-t 'candidate shimmer \(temporary, D-03\)'` reaches Vitest intact.
+- **`fitScale` test outcomes** (parabola, two-basin, constant, decreasing) follow from the scan-then-golden text as written.
+- **POSE / POSE-END awk check** follows `log_match`'s fixed-string, in-order consumption (`entrypoint.sh:178-185`).
+- **Rule guard logic:** the `--cc` merge check plus the content check do close the merge-only edit when run from the repository root. Only the cwd issue below remains.
+
+### 28-01
+
+### Concerns
+
+1. **HIGH: the round-5 background fix puts HDR(B) on a knife edge for a black sky.**
+   - **Where:** T2 and T4 now take HDR(B) = `ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)` (`28-01-PLAN.md:175`, `:177`).
+   - **Why it is a knife edge:**
+     - At level 0 the tone map is a clamp, so its inverse is not single-valued (`src/render/oolite-output.ts:1020-1034`).
+     - Measured in Docker: `ooliteHdrForLevel` gives 2.6e-23 for a target of 0 or below, but 3.25303e-3 (the clamp edge) already for a target of 0.001.
+     - The grey level of a faint band changes sharply with that background:
+
+       | Band HDR | Level over HDR 0 | Level over the clamp edge |
+       |---|---|---|
+       | 0.0001 | 0 | 1.53 |
+       | 0.0005 | 0 | 3.21 |
+       | 0.001 | 0 | 4.42 |
+       | 0.002 | 0 | 6.14 |
+
+   - **Why B sits on that edge:**
+     - Oolite adds `random()/255` before the 8-bit write (`oolite-final.fragment:850-852`).
+     - So a pure-black pixel reads 0 or 1 with equal odds, and E5's B for a black sky is about 0.5 plus noise.
+     - B − 0.5 therefore falls either side of 0 by chance, per pose and channel.
+   - **Effect on a correct port:**
+     - When it falls above 0, the outer T2 bins over-predict by up to several levels. Those bins run to ring 4 + 1°, where the band fades to 0.
+     - A correct port then fails T2: the errors are above 2 × the 1.5-level floor (`BAND_EXCEEDANCE_MAX_FACTOR`).
+     - The result is a rule change after the first prediction, which the phase forbids.
+   - **The plan expects black-sky poses** ("the outer bins of a black-sky pose", `:170`; ledger `:497`).
+   - Unconfirmed: whether a captured band pose has a pure-black background on some channel.
+   - **Fix, pre-declared before pinning:**
+     - Option 1 (preferred): add a background-ambiguity term to `bandBinBound`, in quadrature: |level(h_hi + k·band) − level(h_lo + k·band)|, with h_lo = HDR(max(0, B − 1)) and h_hi = HDR(B).
+     - Option 2: a fixed black rule, for example HDR(B) = 0 when B < 0.75. For true level 0 the median averages about 0.5; for 0 < v < 1 it is 1.
+     - Either way, add a case at B = 0.5 ± 0.01.
+
+2. **LOW: Task 3's cost check uses code that does not exist yet.**
+   - Step 1 imports `e8CellRays` from `/app/tools/oolite-reference/sun-close/reading.ts` and runs it remotely against the committed HEAD (`:290`).
+   - But `e8CellRays` is written in step 3 (`:292`), the E8 constants it reads are completed in step 2 (`:291`), and everything is committed once, in step 7 (`:296`).
+   - As written, the remote benchmark cannot import it.
+   - Fix: write and commit `e8CellRays` (with the default E8 constants) before step 1, and state that this commit precedes `RULE_BASE`.
+
+3. **LOW: the guard fails open when run from a subdirectory.**
+   - Its `git log` / `git diff` pathspecs are relative to the current directory; only `git show HEAD:$summary` is root-relative (`:142`, `:149`, `:151`).
+   - Reproduced: from a subdirectory, the log listed 0 commits and `git diff --quiet` exited 0 although the file had changed.
+   - This affects 28-07's `bash -c "$s"` too.
+   - Fix: add `cd "$(git rev-parse --show-toplevel)"` after the argument checks.
+
+4. **LOW: the case count and numbering do not match.**
+   - The cases listed after the guard block give 20 outcomes (`:154`), but the plan says "Eighteen results in all" and Task 3 records "eighteen".
+   - Other places cite numbers that do not match the listing:
+     - "cases 17a and 17b" (T-28-36 `:343`, `28-07-PLAN.md:99`);
+     - "cases 10 and 13 show the closed failure" (ledger `:509`), which in list order are a merge edit under a later fix and a pass after merging main.
+   - Fix: number the cases in the block.
+
+5. **LOW: two wording gaps in T2 that `SUN_CLOSE_RULE` copies (`:175`).**
+   - "a true optimum beyond the span … is caught by T2's residual limits …, not by the k bound" is wrong. `fitScale` then returns k within 1e-4 of 0.8 or 1.2, which is outside `K_PER_SYSTEM` [0.85, 1.15], so the k bound catches it too.
+   - It is not stated whether a bin with no counted neighbour ("leaves T2") also leaves the k-fit objective. That leaves a small choice open (question 3).
+
+### Suggestions
+- Run the 0.5 ± 0.01 background case through `amplitudeGate`'s bin set as well. T7's S_O is unaffected, but T5's second stage depends on M_W.
+
+### 28-02
+No new concerns.
+
+### 28-03
+
+### Concerns
+
+6. **MEDIUM: the new precision case "the drawn profile equals coronaProfile" samples exactly r = 1, where `coronaProfile` jumps from 0 to its peak** (`28-03-PLAN.md:160`; `src/render/bodies/sun.ts:251-255`).
+   - The drawn ring-0 mean lateral radius comes from Float32 positions, so it is 1 ± about 6e-8.
+   - If it rounds above 1, a profile "built as coronaProfile builds its own" finds no segment containing r = 1 and returns 0, while `coronaProfile` returns the disc colour.
+   - The error is then the whole peak, about 1e4 times the 1e-4 bound, on a correct port.
+   - The plan's float32 argument (about 4e-6 of the peak) covers slopes, not this step.
+   - Fix: sample at 1 + (i + 0.5) × 0.001, or treat r between 1 and the drawn ring-0 radius as ring 0.
+
+### 28-04
+No new concerns. T4 uses the same HDR(B) as concern 1, but at the glare levels (about 112) the 0 to 3.25e-3 background step changes nothing measurable. The `max(B, 0.5)` check holds.
+
+### 28-05
+No new concerns of its own. Its `backgroundHdr` inherits concern 1 (see Cross-plan).
+
+### 28-06
+No new concerns.
+
+### 28-07
+
+### Concerns
+
+7. **LOW: running the copy committed at `RULE_BASE` ignores a recorded fix to the guard itself** (`28-07-PLAN.md:99`).
+   - The guard lists itself among the files a `fix(28-01)` change may touch.
+   - If the orchestrator records such a fix (for example concern 3's `cd`), 28-07 still runs the old copy: it may fail falsely or stay fail-open.
+   - Fix: run the copy at the newest commit listed under `## Rule changes` that touches the guard, or at `RULE_BASE` when there is none.
+
+### 28-08
+No new concerns.
+
+### New divergences
+None.
+
+### Cross-plan
+- **Concern 1 (HDR(B) at a black sky) spans 28-01 T2/T4, 28-05's `backgroundHdr` in `cellMedianLevels`, and 28-04's T4 model.** Fix it once in 28-01's rule, before pinning; 28-05 then needs a case at B = 0.5 ± 0.01.
+- **Wave 5 runs 28-05 and 28-08 in parallel worktrees** (`use_worktrees: true`). If 28-08 merges first, 28-05's guard fails on the main-ancestor check until 28-05 merges main. The brief covers this ("merge or rebase onto main, then rerun"); noted, not counted.
+
+### Overall verdict: BLOCKING
+Concern 1 can make a correct port fail T2 by chance on any black-sky channel. That forces a rule change after the first prediction, against the recorded rule that the comparison rule is complete before any comparison. The fix is narrow and fits inside 28-01's rule text. The other findings are not blocking.
+
+FINDINGS: 7
+
+---
+
+## Claude Fable Review (round 6)
+
+### Round 6 — narrow review of the round-5 replan diff a6e53427..26fba5e3
+
+Read-only. Two scratch calculations ran in Docker (`docker compose run --rm -v <scratch>:/scratch:ro test npx tsx ...`, importing `src/render/oolite-output.ts`); the scratch files are deleted and no tracked file changed.
+
+Confirmed as correct in this revision:
+- **Rule guard (28-01:122-152):** I reasoned through unrecorded commit, wrong subject, evil merge, evil merge under a later fix, a merge that reverts a recorded fix, clean merge, unmerged worktree and uncommitted SUMMARY; the content check backs up every history-simplification gap I could construct. The `pipefail` + `grep -q` pipes are safe because the inputs are a few lines.
+- **`git show` + `bash -c "$s" rule-guard "$RULE_BASE"` (28-07):** the positional arguments are right.
+- **`-t 'candidate shimmer \(temporary, D-03\)'` (28-06):** it survives the remote wrapper, which re-quotes with `printf '%q '`.
+- **Rank-crossing values:** measured red levels 146.109, 147.689 and 147.268, so 147.27 and 147.69 are right.
+- **`max(B, 0.5)` identity (28-04):** holds to 1e-12 on 14 backgrounds, including mixed channels such as (0.47, 0.52, 0.5) and (0, 5, 8).
+- **`fitScale` cases:** parabola, two-basin, constant and decreasing objectives all behave as stated with the scan.
+- **Constant count of 19** in the acceptance regex.
+- **Basis citations:** `PlayerEntity.m:3803-3810`, `:3938-3957`, `OOMatrix.h:318-325`, `OOJSShip.m:1129-1136`.
+- **Signed sun-direction check (28-06):** it rejects a mirrored pose.
+
+### 28-01
+
+### Concerns
+
+1. **HIGH — HDR(B) is discontinuous exactly where a black-sky background sits, so T2 and T4 verdicts depend on the sign of noise in B.**
+   - Rule: `28-01-PLAN.md:175` (T2) and `:177` (T4) take HDR(B) = `ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)`, with "a target at or below 0 gives HDR 0".
+   - Code fact: Oolite's tone map has a dead zone. `ooliteAcesFilm` clamps to 0 below a grey HDR of about 0.00325 (`src/render/oolite-output.ts:135-139`). The inverse (`:1020-1036`) therefore returns 0 for any target ≤ 0 and 3.253e-3 for any target just above 0.
+   - Measured in Docker, predicted level (dither included) of a grey band added to HDR(B):
+
+     | Band HDR | B = 0.500 (HDR(B) = 0) | B = 0.501 (HDR(B) = 3.253e-3) |
+     |---|---|---|
+     | 0.001 | 0.50 | 4.92 |
+     | 0.003 | 0.50 | 7.98 |
+     | 0.01 | 11.80 | 14.49 |
+     | 0.03 | 25.68 | 27.62 |
+     | 0.05 | 36.99 | 38.71 |
+     | 0.1 | 61.16 | 62.59 |
+
+   - Why B sits at 0.5: the probe sets `sunGlareFilter` 1 (`28-01-PLAN.md:207`), and Oolite multiplies the direct-vision glare by `(1 − sunGlareFilter)` (`OOSunEntity.m:568-569`). Outside the star-glare altitude the background is therefore bare sky. A black pixel is `round(0 + random)` (`oolite-final.fragment:851`), 0 or 1 at 50 %, so E5's B is 0.5 ± about 0.01 with a random sign per pose and channel.
+   - Effect on T2: a 0.001 change in B moves every bin below about level 40 by more than the 1.5-level floor, and the dim bins by up to 7.5 levels, which is more than twice the bound. About half of the black-sky pose-channels would fail or pass by chance.
+   - Effect on T4: `lave-away-200` has the same B. At the weak glare poses (levels about 40-60) the flip moves L_W by 1.4-1.7 levels against a 1.5 tolerance.
+   - The round-4 form (always the threshold HDR) was biased but stable; the round-5 fix put the target on the jump.
+   - Unconfirmed: the captured sky level. If every B is well above 0.5 (a nebula), this does not bite. Otherwise the rule will have to change after the first prediction, which is what the pinning exists to prevent.
+   - Related: a true sky HDR anywhere in [0, 0.00325) reads as B = 0.5 and cannot be recovered from B at all; the rule should say which value it assumes.
+
+2. **MEDIUM — Task 3 step 1 cannot run as ordered.**
+   - The benchmark imports `e8CellRays` from `/app/tools/oolite-reference/sun-close/reading.ts` on the remote (`28-01-PLAN.md:290`).
+   - `wegolite-remote-run.sh` syncs `git archive HEAD`, the committed tree.
+   - `e8CellRays` is written in step 3 (`:292`) and committed in step 7.
+   - The local bind-mounted development run would work and hide this until the deciding remote run.
+
+3. **LOW — `e8DroppedBins` is stated two ways.**
+   - E8 (`28-01-PLAN.md:170`): "a counted cell left with no ray drops its whole bin", meaning any emptied cell.
+   - The function is described as "the bins whose counted cells keep no ray", and its test as "a bin with one cell keeping a ray is not" dropped (`:292`), which reads as all cells.
+   - The shape test recomputes with the same function, so either reading passes. The implementer would choose which rule gets pinned.
+
+4. **LOW — the eighteen guard cases are unnumbered.**
+   - The list at `28-01-PLAN.md:154` has one item with two results ("fails before it merges main, passes after").
+   - The ledger and T-28-36 cite "cases 10 and 13" and "17a/17b", which cannot be mapped to the list.
+   - The SUMMARY must "record the eighteen results" against an ambiguous count.
+
+### Suggestions
+- **For 1:** pin a black-background branch before any prediction. For example, when B − `DITHER_MEAN_LEVELS` ≤ `MEDIAN_QUANTISATION_LEVELS`, HDR(B) = 0. Record why (Oolite's sky between stars is black, cited from source) and that a sky HDR below the tone-map threshold is indistinguishable. Have Task 3 record every pose's B with its SE, from Oolite data alone. Add a `reading.test.ts` case that B = 0.49 and B = 0.51 give the same HDR(B).
+- **For 2:** move `e8CellRays` and `e8DroppedBins` with their tests ahead of the cost check and commit them first. Say explicitly that `RULE_BASE` is the later pinning commit.
+- **For 3:** write "any counted cell", and test a bin with one emptied cell and one kept cell (dropped).
+- **For 4:** number the cases 1-18 in the plan.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+### Concerns
+
+5. **LOW-MEDIUM — the direct comparison samples a discontinuity at r = 1.**
+   - `28-03-PLAN.md:160` compares "at every 0.001 sun radius from 1".
+   - `coronaProfile` returns the peak at exactly 1 and 0 below it (`src/render/bodies/sun.ts:251-256`).
+   - `coronaArraysProfile` is "built as coronaProfile builds its own" from the drawn float32 ring-0 mean lateral radius, which lands about 1e-8 above or below 1.
+   - When it lands above, the sample at r = 1 falls outside the first segment and returns 0 against the peak: a 100 % miss on a correct port.
+   - The rest of the comparison is sound: with every `rvalue` 0.5, Oolite's `rm` gives the factors 1 + 0.02b, 1 + 0.01b and 1 + 0.02b/3 that `coronaProfile` uses (`OOSunEntity.m:438-465`).
+
+### Suggestions
+- Sample from 1.001, or state that the helper clamps a radius within 1e-6 of ring 0 to ring 0, and use the same guard at the outer edge.
+
+### 28-04
+
+### Concerns
+
+6. **MEDIUM — T4 inherits finding 1.**
+   - `28-04-PLAN.md:180` and `:187`: the `max(B, 0.5)` case passes for either branch of HDR(B), so it does not catch the flip.
+   - The 1.3 R and 1.4 R glare predictions move by about 1.4-1.7 levels with the sign of B − 0.5 at `lave-away-200`, against a 1.5 tolerance.
+
+### Suggestions
+- Take the black-background branch from 28-01's rule.
+- Add a case that the glare prediction is unchanged for B = 0.5 ± 0.05.
+
+### 28-05
+
+### Concerns
+
+7. **LOW — one `fails_when` clause has no case behind it.**
+   - `28-05-PLAN.md:210` says the command fails when the replay "takes HDR(B) from B without removing the dither".
+   - `cellMedianLevels` now receives `backgroundHdr` as an argument (`:201`), so its tests cannot see how it was computed.
+   - No case checks `predictBandProfile`'s own HDR(B). A 0.5-level bias stays inside the 1.5 floor.
+
+   Finding 1 applies to step 1's HDR(B) as well.
+
+### Suggestions
+- Add a case: a cell whose rays miss the corona predicts `max(B, 0.5)` per channel, as 28-04 does. Alternatively, export one `backgroundHdr(B, rule)` from reading.ts for 28-04 and 28-05, tested there together with the black-background branch.
+
+### 28-06
+
+No new concerns.
+
+### 28-07
+
+No new concerns.
+
+### 28-08
+
+No new concerns.
+
+### New divergences
+
+None. Finding 1 is a measurement-model gap, not a divergence from Oolite.
+
+### Cross-plan
+
+8. **LOW — the guard's main-ancestor check can fail a correct plan in wave 5.**
+   - 28-05 and 28-08 share wave 5.
+   - If 28-08's worktree is merged while 28-05 still runs, 28-05's final `rule-guard.sh "$PLAN_BASE"` fails until it merges main.
+   - The plans allow that ("merge or rebase onto main, then rerun"). The orchestrator should either merge wave 5 only after both finish or expect the extra merge commit.
+
+Round-5 rejections and deferrals: none is wrong on the evidence. The Opus heading-format rejection, the Step-5 `-m` supersession and the SubQ midpoint and Float32 supersessions all follow from the two-pass design.
+
+Two-pass design: it leaves no open choice. The fitted k is read from the pass-1 interpolant by declaration, and every tested value comes from pass 2. The only incomplete part of the rule is the background model in finding 1.
+
+### Overall verdict: BLOCKING
+
+Finding 1 is blocking: as written, the pinned rule's T2 and T4 outcomes on black-sky poses turn on a 0.001-level sign in B, so a rule change after the first prediction is likely. The fix is one pre-declared branch and one test, decidable from Oolite data alone before pinning.
+
+FINDINGS: 8
+
+---
+
+## OpenCode Review (subq, round 6)
+
+### Cross-AI Plan Review — Wegolite Phase 28, round 6 (narrow: the round-5 replan diff a6e53427..26fba5e3)
+
+I read the round-5 review, the full `.planning/` diff, and the revised plans at 26fba5e3, and checked the cited code and Oolite source where a claim could be checked there. Scratch checks were run under `/tmp/opencode/r6` (guard cases, the POSE/`waitlog` awk, shell exit codes). Nothing tracked was modified.
+
+### 28-01
+
+**Concerns**
+
+- **MEDIUM — Task 3's benchmark cannot run in the order the task is written, and its remote re-timings would measure stale constants.** `28-01-PLAN.md:290` makes the bench import `e8CellRays` and call `fitScale`, but both are created later, in step 3 (`28-01-PLAN.md:292`); a local run fails on the import, and the remote run (`/home/opencode/.claude/scripts/wegolite-remote-run.sh ... npx tsx /scratch/bench.ts`) runs against the synced **committed HEAD** (stated in the same line, and in the wrapper's own header), while the only commit is step 7 (`28-01-PLAN.md:294`). The same line says "re-timing after each" lever change: an uncommitted `WEGOLITE_RADIAL_SAMPLES` edit is not in the remote snapshot, so the re-timing would measure the old value. The cost check is the gate that decides the levers, so it must be runnable as written.
+
+- **LOW — `e8DroppedBins`' contract is ambiguous and its test reads as the opposite of E8's rule.** E8 (`28-01-PLAN.md:170`) says "a counted cell left with no ray drops its whole bin" (any emptied counted cell drops the bin, because Oolite's per-bin statistics include that sector). But the function's one-line description at `28-01-PLAN.md:292` says "the bins whose counted cells keep no ray" (all cells), and its test says "a bin with one cell keeping a ray is not [dropped]". For a bin with two counted cells, one emptied, the two readings disagree; the shape test's `amplitudeGate`/`e8DroppedBinCount` recomputation would then pin whichever reading the executor chose.
+
+- **LOW — E8's sub-grid numbers are hard-coded while the first lever is expected to fire.** E8 (`28-01-PLAN.md:170`) writes `WEGOLITE_RADIAL_SAMPLES` "(4)", `WEGOLITE_AZIMUTH_STEP_DEGREES` "(1)" and "60 rays per cell at these values", and step 3's test (`28-01-PLAN.md:292`) asserts "a cell ... keeps 60 rays at the default constants". Step 1 (`28-01-PLAN.md:290`) makes `WEGOLITE_RADIAL_SAMPLES` the first lever and states "a lever is expected to fire". If it fires, these numbers are wrong; step 2's "(with any value step 1 changed)" covers the constants list only, not E8's prose or this test.
+
+- **LOW — the dither ledger entry is false for B below 0.5.** `28-01-PLAN.md:494` says the model is "so L_W returns B at `lave-away-200`". With HDR(B) = 0 for B − 0.5 ≤ 0 and the dither added once, L_W is max(B, 0.5), not B; `28-04-PLAN.md:180` states max(B, 0.5) correctly. The statement should match the case.
+
+**Suggestions**
+
+- Write/commit `e8CellRays`, `e8DroppedBins` and `fitScale` before the benchmark (or move the benchmark after step 3), and say that each lever change is committed before its remote re-timing.
+- Say that `e8DroppedBins` is "bins with at least one counted cell that keeps no ray", and disambiguate the test wording.
+- Make E8's prose and the `e8CellRays` test read the ray counts from the constants rather than 60/(4)/(1).
+- The two-pass fit justification (`28-01-PLAN.md:496`: k steered within 1e-4 of the exact optimum, dense misses 0.349/0.452) is a scratch-script measurement and remains **unconfirmed**; the SUMMARY should record it as such.
+- `amplitudeVerdict` "reports Q" in the S_O = 0 branch (`28-01-PLAN.md:180`) where Q is undefined; say what is returned (e.g. `null`).
+- The guard case list has more than eighteen behaviours (the last case is two runs); count them explicitly since the SUMMARY records "eighteen results".
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The direct per-ring comparison at hue offset 0 (`28-03-PLAN.md:160`) is a real executable pin, and the 1e-4-of-peak bound is above float32 rounding and below any real defect.
+
+**Suggestions:** the new acceptance line (`28-03-PLAN.md:185`) still greps the case's title; the ledger's claim that the assertion fails on a drift holds only if the case is written as specified, which the title grep cannot show.
+
+### 28-04
+
+No new concerns. T4's B − `DITHER_MEAN_LEVELS` and the 1.5-level tolerance match 28-01's T4, and the `lave-away-200` = max(B, 0.5) case follows from `ooliteHdrForLevel` (bisection to ~1e-15, `src/render/oolite-output.ts:1020`) and the rule's HDR 0 at a non-positive target; the ledger's measured 5e-14 round trip is plausible but **unconfirmed**.
+
+### 28-05
+
+**Concerns**
+
+- **MEDIUM — the peak-heap check compares a whole-process heap with a data-store bound and will stop a correct replay.** `28-05-PLAN.md:202` reports `process.memoryUsage().heapUsed` "against the memory bound 28-01's SUMMARY records" and stops if the heap is above it. That bound is the replay's storage (pass 1's bins × `K_NODES` × 3 numbers plus pass 2's per-session bin frame values, `28-01-PLAN.md:290`, recorded at `28-01-PLAN.md:315`) — on the order of 0.1–1 MB for a pose with a few hundred bins and 16 frames (my estimate). A Node/tsx process's baseline `heapUsed` is tens of MB, so the check trips before any replay work. Compare a delta measured around the replay (with the 256 MB ceiling as the real limit), not the absolute heap against the store bound.
+
+- **LOW — the frame of `e8CellRays`' returned directions is not stated, and the literal reading mirrors the sub-grid.** `28-05-PLAN.md:201` converts the pose's vectors to Wegolite axes, then calls `e8CellRays(pose, bin, sector, rule)` and `billboardBasis`. The cell's `sector` comes from Oolite's reader, where phi is measured from the Oolite camera-up projection; under the z-negation phi mirrors. If the converted pose is passed, the rays are the mirrored sub-grid positions inside the same sector; if the Oolite pose is passed and the returned direction is not z-negated, the trace mixes frames. Say that `e8CellRays` is called with the captured pose and that its ray directions are z-negated like every other vector before `billboardBasis`.
+
+**Suggestions:** the fast-check pin of `cellMedianLevels` and the rank-crossing case (147.27 against 147.69) are consistent with the round-5 re-derivation; the 146.11/147.69/147.27 triple and the dithered 147.27/147.69 are arithmetic I could not re-run here and are **unconfirmed** beyond their consistency.
+
+### 28-06
+
+No new concerns. The escaped `-t 'candidate shimmer \(temporary, D-03\)'` with the non-zero-test requirement, the signed sun-direction check (dot products are invariant under the z-negation, so no axis conversion enters), and the executable report-only case all address their round-5 items.
+
+### 28-07
+
+No new concerns. `s=$(git show "$RULE_BASE:...") && bash -c "$s" rule-guard "$RULE_BASE"` runs the pinned copy; I confirmed the `s=$(...) &&` form fails (128) when the pinned copy is missing, while `bash -s` on empty input would pass.
+
+### 28-08
+
+No new concerns. `fails_when` now names only what the text command checks and points the browser failures at the remote spec run and remote verify, both present as acceptance runs.
+
+### New divergences
+
+None. The round-5 revision changes the measurement rule and plans only; no shipped render behaviour and no FIDELITY row is affected.
+
+### Cross-plan
+
+- The rule guard is now one tracked script (`tools/oolite-reference/sun-close/rule-guard.sh`) called by 28-02 to 28-07, with 28-07 running the `RULE_BASE` copy. I exercised the script from the plan in scratch repositories: a merge-only edit fails, a clean merge of a worktree branch based before a recorded fix passes, an unmerged worktree fails, an abbreviated recorded sha fails, an entry present only in the working tree fails, and the pinned copy rejects a guard edited to `exit 0`. The round-5 merge hole is closed.
+- The memory issue spans 28-01's bound and 28-05's heap check; both must agree on what is being measured.
+- `e8DroppedBins`' contract is shared by 28-01's gate computation, its shape test and 28-05's replay, so the ambiguity propagates to the fixture count.
+- The hard-coded 60-ray values appear in E8, the `e8CellRays` test and the benchmark.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH finding. The two MEDIUMs are an execution-order/commit defect in 28-01's cost check and a measurement mismatch in 28-05; both are fixable without touching the pinned comparison rule, and neither breaks a recorded decision. Everything the round-5 consensus named is either fixed and checkable (guard, dither model, rank-crossing values, signed pose, serial pairing, T7 branch, RULE_BASE guard) or explicitly re-argued with numbers (interpolation → two passes).
+
+FINDINGS: 6
+
+---
+
+## OpenCode Review (deepseek, round 6)
+
+### 28-01
+
+### Concerns
+
+- **HIGH — Task 3 step 1 cannot import the functions it says to benchmark, and the remote snapshot does not contain them.** `28-01-PLAN.md:290` instructs the benchmark to import `e8CellRays` from `reading.ts` and time `fitScale` (with `K_NODES`, `MIN_SEEDS`, and the E8 constants), but `SUN_CLOSE_RULE` is only completed in step 2 (`28-01-PLAN.md:291`) and `e8CellRays`, `e8DroppedBins`, `fitScale`, and `kNodeWeights` are only added in step 3 (`28-01-PLAN.md:292`). The same paragraph says the remote wrapper runs the committed `HEAD`; Task 3 does not commit until step 7 (`28-01-PLAN.md:296`). As written, the mandatory pre-pinning remote cost check fails at import before measuring anything, so Task 3 cannot complete without an unstated reordering and intermediate commit.
+
+  **Suggestion:** Commit the needed reading.ts exports and provisional rule constants before the remote benchmark, as `28-05-PLAN.md:202` does for `predictBandProfile` ("commit the helper first"); or have step 1 benchmark a committed scratch copy that uses the same geometry and then re-run against reading.ts after step 3.
+
+- **MEDIUM — E8's dropped-bin definition is ambiguous for a bin that has both an emptied cell and a surviving cell.** E8 says a counted cell with no kept ray "drops its whole bin from T2 and T7 on both sides" because the fixture only stores per-bin statistics (`28-01-PLAN.md:170`), which means any emptied cell in the bin must drop the bin. But the same paragraph defines `e8DroppedBins` as "the bins whose counted cells keep no ray", and the unit test says "a bin with one cell keeping a ray is not" (`28-01-PLAN.md:292`). A literal all-cells-empty implementation would retain a bin whose Oolite statistics still include the dropped sector, and would disagree with the reason given for dropping the bin. The shape-test recomputation, `e8DroppedBinCount`, and 28-05's count assertion (`28-05-PLAN.md:201`) all inherit whichever reading the executor chooses.
+
+  **Suggestion:** State one rule explicitly: a bin is dropped if any counted cell in it has no kept ray (or, if all-cells-empty is intended, explain how Oolite's per-bin statistics are corrected for the dropped sector). Add a mixed-bin test with one emptied cell and one ray-carrying cell.
+
+- **LOW — Rule T4's closing assertion contradicts the max(B, 0.5) behavior when a background channel is below 0.5.** `28-01-PLAN.md:177` says at `lave-away-200` alpha is 0 "so L_W returns B there", but with `B_HDR = ooliteHdrForLevel(B - 0.5)` and the dither mean added back, a channel with `B < 0.5` returns `0.5`, not `B`. 28-04 correctly tests `max(B, 0.5)` and says "below 0.5 the background's HDR is 0" (`28-04-PLAN.md:180`, `:183`, `:187`). The rule text pinned into `SUN_CLOSE_RULE` would therefore carry a false statement.
+
+  **Suggestion:** Change the T4 sentence and the round-5 ledger wording to "L_W returns `max(B, 0.5)` there (the HDR is clamped at 0)".
+
+- **LOW — T2's median-quantisation justification misclassifies E5's background statistic.** `28-01-PLAN.md:175` calls E2, E5, and E7 "a median of dithered 8-bit pixels" and says it is an integer or half-integer. E5's background B is defined as the median of bin values `M` (`28-01-PLAN.md:167`), and `M` is already a frame-and-session mean over sector means of per-pixel medians (`28-01-PLAN.md:166`), so B need not be an integer or half-integer. The dither-mean subtraction and the 0.5-level allowance may still be adequate, but the stated derivation is not the one E5 uses.
+
+  **Suggestion:** Either derive the 0.5 allowance separately for E5's median-of-means statistic or state that E5 inherits its quantisation bound from E2 and is not itself an 8-bit median.
+
+### Suggestions
+
+- The `rule-guard.sh` C precedence of the merge check, content check, committed-summary lookup, subject check, and `main` ancestor check held in scratch tests I ran (clean merge, merge-only edit, merge edit under a later fix, unmerged worktree, merged-back worktree); no new guard defect found. The "eighteen results" count versus the longer list of concrete outcomes at `28-01-PLAN.md:154` is only a bookkeeping ambiguity.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The direct profile comparison avoids the `fitSystem` entry-point problem and keeps the case at hue offset 0 as required.
+
+### 28-04
+
+No new concerns. The `B - DITHER_MEAN_LEVELS` model and the 1.5-level tolerance are consistent within this plan; the remaining wording mismatch is in the 28-01 rule text above.
+
+### 28-05
+
+### Concerns
+
+- **LOW — The acceptance checks do not verify that the replay uses `e8CellRays` from reading.ts.** Step 1 requires taking each cell's rays from `e8CellRays` (`28-05-PLAN.md:201`), but the acceptance line only greps `e8DroppedBins(` in the helper (`28-05-PLAN.md:221`), and `fails_when` equates a matching dropped-bin count with "the rays or drops are not reading.ts's" (`28-05-PLAN.md:210`). A duplicated ray generator with the same formula could pass the dropped-count case and the grep while reintroducing the shared-geometry drift that round 5 concern 5 required removing.
+
+  **Suggestion:** Add an acceptance check or import/call assertion for `e8CellRays(` in `tests/helpers/sun-close.ts` (or a test that compares the helper's rays by identity/value with reading.ts's).
+
+- **LOW — `psi = atan2(x, y)` needs an explicit 0–360 normalization before `floor(psi)`.** `Math.atan2(x, y)` returns values in (−180°, 180°], so rays with a vertex azimuth between 180° and 360° give negative psi (`-90°` for vertex 270). `28-05-PLAN.md:201` says vertex i sits at i degrees but does not state the modulo-360 conversion; a literal implementation would select negative or invalid sectors for half the corona.
+
+  **Suggestion:** Specify `psi = ((atan2(x, y) in degrees) + 360) mod 360` (or use the existing `azimuthDegrees` convention) before computing `floor(psi)`.
+
+### 28-06
+
+No new concerns. The escaped `-t` regex matches the literal parentheses, the non-zero test-count requirement is explicit, the signed camera-frame sun direction rejects the mirrored yaw, and the report-only T7 case checks the result rather than a source-text proxy.
+
+### 28-07
+
+No new concerns. Running the copy committed at `RULE_BASE` via `git show` plus `bash -c "$s" rule-guard "$RULE_BASE"` prevents a working-tree guard edit from certifying itself; the command matches the scratch case described in 28-01.
+
+### 28-08
+
+No new concerns. The revised `fails_when` now describes what the text command actually checks and names the separate remote browser runs for the rest.
+
+### New divergences
+
+None. No new FIDELITY divergence is introduced by the round-5 changes.
+
+### Cross-plan
+
+The E8 dropped-bin ambiguity in 28-01 directly affects 28-05's replay count assertion and the fixture's `e8DroppedBinCount`, so those statements must be fixed together. The round-5 rejections and deferrals I checked are supported: the merge check works for the tested merge-only and clean-merge cases, the direct 28-03 comparison removes the need for a `fitSystem` entry point, and the pass-2 exact replay removes the midpoint-check and Float32-storage concerns. The benchmark step-order defect is the only cross-plan blocker.
+
+### Overall verdict: BLOCKING
+
+The HIGH in 28-01 leaves Task 3's mandatory pre-pinning remote cost benchmark unexecutable as written: its imports and rule constants are introduced in later, uncommitted steps while the remote wrapper runs committed `HEAD`. This must be reordered or committed before the phase can proceed through its rule-pinning gate.
+
+FINDINGS: 6
+
+---
+
+## OpenCode Review (step5, round 6)
+
+### Cross-AI Plan Review — Phase 28 (Close-Range Sun), round 6 (narrow: the round-5 replan diff `a6e53427..26fba5e3`)
+
+Verified in source, not taken from the ledgers: the ACES tone map and `ooliteHdrForLevel`/`ooliteLevelOfHdr` round trip (`src/render/oolite-output.ts`); the star-glare altitude formula against `OOSunEntity.m:584-614` with `cam_zero_distance` being a *squared* distance (`Entity.m:855-864`), so the alpha is 0 at 2.0 R and positive in [R, R(1+16·flare)]; `corona_shimmer`/`corona_flare` for Lave/Oresri/Isence in `src/content/generated/systems/g0.json`; `VIEW_OFFSET` and the flight-start seam (`src/render/sync.ts:34,114`, `src/app/session/start-session.ts:785-792`); `world.sun` is a position (`src/app/probe.ts:40`, `probe-publisher.ts:661`); the `waitlog`/`log_match` grammar (`tools/oolite-reference/entrypoint.sh:55-80,170-185`); the steps-file serial convention; and the rank-crossing and `max(B, 0.5)` numbers, recomputed from the repo's own coefficients (146.11 / 147.69 / 147.27 and an exact round trip to 12 decimals). I also re-ran every one of the eighteen rule-guard cases in a scratch repository: all eighteen behave exactly as the plan's "Cases" paragraph claims.
+
+### 28-01
+
+**Concerns**
+
+- **MEDIUM — Task 3 step 1 imports an artefact that step 3 creates, so the pre-pin cost check cannot run as written.** `28-01-PLAN.md:290` instructs the benchmark to take "every counted cell with its E8 rays from `e8CellRays` (imported from `/app/tools/oolite-reference/sun-close/reading.ts`)", but `e8CellRays` (and `e8DroppedBins`) are added to reading.ts only in `28-01-PLAN.md:292`, three steps later; `SUN_CLOSE_RULE`'s `MIN_SEEDS`/`K_NODES` values are completed in `28-01-PLAN.md:291`, and step 1 is explicitly allowed to change those values ("with any value step 1 changed", `:291`). The import cannot resolve at step 1 (a missing named export, not a type error that `tsx` would forgive), and the benchmark may not read the constants it is pricing from the object step 2 freezes. The previous revision avoided this by generating the ray grid inline; this revision introduced the import. It breaks the one check that must precede pinning, so the executor either silently reorders the steps or hard-codes the defaults the plan forbids restating elsewhere. Fix: say that step 1 first adds `e8CellRays`/`e8DroppedBins` to reading.ts (with the plan's default constants as literals), and that step 3 later tests them.
+- **LOW — the new 19-constant acceptance line's stated meaning does not follow from the code.** `28-01-PLAN.md:304` counts `rg -o '^\s*(BAND_SIGMA|…|AMPLITUDE_RATIO_LIMIT): *[-0-9\["]' -r '$1' … | sort -u | wc -l` and justifies "19" as "distinct property definitions that carry a value, a number, array or string". The number is the size of the alternation, not of the object: step 2 (`:291`) pins about 41 valued constants, and `BAND_EXCEEDANCE_MAX_FACTOR`, `SATURATED_MIN_LEVEL`, `AMPLITUDE_MIN_LEVELS`, `K_PER_SYSTEM`, `K_POOLED`, `ARTEFACT_STEP_LEVELS`, `ARTEFACT_SIGMA`, `RHO1_CAP`, `MIN_PIXELS_PER_CELL` and others are absent from the list, so a missing constant of that kind cannot move the count. The 19 names do exist in step 2 and each matches exactly once, so the line passes and fails as written; only the parenthetical is wrong. Suggest extending the alternation to every valued constant or dropping the claim that the shape test's key-set assertion is a secondary check it is not.
+- **LOW — the tracked guard is a no-op when run from a subdirectory.** The guard's `files` array (`28-01-PLAN.md:130`) and every `git log`/`git diff` pathspec (`:142`, `:149`, `:151`) are relative, and git resolves pathspecs against the current directory while `git show HEAD:<path>` stays root-relative. Confirmed in a scratch repository: after an unrecorded `feat(28-05)` edit to `reading.ts`, the guard fails from the repository root but **exits 0** when run from `tools/oolite-reference` or `tools/oolite-reference/sun-close`, because the commit list, the merge check and the content check all compare nothing. No plan case covers it (the eighteen cases all run at the root), and every acceptance line is root-relative, so this is latent rather than live. Fix: `cd "$(git rev-parse --show-toplevel)" 2>/dev/null || true` after the `set` line, or `:/`-prefixed pathspecs.
+
+**Suggestions.** The two-pass E8 text, the `fitScale` scan/search with its tie rules, the dither-removed `HDR(B)`, `MEDIAN_QUANTISATION_LEVELS` in T2's floor and T4's tolerance, `e8CellRays`/`e8DroppedBins` shared by Task 3, the shape test and 28-05, T7's small-`S_O` branch, the POSE/POSE-END serial awk (I re-ran all ten listed cases: a good file, the 1/2/2 mix-up, three-open, a 60 s end wait, an unclosed pose, a trailing shot, serials from 2, a skipped serial, no pose and a missing file all behave as claimed), and the full-product benchmark with its memory bound are all correct and mutually consistent. The rule is closed: every branch that could have been chosen after the first prediction (the fitted k and its ties, the bin sets, the gate list, the small-`S_O` fallback, `no-bins`, the empty-gate stop, the over-budget stop, the artefact stop) is pre-declared.
+
+### 28-02
+
+No new concerns.
+
+### 28-03
+
+No new concerns. The direct "drawn profile equals coronaProfile" case is sound: at hue offset 0 (`sunOuterCoronaColour(sunColor)`, which already exists at `src/render/bodies/sun.ts:170`, so no forward reference into 28-05), the 1e-4-of-peak bound sits about 20× above the float32 error I recomputed (a 6e-8 relative radius error across Lave's narrowest band, 8 × 0.0285 / 15 = 0.0152 sun radii, moves the profile by ~4.6e-6 of the peak; the channel error is ~9e-6 against a tolerance of 0.015 for Lave's peak of ~150), and far below a real defect. The 2 R attribute pin keeps the production mesh covered.
+
+### 28-04
+
+No new concerns. `B_HDR = ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)` with the mean added once returns exactly `max(B, 0.5)` for every background I tested (0, 0.2, 0.5, 1, 7.25, 31, 120, 200, 254 — exact to 12 decimals), so the `lave-away-200` case holds within its 1e-6, and `GLARE_TOLERANCE_LEVELS + MEDIAN_QUANTISATION_LEVELS` is read from `SUN_CLOSE_RULE` rather than restated.
+
+### 28-05
+
+**Concerns**
+
+- **LOW — the pooled `K_POOLED` assertion has no home in the per-system hook structure the plan mandates.** `28-05-PLAN.md:203` puts every system's pass 1, k fit and pass 2 in a `beforeAll` per system, then asks for "`K_PER_SYSTEM` per system and `K_POOLED` pooled". The pooled fit needs the node means of *all three* systems, so it must run in the last system's block (or in a top-level hook) over state the earlier hooks left behind, which relies on Vitest running the blocks sequentially in file order. The plan never says where the pooled assertion lives or how the means are shared, so two correct executors can produce different file layouts, and one that puts the pooled assertion in the first block fails on a correct implementation. Suggest naming the block, or adding a top-level `beforeAll` that runs the three traces and stores each system's per-bin node means in module scope.
+
+**Suggestions.** The two passes, `cellMedianLevels` with `HDR(B)` computed once per pose and passed in, the rank-crossing values (147.27 against the band-median shortcut's 147.69, both reproduced from the repo's coefficients), and the dropped-bin count against the fixture's `e8DroppedBinCount` are correct and now share reading.ts's ray geometry. The negative grep for `K_INTERPOLATION_TOLERANCE_LEVELS` covers the helper and the replay file; the stale mentions of the midpoint check remain only inside the historical ledger rows, where they belong.
+
+### 28-06
+
+**Concerns**
+
+- **LOW — the new report-only case assumes `reportOnly` dominates every T7 branch, which the rule pins only for the ratio branch.** `28-06-PLAN.md:140` requires the case "candidate T7 verdicts are report-only" to see only `reported` or `no-bins` for every candidate pose-channel. 28-01's T7 specifies report-only as "`amplitudeVerdict` with `reportOnly` true returns `reported` for any ratio", and its test list pins only a Q of 5 under `reportOnly`. The `S_W ≥ 2` branch (for an unlisted pose-channel) and the small-`S_O` branch are not stated to return `reported` when `reportOnly` is true, so an implementation that checks those branches first fails the case while following the letter of the rule. Fix: state in T7 and in `amplitudeVerdict`'s spec that `reportOnly` returns `reported` for every pose-channel that keeps bins, whatever its branch, and add that case to 28-01 step 3's tests.
+
+**Suggestions.** The escaped `-t 'candidate shimmer \(temporary, D-03\)'` (parentheses escaped so the filter selects the cases, with a 0-test report treated as a failed measurement) and the signed sun-direction check are both correct: the camera's screen-right/up/view axes are the ship orientation applied to +x, +y and −z (`src/sim/flight/state.ts`: "Local -Z is forward", and `sync.ts` sets the camera quaternion from `pose.orientation`), `world.sun` is a position, and the z negation cancels in the dot products. The 46 s slowest period and the ~185 ticks follow from `OOSunEntity.m:141-147` with Isence's 0.341.
+
+### 28-07
+
+No new concerns. Running the guard as committed at `RULE_BASE` (`s=$(git show …) && bash -c "$s" rule-guard "$RULE_BASE"`) closes the self-certification hole: I confirmed that a committed edit of the guard that removes itself from its own file list passes when the working-tree copy is run and fails when the base's copy is run — the exact asymmetry cases 17a and 17b claim.
+
+### 28-08
+
+No new concerns. The `fails_when` now claims only what its text command checks and hands the browser-side failures to the remote spec run and `verify`, both of which are acceptance criteria. The `"starGlare": "number"` count of 6 matches the six probe shapes in `tests/fixtures/probe-shape.json`.
+
+### New divergences
+
+None. Round 5's "no new divergence" still holds: this revision adds no divergence from Oolite's behaviour. The dither removal and `MEDIAN_QUANTISATION_LEVELS` are comparison-model terms (T2/T4), not rendering behaviour, and each is justified in 28-01's T2 and T4 text with the `observedLevel` precedent.
+
+### Cross-plan
+
+- The guard's provenance text is now identical in intent across 28-02 to 28-07, and each plan runs it at the base it should (28-02 to 28-06 at `$PLAN_BASE`, 28-07 at `RULE_BASE`); 28-08 runs none and says why, which agrees with the shared artifact list ("run by 28-02 to 28-06 … by 28-07").
+- The shared "Artifacts this phase produces" section is identical in all eight plans, including `e8CellRays`, `e8DroppedBins`, `rule-guard.sh`, `e8DroppedBinCount` and `predictBandProfile`'s two passes — I compared the eight copies.
+- 28-01's E8 (three nodes 0.8/1.0/1.2, pass 1 steering only, pass 2 exact), 28-05's step 1 and 3, and 28-06's reuse through the `variant` option agree; the only remnant of the old midpoint design is in the ledgers.
+- The one cross-plan seam left loose is the one named under 28-05: the pooled `K_POOLED` assertion crosses per-system `beforeAll` boundaries that no plan explains.
+
+### Overall verdict: NON-BLOCKING
+
+No HIGH finding. The MEDIUM in 28-01 would stop the executor inside Task 3 step 1 and is a one-line plan amendment; the LOWs are robustness or wording gaps in new lines that otherwise pass as written.
+
+FINDINGS: 5
+
+---
+
+## Codex Review (gpt-6.2-sol, round 6)
+
+### 28-01
+
+**Concerns**
+
+1. **HIGH — The guard can miss a historical merge that changed the pinned rule.** Suppose merge M changes `reading.ts`, then a later merge restores the pinned content by taking it from another parent. The path-limited `git log --merges --cc` can follow the parent whose protected files match the later merge and omit M. The non-merge scan sees neither edit, and the final tree comparison passes. A replay run at M can therefore use an unapproved rule and still clear the phase gate. The ledger’s claim that `--cc` exposes every merge’s own edit is too broad. [28-01-PLAN.md:142](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:142) · [28-01-PLAN.md:149](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:149) · [28-01-PLAN.md:507](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:507)
+2. **MEDIUM — The remote benchmark imports functions that the prescribed snapshot lacks.** Task 3 step 1 imports `e8CellRays` and calls `fitScale`. Step 3 adds those functions, and step 7 makes the commit. The remote wrapper sends committed `HEAD`, so implementing step 3 early in the working tree still leaves the imports missing remotely. [28-01-PLAN.md:290](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:290) · [28-01-PLAN.md:292](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:292) · [28-01-PLAN.md:296](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:296) · [wegolite-remote-run.sh:18](/home/opencode/.claude/scripts/wegolite-remote-run.sh:18)
+3. **MEDIUM — The grid scan can still choose the wrong basin and fail the scale gate.** For `((k − 0.83)(k − 1.147))² + (0.001(k − 1.147))²`, the specified scan selects `0.83` and the refinement stays near it. The global minimum is `1.147`, inside `K_PER_SYSTEM`. The prescribed test puts its global minimum directly on a grid node, so it misses this failure. Pass 2 evaluates the residuals exactly at the selected scale, but the scale gate still inherits the pass-1 error. Whether the captured objectives exhibit this case is **unconfirmed**. The rule also has a simpler arithmetic error: either truncated endpoint, `0.8` or `1.2`, already fails `K_PER_SYSTEM`. [28-01-PLAN.md:170](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:170) · [28-01-PLAN.md:175](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:175) · [28-01-PLAN.md:292](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:292)
+4. **LOW — The serial-pairing predicate accepts a malformed wait.** I evaluated the exact AWK predicate with `waitlog 120 POSE 1 name=lave-3R-axis` followed by `waitlog 90 POSE-END serial=1`. It exits zero because stripping `serial=` is optional. The final-line check also passes, but the runner searches the log for the literal `POSE 1 name=…`, which the specified probe never emits. The same predicate accepts a shot between a pose’s end and the next pose’s start. [28-01-PLAN.md:207](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:207) · [28-01-PLAN.md:218](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:218) · [28-01-PLAN.md:261](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:261) · [entrypoint.sh:178](/home/opencode/git/wegolite/tools/oolite-reference/entrypoint.sh:178)
+5. **LOW — The new E8 unit case leaves the decisive mixed-cell case ambiguous.** E8 drops a bin when **any** counted cell loses every ray. The test describes an empty cell and then says a bin “with one cell keeping a ray is not” dropped. Read as two single-cell bins, both cases also pass an implementation that drops only when **every** cell is empty. The fixture and replay can then agree because they call the same helper. [28-01-PLAN.md:170](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:170) · [28-01-PLAN.md:292](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:292) · [28-01-PLAN.md:294](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:294)
+
+**Suggestions**
+
+Enumerate merges without path-based history simplification and verify each protected tree against the approved state inherited by that merge. Add the edit-then-restore history to the guard cases. Commit the benchmark’s pure dependencies before timing, then pin the constants after timing. The three-node least-squares objective is quartic, so evaluate its stationary points and both endpoints with a defined lower-\(k\) tie rule. Require literal `serial=N` tokens, exercise a shot outside the open pose, and add an E8 case with one empty and one nonempty cell in the same bin.
+
+### 28-02
+
+**Concerns**
+
+No new concerns.
+
+**Suggestions**
+
+Use the corrected shared guard. The tracked-script invocation fixes the fresh-shell failure.
+
+### 28-03
+
+**Concerns**
+
+1. **MEDIUM — The new profile comparison samples exactly at a discontinuity that Float32 can move.** Using the prescribed 360 Float32 vertex positions and the compiled radii, the mean drawn ring-0 radius is about `1.00000000196 R` for Lave and `1.00000000449 R` for Biramabi. At the requested first sample of exactly `1 R`, `coronaProfile` returns its full ring-0 value. A reader that starts interpolation at the measured first knot has no band there and can return zero. The plan’s smooth interpolation error estimate does not cover that difference. [28-03-PLAN.md:160](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-03-PLAN.md:160) · [28-03-PLAN.md:170](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-03-PLAN.md:170) · [sun.ts:250](/home/opencode/git/wegolite/src/render/bodies/sun.ts:250) · [g0.json:1104](/home/opencode/git/wegolite/src/content/generated/systems/g0.json:1104) · [g0.json:32044](/home/opencode/git/wegolite/src/content/generated/systems/g0.json:32044)
+
+**Suggestions**
+
+Compare ring 0’s measured radius and attributes directly. Start the interpolated profile comparison inside the common band domain, or specify an explicit endpoint snap within the Float32 radius tolerance.
+
+### 28-04
+
+**Concerns**
+
+1. **MEDIUM — The no-glare expectation disagrees with the rule it implements.** At `B = (0, 0, 0)` and `alpha = 0`, the stated composition gives `(0.5, 0.5, 0.5)`. The pinned T4 text says it returns `B`, while 28-04 asserts `max(B, 0.5)`. That maximum also assumes an exact componentwise inverse, while the shipped inverse uses bounded bisection through a channel-mixing tone map. The actual `lave-away-200` RGB and whether it satisfies the `1e-6` identity are **unconfirmed**. [28-01-PLAN.md:177](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:177) · [28-04-PLAN.md:180](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-04-PLAN.md:180) · [oolite-output.ts:126](/home/opencode/git/wegolite/src/render/oolite-output.ts:126) · [oolite-output.ts:1020](/home/opencode/git/wegolite/src/render/oolite-output.ts:1020)
+
+**Suggestions**
+
+Use the same composed expression in both plans. Test the `0.5` floor with synthetic black, check the no-glare overlay state on the captured pose, and apply the prewritten 1.5-level comparison to the measured level.
+
+### 28-05
+
+**Concerns**
+
+1. **MEDIUM — The memory stop compares whole-process heap against a bound for selected numeric buffers.** The 28-01 bound counts node means and a session’s frame values. Even a 720-bin, 16-frame RGB session is only 276,480 bytes of Float64 values. `heapUsed` includes the runtime, imports, fixture and ray objects. It also excludes typed-array backing stores and gives a current reading, rather than a peak. A correct streaming implementation can trip this stop. [28-05-PLAN.md:202](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-01-PLAN.md:290](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:290)
+2. **MEDIUM — The baseline’s standalone 60-second gate is still a projection.** The revised rule requires the complete replay alone and under full-suite load. The baseline measures one pose alone, extrapolates, and then measures the full file under suite load. A projection below 60 seconds can coexist with a complete standalone replay above it. [28-01-PLAN.md:175](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:175) · [28-05-PLAN.md:202](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-05-PLAN.md:226](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:226)
+3. **LOW — The revised dither tests leave a gap at the caller.** `cellMedianLevels` receives HDR(B) after the caller converts it. The rank-crossing case uses black, where either input to the inverse gives effectively zero HDR. The random-cell case checks the median for the HDR it receives. Changing the caller to invert `B` directly can pass both cases, although `<fails_when>` promises to catch it. The function-call greps also accept comments. [28-05-PLAN.md:201](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:201) · [28-05-PLAN.md:210](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:210) · [28-05-PLAN.md:221](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:221)
+
+**Suggestions**
+
+Compare retained buffer bytes against the buffer bound and measure observed process memory against a separately defined process limit. Time the entire baseline replay on its own on the remote. Add a nonblack, zero-band case through the caller that accepts measured `B`; with grey `B = 16`, the expected result is 16 and the double-dither mutation gives 16.5. The corrected rank-crossing values, 147.27 and 147.69, agree with the source coefficients.
+
+### 28-06
+
+**Concerns**
+
+1. **MEDIUM — The timing command now selects the right tests, but the report still cannot reliably certify executed work.** The acceptance text admits skipped cases and the commands leave Vitest’s reporter implicit. The full suite’s default reporter can collapse passing files, which removes the named durations required by the sum. A named skip supplies no duration for executed replay work. The reporter actually selected on the remote is **unconfirmed**. [28-06-PLAN.md:140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140) · [28-06-PLAN.md:159](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:159) · [features-reporters.md:22](/home/opencode/.claude/skills/vitest/references/features-reporters.md:22)
+2. **LOW — The signed direction fixes the mirrored-yaw case but leaves the eye’s position around the sun unchecked.** Rotating the sun-relative eye vector and the camera together about world up preserves distance, the signed camera-space direction, and roll. The check can therefore accept footage from a different point around the sun. That can change the background and the billboard’s orientation relative to the camera, since the billboard chooses a world axis for its basis. [28-06-PLAN.md:182](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:182) · [28-CONTEXT.md:43](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-CONTEXT.md:43) · [OOMatrix.m:186](/home/opencode/git/oolite/src/Core/OOMatrix.m:186)
+
+**Suggestions**
+
+Select a reporter that emits named case durations in both runs and require the expected executed per-pose cases. Report skipped cases as incomplete measurements. Compare the probe’s sun-relative eye vector against the converted capture vector alongside the signed direction and roll. The report-only T7 branch agrees with the prewritten rule.
+
+### 28-07
+
+**Concerns**
+
+1. **MEDIUM — The pinned guard and its scan start still come from the same mutable `RULE_BASE` entry.** A committed change to the rule or guard can be hidden by advancing `RULE_BASE` in the SUMMARY to that change or a descendant. The command then loads the later guard and starts its history scan after the edit. Verifying that the SHA names a commit leaves this case open. [28-07-PLAN.md:99](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-07-PLAN.md:99) · [28-07-PLAN.md:201](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-07-PLAN.md:201)
+
+**Suggestions**
+
+Anchor the gate to the first committed record of the Task 3 pin and verify that subsequent SUMMARY edits preserve that SHA. Keep approved changes in the allow-list. The `git show` status check and `bash -c` argument passing work when the base is authentic.
+
+### 28-08
+
+**Concerns**
+
+1. **LOW — The revised `fails_when` still overclaims what its text command proves.** A `1.5` in a comment or a `1.55` literal satisfies `rg '1\.5'`. The phrase `three conditional calls` can appear in both files while either omits the actual list. The separate remote runs exercise the browser assertions that exist in the spec. [28-08-PLAN.md:138](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:138) · [28-08-PLAN.md:145](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:145) · [28-08-PLAN.md:146](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-08-PLAN.md:146)
+
+**Suggestions**
+
+Describe these as text-presence checks. Verify the actual eye distance in the browser case and the three named calls in the documentation review.
+
+### New divergences
+
+No new shipped Oolite divergence identified in the round-5 replan. The findings concern measurement, test coverage, and the integrity of the pinned rule.
+
+### Cross-plan
+
+The two-pass replay now specifies which values come from the exact pass, and the T7 small-\(S_O\) branch is explicit. Before pinning, reconcile the T4 endpoint and define a scale search that covers the entire pass-1 objective. The E8 deferral is reasonable for scope, but its claim that changing the cell-count policy would preserve the verdict is **unconfirmed** until capture coverage is measured. Remote runtimes, process memory, and browser recording support are also **unconfirmed**. This was a read-only review of `26fba5e3` using source inspection, shell predicate checks, and arithmetic. No files were changed.
+
+### Overall verdict: BLOCKING
+
+The phase-close check can clear a history containing an unapproved comparison-rule edit used by a replay. That breaks D-09’s prewritten-rule requirement.
+
+FINDINGS: 14
+
+---
+
+## Round 6 Consensus Summary
+
+Round 6 was a narrow review of the round-5 replan diff `a6e53427..26fba5e3`. Six reviewers took part: Claude Opus, Claude Fable, SubQ, DeepSeek, Step-5 and Codex `gpt-6.2-sol` at high effort.
+
+| Reviewer | Verdict | Reason for BLOCKING |
+|---|---|---|
+| Fable | BLOCKING | background knife edge (concern 1) |
+| Opus | BLOCKING | background knife edge (concern 1) |
+| DeepSeek | BLOCKING | benchmark ordering (concern 2) |
+| Codex sol | BLOCKING | guard history-simplification case (concern 5) |
+| SubQ | NON-BLOCKING | — |
+| Step-5 | NON-BLOCKING | — |
+
+All six confirm the round-5 fixes listed below:
+- the guard closes the merge-only edit when run from the repository root;
+- the escaped `-t` pattern survives the remote wrapper;
+- the rank-crossing values 147.27 and 147.69 are right (re-measured twice in Docker);
+- `max(B, 0.5)` holds;
+- the `fitScale` test outcomes are right;
+- the signed sun-direction check rejects the mirrored pose;
+- the two-pass E8 leaves no open choice.
+
+No new divergence.
+
+### Round 6 Agreed Concerns (to fix before execution)
+
+1. **HIGH: HDR(B) sits on the tone map's dead-zone edge for a black sky.**
+   - Raised by: Fable and Opus independently, each with numbers measured in Docker.
+   - Orchestrator check:
+     - the code facts are confirmed: `fit(0)` < 0 and `clamp01`, `src/render/oolite-output.ts:135-139`; the bisection inverse is at `:1020-1036`;
+     - the earlier Oolite captures used a black background (`scene-colour.json` `dust.*.background: "black"`).
+   - Mechanism:
+     - `ooliteAcesFilm` clamps every grey HDR below about 0.00325 to 0.
+     - `ooliteHdrForLevel(B − DITHER_MEAN_LEVELS)` therefore returns 0 for B ≤ 0.5, but already about 3.25e-3 for B = 0.501.
+     - A black pixel reads 0 or 1 at 50 % after the dither, so E5's B for a black sky is 0.5 ± noise, with a random sign per pose and channel.
+   - Effect:
+     - Faint band bins predict 0.5 versus 4.9 to 8 levels depending on that sign. Fable measured 0.50 against 4.92 at band HDR 0.001, and 0.50 against 7.98 at 0.003.
+     - The T2 floor is 1.5 levels, so a correct port passes or fails by chance on black-sky pose-channels. That forces a rule change after the first prediction, which D-09 forbids.
+     - T4 at `lave-away-200` shifts by 1.4 to 1.7 levels on the same sign (Fable). Opus measured T4 as unaffected at the glare levels; the planner must measure which holds.
+   - Fix, pinned before any prediction (pick the simplest robust form and justify it with measured numbers):
+     - (a) a declared black branch: HDR(B) = 0 when B is within the dither's reach of black, with the threshold justified and the next discontinuity shown to lie away from any captured B; or
+     - (b) Opus's background-ambiguity term in `bandBinBound`, added in quadrature: |level(h_hi + k·band) − level(h_lo + k·band)|.
+   - In either case:
+     - export one `backgroundHdr(B, rule)` from reading.ts, used by T2, T4 (28-04) and 28-05;
+     - test it at B = 0.49, 0.5 and 0.51, with outputs equal or within the declared term;
+     - have Task 3 record every pose's B and its SE from Oolite data alone.
+   - This also closes the gap at the caller (Fable, Codex): `cellMedianLevels` receives HDR(B), so its own tests cannot see how HDR(B) was computed.
+2. **MEDIUM-HIGH: Task 3 step 1's remote benchmark imports code that does not exist yet.**
+   - Raised by all six reviewers; DeepSeek rated it HIGH.
+   - Step 1 imports `e8CellRays` and calls `fitScale` (`28-01-PLAN.md:290`). Those are written in step 3 and committed in step 7.
+   - `wegolite-remote-run.sh` ships `git archive HEAD`, so the remote run cannot import them. A local bind-mounted run hides this.
+   - Fix: write, test and commit `e8CellRays`, `e8DroppedBins`, `fitScale` and `kNodeWeights` (with the default E8 constants) before the cost check. State that this commit precedes `RULE_BASE`. Re-timings after a lever change must use a committed snapshot of the changed constants (SubQ).
+   - Also (SubQ): the hard-coded "60 rays per cell" in E8 and in step 3's test must follow the constants, because the first lever changes them.
+3. **MEDIUM: `e8DroppedBins` is stated two ways.**
+   - Raised by Fable, SubQ, DeepSeek and Codex.
+   - E8 says any counted cell left with no ray drops its bin (`:170`). The function description and its test read as "all cells" (`:292`). Because the shape test recomputes with the same function, either reading passes.
+   - Fix: write "any counted cell", and test a bin with one emptied cell and one kept cell (dropped).
+4. **MEDIUM: 28-03's direct comparison samples exactly r = 1, where `coronaProfile` jumps.**
+   - Raised by Fable, Opus and Codex. Codex measured the drawn ring-0 mean radius at 1.00000000196 R for Lave and 1.00000000449 R for Biramabi.
+   - Effect: a reader whose first segment starts above 1 returns 0 against the peak. That is a 100 % miss on a correct port (`28-03-PLAN.md:160`; `src/render/bodies/sun.ts:251-256`).
+   - Fix: sample at 1 + (i + 0.5) × 0.001, or treat r between 1 and the drawn ring-0 radius as ring 0. Apply the same guard at the outer edge.
+5. **MEDIUM: rule-guard gaps.**
+   - Fail-open from a subdirectory. Opus and Step-5 reproduced it: the pathspecs are cwd-relative, and only `git show HEAD:` is root-relative. Fix: `cd "$(git rev-parse --show-toplevel)"`.
+   - Path-limited `git log --merges --cc` simplifies history (Codex, rated HIGH). A merge that edits `reading.ts`, followed by a merge that takes the pinned content back, can be pruned from the walk. The final tree comparison then passes. Fix: add `--full-history` to the merge scan, or scan every merge in range without a pathspec and check `git diff --cc` per merge.
+     - Orchestrator view: the content check still guarantees that HEAD holds the recorded rule. The remaining risk is an unrecorded intermediate state, so MEDIUM rather than HIGH, but the fix is one flag.
+   - 28-07 runs the guard copy at `RULE_BASE`, so a recorded fix to the guard itself is ignored (Opus). `RULE_BASE` is also read from a mutable SUMMARY entry (Codex). Fix:
+     - run the copy at the newest recorded `fix(28-01)` commit that touches the guard, or at `RULE_BASE` when there is none;
+     - check that `RULE_BASE` equals the 28-01 pin commit, identified by its subject in `git log`, not taken on trust from the SUMMARY.
+   - Number the guard cases 1..N in the plan, and make the cited case numbers and the "eighteen" count match (Fable, Opus).
+6. **MEDIUM: `fitScale`'s scan can still pick the wrong basin.**
+   - Raised by Codex, with an example: `((k − 0.83)(k − 1.147))² + (0.001(k − 1.147))²`. The 0.01 scan picks 0.83; the global minimum is 1.147, inside `K_PER_SYSTEM`.
+   - Fix: refine every local minimum of the scan by golden section and keep the best. The test must use a sub-grid global minimum.
+7. **MEDIUM: the memory stop compares the whole-process `heapUsed` against a data-store bound.**
+   - Raised by SubQ and Codex.
+   - Problems: `heapUsed` includes the runtime, imports and fixture, excludes typed-array backing stores, and is a current reading rather than a peak.
+   - Fix: bound the store's own byte size, computed from its arrays, or make the heap figure report-only against a stated process budget.
+8. **MEDIUM: timing evidence.**
+   - Raised by Codex.
+   - The standalone 60 s gate is still a projection from one pose.
+   - The full-suite default reporter can collapse passing files, so the named durations are missing.
+   - Fix: time the complete replay standalone, and name the reporter that prints per-test durations (for example `--reporter=verbose`, or a JSON reporter file).
+9. **LOW: T4's text says L_W "returns B" at `lave-away-200`; the case asserts max(B, 0.5).**
+   - Raised by SubQ, DeepSeek and Codex.
+   - Fix: make the rule text, the ledger and 28-04 say the same thing. This is subsumed by concern 1's `backgroundHdr`.
+10. **LOW: miscellaneous.**
+    - The serial-pairing awk accepts `waitlog 120 POSE 1 name=…`, because the `serial=` prefix is optional (Codex). Require the exact `POSE serial=<n>` form and timeout 90.
+    - `psi = atan2(x, y)` needs a modulo-360 normalisation before `floor` (DeepSeek).
+    - State the frame of `e8CellRays`' returned directions, Oolite or Wegolite axes; the z-negation mirrors phi (SubQ).
+    - The 19-constant acceptance count measures the alternation's size, not the object's (Step-5).
+    - `K_POOLED` needs all three systems' node means: name the hook that computes it (Step-5).
+    - The report-only case needs every T7 branch, not only the ratio branch, to return `reported` or `no-bins` under `reportOnly` (Step-5).
+    - E5's B is a mean of medians, not an integer median, so the `MEDIAN_QUANTISATION_LEVELS` justification is misworded (DeepSeek).
+    - T2's "not by the k bound" wording is wrong: k near 0.8 or 1.2 is also outside `K_PER_SYSTEM` (Opus).
+    - Say whether a bin with no counted neighbour also leaves the k-fit objective (Opus).
+    - Grep that 28-05 calls `e8CellRays(` (DeepSeek).
+    - 28-08's `fails_when` still overclaims (`rg '1\.5'`) (Codex).
+    - The probe should also check the sun-relative eye position, not only the camera-space direction (Codex).
+    - Wave 5: merge 28-05 and 28-08 only after both finish, or expect the extra merge for the main-ancestor check (Fable, Opus).
