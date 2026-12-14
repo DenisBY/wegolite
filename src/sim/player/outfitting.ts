@@ -392,9 +392,10 @@ export function fitPrice(
  *
  * The order is deliberate and differs from `canPurchase`: price is validated
  * before the tech gate, so a corrupt catalogue row can never reach arithmetic
- * (T-05-09). The six single-instance keys delegate tech, ownership and
- * affordability to `canPurchase`, keeping Phase 4's tested predicate on the
- * production path. Price and fuel are already valid by then, so its own
+ * (T-05-09). The six single-instance keys F3 sells (of the eight; the escape
+ * pod and the heat shield reach F3 in Phases 31 and 30) delegate tech,
+ * ownership and affordability to `canPurchase`, keeping Phase 4's tested
+ * predicate on the production path. Price and fuel are already valid by then, so its own
  * `invalidPrice` branch is unreachable here on purpose — do not drop the early
  * price check if this call order is refactored.
  */
@@ -519,8 +520,9 @@ export function checkFit(
  * `checkFit` is re-run first, so an out-of-set key, a stale context or a
  * forged price is refused here too. A refusal returns the **same** profile
  * object; the caller can compare identity instead of re-reading every field.
- * The six single-instance keys delegate their append-and-charge to
- * `purchase`, keeping exactly one implementation on the production path.
+ * The six single-instance keys F3 sells (of the eight; the escape pod and the
+ * heat shield reach F3 in Phases 31 and 30) delegate their append-and-charge
+ * to `purchase`, keeping exactly one implementation on the production path.
  *
  * Fuel fills to capacity, missiles and berths increment their counts, and the
  * removal entries follow Oolite: `EQ_MISSILE_REMOVAL` charges 200 dc and then
