@@ -1,0 +1,14 @@
+tests/golden/content/auto-ai-map.json: OK
+tests/golden/content/commodities.json: OK
+tests/golden/content/comms.json: OK
+tests/golden/content/dock-port.json: OK
+tests/golden/content/equipment.json: OK
+tests/golden/content/explosions.json: OK
+tests/golden/content/lave.json: OK
+tests/golden/content/role-categories.json: OK
+tests/golden/content/ship-bounds.json: OK
+tests/golden/content/ships-debris.json: OK
+tests/golden/content/ships-hulls.json: OK
+tests/golden/content/ships-npc.json: OK
+tests/golden/content/ships-static-hulls.json: OK
+tests/golden/content/ships.json: OK
