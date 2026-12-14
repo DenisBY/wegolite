@@ -572,6 +572,16 @@ function requireFiniteSteer(steer: Entity["steer"], at: string): void {
   }
 }
 
+/** Refuse the first non-finite number of a crew record (FOUND-21). */
+function requireFiniteCrew(crew: CrewRecord, at: string): void {
+  for (let i = 0; i < crew.seed.length; i += 1) {
+    requireFinite(crew.seed[i], `${at}.seed[${String(i)}]`);
+  }
+  requireFinite(crew.originSystem, `${at}.originSystem`);
+  requireFinite(crew.legalStatus, `${at}.legalStatus`);
+  requireFinite(crew.insuranceCredits, `${at}.insuranceCredits`);
+}
+
 /** Refuse the first non-finite number leaf of `entity`. */
 function requireFiniteEntity(entity: Entity): void {
   const at = `entity ${String(entity.id)}`;
@@ -623,6 +633,9 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.holdDumped, `${at}.holdDumped`);
   entity.holdScooped.forEach((pod, i) => {
     requireFinite(pod.amount, `${at}.holdScooped[${String(i)}].amount`);
+    if (pod.crew !== undefined) {
+      requireFiniteCrew(pod.crew, `${at}.holdScooped[${String(i)}].crew`);
+    }
   });
   entity.dumpDue.forEach((due, i) => {
     requireFinite(due, `${at}.dumpDue[${String(i)}]`);
@@ -635,6 +648,7 @@ function requireFiniteEntity(entity: Entity): void {
   requireFinite(entity.destinationSystem, `${at}.destinationSystem`);
   requireFinite(entity.temperature, `${at}.temperature`);
   requireFinite(entity.heatInsulation, `${at}.heatInsulation`);
+  if (entity.crew !== null) requireFiniteCrew(entity.crew, `${at}.crew`);
   if (entity.selfDestructTick !== undefined) {
     requireFinite(entity.selfDestructTick, `${at}.selfDestructTick`);
   }

@@ -260,6 +260,17 @@ function jsonOf(world: World): Plain {
   return JSON.parse(JSON.stringify(snapshotWorld(world))) as Plain;
 }
 
+/** The reason `snapshotWorld` refuses `world`, or "accepted". */
+function captureReasonOf(world: World): SnapshotErrorReason | "accepted" {
+  try {
+    snapshotWorld(world);
+    return "accepted";
+  } catch (error) {
+    if (error instanceof SnapshotError) return error.reason;
+    throw error;
+  }
+}
+
 function reasonOf(input: unknown): SnapshotErrorReason | "accepted" {
   try {
     parseWorldSnapshot(input);
@@ -4959,6 +4970,30 @@ describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
     expect(copy.crew).toBeNull();
     expect(copy.holdScooped).toEqual([{ commodity: "slaves", amount: 1 }]);
     expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
+  it("should refuse a non-finite crew number on an entity or a held pod when snapshotting a world", () => {
+    // Arrange
+    const entityCrew = richWorld();
+    (entityCrew.store.live[0] as Entity).crew = {
+      ...CREW,
+      legalStatus: Number.NaN,
+    };
+    const podCrew = richWorld();
+    (podCrew.store.live[0] as Entity).holdScooped = [
+      {
+        commodity: "slaves",
+        amount: 1,
+        crew: {
+          ...CREW,
+          seed: [12, 200, Number.POSITIVE_INFINITY, 0, 255, 99],
+        },
+      },
+    ];
+
+    // Act / Assert
+    expect(captureReasonOf(entityCrew)).toBe("non-finite");
+    expect(captureReasonOf(podCrew)).toBe("non-finite");
   });
 
   it("should write crew null for an entity without crew and refuse a missing crew key", () => {
