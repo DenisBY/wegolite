@@ -12,7 +12,7 @@
  * nothing about the octree or the radius is re-derived. The artifact covers the
  * hulls a shot can meet: the player's Cobra Mk III (so a scripted pilot can
  * hit the player, RESEARCH Pitfall 11) and the hulls of the NPC records, one
- * entry per model (19 entries for the 30 keys).
+ * entry per model (20 entries for the 32 keys).
  *
  * One octree per model (DATA-18, RESEARCH A8): records that share a model share
  * one entry. The entry's `key` is the group's existing key (the player's Cobra
@@ -193,7 +193,7 @@ function compactRoot(root: ShipHull["octree"]["root"]): string {
  *
  * The shared `canonicalJson` writes one array element per line, which puts the
  * ten original hulls (about 37,000 nodes) at roughly 750 KB; the compact root
- * brings them to about 90 KB (162,546 bytes for today's 19 entries), inside `MAX_HULL_ARTIFACT_BYTES` (RESEARCH Alternatives: use
+ * brings them to about 90 KB (163,254 bytes for today's 20 entries), inside `MAX_HULL_ARTIFACT_BYTES` (RESEARCH Alternatives: use
  * the compact encoding rather than raise a ceiling). The bytes remain a pure
  * function of the records.
  */

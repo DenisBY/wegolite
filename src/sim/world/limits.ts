@@ -396,7 +396,7 @@ export const POPULATION_RESERVE_KILLS = 4;
  *
  * Measured, not guessed (`tests/sim/world/population/debris-reserve.test.ts`
  * recomputes it and fails if this literal drifts): W is 21, found by killing
- * all 29 catalogue records at their largest cargo (capped at
+ * all 31 catalogue records at their largest cargo (capped at
  * `MAX_ENTITY_CARGO`) through the production kill path over 400 world seeds
  * each in an otherwise empty world. The record that gives it is the anaconda
  * (hull mass 437,686.9 kg, so 2.92 alloys: up to 15 pods (`POD_LIMIT`) with 200

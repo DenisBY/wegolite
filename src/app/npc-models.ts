@@ -34,7 +34,7 @@
  * path is ignored and not remembered, so it loads once the catalogue is there.
  * Nothing here holds an entity id: the loader is keyed by ship key.
  *
- * **Background prefetch (plan 21-11, D-07).** With the 29-record roster most
+ * **Background prefetch (plan 21-11, D-07).** With the 31-record roster most
  * hulls are new, so loading each on first appearance would pop ships in late.
  * `prefetch` is a second entry beside the latch: it downloads a list of keys in
  * the background, `NPC_PREFETCH_CONCURRENCY` at a time, independent of

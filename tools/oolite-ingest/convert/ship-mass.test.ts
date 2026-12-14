@@ -63,7 +63,7 @@ const catalogue: ShipCatalogue = compileShips(
 /**
  * The meshes only the Dodecahedron and Icosahedron own. They became GLB sources
  * in plan 22.1-10, but their hull masses are pinned through the measured
- * station masses below, so the 32-mesh table keeps its own membership.
+ * station masses below, so the 33-mesh table keeps its own membership.
  */
 const NEW_STATION_MESHES: ReadonlySet<string> = new Set(
   STATION_BUILDS.filter((build) => build.kind !== "coriolis").flatMap((build) =>
@@ -90,7 +90,7 @@ function loadMeshes(): Record<string, ParsedMesh> {
 const meshes = loadMeshes();
 
 /**
- * The station meshes (Phase 22.1): kept apart from `meshes` so the 32-mesh
+ * The station meshes (Phase 22.1): kept apart from `meshes` so the 33-mesh
  * table below keeps its membership.
  */
 function loadStationMeshes(): Record<string, ParsedMesh> {
@@ -133,7 +133,7 @@ function withEntry(
   };
 }
 
-/** The hull masses of the 32 vendored meshes, density 1, float32. */
+/** The hull masses of the 33 vendored meshes, density 1, float32. */
 const HULL_MASSES: Readonly<Record<string, number>> = {
   "oolite_adder.dat": 16045.4931640625,
   "oolite_alloy.dat": 273.4375,
@@ -150,6 +150,8 @@ const HULL_MASSES: Readonly<Record<string, number>> = {
   "oolite_coriolis_dock.dat": 7579321,
   "oolite_coriolis_faceplate.dat": 58255096,
   "oolite_coriolis_tris.dat": 220998576,
+  // Plan 27-08: cross-checked by its WORKED_EXAMPLES row below.
+  "oolite_escape_capsule.dat": 618.8812255859375,
   "oolite_ferdelance.dat": 53256.72265625,
   "oolite_gecko.dat": 24669.99609375,
   "oolite_krait.dat": 93291.40625,
@@ -175,12 +177,21 @@ const DEPTH_SIX = new Set([
   "oolite_coriolis_tris.dat",
 ]);
 
-/** The small debris hulls, whose span puts them one level shallower. */
-const DEPTH_FOUR = new Set(["oolite_alloy.dat", "oolite_barrel.dat"]);
+/**
+ * The small hulls, whose span puts them one level shallower: the debris and,
+ * from plan 27-08, the escape capsule (spans x 7.15892, y 7.55275, z 6.16592,
+ * so the size (xs + ys) / 2 of about 7.36 is below
+ * `OCTREE_SMALL_SIZE_THRESHOLD` 20, OOMesh.m:597-608).
+ */
+const DEPTH_FOUR = new Set([
+  "oolite_alloy.dat",
+  "oolite_barrel.dat",
+  "oolite_escape_capsule.dat",
+]);
 
 const COBRA_PLAYER = "oolite_template_cobra3-player";
 
-describe("the 32 vendored meshes", () => {
+describe("the 33 vendored meshes", () => {
   it("are exactly the meshes the table pins", () => {
     expect(Object.keys(meshes).sort()).toEqual(Object.keys(HULL_MASSES).sort());
   });
@@ -354,6 +365,17 @@ const WORKED_EXAMPLES: readonly WorkedExample[] = [
   },
   { name: "oolite_coriolis_tris.dat", counts: { 5: 2888 }, radius: 500.5 },
   { name: "oolite_coriolis_dock.dat", counts: { 5: 790 }, radius: 250.5 },
+  // Plan 27-08 (REVIEWS R3-9): the counts come from the same octree build as
+  // the hull mass, so they are not independent of it; the float64 sum and the
+  // radius are. The radius is 0.5 plus the largest absolute float32 vertex
+  // coordinate of the non-degenerate faces (y 5.35338 in the .dat). Its
+  // deepest terminals sit at level 3, where the half-width (radius / 8, about
+  // 0.73) is at most OCTREE_MIN_HALF_WIDTH, so a non-empty node is solid.
+  {
+    name: "oolite_escape_capsule.dat",
+    counts: { 2: 4, 3: 47 },
+    radius: 5.85338020324707,
+  },
 ];
 
 describe("worked examples, re-derived in float64 (relative 1e-6)", () => {

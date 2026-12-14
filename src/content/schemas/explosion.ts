@@ -5,9 +5,12 @@
  * The explosion setting (DATA-16, D16-08, D16-22).
  *
  * One record per `explosions.plist` entry the render draws. Only the default
- * ship explosion is compiled: every compiled hull has `explosion_type` unset,
- * so Oolite's `becomeExplosion` draws the default cloud plus the flash
- * (ShipEntity.m:7956-7963). The fields are the keys
+ * ship explosion is compiled: every compiled hull but the escape capsule leaves
+ * `explosion_type` unset; the capsule authors three builtin effects
+ * (`shipdata.plist:2096`) that nothing draws yet (todo
+ * 2026-12-13-capsule-explosion-type, Phase 32), so Oolite's `becomeExplosion`
+ * default cloud plus the flash (ShipEntity.m:7956-7963) is what the render
+ * draws for every hull. The fields are the keys
  * `OOExplosionCloudEntity.m` reads (lines 41-49) with its defaults for absent
  * keys (lines 34-38, 70-88): `alpha`, `brightness` (floored at 1),
  * `color_order`, `count`, `duration`, `growth_rate`, `size`, `spread` and

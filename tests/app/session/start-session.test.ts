@@ -815,8 +815,8 @@ describe("loadSessionContent (plan 18-13)", () => {
       "more-wreckage4",
       "more-wreckage5",
     ]);
-    // 30 ship keys (19 hulls, the rest as aliases, plan 21-08) and the 4 static hulls.
-    expect(ctx.core.hulls?.size).toBe(34);
+    // 32 ship keys (20 hulls, the rest as aliases, plans 21-08 and 27-08) and the 4 static hulls.
+    expect(ctx.core.hulls?.size).toBe(36);
     expect(ctx.core.hulls?.has("adder")).toBe(true);
     expect(ctx.core.hulls?.get("coriolis-station")?.subentities).toHaveLength(
       3,

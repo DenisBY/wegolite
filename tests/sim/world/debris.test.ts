@@ -917,7 +917,7 @@ describe("the pod rule (ShipEntity.m:7814-7879)", () => {
 
 const HULL_KEYS = [...CONTENT.hulls.keys()];
 
-/** Planning arithmetic: n_alloys = sqrt(sqrt(mass / 6000)) for the 29 compiled hulls. */
+/** Planning arithmetic: n_alloys = sqrt(sqrt(mass / 6000)) for the 31 compiled hulls. */
 const N_ALLOYS: Readonly<Record<string, number>> = {
   adder: 1.2788,
   anaconda: 2.92249,
@@ -929,9 +929,11 @@ const N_ALLOYS: Readonly<Record<string, number>> = {
   "boa-pirate": 2.346141,
   "cobra3-alternate": 2.445903,
   "cobra3-pirate": 2.445903,
+  "cobra3-player": 2.445903,
   "cobra3-trader": 2.445903,
   cobramk1: 1.7182,
   "cobramk1-alt": 1.718188,
+  "escape-capsule": 0.566714,
   ferdelance: 1.72606,
   gecko: 1.424,
   krait: 1.9857,
@@ -959,8 +961,8 @@ function withHull(patch: Partial<DebrisHull>, key = "adder"): DebrisContent {
 }
 
 describe("the wreckage rule (ShipEntity.m:8042-8069)", () => {
-  it("pins n_alloys for the 29 hulls, all below MAX_WRECKS", () => {
-    expect(HULL_KEYS).toHaveLength(29);
+  it("pins n_alloys for the 31 hulls, all below MAX_WRECKS", () => {
+    expect(HULL_KEYS).toHaveLength(31);
     for (const key of HULL_KEYS) {
       const hull = CONTENT.hulls.get(key);
       if (hull === undefined) throw new Error(`no hull ${key}`);

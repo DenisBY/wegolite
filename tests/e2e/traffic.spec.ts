@@ -264,7 +264,7 @@ test("a launch populates the world, draws the ships within budget and matches th
   const records = npcRecords();
   const glbByKey = new Map(records.map((r) => [r.key, glbPath(r)]));
   const npcGlbs = new Set(glbByKey.values());
-  // Plan 21-04: follows the compiled records (29 today), floor above 0.
+  // Plan 21-04: follows the compiled records (31 today), floor above 0.
   expect(npcGlbs.size, "NPC GLB paths (vacuity guard)").toBeGreaterThan(0);
   expect(npcGlbs.size, "NPC GLB paths (vacuity guard)").toBe(records.length);
   // Plan 21-11 (D-07): the prefetch starts the first records of the catalogue,
@@ -607,7 +607,7 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
       (path) => !firstLoadTextures.has(path),
     ),
   );
-  // Plan 21-04: the counts follow the catalogue (29 GLBs today), with a floor:
+  // Plan 21-04: the counts follow the catalogue (31 GLBs today), with a floor:
   // some GLB, and at least one texture per GLB.
   expect(npc.glbs.length, "NPC GLB paths (vacuity guard)").toBeGreaterThan(0);
   expect(npc.glbs, "NPC GLB paths (vacuity guard)").toHaveLength(

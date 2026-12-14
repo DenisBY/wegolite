@@ -86,12 +86,24 @@ function caught(body: () => void): { message: string; code?: string } {
 }
 
 describe("texture reference closure", () => {
-  it("resolves exactly the 126 allowlisted names, in both directions", () => {
+  it("resolves exactly the 129 allowlisted names, in both directions", () => {
     const references = resolveReferencedTextures(catalogue());
 
     expect(nameList(references)).toEqual([...VENDORED_TEXTURES].sort());
     expect([...VENDORED_TEXTURES].sort()).toEqual(nameList(references));
-    expect(references.size).toBe(126);
+    // Plan 27-08: the escape capsule's diffuse, normal and specular maps.
+    expect(references.size).toBe(129);
+  });
+
+  it("records each reference once, though cobra3-player owns two GLB rows (plan 27-08)", () => {
+    const references = resolveReferencedTextures(catalogue());
+    for (const [name, referencing] of references) {
+      const keys = referencing.map(
+        (reference) =>
+          `${reference.shipKey}|${reference.materialKey}|${reference.mapKind}`,
+      );
+      expect(new Set(keys).size, name).toBe(keys.length);
+    }
   });
 
   it("holds the Dodecahedron and Icosahedron closure in both directions (Phase 22.1)", () => {

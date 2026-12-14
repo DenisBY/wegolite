@@ -124,7 +124,7 @@ const NPC_JSON = JSON.parse(
 
 const VIPER_JSON = NPC_JSON.find((record) => record.key === "viper") as NpcJson;
 
-/** Every committed catalogue record as the populator's input (29 today). */
+/** Every committed catalogue record as the populator's input (31 today). */
 const ALL_RECORDS: readonly InertShipRecord[] = NPC_JSON.map((record) => ({
   key: record.key,
   roles: record.roles,
@@ -868,11 +868,11 @@ describe("spawnTestFlyers", () => {
 // ---------------------------------------------------------------------------
 
 describe("spawnTestAnarchy", () => {
-  it("pins the ring constants and the 29-record catalogue the spike draws", () => {
+  it("pins the ring constants and the 31-record catalogue the spike draws", () => {
     expect(ANARCHY_RING_RADIUS_M).toBe(1_200);
     expect(ANARCHY_RING_AHEAD_M).toBe(2_500);
-    expect(ALL_RECORDS).toHaveLength(29);
-    expect(new Set(ALL_RECORDS.map((record) => record.key)).size).toBe(29);
+    expect(ALL_RECORDS).toHaveLength(31);
+    expect(new Set(ALL_RECORDS.map((record) => record.key)).size).toBe(31);
   });
 
   it("spawns one inert ship of every record, in catalogue order, with its radius and energy", () => {
@@ -946,11 +946,11 @@ describe("spawnTestAnarchy", () => {
       true,
     );
     expect(spawnTestShooter(world, player, VIPER, player.tick, 20)).toBe(true);
-    expect(liveEntityCount(world)).toBe(30);
+    expect(liveEntityCount(world)).toBe(32);
     expect(() => snapshotWorld(world)).not.toThrow();
     // No ring ship is within 1,000 m of the nose axis, the shooter's line.
     const nose = rotate(player.orientation, vec(0, 0, -1));
-    for (const ship of [...world.store.live].slice(0, 29)) {
+    for (const ship of [...world.store.live].slice(0, 31)) {
       const offset = sub(ship.position, player.position);
       const along = dot(offset, nose);
       const across = length(sub(offset, scale(nose, along)));

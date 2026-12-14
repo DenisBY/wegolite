@@ -1552,6 +1552,9 @@ describe("the vendored hulls", () => {
       ["anaconda.glb", "anaconda-pirate.glb"],
       ["boa.glb", "boa-pirate.glb"],
       ["boa-mk2.glb", "boa-mk2-pirate.glb"],
+      // The doppelganger inherits oolite_template_cobra3's materials and model,
+      // as the trader does (plan 27-08).
+      ["cobra3-trader.glb", "cobra3-player.glb"],
     ] as const) {
       expect(names(a), `${a} ${b}`).toEqual(names(b));
     }

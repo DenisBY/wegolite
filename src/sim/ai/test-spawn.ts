@@ -377,8 +377,8 @@ export function spawnTestFlyers(
 
 /**
  * The radius of the anarchy ring, in metres, in the plane square to the player's
- * nose. At 1,200 m the 29 catalogue hulls (largest radius about 86 m) sit about
- * 260 m apart, so none touches another, and the ring stays well clear of the
+ * nose. At 1,200 m the 31 catalogue hulls (largest radius about 86 m) sit about
+ * 243 m apart, so none touches another, and the ring stays well clear of the
  * nose axis the cargo shooter and the player's lasers use.
  */
 export const ANARCHY_RING_RADIUS_M = 1_200;

@@ -67,6 +67,11 @@
     },
     {
       "bytes": 119236,
+      "path": "public/models/cobra3-player.glb",
+      "sha256": "9aea56a322c83883e2561a0977cdb16ff3d7b9e29f2d08bfd85ffb5c0aafeefd"
+    },
+    {
+      "bytes": 119236,
       "path": "public/models/cobra3-trader.glb",
       "sha256": "40a52387476842ac8f51b40109a6a725cf3354ee79ebb75ef93036c2bec0a12c"
     },
@@ -94,6 +99,11 @@
       "bytes": 322616,
       "path": "public/models/dodecahedron.glb",
       "sha256": "62df1d03ef3c20a4e3acdf7ea8ce5bf13fcce8f96f47a27dc33b745eb4e4bde0"
+    },
+    {
+      "bytes": 87584,
+      "path": "public/models/escape-capsule.glb",
+      "sha256": "97b56214d0d54ce9948b3594fe3a29691f87f455b346d0ccc21e44db70ea3f6e"
     },
     {
       "bytes": 67936,
@@ -626,6 +636,26 @@
       "sha256": "b72d61632e88dcf68aa6a97c77ab835744257ac83d7a2e38f34059621e0d29ee"
     },
     {
+      "bytes": 121416,
+      "path": "public/textures/oolite_escape_capsule_diffuse.webp",
+      "sha256": "e8612314594b85eb25f2578885f4ab48d0a68dab77ed63628d8214a3b00b8325"
+    },
+    {
+      "bytes": 68995,
+      "path": "public/textures/oolite_escape_capsule_diffuse_emissive.png",
+      "sha256": "976810f6a5a81226997a636873b74c1048febcbe6c4ec5b9181925e6c138b045"
+    },
+    {
+      "bytes": 125490,
+      "path": "public/textures/oolite_escape_capsule_normal.webp",
+      "sha256": "b9be2113af0ce5ee166ea101286ae5e15f9d1d0cea05f6a5764e3048d781ba73"
+    },
+    {
+      "bytes": 657874,
+      "path": "public/textures/oolite_escape_capsule_specular.webp",
+      "sha256": "072b3a9456ef6db10af3d344c74bcfffec4fa5db9808648a321553566f7b6b04"
+    },
+    {
       "bytes": 265476,
       "path": "public/textures/oolite_ferdelance_diffuse_atlas_5c817b2c11d0.webp",
       "sha256": "2758e329e8dc728c86121a49cd8c2583f1b9b4cdcecfcaa96f3b3e1f4decc2aa"
@@ -1036,14 +1066,14 @@
       "sha256": "e20006a38fa71ba9cb557b82204813e15e8e39923f530f094a5b5a4b4d5fb0af"
     },
     {
-      "bytes": 162546,
+      "bytes": 163254,
       "path": "src/content/generated/ships-hulls.json",
-      "sha256": "ea3ad9b5a13015299897d18458bf582cc22334b8531022f7a783100657b6520d"
+      "sha256": "91485282956f28c61e8fcda068ed2a016c1c821f4957623a9bb2a13e976c7930"
     },
     {
-      "bytes": 57892,
+      "bytes": 61700,
       "path": "src/content/generated/ships-npc.json",
-      "sha256": "467878e312f884df1ad69f6f829f81d5fef395c2e6205c2bf2b727646684bf3c"
+      "sha256": "aca370aef6e9b661362f9ee50f6b59fd85501979c023b1e193238d9298875362"
     },
     {
       "bytes": 107319,
@@ -1061,9 +1091,9 @@
       "sha256": "f1aee9810bfdf699f41e93515a230654242837c67a33b7ec60544776c6a1094a"
     },
     {
-      "bytes": 706505,
+      "bytes": 706503,
       "path": "src/content/generated/ships.json",
-      "sha256": "217b3e575cdaf310b4e428a261488f0508a1e71799b2fe26274fbc132d58295e"
+      "sha256": "e37c333449c9fc74cc64250c5ef25512d5d24cef9d9e098e893c790b0e0013a5"
     },
     {
       "bytes": 694240,
@@ -1106,9 +1136,9 @@
       "sha256": "40f906335a3a074acb0db3cae5cc034e9acb7554950a9f3cfd1b4aedff9af5b4"
     },
     {
-      "bytes": 66559,
+      "bytes": 68169,
       "path": "src/content/generated/texture-encodings.json",
-      "sha256": "783284ef2816bddc2c14d9e4d8ba5955c48b40906d468bddd553c9b5df561e45"
+      "sha256": "bf0c60f8b0eb9f39aa6485095e256388854beeb570f5bacb1b849c47821c0065"
     }
   ],
   "format": "wegolite-content-manifest",

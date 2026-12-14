@@ -134,6 +134,7 @@ export const MODEL_BOUNDS: Readonly<Record<string, Vec3>> = {
   "oolite_dodo.dat": { x: 1336.798, y: 1406.01, z: 1148.755 },
   "oolite_dodo_dock.dat": { x: 210.362, y: 81.0268, z: 250 },
   "oolite_dodo_faceplate.dat": { x: 808.15, y: 767.68, z: 41.008 },
+  "oolite_escape_capsule.dat": { x: 7.15892, y: 7.55275, z: 6.16592 },
   "oolite_ferdelance.dat": { x: 40.464, y: 20.3529, z: 94.4936 },
   "oolite_gecko.dat": { x: 61.4758, y: 14.6341, z: 51.2832 },
   "oolite_ico.dat": { x: 1271.528, y: 794.754, z: 250.75 },

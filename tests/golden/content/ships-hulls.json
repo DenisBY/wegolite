@@ -58,6 +58,14 @@
       "collisionRadius": 39.260494232177734
     },
     {
+      "key": "escape-capsule",
+      "depth": 4,
+      "nodes": 233,
+      "solidLeaves": 51,
+      "rootHalfWidth": 5.85338020324707,
+      "collisionRadius": 5.892836570739746
+    },
+    {
       "key": "ferdelance",
       "depth": 5,
       "nodes": 1961,

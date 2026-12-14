@@ -86,8 +86,22 @@ export const NPC_SHIPS_PATH = "src/content/generated/ships-npc.json";
  * (the roster test in `npc-ships.test.ts` derives them from `ships.json` and
  * fails on any difference); they sit on 18 models. `shuttle`'s only role is
  * `shuttle`, which the roadmap defers, but `INERT_POPULATION` and the `?test=1`
- * flyer hook still need it, so it stays (RESEARCH A1). A record owns one GLB,
- * named after its key (`npcGlbFile`). Code unit sorted, like `CLIENT_SHIP_KEYS`.
+ * flyer hook still need it, so it stays (RESEARCH A1).
+ *
+ * Plan 27-08 adds two records no populator role resolves to, so the populator
+ * never draws either:
+ * - `cobra3-player`, the doppelganger record of Phase 31 (D-09): the player's
+ *   own Cobra Mk III, whose only role is `player`. It compiles `hasEscapePod`
+ *   0.95 from `oolite_template_cobra3` (`shipdata.plist:1306`); Phase 32's
+ *   abandonment must not eject a capsule from the player's abandoned hull,
+ *   because a doppelganger carries no crew.
+ * - `escape-capsule`, the capsule of Phases 31 and 32 (D-08): a ship of role
+ *   `escape-capsule`, never a new entity kind. Its `aiType` is
+ *   `oolite-shuttleAI.js`, which has no ported tree, so a spawned capsule is a
+ *   traffic-run R1 trigger until Phase 32 gives it behaviour.
+ *
+ * A record owns one GLB, named after its key (`npcGlbFile`). Code unit sorted,
+ * like `CLIENT_SHIP_KEYS`.
  */
 export const NPC_SHIP_KEYS: readonly string[] = [
   "adder",
@@ -100,9 +114,11 @@ export const NPC_SHIP_KEYS: readonly string[] = [
   "boa-pirate",
   "cobra3-alternate",
   "cobra3-pirate",
+  "cobra3-player",
   "cobra3-trader",
   "cobramk1",
   "cobramk1-alt",
+  "escape-capsule",
   "ferdelance",
   "gecko",
   "krait",

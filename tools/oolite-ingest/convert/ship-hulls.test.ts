@@ -125,14 +125,17 @@ describe("compileShipHulls", () => {
     expect(HULL_SHIP_KEYS[0]).toBe(PLAYER_HULL_KEY);
   });
 
-  it("shares each octree per model: 19 entries for the 30 keys, the Cobra family on the player's entry (DATA-18)", () => {
-    expect(HULL_SHIP_KEYS).toHaveLength(30);
-    expect(hulls).toHaveLength(19);
-    expect(distinctModels().size).toBe(19);
+  it("shares each octree per model: 20 entries for the 32 keys, the Cobra family on the player's entry (DATA-18)", () => {
+    // Plan 27-08: cobra3-player shares oolite_cobra3.dat with the player's
+    // entry, so it is a fourth alias; the escape capsule is one new entry.
+    expect(HULL_SHIP_KEYS).toHaveLength(32);
+    expect(hulls).toHaveLength(20);
+    expect(distinctModels().size).toBe(20);
     expect(hulls[0]?.key).toBe(PLAYER_HULL_KEY);
     expect(hulls[0]?.aliases).toEqual([
       "cobra3-alternate",
       "cobra3-pirate",
+      "cobra3-player",
       "cobra3-trader",
     ]);
     // The other multi-key groups, by model.
@@ -142,7 +145,12 @@ describe("compileShipHulls", () => {
         .map((hull) => [hull.key, hull.aliases]),
     );
     expect(groups).toEqual({
-      [PLAYER_HULL_KEY]: ["cobra3-alternate", "cobra3-pirate", "cobra3-trader"],
+      [PLAYER_HULL_KEY]: [
+        "cobra3-alternate",
+        "cobra3-pirate",
+        "cobra3-player",
+        "cobra3-trader",
+      ],
       anaconda: ["anaconda-pirate"],
       boa: ["boa-pirate"],
       "boa-mk2": ["boa-mk2-pirate"],

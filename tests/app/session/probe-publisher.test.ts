@@ -1425,7 +1425,7 @@ describe("the spawnTestAnarchy hook (plan 21-16, QUAL-09 staged, T-21-30)", () =
 
     expect(ctx.runtime.testTainted).toBe(true);
     expect(hook.tainted).toBe(true);
-    expect(ANARCHY_CATALOGUE).toHaveLength(29);
+    expect(ANARCHY_CATALOGUE).toHaveLength(31);
     expect(world.store.live.map((entity) => entity.specKey)).toEqual(
       ANARCHY_CATALOGUE.map((ship) => ship.key),
     );
