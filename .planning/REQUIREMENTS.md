@@ -9,8 +9,8 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Foundation and data
 
-- [ ] **FOUND-21**: Every new hashed field of the milestone (NPC cabin temperature, NPC heat insulation, the hulk state of an abandoned ship, escape-pod counts, capsule crew, the player's fuel-skim accumulator and cabin heat inputs, the escape-pod flight mode) arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing; every golden, flight pin and the 20-seed, collisions and traffic acceptance runs stay unchanged by the bump.
-- [ ] **DATA-10**: The escape capsule's model and textures are vendored from the local Oolite checkout through `scripts/vendor-oolite.sh` with `CHECKSUMS.sha256`, `ASSETS.md` and `NOTICE` rows; the capsule is compiled into the client and NPC catalogues; `has_escape_pod` and `heat_insulation` are compiled for every NPC record; a spawnable player Cobra Mk III record is compiled for the abandoned ship. *(Narrowed from the v2.0 backlog to escape capsules.)*
+- [x] **FOUND-21**: Every new hashed field of the milestone (NPC cabin temperature, NPC heat insulation, the hulk state of an abandoned ship, escape-pod counts, capsule crew, the player's fuel-skim accumulator and cabin heat inputs, the escape-pod flight mode) arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing; every golden, flight pin and the 20-seed, collisions and traffic acceptance runs stay unchanged by the bump.
+- [x] **DATA-10**: The escape capsule's model and textures are vendored from the local Oolite checkout through `scripts/vendor-oolite.sh` with `CHECKSUMS.sha256`, `ASSETS.md` and `NOTICE` rows; the capsule is compiled into the client and NPC catalogues; `has_escape_pod` and `heat_insulation` are compiled for every NPC record; a spawnable player Cobra Mk III record is compiled for the abandoned ship. *(Narrowed from the v2.0 backlog to escape capsules.)*
 
 ### Close-range sun
 
@@ -86,8 +86,8 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FOUND-21 | Phase 27 | Pending |
-| DATA-10 | Phase 27 | Pending |
+| FOUND-21 | Phase 27 | Complete |
+| DATA-10 | Phase 27 | Complete |
 | WORLD-29 | Phase 28 | Pending |
 | DEATH-03 | Phase 29 | Pending |
 | QUAL-14 | Phase 29 | Pending |
