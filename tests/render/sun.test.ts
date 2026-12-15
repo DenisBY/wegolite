@@ -38,12 +38,17 @@ import {
   CORONA_SAMPLES,
   CORONA_SEGMENTS,
   SUN_CORONA_ALPHA_FACTOR,
+  coronaRanrotSeed,
   coronaWidth,
   createCoronaArrays,
+  createCoronaShimmer,
   greenClamp,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
-import type { CoronaInput } from "../../src/render/bodies/sun-corona.js";
+import type {
+  CoronaInput,
+  CoronaShimmer,
+} from "../../src/render/bodies/sun-corona.js";
 import {
   DITHER_MEAN_LEVELS,
   observedLevel,
@@ -52,6 +57,7 @@ import {
   ooliteLevelOfHdr,
 } from "../../src/render/oolite-output.js";
 import type { Rgb } from "../../src/render/lighting.js";
+import { createRanrot } from "../../src/sim/economy/ranrot.js";
 import {
   coronaArraysProfile,
   drawnCoronaRings,
@@ -224,6 +230,15 @@ function meanCoronaInput(system: System): CoronaInput {
   };
 }
 
+/** The system's shimmer, seeded and drawn as `createSun` draws its own. */
+function shimmerOf(system: System): CoronaShimmer {
+  return createCoronaShimmer({
+    random: createRanrot(coronaRanrotSeed(system.random_seed)),
+    coronaShimmer: system.corona_shimmer,
+    coronaHues: system.corona_hues,
+  });
+}
+
 describe("sunDiscColour: Oolite's disc colour times 80 (OOSunEntity.m:103-110, 133)", () => {
   it("is white times 80 for Lave", () => {
     expectRgbCloseTo(sunDiscColour(MEASURED.lave.sun_color), [80, 80, 80], 4);
@@ -330,15 +345,27 @@ describe("the sun mesh: Oolite's disc fan and corona bands (calculateGLArrays, O
   });
 
   it.each(MEASURED_KEYS)(
-    "%s: draws writeCoronaArrays' positions, colours and alphas at 2 sun radii",
+    "%s: draws writeCoronaArrays' positions, colours and alphas of its own shimmer at 2 sun radii",
     (key) => {
-      const { geometry } = sunSeenFrom(MEASURED[key], 2).sun;
+      const body = sunSeenFrom(MEASURED[key], 2);
+      const shimmer = shimmerOf(MEASURED[key]);
+      for (const seconds of [0, 0.2]) {
+        body.update(seconds, cameraAtOrigin());
+        shimmer.step(seconds);
+      }
+
+      const { geometry } = body.sun;
       const expected = createCoronaArrays();
       writeCoronaArrays(
-        meanCoronaInput(MEASURED[key]),
+        {
+          ...meanCoronaInput(MEASURED[key]),
+          rvalue: shimmer.rvalue,
+          stage: shimmer.stage,
+        },
         2 * SUN_RADIUS,
         expected,
       );
+      expect(shimmer.stage).toBeGreaterThan(0);
       expect(geometry.getAttribute("position").array).toEqual(
         expected.position,
       );
@@ -352,7 +379,7 @@ describe("the sun faces the eye, as Oolite's billboard does (OOMatrixForBillboar
   // Facing the eye, every vertex of a ring lies at one angle from the
   // eye-to-sun line, so the rings keep their angular size on every side of the
   // sun; on a plane parallel to the screen they do not, once the sun is off the
-  // view axis. The noise is at its mean, so the outer ring is a circle.
+  // view axis. The outer ring carries no noise, so it is a circle.
   it.each([
     ["off to the side of the view", [3_000, 0, -10_000]],
     ["above and behind the eye", [-2_000, 6_000, 4_000]],
@@ -393,9 +420,10 @@ describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D
     body: SunBody,
     direction: THREE.Vector3,
     distance: number,
+    seconds = 0,
   ): void {
     body.sun.position.copy(direction).normalize().multiplyScalar(distance);
-    body.update(0, cameraAtOrigin());
+    body.update(seconds, cameraAtOrigin());
   }
 
   /** The mesh's world axes: local +X is Oolite's v1, local +Z its v0. */
@@ -573,6 +601,50 @@ describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D
 
     aim(body, new THREE.Vector3(0, 0, -1), 2.9 * SUN_RADIUS);
     expect(versions(body)).toEqual(first.map((version) => version + 1));
+  });
+
+  it("uploads the arrays once for a later time at the same distance (Phase 28 plan 05, D-01)", () => {
+    const body = sunOf(MEASURED.lave);
+    const ahead = new THREE.Vector3(0, 0, -1);
+    aim(body, ahead, 3 * SUN_RADIUS, 40);
+    const first = versions(body);
+
+    aim(body, ahead, 3 * SUN_RADIUS, 40.1);
+    expect(versions(body)).toEqual(first.map((version) => version + 1));
+
+    aim(body, ahead, 3 * SUN_RADIUS, 40.1);
+    expect(versions(body)).toEqual(first.map((version) => version + 1));
+  });
+
+  it("uploads the arrays once when the time and the distance change together", () => {
+    const body = sunOf(MEASURED.lave);
+    const ahead = new THREE.Vector3(0, 0, -1);
+    aim(body, ahead, 3 * SUN_RADIUS, 40);
+    const first = versions(body);
+
+    aim(body, ahead, 2.9 * SUN_RADIUS, 40.1);
+
+    expect(versions(body)).toEqual(first.map((version) => version + 1));
+  });
+
+  it("stands still while the game is paused, and goes on from there", () => {
+    const body = sunOf(MEASURED.lave);
+    const ahead = new THREE.Vector3(0, 0, -1);
+    const colours = (): number[] =>
+      Array.from(body.sun.geometry.getAttribute("aColour").array);
+    aim(body, ahead, 3 * SUN_RADIUS, 40);
+    aim(body, ahead, 3 * SUN_RADIUS, 40.1);
+    const paused = versions(body);
+    const drawn = colours();
+
+    for (let frame = 0; frame < 120; frame += 1) {
+      aim(body, ahead, 3 * SUN_RADIUS, 40.1);
+    }
+    expect(versions(body)).toEqual(paused);
+    expect(colours()).toEqual(drawn);
+
+    aim(body, ahead, 3 * SUN_RADIUS, 40.2);
+    expect(colours()).not.toEqual(drawn);
   });
 });
 
