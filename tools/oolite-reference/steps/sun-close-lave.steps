@@ -1,0 +1,472 @@
+# Phase 28 plan 01, Lave session: the close-range sun capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory, one per session <n>:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/sun-close-lave.steps \
+#     --addons /home/opencode/oolite-probes/sun-close-lave-<n> \
+#     --out /tmp/oolite-sun-close-lave-<n>-try<k> --timeout 1500 --no-build
+# The probe is a world script (sun-close.oxp/Config/script.js, wegolite-sun-close 0.1.0, CONFIG
+# session "lave-<n>", system "Lave", holdSeconds 60, bloomCheckSeconds 25 and the poses below in this
+# order); Normal Start docks the player at Lave.
+# Its Config/planetinfo.plist turns the nebulae off. The script
+# logs SETUP (and stops on a wrong system, on a nebulaMultiplier other than 0 or on bloom not on at
+# the start), launches after 3 s, holds a bloom check at 40 sun radii for 25 s (BLOOM-CHECK: one shot,
+# F9 turns bloom off, a second shot) and then holds each pose for 60 s of game time, logging POSE at
+# its start and POSE-END at its end. Each pose's first shot is taken 3 s after its waitlog match
+# (Oolite flushes Latest.log every 2 s), then 15 more, 2 s apart; session.txt records each shot's
+# time (at=). The file ends on the last POSE-END wait: the runner stops Oolite 3 s after the last
+# step, and a file that ended on a shot would lose the last pose's POSE-END line. Shot names drop
+# the dot of a distance (1.5 R is 1p5R).
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 240 BLOOM-CHECK name=bloom-check
+sleep 3
+shot bloom-on
+key F9
+sleep 3
+shot bloom-off
+waitlog 120 POSE serial=1 name=lave-2R-off25a
+sleep 3
+shot lave-2R-off25a-01
+sleep 2
+shot lave-2R-off25a-02
+sleep 2
+shot lave-2R-off25a-03
+sleep 2
+shot lave-2R-off25a-04
+sleep 2
+shot lave-2R-off25a-05
+sleep 2
+shot lave-2R-off25a-06
+sleep 2
+shot lave-2R-off25a-07
+sleep 2
+shot lave-2R-off25a-08
+sleep 2
+shot lave-2R-off25a-09
+sleep 2
+shot lave-2R-off25a-10
+sleep 2
+shot lave-2R-off25a-11
+sleep 2
+shot lave-2R-off25a-12
+sleep 2
+shot lave-2R-off25a-13
+sleep 2
+shot lave-2R-off25a-14
+sleep 2
+shot lave-2R-off25a-15
+sleep 2
+shot lave-2R-off25a-16
+waitlog 90 POSE-END serial=1
+waitlog 120 POSE serial=2 name=lave-2R-off25b
+sleep 3
+shot lave-2R-off25b-01
+sleep 2
+shot lave-2R-off25b-02
+sleep 2
+shot lave-2R-off25b-03
+sleep 2
+shot lave-2R-off25b-04
+sleep 2
+shot lave-2R-off25b-05
+sleep 2
+shot lave-2R-off25b-06
+sleep 2
+shot lave-2R-off25b-07
+sleep 2
+shot lave-2R-off25b-08
+sleep 2
+shot lave-2R-off25b-09
+sleep 2
+shot lave-2R-off25b-10
+sleep 2
+shot lave-2R-off25b-11
+sleep 2
+shot lave-2R-off25b-12
+sleep 2
+shot lave-2R-off25b-13
+sleep 2
+shot lave-2R-off25b-14
+sleep 2
+shot lave-2R-off25b-15
+sleep 2
+shot lave-2R-off25b-16
+waitlog 90 POSE-END serial=2
+waitlog 120 POSE serial=3 name=lave-3R-axis
+sleep 3
+shot lave-3R-axis-01
+sleep 2
+shot lave-3R-axis-02
+sleep 2
+shot lave-3R-axis-03
+sleep 2
+shot lave-3R-axis-04
+sleep 2
+shot lave-3R-axis-05
+sleep 2
+shot lave-3R-axis-06
+sleep 2
+shot lave-3R-axis-07
+sleep 2
+shot lave-3R-axis-08
+sleep 2
+shot lave-3R-axis-09
+sleep 2
+shot lave-3R-axis-10
+sleep 2
+shot lave-3R-axis-11
+sleep 2
+shot lave-3R-axis-12
+sleep 2
+shot lave-3R-axis-13
+sleep 2
+shot lave-3R-axis-14
+sleep 2
+shot lave-3R-axis-15
+sleep 2
+shot lave-3R-axis-16
+waitlog 90 POSE-END serial=3
+waitlog 120 POSE serial=4 name=lave-3R-off20a
+sleep 3
+shot lave-3R-off20a-01
+sleep 2
+shot lave-3R-off20a-02
+sleep 2
+shot lave-3R-off20a-03
+sleep 2
+shot lave-3R-off20a-04
+sleep 2
+shot lave-3R-off20a-05
+sleep 2
+shot lave-3R-off20a-06
+sleep 2
+shot lave-3R-off20a-07
+sleep 2
+shot lave-3R-off20a-08
+sleep 2
+shot lave-3R-off20a-09
+sleep 2
+shot lave-3R-off20a-10
+sleep 2
+shot lave-3R-off20a-11
+sleep 2
+shot lave-3R-off20a-12
+sleep 2
+shot lave-3R-off20a-13
+sleep 2
+shot lave-3R-off20a-14
+sleep 2
+shot lave-3R-off20a-15
+sleep 2
+shot lave-3R-off20a-16
+waitlog 90 POSE-END serial=4
+waitlog 120 POSE serial=5 name=lave-3R-off25b
+sleep 3
+shot lave-3R-off25b-01
+sleep 2
+shot lave-3R-off25b-02
+sleep 2
+shot lave-3R-off25b-03
+sleep 2
+shot lave-3R-off25b-04
+sleep 2
+shot lave-3R-off25b-05
+sleep 2
+shot lave-3R-off25b-06
+sleep 2
+shot lave-3R-off25b-07
+sleep 2
+shot lave-3R-off25b-08
+sleep 2
+shot lave-3R-off25b-09
+sleep 2
+shot lave-3R-off25b-10
+sleep 2
+shot lave-3R-off25b-11
+sleep 2
+shot lave-3R-off25b-12
+sleep 2
+shot lave-3R-off25b-13
+sleep 2
+shot lave-3R-off25b-14
+sleep 2
+shot lave-3R-off25b-15
+sleep 2
+shot lave-3R-off25b-16
+waitlog 90 POSE-END serial=5
+waitlog 120 POSE serial=6 name=lave-4R-axis
+sleep 3
+shot lave-4R-axis-01
+sleep 2
+shot lave-4R-axis-02
+sleep 2
+shot lave-4R-axis-03
+sleep 2
+shot lave-4R-axis-04
+sleep 2
+shot lave-4R-axis-05
+sleep 2
+shot lave-4R-axis-06
+sleep 2
+shot lave-4R-axis-07
+sleep 2
+shot lave-4R-axis-08
+sleep 2
+shot lave-4R-axis-09
+sleep 2
+shot lave-4R-axis-10
+sleep 2
+shot lave-4R-axis-11
+sleep 2
+shot lave-4R-axis-12
+sleep 2
+shot lave-4R-axis-13
+sleep 2
+shot lave-4R-axis-14
+sleep 2
+shot lave-4R-axis-15
+sleep 2
+shot lave-4R-axis-16
+waitlog 90 POSE-END serial=6
+waitlog 120 POSE serial=7 name=lave-4R-off20a
+sleep 3
+shot lave-4R-off20a-01
+sleep 2
+shot lave-4R-off20a-02
+sleep 2
+shot lave-4R-off20a-03
+sleep 2
+shot lave-4R-off20a-04
+sleep 2
+shot lave-4R-off20a-05
+sleep 2
+shot lave-4R-off20a-06
+sleep 2
+shot lave-4R-off20a-07
+sleep 2
+shot lave-4R-off20a-08
+sleep 2
+shot lave-4R-off20a-09
+sleep 2
+shot lave-4R-off20a-10
+sleep 2
+shot lave-4R-off20a-11
+sleep 2
+shot lave-4R-off20a-12
+sleep 2
+shot lave-4R-off20a-13
+sleep 2
+shot lave-4R-off20a-14
+sleep 2
+shot lave-4R-off20a-15
+sleep 2
+shot lave-4R-off20a-16
+waitlog 90 POSE-END serial=7
+waitlog 120 POSE serial=8 name=lave-4R-off25b
+sleep 3
+shot lave-4R-off25b-01
+sleep 2
+shot lave-4R-off25b-02
+sleep 2
+shot lave-4R-off25b-03
+sleep 2
+shot lave-4R-off25b-04
+sleep 2
+shot lave-4R-off25b-05
+sleep 2
+shot lave-4R-off25b-06
+sleep 2
+shot lave-4R-off25b-07
+sleep 2
+shot lave-4R-off25b-08
+sleep 2
+shot lave-4R-off25b-09
+sleep 2
+shot lave-4R-off25b-10
+sleep 2
+shot lave-4R-off25b-11
+sleep 2
+shot lave-4R-off25b-12
+sleep 2
+shot lave-4R-off25b-13
+sleep 2
+shot lave-4R-off25b-14
+sleep 2
+shot lave-4R-off25b-15
+sleep 2
+shot lave-4R-off25b-16
+waitlog 90 POSE-END serial=8
+waitlog 120 POSE serial=9 name=lave-glare-110
+sleep 3
+shot lave-glare-110-01
+sleep 2
+shot lave-glare-110-02
+sleep 2
+shot lave-glare-110-03
+sleep 2
+shot lave-glare-110-04
+sleep 2
+shot lave-glare-110-05
+sleep 2
+shot lave-glare-110-06
+sleep 2
+shot lave-glare-110-07
+sleep 2
+shot lave-glare-110-08
+sleep 2
+shot lave-glare-110-09
+sleep 2
+shot lave-glare-110-10
+sleep 2
+shot lave-glare-110-11
+sleep 2
+shot lave-glare-110-12
+sleep 2
+shot lave-glare-110-13
+sleep 2
+shot lave-glare-110-14
+sleep 2
+shot lave-glare-110-15
+sleep 2
+shot lave-glare-110-16
+waitlog 90 POSE-END serial=9
+waitlog 120 POSE serial=10 name=lave-glare-120
+sleep 3
+shot lave-glare-120-01
+sleep 2
+shot lave-glare-120-02
+sleep 2
+shot lave-glare-120-03
+sleep 2
+shot lave-glare-120-04
+sleep 2
+shot lave-glare-120-05
+sleep 2
+shot lave-glare-120-06
+sleep 2
+shot lave-glare-120-07
+sleep 2
+shot lave-glare-120-08
+sleep 2
+shot lave-glare-120-09
+sleep 2
+shot lave-glare-120-10
+sleep 2
+shot lave-glare-120-11
+sleep 2
+shot lave-glare-120-12
+sleep 2
+shot lave-glare-120-13
+sleep 2
+shot lave-glare-120-14
+sleep 2
+shot lave-glare-120-15
+sleep 2
+shot lave-glare-120-16
+waitlog 90 POSE-END serial=10
+waitlog 120 POSE serial=11 name=lave-glare-130
+sleep 3
+shot lave-glare-130-01
+sleep 2
+shot lave-glare-130-02
+sleep 2
+shot lave-glare-130-03
+sleep 2
+shot lave-glare-130-04
+sleep 2
+shot lave-glare-130-05
+sleep 2
+shot lave-glare-130-06
+sleep 2
+shot lave-glare-130-07
+sleep 2
+shot lave-glare-130-08
+sleep 2
+shot lave-glare-130-09
+sleep 2
+shot lave-glare-130-10
+sleep 2
+shot lave-glare-130-11
+sleep 2
+shot lave-glare-130-12
+sleep 2
+shot lave-glare-130-13
+sleep 2
+shot lave-glare-130-14
+sleep 2
+shot lave-glare-130-15
+sleep 2
+shot lave-glare-130-16
+waitlog 90 POSE-END serial=11
+waitlog 120 POSE serial=12 name=lave-glare-140
+sleep 3
+shot lave-glare-140-01
+sleep 2
+shot lave-glare-140-02
+sleep 2
+shot lave-glare-140-03
+sleep 2
+shot lave-glare-140-04
+sleep 2
+shot lave-glare-140-05
+sleep 2
+shot lave-glare-140-06
+sleep 2
+shot lave-glare-140-07
+sleep 2
+shot lave-glare-140-08
+sleep 2
+shot lave-glare-140-09
+sleep 2
+shot lave-glare-140-10
+sleep 2
+shot lave-glare-140-11
+sleep 2
+shot lave-glare-140-12
+sleep 2
+shot lave-glare-140-13
+sleep 2
+shot lave-glare-140-14
+sleep 2
+shot lave-glare-140-15
+sleep 2
+shot lave-glare-140-16
+waitlog 90 POSE-END serial=12
+waitlog 120 POSE serial=13 name=lave-away-200
+sleep 3
+shot lave-away-200-01
+sleep 2
+shot lave-away-200-02
+sleep 2
+shot lave-away-200-03
+sleep 2
+shot lave-away-200-04
+sleep 2
+shot lave-away-200-05
+sleep 2
+shot lave-away-200-06
+sleep 2
+shot lave-away-200-07
+sleep 2
+shot lave-away-200-08
+sleep 2
+shot lave-away-200-09
+sleep 2
+shot lave-away-200-10
+sleep 2
+shot lave-away-200-11
+sleep 2
+shot lave-away-200-12
+sleep 2
+shot lave-away-200-13
+sleep 2
+shot lave-away-200-14
+sleep 2
+shot lave-away-200-15
+sleep 2
+shot lave-away-200-16
+waitlog 90 POSE-END serial=13

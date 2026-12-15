@@ -1,0 +1,108 @@
+# Phase 28 plan 01, Isence (g0-s35) session: the close-range sun capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory, one per session <n>:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/sun-close-isence.steps \
+#     --addons /home/opencode/oolite-probes/sun-close-isence-<n> \
+#     --out /tmp/oolite-sun-close-isence-<n>-try<k> --timeout 1500 --no-build
+# The probe is a world script (sun-close.oxp/Config/script.js, wegolite-sun-close 0.1.0, CONFIG
+# session "isence-<n>", system "Isence", holdSeconds 60, bloomCheckSeconds 25 and the poses below in this
+# order); the scenario save starts the player docked at Isence (g0-s35).
+# Its Config/planetinfo.plist turns the nebulae off. The script
+# logs SETUP (and stops on a wrong system, on a nebulaMultiplier other than 0 or on bloom not on at
+# the start), launches after 3 s, holds a bloom check at 40 sun radii for 25 s (BLOOM-CHECK: one shot,
+# F9 turns bloom off, a second shot) and then holds each pose for 60 s of game time, logging POSE at
+# its start and POSE-END at its end. Each pose's first shot is taken 3 s after its waitlog match
+# (Oolite flushes Latest.log every 2 s), then 15 more, 2 s apart; session.txt records each shot's
+# time (at=). The file ends on the last POSE-END wait: the runner stops Oolite 3 s after the last
+# step, and a file that ended on a shot would lose the last pose's POSE-END line. Shot names drop
+# the dot of a distance (1.5 R is 1p5R).
+# Menu: the probe lists its one scenario eight times (one save), so the page holds 13 selectable
+# rows and wraps; three Up presses from Normal always end on a copy (see scene-colour-oresri.steps).
+# SETUP names the system, so a wrong landing shows.
+window 120
+sleep 10
+key Return
+sleep 3
+key Up
+sleep 4
+key Up
+sleep 4
+key Up
+sleep 4
+shot scenario-selected
+key Return
+waitlog 240 BLOOM-CHECK name=bloom-check
+sleep 3
+shot bloom-on
+key F9
+sleep 3
+shot bloom-off
+waitlog 120 POSE serial=1 name=isence-2R-off25a
+sleep 3
+shot isence-2R-off25a-01
+sleep 2
+shot isence-2R-off25a-02
+sleep 2
+shot isence-2R-off25a-03
+sleep 2
+shot isence-2R-off25a-04
+sleep 2
+shot isence-2R-off25a-05
+sleep 2
+shot isence-2R-off25a-06
+sleep 2
+shot isence-2R-off25a-07
+sleep 2
+shot isence-2R-off25a-08
+sleep 2
+shot isence-2R-off25a-09
+sleep 2
+shot isence-2R-off25a-10
+sleep 2
+shot isence-2R-off25a-11
+sleep 2
+shot isence-2R-off25a-12
+sleep 2
+shot isence-2R-off25a-13
+sleep 2
+shot isence-2R-off25a-14
+sleep 2
+shot isence-2R-off25a-15
+sleep 2
+shot isence-2R-off25a-16
+waitlog 90 POSE-END serial=1
+waitlog 120 POSE serial=2 name=isence-3R-off20a
+sleep 3
+shot isence-3R-off20a-01
+sleep 2
+shot isence-3R-off20a-02
+sleep 2
+shot isence-3R-off20a-03
+sleep 2
+shot isence-3R-off20a-04
+sleep 2
+shot isence-3R-off20a-05
+sleep 2
+shot isence-3R-off20a-06
+sleep 2
+shot isence-3R-off20a-07
+sleep 2
+shot isence-3R-off20a-08
+sleep 2
+shot isence-3R-off20a-09
+sleep 2
+shot isence-3R-off20a-10
+sleep 2
+shot isence-3R-off20a-11
+sleep 2
+shot isence-3R-off20a-12
+sleep 2
+shot isence-3R-off20a-13
+sleep 2
+shot isence-3R-off20a-14
+sleep 2
+shot isence-3R-off20a-15
+sleep 2
+shot isence-3R-off20a-16
+waitlog 90 POSE-END serial=2
