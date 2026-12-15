@@ -4,8 +4,9 @@
 /**
  * The sun disc and corona on the output contract (Phase 22.3 plan 08,
  * WORLD-22): Oolite's disc colour, its corona ring table at the time means,
- * the two materials, and the comparison with the Oolite capture of plan
- * 22.3-01 (`tests/fixtures/oolite-reference/scene-colour.json`).
+ * the drawn mesh and its two materials (Phase 28 plan 03, WORLD-29), and the
+ * comparison with the Oolite capture of plan 22.3-01
+ * (`tests/fixtures/oolite-reference/scene-colour.json`).
  *
  * Hand values come from plan 22.3-08's interfaces block, derived from
  * `OOSunEntity.m` and `OOColor.m` at 7437f22 on the compiled `sun_color`,
@@ -14,6 +15,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -21,14 +23,27 @@ import { z } from "zod";
 import { SystemSchema } from "../../src/content/schemas/system.js";
 import type { System } from "../../src/content/types.js";
 import {
-  CORONA_TEXTURE_SIZE,
+  CORONA_BAND_FRAGMENT_SHADER,
+  CORONA_BAND_VERTEX_SHADER,
   SUN_BRIGHTNESS_FACTOR,
   coronaProfile,
   createSun,
   sunDiscColour,
+  sunOuterCoronaColour,
 } from "../../src/render/bodies/sun.js";
-import { SUN_CORONA_ALPHA_FACTOR } from "../../src/render/bodies/sun-corona.js";
-import { linearToSrgb } from "../../src/render/color.js";
+import type { SunBody } from "../../src/render/bodies/sun.js";
+import {
+  CORONA_ACTIVITY,
+  CORONA_RING_ALPHAS,
+  CORONA_SAMPLES,
+  CORONA_SEGMENTS,
+  SUN_CORONA_ALPHA_FACTOR,
+  coronaWidth,
+  createCoronaArrays,
+  greenClamp,
+  writeCoronaArrays,
+} from "../../src/render/bodies/sun-corona.js";
+import type { CoronaInput } from "../../src/render/bodies/sun-corona.js";
 import {
   DITHER_MEAN_LEVELS,
   observedLevel,
@@ -37,7 +52,11 @@ import {
   ooliteLevelOfHdr,
 } from "../../src/render/oolite-output.js";
 import type { Rgb } from "../../src/render/lighting.js";
-import { ringRadiusOfTangent } from "../helpers/sun-close.js";
+import {
+  coronaArraysProfile,
+  drawnCoronaRings,
+  ringRadiusOfTangent,
+} from "../helpers/sun-close.js";
 
 // Fixtures
 
@@ -155,8 +174,54 @@ function expectRgbCloseTo(actual: Rgb, expected: Rgb, digits: number): void {
   expect(actual[2]).toBeCloseTo(expected[2], digits);
 }
 
-function sunOf(system: System): ReturnType<typeof createSun> {
-  return createSun(system, 1000, system.sun_color);
+/** The radius of every sun built here, in metres. */
+const SUN_RADIUS = 1000;
+
+function sunOf(system: System): SunBody {
+  return createSun(system, SUN_RADIUS, system.sun_color);
+}
+
+/** The disc's and the bands' materials, in the order of the draw groups. */
+function materialsOf(body: SunBody): {
+  disc: THREE.MeshBasicMaterial;
+  bands: THREE.ShaderMaterial;
+} {
+  const [disc, bands] = [body.sun.material].flat();
+  if (!(disc instanceof THREE.MeshBasicMaterial)) {
+    throw new Error("the disc is not drawn by a MeshBasicMaterial");
+  }
+  if (!(bands instanceof THREE.ShaderMaterial)) {
+    throw new Error("the corona bands are not drawn by a ShaderMaterial");
+  }
+  return { disc, bands };
+}
+
+/** A camera at the origin, where this renderer keeps it (`sync.ts`). */
+function cameraAtOrigin(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 1e7);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+/** The system's sun after one update, `distanceRadii` sun radii ahead of the eye. */
+function sunSeenFrom(system: System, distanceRadii: number): SunBody {
+  const body = sunOf(system);
+  body.sun.position.set(0, 0, -distanceRadii * SUN_RADIUS);
+  body.update(0, cameraAtOrigin());
+  return body;
+}
+
+/** The system's corona with the noise at its mean and no hue offset. */
+function meanCoronaInput(system: System): CoronaInput {
+  return {
+    sunRadius: SUN_RADIUS,
+    coronaFlare: system.corona_flare,
+    discColour: sunDiscColour(system.sun_color),
+    outerCoronaColour: sunOuterCoronaColour(system.sun_color),
+    blending: Math.min(1, Math.max(0, system.corona_hues)),
+    rvalue: new Float32Array(CORONA_SAMPLES).fill(0.5),
+    stage: 0,
+  };
 }
 
 describe("sunDiscColour: Oolite's disc colour times 80 (OOSunEntity.m:103-110, 133)", () => {
@@ -203,9 +268,11 @@ describe("the disc against the capture", () => {
 describe("the disc material", () => {
   it("is tone-mapped and carries the linear disc colour", () => {
     const system = MEASURED.biramabi;
-    const material = sunOf(system).sun.material as THREE.MeshBasicMaterial;
-    expect(material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    const material = materialsOf(sunOf(system)).disc;
     expect(material.toneMapped).toBe(true);
+    expect(material.transparent).toBe(false);
+    expect(material.depthWrite).toBe(true);
+    expect(material.side).toBe(THREE.FrontSide);
     const disc = sunDiscColour(system.sun_color);
     expectRgbCloseTo(
       [material.color.r, material.color.g, material.color.b],
@@ -215,105 +282,297 @@ describe("the disc material", () => {
   });
 });
 
-describe("the corona material", () => {
-  it("is additive, transparent, tone-mapped, at 80 x 0.005, with an opaque sRGB data map", () => {
-    const material = sunOf(MEASURED.lave).corona
-      .material as THREE.MeshBasicMaterial;
-    expect(material.transparent).toBe(true);
-    expect(material.blending).toBe(THREE.AdditiveBlending);
-    expect(material.opacity).toBe(1);
-    expect(material.toneMapped).toBe(true);
-    expectRgbCloseTo(
-      [material.color.r, material.color.g, material.color.b],
-      [0.4, 0.4, 0.4],
-      12,
-    );
-    const map = material.map;
-    expect(map).toBeInstanceOf(THREE.DataTexture);
-    expect(map?.colorSpace).toBe(THREE.SRGBColorSpace);
-    const data = (map as THREE.DataTexture).image.data as Uint8Array;
-    expect(data.length).toBe(CORONA_TEXTURE_SIZE * CORONA_TEXTURE_SIZE * 4);
-    for (let i = 3; i < data.length; i += 4) {
-      if (data[i] !== 255)
-        throw new Error(`alpha byte ${String(i)} is ${String(data[i])}`);
-    }
+describe("the corona band material", () => {
+  it("adds colour x alpha once per triangle, over the disc's rim, behind what lies in front", () => {
+    const { bands } = materialsOf(sunOf(MEASURED.lave));
+    expect(bands.transparent).toBe(true);
+    // Three's additive blend of premultiplied colour is ONE, ONE.
+    expect(bands.blending).toBe(THREE.AdditiveBlending);
+    expect(bands.premultipliedAlpha).toBe(true);
+    expect(bands.depthWrite).toBe(false);
+    expect(bands.depthTest).toBe(true);
+    // Ring 0 of the bands coincides with the fan's rim, which writes depth: a
+    // stricter test would leave a dark rim.
+    expect(bands.depthFunc).toBe(THREE.LessEqualDepth);
+    expect(bands.side).toBe(THREE.DoubleSide);
+    expect(bands.forceSinglePass).toBe(true);
+    expect(bands.toneMapped).toBe(true);
+    expect(bands.vertexShader).toBe(CORONA_BAND_VERTEX_SHADER);
+    expect(bands.fragmentShader).toBe(CORONA_BAND_FRAGMENT_SHADER);
   });
 
-  it.each(["lave", "biramabi"] as const)(
-    "%s: every texel is the profile at its own radius, the disc's texels the ring-0 value",
+  it("writes the colour, then the tone map, then the colour space (rule P), and the logarithmic depth", () => {
+    const at = (text: string): number =>
+      CORONA_BAND_FRAGMENT_SHADER.indexOf(text);
+    const colour = at("gl_FragColor = vec4(vColour * vAlpha, vAlpha);");
+    const toneMap = at("#include <tonemapping_fragment>");
+    const colourSpace = at("#include <colorspace_fragment>");
+    expect(colour).toBeGreaterThan(-1);
+    expect(toneMap).toBeGreaterThan(colour);
+    expect(colourSpace).toBeGreaterThan(toneMap);
+    expect(at("#include <logdepthbuf_fragment>")).toBeGreaterThan(-1);
+    expect(CORONA_BAND_VERTEX_SHADER).toContain(
+      "#include <logdepthbuf_vertex>",
+    );
+  });
+});
+
+describe("the sun mesh: Oolite's disc fan and corona bands (calculateGLArrays, OOSunEntity.m:438-547)", () => {
+  it("is one mesh named sun: 2161 vertices, the fan in group 0, the bands in group 1", () => {
+    const { sun } = sunOf(MEASURED.lave);
+    expect(sun.name).toBe("sun");
+    expect(sun.geometry.getAttribute("position").count).toBe(2161);
+    expect(sun.geometry.getIndex()?.count).toBe(1080 + 8640);
+    expect(sun.geometry.groups).toEqual([
+      { start: 0, count: 1080, materialIndex: 0 },
+      { start: 1080, count: 8640, materialIndex: 1 },
+    ]);
+  });
+
+  it.each(MEASURED_KEYS)(
+    "%s: draws writeCoronaArrays' positions, colours and alphas at 2 sun radii",
     (key) => {
-      const system = MEASURED[key];
-      const body = sunOf(system);
-      const map = (body.corona.material as THREE.MeshBasicMaterial)
-        .map as THREE.DataTexture;
-      const data = map.image.data as Uint8Array;
-      const halfSide = 1 + 8 * system.corona_flare;
-      const profile = coronaProfile(
-        system.sun_color,
-        system.corona_flare,
-        system.corona_hues,
+      const { geometry } = sunSeenFrom(MEASURED[key], 2).sun;
+      const expected = createCoronaArrays();
+      writeCoronaArrays(
+        meanCoronaInput(MEASURED[key]),
+        2 * SUN_RADIUS,
+        expected,
       );
-      const inner = profile(1);
-      const size = CORONA_TEXTURE_SIZE;
-      let worst = 0;
-      for (let y = 0; y < size; y += 1) {
-        for (let x = 0; x < size; x += 1) {
-          const u = (((x + 0.5) / size) * 2 - 1) * halfSide;
-          const v = (((y + 0.5) / size) * 2 - 1) * halfSide;
-          const radius = Math.hypot(u, v);
-          const expected = radius < 1 ? inner : profile(radius);
-          for (const c of [0, 1, 2] as const) {
-            const byte = data[(y * size + x) * 4 + c] ?? -1;
-            worst = Math.max(
-              worst,
-              Math.abs(byte - 255 * linearToSrgb(expected[c])),
-            );
-          }
-        }
-      }
-      expect(worst).toBeLessThanOrEqual(1);
+      expect(geometry.getAttribute("position").array).toEqual(
+        expected.position,
+      );
+      expect(geometry.getAttribute("aColour").array).toEqual(expected.colour);
+      expect(geometry.getAttribute("aAlpha").array).toEqual(expected.alpha);
     },
   );
 });
 
-describe("the corona faces the eye, as Oolite's billboard does (OOMatrixForBillboard, OOSunEntity.m:243)", () => {
-  // Facing the eye, every corner of the square plane lies at one angle from
-  // the eye-to-sun line, so the rings keep their angular size on every side
-  // of the sun; a plane parallel to the screen does not, once the sun is off
-  // the view axis.
+describe("the sun faces the eye, as Oolite's billboard does (OOMatrixForBillboard, OOSunEntity.m:243)", () => {
+  // Facing the eye, every vertex of a ring lies at one angle from the
+  // eye-to-sun line, so the rings keep their angular size on every side of the
+  // sun; on a plane parallel to the screen they do not, once the sun is off the
+  // view axis. The noise is at its mean, so the outer ring is a circle.
   it.each([
-    ["off to the side of the view", [30_000, 0, -100_000]],
-    ["above and behind the eye", [-20_000, 60_000, 40_000]],
-    ["straight above the eye", [0, 100_000, 0]],
+    ["off to the side of the view", [3_000, 0, -10_000]],
+    ["above and behind the eye", [-2_000, 6_000, 4_000]],
+    ["straight above the eye", [0, 10_000, 0]],
   ] as const)("holds for a sun %s", (_where, [x, y, z]) => {
     const body = sunOf(MEASURED.lave);
-    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 1, 1e7);
-    camera.position.set(0, 0, 0);
+    const camera = cameraAtOrigin();
     camera.quaternion.setFromEuler(new THREE.Euler(0.3, -0.5, 0.1));
     camera.updateMatrixWorld();
-    body.corona.position.set(x, y, z);
+    body.sun.position.set(x, y, z);
 
     body.update(0, camera);
 
-    body.corona.updateMatrixWorld();
-    const eye = camera.getWorldPosition(new THREE.Vector3());
-    const toSun = body.corona.position.clone().sub(eye);
-    const corners = body.corona.geometry.getAttribute("position");
+    body.sun.updateMatrixWorld();
+    const vertices = body.sun.geometry.getAttribute("position");
     const angles: number[] = [];
-    for (let i = 0; i < corners.count; i += 1) {
-      const corner = new THREE.Vector3()
-        .fromBufferAttribute(corners, i)
-        .applyMatrix4(body.corona.matrixWorld);
-      angles.push(corner.sub(eye).angleTo(toSun));
+    for (let i = vertices.count - CORONA_SEGMENTS; i < vertices.count; i += 1) {
+      const vertex = new THREE.Vector3()
+        .fromBufferAttribute(vertices, i)
+        .applyMatrix4(body.sun.matrixWorld);
+      angles.push(vertex.angleTo(body.sun.position));
     }
-    expect(angles.length).toBeGreaterThanOrEqual(4);
     expect(Math.min(...angles)).toBeGreaterThan(0);
     // 1e-6 rad is about a thousandth of a pixel at the capture's 1173.9 px
-    // focal length; a screen-parallel plane misses by about 1e-3 rad here.
-    // Straight above, Three's lookAt nudges its degenerate basis by 1e-4,
-    // which leaves about 4e-8 rad.
+    // focal length.
     expect(Math.max(...angles) - Math.min(...angles)).toBeLessThan(1e-6);
     body.dispose();
+  });
+});
+
+describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D-05, D-08, D-10)", () => {
+  const DEGREE = Math.PI / 180;
+  const X = new THREE.Vector3(1, 0, 0);
+  const Z = new THREE.Vector3(0, 0, 1);
+
+  /** Place the sun `distance` metres from the eye (at the origin) toward `direction`. */
+  function aim(
+    body: SunBody,
+    direction: THREE.Vector3,
+    distance: number,
+  ): void {
+    body.sun.position.copy(direction).normalize().multiplyScalar(distance);
+    body.update(0, cameraAtOrigin());
+  }
+
+  /** The mesh's world axes: local +X is Oolite's v1, local +Z its v0. */
+  function worldAxes(body: SunBody): { v1: THREE.Vector3; v0: THREE.Vector3 } {
+    return {
+      v1: X.clone().applyQuaternion(body.sun.quaternion),
+      v0: Z.clone().applyQuaternion(body.sun.quaternion),
+    };
+  }
+
+  /** The attribute versions: three uploads an attribute when its own rises. */
+  function versions(body: SunBody): number[] {
+    const attributes = body.sun.geometry.attributes;
+    return ["position", "aColour", "aAlpha"].map((name) => {
+      const attribute = attributes[name];
+      if (!(attribute instanceof THREE.BufferAttribute)) {
+        throw new Error(`the sun mesh has no ${name} attribute`);
+      }
+      return attribute.version;
+    });
+  }
+
+  it("takes the distance from the camera's world position and leaves the mesh where it was placed", () => {
+    // A camera off the origin, inside a moved parent: its own position alone
+    // would give another distance.
+    const rig = new THREE.Group();
+    rig.position.set(5_000, -2_000, 700);
+    const camera = cameraAtOrigin();
+    camera.position.set(-300, 400, 1_200);
+    rig.add(camera);
+    rig.updateMatrixWorld(true);
+    const eye = new THREE.Vector3(4_700, -1_600, 1_900);
+    const toSun = new THREE.Vector3(2, -1, 2).normalize();
+    const placed = eye.clone().addScaledVector(toSun, 2.5 * SUN_RADIUS);
+    const body = sunOf(MEASURED.lave);
+    body.sun.position.copy(placed);
+
+    body.update(0, camera);
+
+    expect(body.sun.position.toArray()).toEqual(placed.toArray());
+    expect(worldAxes(body).v0.angleTo(toSun)).toBeLessThan(1e-6);
+    // The fan's rim is pulled by R^2 / d, so its stored z gives d back.
+    const rimZ = body.sun.geometry.getAttribute("position").getZ(1);
+    expect(-(SUN_RADIUS ** 2) / rimZ).toBeCloseTo(2.5 * SUN_RADIUS, 2);
+  });
+
+  it.each([
+    ["+Y in the XY plane", 1, new THREE.Vector3(1, 0, 0)],
+    ["+Y in the YZ plane", 1, new THREE.Vector3(0, 0, 1)],
+    ["-Y in the XY plane", -1, new THREE.Vector3(1, 0, 0)],
+    ["-Y in the YZ plane", -1, new THREE.Vector3(0, 0, 1)],
+  ] as const)(
+    "does not turn over when the eye-to-sun line sweeps through world %s",
+    (_where, pole, side) => {
+      const body = sunOf(MEASURED.lave);
+      let previous: THREE.Vector3 | undefined;
+      let largestStep = 0;
+      for (let step = -50; step <= 50; step += 1) {
+        const angle = step * 0.1 * DEGREE;
+        const direction = new THREE.Vector3(0, pole * Math.cos(angle), 0);
+        direction.addScaledVector(side, Math.sin(angle));
+        aim(body, direction, 3 * SUN_RADIUS);
+        const { v1, v0 } = worldAxes(body);
+        expect(v0.angleTo(direction)).toBeLessThan(1e-6);
+        if (previous !== undefined) {
+          largestStep = Math.max(largestStep, v1.angleTo(previous));
+        }
+        previous = v1;
+      }
+      expect(largestStep / DEGREE).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it.each([1, -1])(
+    "turns half a turn where the line crosses world Z (sign %i), as Oolite's does",
+    (pole) => {
+      const body = sunOf(MEASURED.lave);
+      const v1At = (degrees: number): THREE.Vector3 => {
+        const angle = degrees * DEGREE;
+        // Exactly (0, 0, +-1) at 0 degrees: the rule's special case.
+        const direction = new THREE.Vector3(Math.sin(angle), 0, pole);
+        aim(body, direction, 3 * SUN_RADIUS);
+        const { v1 } = worldAxes(body);
+        const arbitrary = degrees === 0 ? X : Z;
+        const rule = direction.clone().normalize().cross(arbitrary).normalize();
+        expect(v1.angleTo(rule)).toBeLessThan(1e-6);
+        return v1;
+      };
+      const before = v1At(-0.1);
+      v1At(0);
+      const after = v1At(0.1);
+      expect(before.angleTo(after) / DEGREE).toBeCloseTo(180, 3);
+    },
+  );
+
+  it("is a pure rotation that faces the eye from every direction", () => {
+    const body = sunOf(MEASURED.lave);
+    const component = fc.double({ min: -1, max: 1, noNaN: true });
+    fc.assert(
+      fc.property(component, component, component, (x, y, z) => {
+        const direction = new THREE.Vector3(x, y, z);
+        fc.pre(direction.length() > 1e-3);
+        aim(body, direction, 2 * SUN_RADIUS);
+        body.sun.updateMatrixWorld();
+        expect(body.sun.matrixWorld.determinant()).toBeCloseTo(1, 9);
+        expect(worldAxes(body).v0.angleTo(direction)).toBeLessThan(1e-6);
+      }),
+    );
+  });
+
+  it("turns every fan triangle to the eye and holds every vertex in its bound at 2 sun radii", () => {
+    const body = sunOf(MEASURED.lave);
+    aim(body, new THREE.Vector3(1, 2, -3), 2 * SUN_RADIUS);
+    body.sun.updateMatrixWorld();
+    const { geometry, matrixWorld } = body.sun;
+    const position = geometry.getAttribute("position");
+    const index = geometry.getIndex();
+    const fan = geometry.groups[0];
+    if (index === null || fan === undefined) throw new Error("no fan group");
+    const corner = (i: number): THREE.Vector3 =>
+      new THREE.Vector3()
+        .fromBufferAttribute(position, index.getX(i))
+        .applyMatrix4(matrixWorld);
+
+    let leastFacing = Infinity;
+    const normal = new THREE.Vector3();
+    for (let i = fan.start; i < fan.start + fan.count; i += 3) {
+      const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+      new THREE.Triangle(a, b, c).getNormal(normal);
+      // The eye is at the origin, so minus the corner points at it.
+      leastFacing = Math.min(leastFacing, -normal.dot(a) / a.length());
+    }
+    expect(leastFacing).toBeGreaterThan(0);
+
+    const bound = geometry.boundingSphere;
+    if (bound === null) throw new Error("no bounding sphere");
+    let farthest = 0;
+    for (let i = 0; i < position.count; i += 1) {
+      const vertex = new THREE.Vector3().fromBufferAttribute(position, i);
+      farthest = Math.max(farthest, vertex.distanceTo(bound.center));
+    }
+    expect(farthest).toBeGreaterThan(SUN_RADIUS);
+    // Float32 rounding of the stored vertices is a few 1e-5 m here.
+    expect(farthest).toBeLessThanOrEqual(bound.radius + 1e-3);
+  });
+
+  it.each([0, 0.5, 1, 50])(
+    "stays finite with the eye %d sun radii from the sun's centre",
+    (radii) => {
+      const body = sunSeenFrom(MEASURED.biramabi, radii);
+      for (const name of ["position", "aColour", "aAlpha"]) {
+        const values = Array.from(body.sun.geometry.getAttribute(name).array);
+        expect(
+          values.every((value) => Number.isFinite(value)),
+          name,
+        ).toBe(true);
+      }
+      expect(
+        body.sun.quaternion.toArray().every((value) => Number.isFinite(value)),
+      ).toBe(true);
+      expect(body.sun.geometry.boundingSphere?.radius).toBeGreaterThan(
+        SUN_RADIUS,
+      );
+      expect(body.sun.geometry.boundingSphere?.radius).toBeLessThan(Infinity);
+    },
+  );
+
+  it("uploads the arrays once for a new distance and not again for the same one", () => {
+    const body = sunOf(MEASURED.lave);
+    aim(body, new THREE.Vector3(0, 0, -1), 3 * SUN_RADIUS);
+    const first = versions(body);
+
+    aim(body, new THREE.Vector3(0, 0, -1), 3 * SUN_RADIUS);
+    expect(versions(body)).toEqual(first);
+
+    aim(body, new THREE.Vector3(0, 0, -1), 2.9 * SUN_RADIUS);
+    expect(versions(body)).toEqual(first.map((version) => version + 1));
   });
 });
 
@@ -378,7 +637,7 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
     expect(tiny(1.0801)).toEqual([0, 0, 0]);
     const body = createSun(
       { ...lave, corona_flare: 0.0001 },
-      1000,
+      SUN_RADIUS,
       lave.sun_color,
     );
     expect(body.coronaRadius).toBeCloseTo(1080, 9);
@@ -402,6 +661,117 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
     const grey = 0.475 * 0.84 * 0.95;
     expectRgbCloseTo(ring1, [grey, grey, grey], 9);
   });
+});
+
+describe("the corona profile read from the drawn arrays", () => {
+  /**
+   * Rings 0 to 4 at the time means, worked out from Oolite's table as
+   * `coronaProfile`'s doc states it: what a failure is reported against.
+   */
+  function meanRings(system: System): readonly {
+    readonly radius: number;
+    readonly colour: Rgb;
+    readonly alpha: number;
+  }[] {
+    const w = coronaWidth(system.corona_flare);
+    const b = system.corona_hues;
+    const disc = sunDiscColour(system.sun_color);
+    const outer = sunOuterCoronaColour(system.sun_color);
+    const factor = (j: 1 | 2 | 3): number =>
+      CORONA_ACTIVITY[j - 1]! + 0.5 * b * CORONA_ACTIVITY[j + 3]!;
+    const radii = [
+      1,
+      (1 + w / 15) * (1 + 0.02 * b),
+      (1 + w / 3) * (1 + 0.01 * b),
+      (1 + w / 1.5) * (1 + (0.02 * b) / 3),
+      1 + w,
+    ];
+    const colours: readonly Rgb[] = [
+      disc,
+      greenClamp(scaled(disc, factor(1))),
+      greenClamp(scaled(outer, factor(2))),
+      greenClamp(scaled(outer, factor(3))),
+      [0, 0, 0],
+    ];
+    return radii.map((radius, j) => ({
+      radius,
+      colour: colours[j] ?? [0, 0, 0],
+      alpha: (CORONA_RING_ALPHAS[j] ?? 0) * SUN_CORONA_ALPHA_FACTOR,
+    }));
+  }
+
+  function ringDifferences(
+    drawn: ReturnType<typeof drawnCoronaRings>,
+    system: System,
+  ): string {
+    return meanRings(system)
+      .map((mean, j) => {
+        const ring = drawn[j];
+        if (ring === undefined) return `ring ${String(j)} is missing`;
+        const colour = ([0, 1, 2] as const).map((c) =>
+          (ring.colour[c] - mean.colour[c]).toExponential(2),
+        );
+        return `ring ${String(j)}: radius ${(ring.radius - mean.radius).toExponential(2)}, colour ${colour.join(" ")}, alpha ${(ring.alpha - mean.alpha).toExponential(2)}`;
+      })
+      .join("\n");
+  }
+
+  it.each(MEASURED_KEYS)(
+    "%s: the drawn profile equals coronaProfile",
+    (key) => {
+      // No sample at r = 1: coronaProfile jumps there from 0 to its peak, and
+      // float32 stores the drawn ring 0 a step away from 1. The bound lies well
+      // above float32 rounding (about 4e-6 of the peak across the narrowest band)
+      // and far below a wrong ring radius, colour or alpha (a percent or more).
+      const system = MEASURED[key];
+      const arrays = createCoronaArrays();
+      writeCoronaArrays(meanCoronaInput(system), 7 * SUN_RADIUS, arrays);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(arrays.position, 3),
+      );
+      geometry.setAttribute(
+        "aColour",
+        new THREE.BufferAttribute(arrays.colour, 3),
+      );
+      geometry.setAttribute(
+        "aAlpha",
+        new THREE.BufferAttribute(arrays.alpha, 1),
+      );
+      const rings = drawnCoronaRings(geometry, SUN_RADIUS);
+      const drawn = coronaArraysProfile(geometry, SUN_RADIUS);
+      const computed = coronaProfile(
+        system.sun_color,
+        system.corona_flare,
+        system.corona_hues,
+      );
+
+      const end = Math.min(
+        1 + coronaWidth(system.corona_flare),
+        rings[4]?.radius ?? NaN,
+      );
+      const samples: number[] = [];
+      for (let i = 0; 1 + (i + 0.5) * 0.001 < end; i += 1) {
+        samples.push(1 + (i + 0.5) * 0.001);
+      }
+      let peak = 0;
+      let worst = 0;
+      for (const radius of samples) {
+        const [a, b] = [drawn(radius), computed(radius)];
+        for (const c of [0, 1, 2] as const) {
+          peak = Math.max(peak, b[c]);
+          worst = Math.max(worst, Math.abs(a[c] - b[c]));
+        }
+      }
+
+      expect(samples.length).toBeGreaterThan(200);
+      expect(peak).toBeGreaterThan(0.5);
+      expect(worst, ringDifferences(rings, system)).toBeLessThanOrEqual(
+        1e-4 * peak,
+      );
+    },
+  );
 });
 
 // The corona band fit against the capture. A gate since debug session
@@ -616,7 +986,8 @@ function glareScale(key: MeasuredKey): number {
 /**
  * The mean byte over a patch's pixels at corona scale `k`: a pixel inside ring
  * 0 shows the opaque disc (drawn with blending off, `OOSunEntity.m:403-409`),
- * any other pixel the corona profile, both plus the disc-coloured glare `g`,
+ * any other pixel the corona profile of the sun mesh as drawn from the
+ * capture's 7 sun radii, both plus the disc-coloured glare `g`,
  * and every pixel below 255 the dither's half level. `drift` moves rings 1 to
  * 4 outward (Oolite's radius noise); the disc edge, ring 0, has no noise.
  */
@@ -625,10 +996,9 @@ function predictor(
   g: number,
 ): (k: number, radii: readonly number[], drift?: number) => Rgb {
   const system = MEASURED[key];
-  const profile = coronaProfile(
-    system.sun_color,
-    system.corona_flare,
-    system.corona_hues,
+  const profile = coronaArraysProfile(
+    sunSeenFrom(system, 7).sun.geometry,
+    SUN_RADIUS,
   );
   const disc = sunDiscColour(system.sun_color);
   const glare = scaled(disc, g);
@@ -795,16 +1165,15 @@ function printFit(key: MeasuredKey, fit: SystemFit): void {
 }
 
 describe("corona band fit against the capture (gated, decision D2)", () => {
-  // What the gate guards: Wegolite's `coronaProfile` (Oolite's ring table at
-  // its time means), the corona's material scale 80 x 0.005, the tone-map
-  // model (`ooliteLevelOfHdr` and the dither) and the compiled content values
-  // (`sun_color`, `corona_flare`, `corona_hues`), replayed at each patch
-  // pixel through Oolite's eye-facing billboard geometry and the capture's
-  // logged pose. It does not guard the rendered corona plane: the profile is
-  // evaluated here directly, so the plane's orientation is the job of "the
-  // corona faces the eye" above, and its missing close-range ring geometry
-  // (rings pulled toward the eye by r^2/d, the disc fan; FIDELITY E-230) is
-  // held by the todo behind tests/guards/sun-proximity-tripwire.test.ts.
+  // What the gate guards: the corona profile the sun mesh draws, read from its
+  // attributes after an update 7 sun radii away (Oolite's ring table at its
+  // time means, the alpha factor 0.005 included), the tone-map model
+  // (`ooliteLevelOfHdr` and the dither) and the compiled content values
+  // (`sun_color`, `corona_flare`, `corona_hues`), replayed at each patch pixel
+  // through Oolite's eye-facing billboard geometry and the capture's logged
+  // pose. It reads the drawn lateral radius, colour and alpha, not the pull
+  // toward the eye: the stored z is pinned in tests/render/sun-corona.test.ts,
+  // and the mesh's orientation is the job of "the sun faces the eye" above.
   //
   // The ring1 patches lie wholly inside ring 0, on the opaque disc, so their
   // prediction is the saturated disc whatever k is: they check that the disc

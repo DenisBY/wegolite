@@ -407,7 +407,6 @@ function flyableScene(
     planet: { mesh: fakeObject(), update: () => undefined },
     sun: {
       sun: fakeObject(),
-      corona: fakeObject(),
       glare: fakeObject(),
       glareAlpha: 0,
       update: () => undefined,

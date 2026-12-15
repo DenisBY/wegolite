@@ -171,6 +171,22 @@ Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser
 
 The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). It does not count the two conditional calls, the station flasher batch's (while the station is in view) and the glare's (while the sun is in its cone), so the true ceiling is 48 of the 80-call budget.
 
+### Close-range sun (Phase 28)
+
+Plan 28-03 replaces the sun's sphere and corona plane by Oolite's own geometry (FIDELITY E-230): one mesh of 2161 vertices with two draw groups, the opaque disc fan (360 triangles) and the additive corona bands (2880 triangles, drawn in one pass). The vertex arrays (60.5 kB) are rewritten and uploaded only on a frame in which the camera's distance from the sun changed.
+
+Measured on 2026-12-15 in the local e2e container with one scratch Playwright spec (`--project=chromium`, browser-test bundle, traffic off, 1280x720, SwiftShader), the probe's calls and triangles of a frame at Lave with the eye 3 sun radii from the sun's centre. These counts are bookkeeping on the CPU after the frustum test, so they do not depend on the GPU.
+
+| Pose at 3 sun radii         | Calls before (`d0ad716d`) | Calls after (`a7af1051`) | Triangles before | Triangles after | `world.sunGlare` |
+| --------------------------- | ------------------------- | ------------------------ | ---------------- | --------------- | ---------------- |
+| Sun on the view axis        | 7                         | 6                        | 3974             | 3242            | 2.550e-4         |
+| Sun 20 degrees off the axis | 7                         | 6                        | 3974             | 3242            | 1.858e-4         |
+| Sun out of view (120)       | 3                         | 3                        | 1                | 1               | 0                |
+
+Against the pose with the sun out of view, the sun costs three calls and 3241 triangles, the direct-vision glare's call and triangle included (both in-view poses lie inside its cone), so the sun body itself went from 3 calls and 3972 triangles to 2 calls and 3240.
+
+The fixed scenes did not move: on the remote test machine at `24ec9a80` (the port plus its tests), `budget.spec.ts`, `stations.spec.ts`, `scene.spec.ts` and `traffic.spec.ts` passed 17 of 17, the eight scenes of the "Sun glare (Phase 22.3)" table read the counts of that table, and the traffic-on scene read 10 calls and 39193 triangles with its models held, 23 and 63848 with them loaded, as at the Phase 22.3 gate. The census constants and the ceiling above therefore stay.
+
 ### Phase gate (Phase 22.3)
 
 Measured on 2026-11-30 on the remote test machine by plan 22.3-13, in one session, back to back: `budget.spec.ts`, `traffic.spec.ts`, `npc-flight.spec.ts`, `combat.spec.ts`, `anarchy.spec.ts`, `population-anarchy.spec.ts` and `stations.spec.ts` (`--project=chromium`, browser-test bundle, SwiftShader counts, JSON report) at the phase's base `05ff6601` (before any commit of the phase) and at the gated head `23922710`. Both runs passed 16 of 16. The eight scenes of the "Sun glare (Phase 22.3)" table read the same counts as there. Every other scene is its base count plus one call and one triangle, the output pass of plan 22.3-15; no scene of these specs had the station's flasher batch in view or any sun glare.

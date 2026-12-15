@@ -145,6 +145,7 @@ const KNOWN_SHADER_MATERIALS = [
   "src/render/bodies/nebulae.ts",
   "src/render/bodies/laser-shots.ts",
   "src/render/bodies/flashers.ts",
+  "src/render/bodies/sun.ts",
 ] as const;
 
 interface SourceFile {

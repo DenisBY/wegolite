@@ -297,10 +297,6 @@ function fakeSun(): {
 } {
   const discGeometry = new THREE.SphereGeometry(1, 4, 2);
   const disc = new THREE.Mesh(discGeometry, new THREE.MeshBasicMaterial());
-  const corona = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial(),
-  );
   // The direct-vision glare overlay (plan 22.3-16), owned by the body too.
   const glare = new THREE.Mesh(
     new THREE.BufferGeometry(),
@@ -313,7 +309,6 @@ function fakeSun(): {
   return {
     body: {
       sun: disc,
-      corona,
       glare,
       coronaRadius: 1,
       get glareAlpha() {
