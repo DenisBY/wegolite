@@ -384,7 +384,7 @@ None - no external service configuration required.
 
 ## Rule changes
 
-This heading was added on the orchestrator's instruction. One entry.
+This heading was added on the orchestrator's instruction. Two entries; the orchestrator wrote the second after this plan closed.
 
 **1. `cf6a3427e29067dc77808f612295eb967b714bb8`** - `fix(28-01): add the licence header to the rule guard`
 
@@ -396,7 +396,7 @@ This heading was added on the orchestrator's instruction. One entry.
 - **Cases:** the orchestrator reran the 28 guard cases on the headered text: 28 of 28 as listed.
 - `RULE_BASE` stays `1cbe46ecfb3eb722f95c83ded83585afbe456d09`.
 
-- `dfaeafabf38ce3502beb50f2aa7ad4bbc4b29f33` (`fix(28-01): read the replay budgets without coverage`, 2026-12-15, on main): the doc comment of `reading.ts` says both replay budgets are read without coverage, as the second stage of `npm test` runs the replay. No constant and no fixture value changes. **Reason:** V8 coverage slows the replay about six times, so 28-05's alone reading passed the 100 s stop line; without coverage it is 41.50 s. **Consensus:** 28-REVIEWS.md, "Replay Coverage Vote (2026-12-15, 28-05 budget stop)", 3 of 3 for the option.
+**2. `dfaeafabf38ce3502beb50f2aa7ad4bbc4b29f33`** - `fix(28-01): read the replay budgets without coverage` (2026-12-15, on main): the doc comment of `reading.ts` says both replay budgets are read without coverage, as the second stage of `npm test` runs the replay. No constant and no fixture value changes. **Reason:** V8 coverage slows the replay about six times, so 28-05's alone reading passed the 100 s stop line; without coverage it is 41.50 s. **Consensus:** 28-REVIEWS.md, "Replay Coverage Vote (2026-12-15, 28-05 budget stop)", 3 of 3 for the option.
 
 ## Self-Check: PASSED
 
