@@ -124,30 +124,53 @@
     "FOV_VALUE_DEGREES": 57.2,
     "WINDOW_WIDTH_PX": 1280,
     "WINDOW_HEIGHT_PX": 720,
-    "MASK_MARGIN_DEGREES": 0.5,
-    "STATION_MASK_DEGREES": 1,
     "ANGLE_BIN_DEGREES": 0.25,
     "AZIMUTH_SECTORS": 24,
     "MIN_PIXELS_PER_CELL": 20,
     "MIN_SECTORS": 2,
+    "MASK_MARGIN_DEGREES": 0.5,
+    "STATION_MASK_DEGREES": 1,
+    "MIN_FRAMES_PER_SESSION": 12,
+    "MIN_SESSIONS": 2,
+    "HOLD_SECONDS": 60,
     "RHO1_CAP": 0.9,
     "BACKGROUND_MARGIN_DEGREES": 1,
     "EDGE_DISC_WINDOW_DEGREES": [-2, -1],
     "EDGE_OUTSIDE_WINDOW_DEGREES": [1, 1.5],
     "EDGE_SEARCH_DEGREES": 1,
     "EDGE_SAMPLE_STEP_DEGREES": 0.01,
-    "MIN_EDGE_SECTORS": 2,
     "EDGE_TOLERANCE_PX": 2,
-    "BLACK_BACKGROUND_MAX_LEVEL": 1,
+    "MIN_EDGE_SECTORS": 2,
     "WEGOLITE_RADIAL_SAMPLES": 2,
     "WEGOLITE_AZIMUTH_STEP_DEGREES": 1.5,
     "MIN_SEEDS": 16,
-    "REPLAY_BUDGET_SECONDS": 100,
-    "REPLAY_BUDGET_LOADED_SECONDS": 180,
+    "MEMBER_SEED_HASH": "murmur3-fmix32",
+    "WARMUP_WRAPS": 2,
+    "REPLAY_TICK_SECONDS": 0.25,
     "K_NODES": [0.8, 1, 1.2],
     "K_SEARCH": [0.8, 1.2],
     "K_SCAN_STEP": 0.01,
-    "K_FIT_TOLERANCE": 0.0001
+    "K_FIT_TOLERANCE": 0.0001,
+    "K_PER_SYSTEM": [0.85, 1.15],
+    "K_POOLED": [0.93, 1.07],
+    "EDGE_EXCLUSION_DEGREES": 0.5,
+    "BAND_SIGMA": 3,
+    "BAND_FLOOR_LEVELS": 1,
+    "MEDIAN_QUANTISATION_LEVELS": 0.5,
+    "BLACK_BACKGROUND_MAX_LEVEL": 1,
+    "BAND_POSITION_PX": 1,
+    "BAND_EXCEEDANCE_FRACTION": 0.01,
+    "BAND_EXCEEDANCE_MAX_FACTOR": 2,
+    "BAND_RMS_LIMIT_LEVELS": 4,
+    "REPLAY_BUDGET_SECONDS": 100,
+    "REPLAY_BUDGET_LOADED_SECONDS": 180,
+    "GLARE_TOLERANCE_LEVELS": 1,
+    "SATURATED_MIN_LEVEL": 254,
+    "AMPLITUDE_RATIO_LIMIT": 2,
+    "AMPLITUDE_MIN_LEVELS": 1,
+    "ARTEFACT_STEP_LEVELS": 10,
+    "ARTEFACT_SIGMA": 5,
+    "RING_GUARD_DEGREES": 0.5
   },
   "poses": [
     {
@@ -7536,6 +7559,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 33.690068,
         "measuredDegrees": 33.689661,
@@ -14597,6 +14621,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 33.690068,
         "measuredDegrees": 33.695448,
@@ -21021,6 +21046,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 1,
       "discEdge": {
         "analyticDegrees": 20.556045,
         "measuredDegrees": 20.564106,
@@ -28961,6 +28987,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 20.556045,
         "measuredDegrees": 20.561221,
@@ -37271,6 +37298,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 20.556045,
         "measuredDegrees": 20.567856,
@@ -37279,8 +37307,8 @@
         "frames": 32,
         "framesWithoutEdge": 0
       },
-      "background": [0.552951, 0.544705, 0.554253],
-      "backgroundSe": [0.038294, 0.038848, 0.053157],
+      "background": [0.552951, 0.544705, 0.554254],
+      "backgroundSe": [0.057134, 0.038848, 0.053157],
       "backgroundSource": "bins",
       "backgroundBins": 112
     },
@@ -44969,6 +44997,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 1,
       "discEdge": {
         "analyticDegrees": 14.931417,
         "measuredDegrees": 14.93061,
@@ -53694,6 +53723,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 14.931417,
         "measuredDegrees": 14.945437,
@@ -53702,7 +53732,7 @@
         "frames": 32,
         "framesWithoutEdge": 0
       },
-      "background": [0.620443, 0.608398, 0.613932],
+      "background": [0.620443, 0.608399, 0.613932],
       "backgroundSe": [0.043136, 0.041732, 0.060461],
       "backgroundSource": "bins",
       "backgroundBins": 122
@@ -62558,6 +62588,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 14.931417,
         "measuredDegrees": 14.946874,
@@ -70163,6 +70194,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 1,
       "discEdge": null,
       "background": [66.991071, 62, 51],
       "backgroundSe": [0.008929, 0, 0],
@@ -77873,6 +77905,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 2,
       "discEdge": {
         "analyticDegrees": 31.626248,
         "measuredDegrees": 31.629532,
@@ -77881,7 +77914,7 @@
         "frames": 32,
         "framesWithoutEdge": 0
       },
-      "background": [0.537109, 0.53125, 0.535156],
+      "background": [0.537109, 0.53125, 0.535157],
       "backgroundSe": [0.050409, 0.089075, 0.089075],
       "backgroundSource": "bins",
       "backgroundBins": 42
@@ -85839,6 +85872,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 20.556045,
         "measuredDegrees": 20.55478,
@@ -93253,6 +93287,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 33.690068,
         "measuredDegrees": 33.707304,
@@ -101175,6 +101210,7 @@
           ]
         }
       ],
+      "e8DroppedBinCount": 3,
       "discEdge": {
         "analyticDegrees": 20.556045,
         "measuredDegrees": 20.557256,
@@ -101189,5 +101225,147 @@
       "backgroundBins": 85
     }
   ],
-  "artefactAudit": []
+  "amplitudeGate": [
+    {
+      "pose": "isence-2R-off25a",
+      "channel": "r",
+      "sOolite": 1.17746,
+      "bins": 58
+    },
+    {
+      "pose": "isence-2R-off25a",
+      "channel": "g",
+      "sOolite": 1.211306,
+      "bins": 58
+    }
+  ],
+  "artefactAudit": [
+    {
+      "pose": "lave-2R-off25a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-2R-off25b",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-3R-axis",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-3R-off20a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-3R-off25b",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-4R-axis",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-4R-off20a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "lave-4R-off25b",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "oresri-1p5R-side80",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "oresri-2p1R-off40a",
+      "candidates": [
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 17,
+          "channel": "r",
+          "secondDifference": 54.4374,
+          "threshold": 10
+        },
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 17,
+          "channel": "g",
+          "secondDifference": 58.4844,
+          "threshold": 10
+        },
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 17,
+          "channel": "b",
+          "secondDifference": 67.9374,
+          "threshold": 10
+        },
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 18,
+          "channel": "r",
+          "secondDifference": 54.3751,
+          "threshold": 10
+        },
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 18,
+          "channel": "g",
+          "secondDifference": 58.0156,
+          "threshold": 10
+        },
+        {
+          "kind": "azimuthal",
+          "bin": 126,
+          "sector": 18,
+          "channel": "b",
+          "secondDifference": 67.8907,
+          "threshold": 10
+        }
+      ],
+      "verdict": "none",
+      "note": "Every candidate is azimuthal and lies in bin 126 (31.50 to 31.75 degrees), the bin the disc edge crosses (analytic 31.63 degrees): a cell there reads the disc (255) or the level just outside it (about 147) by the share of its pixels on each side, so neighbouring sectors differ by design of the cell median. Shots 01, 08 and 16 of both sessions (oresri-2p1R-off40a) looked at, whole and enlarged about the candidates' sectors: a smooth disc edge (its column runs 821, 818, 816, 814, 813, 813, 813, 813, 815, 816, 818, 821 over rows 250 to 470, the same in all six shots; the level just outside it stays at about (146, 138, 119)), with no torn triangle, wedge or brightness jump."
+    },
+    {
+      "pose": "oresri-3R-off20a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "isence-2R-off25a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    },
+    {
+      "pose": "isence-3R-off20a",
+      "candidates": [],
+      "verdict": "none",
+      "note": "No second difference of the cell means exceeds its threshold (A1, A2)."
+    }
+  ]
 }

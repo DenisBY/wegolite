@@ -19,6 +19,56 @@
  * A failure here is a contradiction between the fixture and its own rule; it
  * is answered by a new capture or a model-consensus rule change, never by a
  * wider tolerance.
+ *
+ * The rule the fixture's `rule` block pins (`SUN_CLOSE_RULE` in reading.ts
+ * holds it with E1 to E8; plans 28-02, 28-04 and 28-05 apply it):
+ *
+ * - T1, disc edge: |theta_W - theta_O| is at most the pose's tolerance angle,
+ *   the angle `EDGE_TOLERANCE_PX` subtend along the radius at the edge.
+ * - T2, band: Wegolite's prediction runs E8, E3 and E4 by casting the E8
+ *   rays against the band and fan triangles in the per-frame precomputed
+ *   form (each triangle's ray-independent terms computed once per frame; the
+ *   plain per-ray form is a rule change), with `MIN_SEEDS`
+ *   ensemble members (hashed member seeds, each simulated session with its
+ *   own hue offset, warm-up and the session's frames at their recorded game
+ *   times, in ticks of at most `REPLAY_TICK_SECONDS`). A sample's HDR is
+ *   `backgroundHdr(B)` + (1 - alpha_star) x k x band: exactly 0 for a channel
+ *   whose B is at most `BLACK_BACKGROUND_MAX_LEVEL`, the tone map's inverse of
+ *   B less the dither mean above it. One scale k per system is fitted in
+ *   displayed levels over `K_SEARCH` by `fitScale` on the pass-1 interpolant
+ *   through `K_NODES`; it must lie in `K_PER_SYSTEM`, and the pooled k in
+ *   `K_POOLED`. At the fitted k, from the exact second pass, each bin-channel
+ *   from the disc edge plus `EDGE_EXCLUSION_DEGREES` to ring 4 plus
+ *   `BACKGROUND_MARGIN_DEGREES` has the bound `bandBinBound`:
+ *   max(`BAND_FLOOR_LEVELS` + `MEDIAN_QUANTISATION_LEVELS`,
+ *   sqrt(`BAND_SIGMA`^2 (SE_O^2 + s_W^2) + (`BAND_POSITION_PX` x slope)^2)).
+ *   Per system at most max(1, floor(`BAND_EXCEEDANCE_FRACTION` x n)) of the n
+ *   tests may exceed their bound, none by more than
+ *   `BAND_EXCEEDANCE_MAX_FACTOR` times it, and every pose's pooled RMS is at
+ *   most `BAND_RMS_LIMIT_LEVELS`. A bin with no counted neighbour has no
+ *   slope and leaves T2. One shimmer variant's replay takes at most
+ *   `REPLAY_BUDGET_SECONDS` alone on the remote test machine and at most
+ *   `REPLAY_BUDGET_LOADED_SECONDS` within the remote full test run; both are
+ *   recorded readings under Vitest with coverage on, never asserted in a
+ *   test, and an overrun stops for model consensus.
+ * - T3, behind the eye (`oresri-1p5R-side80`): T2 over every bin to the
+ *   window edge, and no confirmed artefact.
+ * - T4, star glare: per channel |M_O - L_W| is at most
+ *   `GLARE_TOLERANCE_LEVELS` + `MEDIAN_QUANTISATION_LEVELS`, L_W the level of
+ *   `backgroundHdr(B)` x (1 - alpha) + disc x alpha plus the dither mean, B
+ *   the window median of `lave-away-200`.
+ * - T5, saturation in two stages: while fitting, a bin-channel leaves when
+ *   M_O is at or above `SATURATED_MIN_LEVEL`; with the fitted k it leaves the
+ *   bound test, the exceedance count, the RMS and T7 when M_O or M_W is.
+ * - T6: a failed T1 to T4 or T7 is a contradiction between Wegolite and
+ *   Oolite, reported with its numbers; no tolerance is widened.
+ * - T7, shimmer amplitude: per pose and channel Q = sqrt(sum sd_W^2 /
+ *   sum sd_O^2) over the T2 bins, both spreads pooled within sessions. The
+ *   pose-channels of `amplitudeGate` (S_O at least `AMPLITUDE_MIN_LEVELS`
+ *   before pinning) fail when Q lies outside [1 / `AMPLITUDE_RATIO_LIMIT`,
+ *   `AMPLITUDE_RATIO_LIMIT`]; a listed one whose run-time S_O fell below
+ *   `AMPLITUDE_MIN_LEVELS`, and any other, fails when S_W is at least twice
+ *   `AMPLITUDE_MIN_LEVELS`. A shimmer that never wraps is reported only.
  */
 
 import { readFileSync } from "node:fs";
@@ -29,6 +79,7 @@ import { z } from "zod";
 import { SystemSchema } from "../../src/content/schemas/system.js";
 import { sunDiscColour } from "../../src/render/bodies/sun.js";
 import {
+  e8DroppedBins,
   meanRingRadii,
   poseCoverage,
   ringAngleDegrees,
@@ -72,6 +123,72 @@ const GLARE_SET = [
   "lave-glare-140",
   "lave-away-200",
 ] as const;
+
+/**
+ * Every constant of the rule (plan 28-01 Task 3 step 3), by name.
+ */
+const RULE_CONSTANT_NAMES = [
+  "ANGLE_BIN_DEGREES",
+  "AZIMUTH_SECTORS",
+  "MIN_PIXELS_PER_CELL",
+  "MIN_SECTORS",
+  "MASK_MARGIN_DEGREES",
+  "STATION_MASK_DEGREES",
+  "MIN_FRAMES_PER_SESSION",
+  "MIN_SESSIONS",
+  "HOLD_SECONDS",
+  "RHO1_CAP",
+  "EDGE_TOLERANCE_PX",
+  "MIN_EDGE_SECTORS",
+  "WEGOLITE_RADIAL_SAMPLES",
+  "WEGOLITE_AZIMUTH_STEP_DEGREES",
+  "MIN_SEEDS",
+  "MEMBER_SEED_HASH",
+  "WARMUP_WRAPS",
+  "REPLAY_TICK_SECONDS",
+  "K_NODES",
+  "K_SEARCH",
+  "K_SCAN_STEP",
+  "K_FIT_TOLERANCE",
+  "K_PER_SYSTEM",
+  "K_POOLED",
+  "EDGE_EXCLUSION_DEGREES",
+  "BAND_SIGMA",
+  "BAND_FLOOR_LEVELS",
+  "MEDIAN_QUANTISATION_LEVELS",
+  "BLACK_BACKGROUND_MAX_LEVEL",
+  "BAND_POSITION_PX",
+  "BAND_EXCEEDANCE_FRACTION",
+  "BAND_EXCEEDANCE_MAX_FACTOR",
+  "BAND_RMS_LIMIT_LEVELS",
+  "REPLAY_BUDGET_SECONDS",
+  "REPLAY_BUDGET_LOADED_SECONDS",
+  "GLARE_TOLERANCE_LEVELS",
+  "SATURATED_MIN_LEVEL",
+  "AMPLITUDE_RATIO_LIMIT",
+  "AMPLITUDE_MIN_LEVELS",
+  "ARTEFACT_STEP_LEVELS",
+  "ARTEFACT_SIGMA",
+  "RING_GUARD_DEGREES",
+] as const;
+
+/**
+ * The estimator's own numbers that the rule object pins as well: E1's window
+ * and field of view, E5's margin and E6's windows.
+ */
+const ESTIMATOR_CONSTANT_NAMES = [
+  "FOV_VALUE_DEGREES",
+  "WINDOW_WIDTH_PX",
+  "WINDOW_HEIGHT_PX",
+  "BACKGROUND_MARGIN_DEGREES",
+  "EDGE_DISC_WINDOW_DEGREES",
+  "EDGE_OUTSIDE_WINDOW_DEGREES",
+  "EDGE_SEARCH_DEGREES",
+  "EDGE_SAMPLE_STEP_DEGREES",
+] as const;
+
+/** T3's pose: its T2 bins run to the window edge. */
+const BEHIND_THE_EYE_POSE = "oresri-1p5R-side80";
 
 const Finite = z.number().refine(Number.isFinite, "not a finite number");
 const Count = z.number().int().nonnegative();
@@ -163,6 +280,7 @@ const BandPose = z
     kind: z.literal("band"),
     cells: z.array(Cell).min(1),
     bins: z.array(Bin).min(1),
+    e8DroppedBinCount: Count,
     discEdge: z
       .object({
         analyticDegrees: Finite,
@@ -239,9 +357,48 @@ const SunCloseFixture = z
           .min(1),
       })
       .strict(),
-    rule: z.record(z.string(), z.unknown()),
+    rule: z
+      .object(
+        Object.fromEntries(
+          [...RULE_CONSTANT_NAMES, ...ESTIMATOR_CONSTANT_NAMES].map((name) => [
+            name,
+            z.union([Finite, z.string().min(1), z.array(Finite).min(2)]),
+          ]),
+        ),
+      )
+      .strict(),
     poses: z.array(Pose).min(1),
-    artefactAudit: z.array(z.unknown()),
+    amplitudeGate: z.array(
+      z
+        .object({
+          pose: z.string().min(1),
+          channel: z.enum(["r", "g", "b"]),
+          sOolite: Finite.min(1),
+          bins: Count.min(1),
+        })
+        .strict(),
+    ),
+    artefactAudit: z.array(
+      z
+        .object({
+          pose: z.string().min(1),
+          candidates: z.array(
+            z
+              .object({
+                kind: z.enum(["radial", "azimuthal"]),
+                bin: Count,
+                sector: Count.max(23),
+                channel: z.enum(["r", "g", "b"]),
+                secondDifference: Finite,
+                threshold: Finite.positive(),
+              })
+              .strict(),
+          ),
+          verdict: z.enum(["none", "artefact"]),
+          note: z.string().min(1),
+        })
+        .strict(),
+    ),
   })
   .strict();
 
@@ -283,6 +440,28 @@ const MAX_EDGE_TOLERANCE_DEGREES = (2 * Math.tan(28.6 * DEGREE)) / 640 / DEGREE;
 describe("the close-range sun fixture's source", () => {
   it("should carry the rule reading.ts holds", () => {
     expect(fixture.rule).toEqual(SUN_CLOSE_RULE);
+  });
+
+  it("should hold exactly the rule's named constants", () => {
+    expect(new Set(Object.keys(SUN_CLOSE_RULE))).toEqual(
+      new Set([...RULE_CONSTANT_NAMES, ...ESTIMATOR_CONSTANT_NAMES]),
+    );
+  });
+
+  it("SUN_CLOSE_RULE holds the budget consensus values", () => {
+    // The budget consensus of 2026-12-15, read from the imported rule, never from the fixture's copy.
+    expect(SUN_CLOSE_RULE.WEGOLITE_RADIAL_SAMPLES).toBe(2);
+    expect(SUN_CLOSE_RULE.WEGOLITE_AZIMUTH_STEP_DEGREES).toBe(1.5);
+    expect(SUN_CLOSE_RULE.MIN_SEEDS).toBe(16);
+    expect(SUN_CLOSE_RULE.REPLAY_BUDGET_SECONDS).toBe(100);
+    expect(SUN_CLOSE_RULE.REPLAY_BUDGET_LOADED_SECONDS).toBe(180);
+  });
+
+  it("should search the scale between the first and the last node", () => {
+    expect(SUN_CLOSE_RULE.K_SEARCH).toEqual([
+      SUN_CLOSE_RULE.K_NODES[0],
+      SUN_CLOSE_RULE.K_NODES.at(-1),
+    ]);
   });
 
   it("should record that Oolite's nebulae were off", () => {
@@ -455,8 +634,9 @@ describe.each(bandPoses)("the band pose $name", (pose) => {
     }
   });
 
-  it("should take its background from the bins beyond ring 4 plus 1 degree, or from its -bg pose", () => {
-    // E5, written out again: the median of the bin means whose bin starts at or beyond the cut.
+  it("should take B and SE_B from the bins beyond ring 4 plus 1 degree, or from its -bg pose", () => {
+    // E5, written out again: per channel the median of the bin means M whose bin starts at or
+    // beyond the cut, and the SE of the bin at that median (the larger of the two middle bins').
     const cut =
       ringAngleDegrees(pose.eyeRadii, meanRingRadii(pose)[4]) +
       SUN_CLOSE_RULE.BACKGROUND_MARGIN_DEGREES;
@@ -470,16 +650,28 @@ describe.each(bandPoses)("the band pose $name", (pose) => {
       expect(beyond).toHaveLength(0);
       expect(pose.backgroundSource).toBe(`${pose.name}-bg`);
       expect(windowOf(pose.backgroundSource).mean).toEqual(pose.background);
+      expect(windowOf(pose.backgroundSource).se).toEqual(pose.backgroundSe);
       return;
     }
     for (const channel of [0, 1, 2] as const) {
-      const means = beyond
-        .map((bin) => bin.mean[channel])
-        .sort((a, b) => a - b);
-      const lower = means[(means.length - 1) >> 1] ?? NaN;
-      const upper = means[means.length >> 1] ?? NaN;
-      expect(pose.background[channel]).toBeCloseTo((lower + upper) / 2, 5);
+      const sorted = beyond
+        .map((bin) => ({ mean: bin.mean[channel], se: bin.se[channel] }))
+        .sort((a, b) => a.mean - b.mean || a.se - b.se);
+      const lower = sorted[(sorted.length - 1) >> 1];
+      const upper = sorted[sorted.length >> 1];
+      if (lower === undefined || upper === undefined) {
+        throw new Error(`${pose.name} has no bin beyond the cut`);
+      }
+      expect(pose.background[channel]).toBeCloseTo(
+        (lower.mean + upper.mean) / 2,
+        5,
+      );
+      expect(pose.backgroundSe[channel]).toBe(Math.max(lower.se, upper.se));
     }
+  });
+
+  it("should count the bins E8 drops as the fixture records", () => {
+    expect(gateBinsOf(pose).dropped).toHaveLength(pose.e8DroppedBinCount);
   });
 
   it("should show the disc edge within 2 px of Oolite's analytic ring-0 angle", () => {
@@ -527,6 +719,81 @@ describe.each(windowPoses)("the $kind pose $name", (pose) => {
 
     for (const band of coverage.bands) expect(band.bins).toHaveLength(0);
   });
+});
+
+describe("the amplitude gate", () => {
+  it("should list exactly the pose-channels whose Oolite spread is at least 1 level", () => {
+    // T7's list, recomputed from the fixture's own cells, POSE vectors and per-session sd_s.
+    const recomputed = bandPoses.flatMap((pose) =>
+      (["r", "g", "b"] as const).flatMap((channel, c) => {
+        const spread = ooliteSpreadOf(pose, c as 0 | 1 | 2);
+        return spread !== null &&
+          spread.sOolite >= SUN_CLOSE_RULE.AMPLITUDE_MIN_LEVELS
+          ? [{ pose: pose.name, channel, ...spread }]
+          : [];
+      }),
+    );
+
+    expect(
+      fixture.amplitudeGate.map(({ pose, channel, bins }) => ({
+        pose,
+        channel,
+        bins,
+      })),
+    ).toEqual(
+      recomputed.map(({ pose, channel, bins }) => ({ pose, channel, bins })),
+    );
+    fixture.amplitudeGate.forEach((entry, index) => {
+      expect(entry.sOolite).toBeCloseTo(recomputed[index]?.sOolite ?? NaN, 5);
+    });
+  });
+
+  it("should gate at least one pose-channel", () => {
+    expect(fixture.amplitudeGate.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the artefact audit", () => {
+  it("should hold one verdict per band pose", () => {
+    expect(fixture.artefactAudit.map((entry) => entry.pose)).toEqual(
+      bandPoses.map((pose) => pose.name),
+    );
+  });
+});
+
+describe("the backgrounds and Oolite's star glare", () => {
+  /** The poses whose star glare the rule reads: every band pose and the glare background. */
+  const glarePoses = fixture.poses.filter(
+    (pose) => pose.kind === "band" || pose.name === "lave-away-200",
+  );
+
+  it.each(glarePoses)(
+    "$name should carry no star glare its background could lose",
+    (pose) => {
+      expect(glareAt(pose).verdict).not.toBe("stop");
+    },
+  );
+
+  it.each(fixture.poses)(
+    "$name should keep every background channel clear of the black branch's edge at B = 1",
+    (pose) => {
+      // The verdict is taken at the eye where B is captured: a glare pose's B is lave-away-200's.
+      const captured =
+        pose.backgroundSource === "bins" || pose.backgroundSource === "window"
+          ? pose
+          : pose.kind === "glare"
+            ? poseNamed(pose.backgroundSource)
+            : pose;
+      const lit = glareAt(captured).verdict === "lit";
+
+      for (const channel of [0, 1, 2] as const) {
+        const b = pose.background[channel];
+        const margin = 3 * pose.backgroundSe[channel];
+        if (lit) expect(Math.abs(b - 1)).toBeGreaterThan(margin);
+        else expect(b > 1 && b <= 1 + margin).toBe(false);
+      }
+    },
+  );
 });
 
 describe("the star-glare poses and their background", () => {
@@ -602,6 +869,72 @@ function windowOf(name: string) {
   const pose = poseNamed(name);
   if (pose.kind === "band") throw new Error(`${name} is a band pose`);
   return pose.window;
+}
+
+/** Oolite's star glare at the pose's own eye distance, from its POSE vectors. */
+function glareAt(pose: FixturePose) {
+  const distance = Math.hypot(
+    pose.pose.eye[0] - pose.pose.sun[0],
+    pose.pose.eye[1] - pose.pose.sun[1],
+    pose.pose.eye[2] - pose.pose.sun[2],
+  );
+  return starGlareCheck({
+    eyeRadii: distance / pose.sunRadius,
+    coronaFlare: pose.coronaFlare,
+    discColour: sunDiscColour(systemOf(pose).sun_color),
+  });
+}
+
+/**
+ * A band pose's T2 bins before T5 (T3's bins, to the window edge, for the
+ * behind-the-eye pose): from the analytic disc edge plus
+ * `EDGE_EXCLUSION_DEGREES` to ring 4 plus the background margin, less the
+ * bins E8 drops and the bins left with no counted neighbour.
+ */
+function gateBinsOf(pose: FixtureBandPose) {
+  const rings = meanRingRadii(pose).map((radius) =>
+    ringAngleDegrees(pose.eyeRadii, radius),
+  );
+  const from = (rings[0] ?? NaN) + SUN_CLOSE_RULE.EDGE_EXCLUSION_DEGREES;
+  const to =
+    pose.name === BEHIND_THE_EYE_POSE
+      ? Infinity
+      : (rings[4] ?? NaN) + SUN_CLOSE_RULE.BACKGROUND_MARGIN_DEGREES;
+  const dropped = e8DroppedBins(capturedPoseOf(pose), pose.cells);
+  const predicted = new Set(
+    pose.bins.map((bin) => bin.bin).filter((bin) => !dropped.includes(bin)),
+  );
+  const bins = pose.bins.filter((bin) => {
+    const edge = bin.bin * SUN_CLOSE_RULE.ANGLE_BIN_DEGREES;
+    return (
+      edge >= from &&
+      edge < to &&
+      predicted.has(bin.bin) &&
+      (predicted.has(bin.bin - 1) || predicted.has(bin.bin + 1))
+    );
+  });
+  return { bins, dropped };
+}
+
+/**
+ * T7's Oolite spread of one pose-channel: S_O = sqrt(mean sd_O^2) over the
+ * gate bins below `SATURATED_MIN_LEVEL` (T5's first stage), sd_O^2 a bin's
+ * per-session variances pooled with (n_s - 1) weights. Null with no bin.
+ */
+function ooliteSpreadOf(pose: FixtureBandPose, channel: 0 | 1 | 2) {
+  const bins = gateBinsOf(pose).bins.filter(
+    (bin) => bin.mean[channel] < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL,
+  );
+  if (bins.length === 0) return null;
+  const variances = bins.map(
+    (bin) =>
+      bin.sessions.reduce(
+        (sum, session) => sum + (session.n - 1) * session.sd[channel] ** 2,
+        0,
+      ) / bin.sessions.reduce((sum, session) => sum + session.n - 1, 0),
+  );
+  const mean = variances.reduce((sum, value) => sum + value, 0) / bins.length;
+  return { sOolite: Math.sqrt(mean), bins: bins.length };
 }
 
 /** The unit vector from the sun's centre to the eye. */

@@ -9,8 +9,9 @@
  * pure: no file, process or clock access. Every function takes the pose as
  * the probe logged it (the `POSE` line's Oolite world vectors).
  *
- * Estimator, as far as plan 28-01's first task builds it (README "Close-range
- * sun measurement (Phase 28)" has the full rule):
+ * Estimator (E8, the tolerances T1 to T7 and the artefact audit A1 to A3 are
+ * in `SUN_CLOSE_RULE`'s comment; README "Close-range sun measurement (Phase
+ * 28)" has the rule in prose):
  *
  * - E1 projection: window 1280 x 720, focal length 640 / tan(57.2 / 2 deg),
  *   principal point the window's centre, pixel centres at +0.5. The eye is
@@ -39,11 +40,20 @@
  * `poseCoverage` checks, before and after a capture, that a pose's window
  * holds every band and a background; `starGlareCheck` computes Oolite's star
  * glare at a pose's eye distance and says whether the background can carry it.
+ *
+ * The rule's shared pieces for the later plans: `e8CellRays` and
+ * `e8DroppedBins` (E8's ray geometry), `kNodeWeights` and `fitScale` (the
+ * scale fit), `ensembleMemberSeed`, `backgroundHdr`, `bandBinBound`,
+ * `amplitudeVerdict` (T7) and `artefactCandidates` (A1, A2).
  */
 
 import { z } from "zod";
 
-import { ooliteLevelOfHdr } from "../../../src/render/oolite-output.js";
+import {
+  DITHER_MEAN_LEVELS,
+  ooliteHdrForLevel,
+  ooliteLevelOfHdr,
+} from "../../../src/render/oolite-output.js";
 
 export type Vec3 = readonly [number, number, number];
 export type Rgb = readonly [number, number, number];
@@ -59,14 +69,12 @@ export interface CaptureImage {
 
 /** The constants of the comparison rule (D-09). */
 export interface SunCloseRule {
-  /** Oolite's `fovValue`: the horizontal field of view in degrees. */
+  /** E1: Oolite's `fovValue`, the horizontal field of view in degrees. */
   readonly FOV_VALUE_DEGREES: number;
+  /** E1: the capture window's width. */
   readonly WINDOW_WIDTH_PX: number;
+  /** E1: the capture window's height. */
   readonly WINDOW_HEIGHT_PX: number;
-  /** E1: the margin around the planet's angular radius. */
-  readonly MASK_MARGIN_DEGREES: number;
-  /** E1: the radius of the mask about the station-centre ray. */
-  readonly STATION_MASK_DEGREES: number;
   /** E2: the width of a theta bin. */
   readonly ANGLE_BIN_DEGREES: number;
   /** E2: the number of azimuth sectors. */
@@ -75,9 +83,19 @@ export interface SunCloseRule {
   readonly MIN_PIXELS_PER_CELL: number;
   /** E3: the counted sectors a bin needs. */
   readonly MIN_SECTORS: number;
+  /** E1: the margin around the planet's angular radius. */
+  readonly MASK_MARGIN_DEGREES: number;
+  /** E1: the radius of the mask about the station-centre ray. */
+  readonly STATION_MASK_DEGREES: number;
+  /** D-09: the counted frames a pose needs in every session. */
+  readonly MIN_FRAMES_PER_SESSION: number;
+  /** D-09: the sessions (fresh Oolite starts) a pose needs. */
+  readonly MIN_SESSIONS: number;
+  /** D-09: the game seconds the probe holds a pose. */
+  readonly HOLD_SECONDS: number;
   /** E4: the cap on the lag-1 autocorrelation. */
   readonly RHO1_CAP: number;
-  /** E5, E7: the margin beyond the analytic ring-4 angle. */
+  /** E5, E7: the margin beyond the analytic ring-4 angle where the background starts. */
   readonly BACKGROUND_MARGIN_DEGREES: number;
   /** E6: the disc level window, from and to, relative to the analytic edge. */
   readonly EDGE_DISC_WINDOW_DEGREES: readonly [number, number];
@@ -87,25 +105,22 @@ export interface SunCloseRule {
   readonly EDGE_SEARCH_DEGREES: number;
   /** E6: the step of the walk along a sector's centre line (about a fifth of a pixel). */
   readonly EDGE_SAMPLE_STEP_DEGREES: number;
-  /** E6: the sectors a pose's edge needs. */
-  readonly MIN_EDGE_SECTORS: number;
   /** E6, T1: the edge tolerance in pixels along the radial screen direction. */
   readonly EDGE_TOLERANCE_PX: number;
-  /**
-   * T2: a background channel at or below this level is black. A black pixel
-   * reads 0 or 1 after Oolite's dither, so a black channel's B lies in [0, 1].
-   */
-  readonly BLACK_BACKGROUND_MAX_LEVEL: number;
+  /** E6: the sectors a pose's edge needs. */
+  readonly MIN_EDGE_SECTORS: number;
   /** E8: the rays cast across a bin's width, per cell. */
   readonly WEGOLITE_RADIAL_SAMPLES: number;
   /** E8: the azimuth step between a cell's rays; it must divide the sector. */
   readonly WEGOLITE_AZIMUTH_STEP_DEGREES: number;
   /** T2: the ensemble members S of a Wegolite prediction. */
   readonly MIN_SEEDS: number;
-  /** T2: the seconds one shimmer variant's replay may take alone on the remote test machine. */
-  readonly REPLAY_BUDGET_SECONDS: number;
-  /** T2: the seconds the same replay may take within the remote full `test` run. */
-  readonly REPLAY_BUDGET_LOADED_SECONDS: number;
+  /** T2: the hash that turns a member number into its generator seed (`ensembleMemberSeed`). */
+  readonly MEMBER_SEED_HASH: "murmur3-fmix32";
+  /** T2: the whole wraps of the shimmer stage a simulated session warms up for, before its U. */
+  readonly WARMUP_WRAPS: number;
+  /** T2: the longest game-time tick of a replay advance (Oolite's `MINIMUM_GAME_TICK`). */
+  readonly REPLAY_TICK_SECONDS: number;
   /** E8: the scales at which pass 1 evaluates every cell exactly. */
   readonly K_NODES: readonly number[];
   /** T2: the span the scale fit searches, the first and last of `K_NODES`. */
@@ -114,38 +129,255 @@ export interface SunCloseRule {
   readonly K_SCAN_STEP: number;
   /** T2: the bracket width at which the scale fit's refinement stops. */
   readonly K_FIT_TOLERANCE: number;
+  /** T2: the bounds of a system's fitted scale. */
+  readonly K_PER_SYSTEM: readonly [number, number];
+  /** T2: the bounds of the scale fitted over all systems' bins. */
+  readonly K_POOLED: readonly [number, number];
+  /** T2: the bins this close to the analytic disc edge leave the band test. */
+  readonly EDGE_EXCLUSION_DEGREES: number;
+  /** T2: the factor on the noise term of a bin's bound. */
+  readonly BAND_SIGMA: number;
+  /** T2: the floor of a bin's bound, before the quantisation term. */
+  readonly BAND_FLOOR_LEVELS: number;
+  /** T2, T4: how far a median of dithered 8-bit pixels lies from the mean model at most. */
+  readonly MEDIAN_QUANTISATION_LEVELS: number;
+  /**
+   * T2: a background channel at or below this level is black. A black pixel
+   * reads 0 or 1 after Oolite's dither, so a black channel's B lies in [0, 1].
+   */
+  readonly BLACK_BACKGROUND_MAX_LEVEL: number;
+  /** T2: the positional term of a bin's bound, in pixels along the radius. */
+  readonly BAND_POSITION_PX: number;
+  /** T2: the fraction of a system's bin-channel tests that may exceed their bound. */
+  readonly BAND_EXCEEDANCE_FRACTION: number;
+  /** T2: no test may exceed its bound by more than this factor. */
+  readonly BAND_EXCEEDANCE_MAX_FACTOR: number;
+  /** T2: the largest RMS of a pose's residuals. */
+  readonly BAND_RMS_LIMIT_LEVELS: number;
+  /** T2: the seconds one shimmer variant's replay may take alone on the remote test machine. */
+  readonly REPLAY_BUDGET_SECONDS: number;
+  /** T2: the seconds the same replay may take within the remote full `test` run. */
+  readonly REPLAY_BUDGET_LOADED_SECONDS: number;
+  /** T4: the star-glare tolerance, before the quantisation term. */
+  readonly GLARE_TOLERANCE_LEVELS: number;
+  /** T5: a bin-channel at or above this level is saturated. */
+  readonly SATURATED_MIN_LEVEL: number;
+  /** T7: the ratio Q must stay within this factor of 1, either way. */
+  readonly AMPLITUDE_RATIO_LIMIT: number;
+  /** T7: the Oolite spread S_O a pose-channel needs for the ratio to gate it. */
+  readonly AMPLITUDE_MIN_LEVELS: number;
+  /** A1, A2: the smallest second difference of cell means that counts as a step. */
+  readonly ARTEFACT_STEP_LEVELS: number;
+  /** A1, A2: the factor on the second difference's standard error. */
+  readonly ARTEFACT_SIGMA: number;
+  /** A1: a bin triple this close to an analytic mean ring angle is skipped. */
+  readonly RING_GUARD_DEGREES: number;
 }
 
-/** The rule as far as Task 1 builds it; Task 3 of plan 28-01 completes and pins it. */
-export const SUN_CLOSE_RULE: SunCloseRule = {
+/** Freezes the rule and its arrays, so no caller can change a pinned constant. */
+function frozenRule(rule: SunCloseRule): SunCloseRule {
+  for (const value of Object.values(rule)) {
+    if (Array.isArray(value)) Object.freeze(value);
+  }
+  return Object.freeze(rule);
+}
+
+/**
+ * The comparison rule (D-09), pinned by plan 28-01 before any Wegolite
+ * prediction existed. Nothing in it may be tuned after a prediction is seen:
+ * a change goes to model consensus and is recorded under "Rule changes" in
+ * 28-01-SUMMARY.md (`rule-guard.sh`). The fixture's `rule` block equals this
+ * object. E1 to E7, the estimator that reads Oolite's shots, are in this
+ * file's header.
+ *
+ * E8, the Wegolite sample set. For every counted Oolite cell of a pose (the
+ * fixture's cell list) the prediction casts a fixed sub-grid of rays:
+ * `WEGOLITE_RADIAL_SAMPLES` across the bin, at its start plus (k + 0.5) x
+ * `ANGLE_BIN_DEGREES` / `WEGOLITE_RADIAL_SAMPLES`, and one per
+ * `WEGOLITE_AZIMUTH_STEP_DEGREES` across the sector, at its start plus (m +
+ * 0.5) x the step: `WEGOLITE_RADIAL_SAMPLES` x (360 / `AZIMUTH_SECTORS`) /
+ * `WEGOLITE_AZIMUTH_STEP_DEGREES` rays per cell, 20 at the pinned values,
+ * the floors the cost check's levers reached (the budget consensus of
+ * 2026-12-15 pinned them and relaxed none). A ray whose window position
+ * falls off the window or inside an E1 mask is dropped; a counted cell left
+ * with no ray drops its whole bin from T2 and T7 on both sides, and the bin
+ * then counts as dropped for T2's slope rule. `e8CellRays` and
+ * `e8DroppedBins` implement this geometry once, for the audit here, the
+ * shape test and the replay; a ray's direction is in the POSE line's Oolite
+ * world axes. A cell's frame value at a scale k is the per-channel median of
+ * its rays' own levels at k, never a median of their band values, because
+ * Oolite's tone map mixes the channels. The replay runs twice with the same
+ * member seeds. Pass 1 evaluates every cell exactly at the scales `K_NODES`
+ * and keeps per bin and channel the mean over members, sessions and frames;
+ * between the nodes M_W(k) is the polynomial through those means
+ * (`kNodeWeights`), and that interpolant only steers the k fit. Pass 2
+ * evaluates every cell exactly at the fitted k, and every verdict (T2, T3,
+ * T5's second stage, T7) reads pass 2.
+ *
+ * T1, disc edge. |theta_W - theta_O| is at most the pose's tolerance angle,
+ * the angle `EDGE_TOLERANCE_PX` subtend along the radius at the edge;
+ * theta_W is ring 0 of Wegolite's arrays at the pose's eye distance.
+ *
+ * T2, band. The prediction runs E8, E3 and E4 on Wegolite's CPU arrays by
+ * casting the E8 rays against the band and fan triangles in the per-frame
+ * precomputed form: after every array rewrite each triangle's
+ * ray-independent terms are computed once for the frame (every ray starts at
+ * the eye), and both passes use them. A test pins that form against the
+ * plain per-ray Moller-Trumbore form (the same hit set, values within 1e-12,
+ * the same parallel-ray guard); falling back to the plain form is a rule
+ * change. The prediction uses S = `MIN_SEEDS` ensemble members. A member
+ * simulates as many sessions as the pose has in the fixture. Member m (1 to
+ * S) draws from `createRanrot(ensembleMemberSeed(m))`, the hash
+ * `MEMBER_SEED_HASH` of m (small integers make poor RANROT seeds); each
+ * simulated session draws first its hue offset (two draws, 360 x 3 x 0.0038
+ * x |U - U'| degrees), then U (one draw), then its refreshed shimmer values.
+ * The session's hue offset replaces the shimmer's own system-seeded one, as
+ * Oolite's launch redraw does. The session starts from the system's own
+ * initial shimmer state, its clock at 0, and warms up for W =
+ * (`WARMUP_WRAPS` + U) / speed seconds; a shimmer whose stage never wraps
+ * warms up for U x its slowest period instead. Frame i sits at W +
+ * `frameGameSeconds`[i]. Every advance, the warm-up and each gap between
+ * frames, runs over game time in equal ticks of at most
+ * `REPLAY_TICK_SECONDS`. M_W is the mean over the S members and s_W their
+ * sample standard deviation (divisor S - 1). A sample's HDR is HDR(B) + (1 -
+ * alpha_star) x k x band, and its level `ooliteLevelOfHdr` plus
+ * `DITHER_MEAN_LEVELS`, capped at 255. HDR(B) is `backgroundHdr`: exactly 0
+ * for a channel whose B is at most `BLACK_BACKGROUND_MAX_LEVEL`,
+ * `ooliteHdrForLevel` of B - `DITHER_MEAN_LEVELS` above it. The black branch
+ * is there because the tone map sends every grey HDR below 0.0032530 to
+ * level 0, a black pixel reads 0 or 1 after the dither, and the plain
+ * inverse would move a faint bin by several levels with the sign of the
+ * dither's local bias alone. Declared residual: a sky in that dead zone, or
+ * one whose level lies in (0, 1), reads like black and is modelled as black;
+ * the clear colour is 0, the nebulae are off in the probe, and
+ * `starGlareCheck` keeps a faint star glare out. A cell's and a window's
+ * frame values are medians of dithered 8-bit pixels, each within
+ * `MEDIAN_QUANTISATION_LEVELS` of the mean model; that term is added to T2's
+ * floor and to T4's tolerance. A pose's T2 bins run from the analytic disc
+ * edge plus `EDGE_EXCLUSION_DEGREES` to ring 4 plus
+ * `BACKGROUND_MARGIN_DEGREES`. One scale k per system minimises the sum over
+ * its T2 bins and channels of (M_O - M_W(k))^2 in displayed levels:
+ * `fitScale` scans `K_SEARCH` in steps of `K_SCAN_STEP`, refines every local
+ * minimum of the scan by a golden-section search to `K_FIT_TOLERANCE` (a tie
+ * keeps the lower-k interval) and returns the refined k with the lowest
+ * objective (a tie keeps the lower k). k must lie in `K_PER_SYSTEM`, and the
+ * k fitted over all systems' bins in `K_POOLED`. These bounds, the level and
+ * slope terms and the objective are the accepted 7 R fit's
+ * (`tests/render/sun.test.ts`), so the two fits agree; the search span and
+ * the minimiser are this rule's own. With the fitted k a bin-channel's bound
+ * is `bandBinBound`: max(`BAND_FLOOR_LEVELS` + `MEDIAN_QUANTISATION_LEVELS`,
+ * sqrt(`BAND_SIGMA`^2 (SE_O^2 + s_W^2) + (`BAND_POSITION_PX` x pixel angle x
+ * slope)^2)). The slope is the central difference of M_W over the two
+ * neighbouring bins when both are counted, else the one-sided difference
+ * with the one counted neighbour; a bin with no counted neighbour has no
+ * slope and leaves T2 altogether, the k fit as well as the bound test. Per
+ * system at most max(1, floor(`BAND_EXCEEDANCE_FRACTION` x n)) of its n
+ * tests may exceed their bound, none by more than
+ * `BAND_EXCEEDANCE_MAX_FACTOR` times it, and every pose's RMS, pooled over
+ * its T2 bins and channels, is at most `BAND_RMS_LIMIT_LEVELS`. One shimmer
+ * variant's replay takes at most `REPLAY_BUDGET_SECONDS` alone on the remote
+ * test machine and at most `REPLAY_BUDGET_LOADED_SECONDS` within the remote
+ * full `test` run. Both are per variant, both are read from the test file
+ * under Vitest with coverage on, and neither is asserted in a test: an
+ * overrun stops for model consensus with the numbers. The replay's hooks and
+ * every case that reads replay output set an explicit timeout as a hang
+ * detector, at least 5 times its remote loaded reading and at least
+ * `REPLAY_BUDGET_SECONDS`.
+ *
+ * T3, behind the eye (`oresri-1p5R-side80`): T2 over every bin to the window
+ * edge, through 90 degrees and beyond, and no confirmed artefact.
+ *
+ * T4, star glare. Per channel |M_O - L_W| is at most
+ * `GLARE_TOLERANCE_LEVELS` + `MEDIAN_QUANTISATION_LEVELS`, L_W the level of
+ * HDR(B) x (1 - alpha) + disc x alpha plus `DITHER_MEAN_LEVELS`, B the
+ * window median of `lave-away-200`.
+ *
+ * T5, saturation, in two stages so the bin set never depends on k: while
+ * fitting, a bin-channel leaves the fit when M_O is at or above
+ * `SATURATED_MIN_LEVEL`; with the fitted k it leaves the bound test, the
+ * exceedance count, the RMS and T7 when M_O or M_W(k) is.
+ *
+ * T6. A failed T1 to T4 or T7 is a contradiction between Wegolite and
+ * Oolite: it is reported with its numbers, and no tolerance is widened.
+ *
+ * T7, shimmer amplitude. Per T2 bin and channel sd_O is the fixture's
+ * per-session frame standard deviation pooled with (n_s - 1) weights, and
+ * sd_W the same estimator on the replay: each simulated session's standard
+ * deviation taken within that session, pooled over every session of every
+ * member, never one spread over all members' frames. Per pose and channel Q
+ * = sqrt(sum sd_W^2 / sum sd_O^2), S_O = sqrt(mean sd_O^2) and S_W =
+ * sqrt(mean sd_W^2). The fixture's `amplitudeGate` lists the pose-channels
+ * whose S_O was at least `AMPLITUDE_MIN_LEVELS` before pinning (over the T2
+ * bins, T3's bins for the behind-the-eye pose); the list is binding. A
+ * listed pose-channel whose run-time S_O is still that large fails when Q
+ * lies outside [1 / `AMPLITUDE_RATIO_LIMIT`, `AMPLITUDE_RATIO_LIMIT`]; a
+ * listed one whose run-time S_O fell below it, and any unlisted one, fails
+ * when S_W is at least 2 x `AMPLITUDE_MIN_LEVELS`. Q is null when S_O is 0.
+ * A pose-channel with no bin left reports `no-bins`. For a shimmer that
+ * never wraps T7 is report-only: `amplitudeVerdict` returns `reported` from
+ * every branch that has bins.
+ *
+ * Artefact audit (D-04), on the cell means M_c and their SE_c. A1: within
+ * one sector the second difference D over three counted cells of consecutive
+ * bins, a candidate when |D| exceeds max(`ARTEFACT_STEP_LEVELS`,
+ * `ARTEFACT_SIGMA` x sqrt(SE_c^2 + 4 SE_c^2 + SE_c^2)); a triple within
+ * `RING_GUARD_DEGREES` of an analytic mean ring angle is skipped. A2: the
+ * same across three adjacent counted sectors at one bin. A3: each candidate
+ * is looked at in its shots, and the fixture's `artefactAudit` holds a
+ * verdict per band pose.
+ */
+export const SUN_CLOSE_RULE: SunCloseRule = frozenRule({
   FOV_VALUE_DEGREES: 57.2,
   WINDOW_WIDTH_PX: 1280,
   WINDOW_HEIGHT_PX: 720,
-  MASK_MARGIN_DEGREES: 0.5,
-  STATION_MASK_DEGREES: 1,
   ANGLE_BIN_DEGREES: 0.25,
   AZIMUTH_SECTORS: 24,
   MIN_PIXELS_PER_CELL: 20,
   MIN_SECTORS: 2,
+  MASK_MARGIN_DEGREES: 0.5,
+  STATION_MASK_DEGREES: 1,
+  MIN_FRAMES_PER_SESSION: 12,
+  MIN_SESSIONS: 2,
+  HOLD_SECONDS: 60,
   RHO1_CAP: 0.9,
   BACKGROUND_MARGIN_DEGREES: 1,
   EDGE_DISC_WINDOW_DEGREES: [-2, -1],
   EDGE_OUTSIDE_WINDOW_DEGREES: [1, 1.5],
   EDGE_SEARCH_DEGREES: 1,
   EDGE_SAMPLE_STEP_DEGREES: 0.01,
-  MIN_EDGE_SECTORS: 2,
   EDGE_TOLERANCE_PX: 2,
-  BLACK_BACKGROUND_MAX_LEVEL: 1,
+  MIN_EDGE_SECTORS: 2,
   WEGOLITE_RADIAL_SAMPLES: 2,
   WEGOLITE_AZIMUTH_STEP_DEGREES: 1.5,
   MIN_SEEDS: 16,
-  REPLAY_BUDGET_SECONDS: 100,
-  REPLAY_BUDGET_LOADED_SECONDS: 180,
+  MEMBER_SEED_HASH: "murmur3-fmix32",
+  WARMUP_WRAPS: 2,
+  REPLAY_TICK_SECONDS: 0.25,
   K_NODES: [0.8, 1.0, 1.2],
   K_SEARCH: [0.8, 1.2],
   K_SCAN_STEP: 0.01,
   K_FIT_TOLERANCE: 1e-4,
-};
+  K_PER_SYSTEM: [0.85, 1.15],
+  K_POOLED: [0.93, 1.07],
+  EDGE_EXCLUSION_DEGREES: 0.5,
+  BAND_SIGMA: 3,
+  BAND_FLOOR_LEVELS: 1,
+  MEDIAN_QUANTISATION_LEVELS: 0.5,
+  BLACK_BACKGROUND_MAX_LEVEL: 1,
+  BAND_POSITION_PX: 1,
+  BAND_EXCEEDANCE_FRACTION: 0.01,
+  BAND_EXCEEDANCE_MAX_FACTOR: 2,
+  BAND_RMS_LIMIT_LEVELS: 4,
+  REPLAY_BUDGET_SECONDS: 100,
+  REPLAY_BUDGET_LOADED_SECONDS: 180,
+  GLARE_TOLERANCE_LEVELS: 1,
+  SATURATED_MIN_LEVEL: 254,
+  AMPLITUDE_RATIO_LIMIT: 2,
+  AMPLITUDE_MIN_LEVELS: 1,
+  ARTEFACT_STEP_LEVELS: 10,
+  ARTEFACT_SIGMA: 5,
+  RING_GUARD_DEGREES: 0.5,
+});
 
 const RADIANS_PER_DEGREE = Math.PI / 180;
 
@@ -1441,4 +1673,230 @@ export function fitScale(
   if (best === null)
     throw new Error("the objective has no minimum on the scan");
   return (best as { k: number }).k;
+}
+
+/**
+ * T2's bound of one bin and channel: max(`BAND_FLOOR_LEVELS` +
+ * `MEDIAN_QUANTISATION_LEVELS`, sqrt(`BAND_SIGMA`^2 (SE_O^2 + s_W^2) +
+ * (`BAND_POSITION_PX` x pixel angle x slope)^2)). `seOolite` is the fixture's
+ * SE of the bin, `sdWegolite` the members' sample standard deviation s_W
+ * (divisor S - 1), `slopeLevelsPerDegree` the prediction's slope at the bin
+ * and `pixelAngleDegrees` the radial angle one pixel subtends there.
+ */
+export function bandBinBound(
+  input: {
+    readonly seOolite: number;
+    readonly sdWegolite: number;
+    readonly slopeLevelsPerDegree: number;
+    readonly pixelAngleDegrees: number;
+  },
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): number {
+  const noise =
+    rule.BAND_SIGMA ** 2 * (input.seOolite ** 2 + input.sdWegolite ** 2);
+  const position =
+    rule.BAND_POSITION_PX *
+    input.pixelAngleDegrees *
+    input.slopeLevelsPerDegree;
+  return Math.max(
+    rule.BAND_FLOOR_LEVELS + rule.MEDIAN_QUANTISATION_LEVELS,
+    Math.sqrt(noise + position ** 2),
+  );
+}
+
+/** What `artefactCandidates` reads of a pose record. */
+export interface ArtefactInput {
+  readonly eyeRadii: number;
+  readonly coronaFlare: number;
+  readonly coronaHues: number;
+  /** The fixture's cell list: bin, sector, M_c (r, g, b), SE_c (r, g, b), sd_c (r, g, b). */
+  readonly cells: readonly CellEntry[];
+}
+
+/** One candidate of the artefact audit: a second difference of cell means above its threshold. */
+export interface ArtefactCandidate {
+  /** A1 (along theta within one sector) or A2 (across sectors at one bin). */
+  readonly kind: "radial" | "azimuthal";
+  /** The middle cell of the triple. */
+  readonly bin: number;
+  readonly sector: number;
+  readonly channel: 0 | 1 | 2;
+  /** D = M_c(next) - 2 M_c(middle) + M_c(previous), in levels. */
+  readonly secondDifference: number;
+  /** max(`ARTEFACT_STEP_LEVELS`, `ARTEFACT_SIGMA` x sqrt(SE^2 + 4 SE^2 + SE^2)). */
+  readonly threshold: number;
+}
+
+/**
+ * The artefact audit's candidates (D-04) on a pose's cell means. A1: within
+ * one sector, the second difference over three counted cells of consecutive
+ * bins; a triple within `RING_GUARD_DEGREES` of an analytic mean ring angle
+ * (rings 0 to 4, where the profile's slope changes by design) is skipped. A2:
+ * at one bin, the second difference across three adjacent counted sectors.
+ * Each is a candidate when |D| exceeds max(`ARTEFACT_STEP_LEVELS`,
+ * `ARTEFACT_SIGMA` x sqrt(SE_c(next)^2 + 4 SE_c(middle)^2 + SE_c(previous)^2)).
+ * A candidate is looked at in its shots before it counts as an artefact (A3).
+ */
+export function artefactCandidates(
+  pose: ArtefactInput,
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): ArtefactCandidate[] {
+  const sectors = rule.AZIMUTH_SECTORS;
+  const byKey = new Map<number, CellEntry>();
+  for (const cell of pose.cells) byKey.set(cell[0] * sectors + cell[1], cell);
+  const rings = meanRingRadii(pose).map((radius) =>
+    ringAngleDegrees(pose.eyeRadii, radius),
+  );
+  const nearRing = (bin: number): boolean => {
+    const from = (bin - 1) * rule.ANGLE_BIN_DEGREES - rule.RING_GUARD_DEGREES;
+    const to = (bin + 2) * rule.ANGLE_BIN_DEGREES + rule.RING_GUARD_DEGREES;
+    return rings.some((angle) => angle >= from && angle <= to);
+  };
+  const candidates: ArtefactCandidate[] = [];
+  const test = (
+    kind: "radial" | "azimuthal",
+    middle: CellEntry,
+    previous: CellEntry | undefined,
+    next: CellEntry | undefined,
+  ): void => {
+    if (previous === undefined || next === undefined) return;
+    for (const channel of [0, 1, 2] as const) {
+      const mean = (cell: CellEntry): number => cell[2 + channel] ?? NaN;
+      const se = (cell: CellEntry): number => cell[5 + channel] ?? NaN;
+      const secondDifference = mean(next) - 2 * mean(middle) + mean(previous);
+      const threshold = Math.max(
+        rule.ARTEFACT_STEP_LEVELS,
+        rule.ARTEFACT_SIGMA *
+          Math.sqrt(se(next) ** 2 + 4 * se(middle) ** 2 + se(previous) ** 2),
+      );
+      if (Math.abs(secondDifference) > threshold) {
+        candidates.push({
+          kind,
+          bin: middle[0],
+          sector: middle[1],
+          channel,
+          secondDifference,
+          threshold,
+        });
+      }
+    }
+  };
+  for (const cell of pose.cells) {
+    const [bin, sector] = cell;
+    if (!nearRing(bin)) {
+      test(
+        "radial",
+        cell,
+        byKey.get((bin - 1) * sectors + sector),
+        byKey.get((bin + 1) * sectors + sector),
+      );
+    }
+    test(
+      "azimuthal",
+      cell,
+      byKey.get(bin * sectors + ((sector + sectors - 1) % sectors)),
+      byKey.get(bin * sectors + ((sector + 1) % sectors)),
+    );
+  }
+  return candidates;
+}
+
+/**
+ * The seed of ensemble member m (1 to S), rule T2: MurmurHash3's 32-bit
+ * finaliser of m (`MEMBER_SEED_HASH` "murmur3-fmix32"). The integers 1 to S
+ * are not used as seeds: RANROT's first draws from a small seed are almost
+ * zero and nearly linear in it.
+ */
+export function ensembleMemberSeed(m: number): number {
+  let h = m;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/** T7's result for one pose-channel. */
+export interface AmplitudeVerdict {
+  readonly verdict: "pass" | "fail" | "reported" | "no-bins";
+  /** Q = sqrt(sum sd_W^2 / sum sd_O^2); null with no bins or when S_O is 0. */
+  readonly q: number | null;
+  /** S_O = sqrt(mean sd_O^2); null with no bins. */
+  readonly sOolite: number | null;
+  /** S_W = sqrt(mean sd_W^2); null with no bins. */
+  readonly sWegolite: number | null;
+}
+
+/**
+ * T7's verdict over one pose-channel's T2 bins (after T5's second stage):
+ * `sdOolite` and `sdWegolite` hold sd_O and sd_W per bin, `gated` says whether
+ * the pose-channel is in the fixture's `amplitudeGate` list. A listed
+ * pose-channel whose S_O is at least `AMPLITUDE_MIN_LEVELS` fails when Q lies
+ * outside [1 / `AMPLITUDE_RATIO_LIMIT`, `AMPLITUDE_RATIO_LIMIT`]; a listed one
+ * whose S_O fell below that, and any unlisted one, fails when S_W is at least
+ * 2 x `AMPLITUDE_MIN_LEVELS`; no bins gives `no-bins`. With `reportOnly` (a
+ * shimmer that never wraps) every branch with bins returns `reported`.
+ */
+export function amplitudeVerdict(
+  input: {
+    readonly sdOolite: readonly number[];
+    readonly sdWegolite: readonly number[];
+    readonly gated: boolean;
+    readonly reportOnly: boolean;
+  },
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): AmplitudeVerdict {
+  const n = input.sdOolite.length;
+  if (n !== input.sdWegolite.length) {
+    throw new Error("T7 needs sd_O and sd_W over the same bins");
+  }
+  if (n === 0) {
+    return { verdict: "no-bins", q: null, sOolite: null, sWegolite: null };
+  }
+  const squares = (values: readonly number[]): number =>
+    values.reduce((sum, value) => sum + value * value, 0);
+  const sumOolite = squares(input.sdOolite);
+  const sumWegolite = squares(input.sdWegolite);
+  const sOolite = Math.sqrt(sumOolite / n);
+  const sWegolite = Math.sqrt(sumWegolite / n);
+  const q = sumOolite > 0 ? Math.sqrt(sumWegolite / sumOolite) : null;
+  const numbers = { q, sOolite, sWegolite };
+  if (input.reportOnly) return { verdict: "reported", ...numbers };
+  if (input.gated && sOolite >= rule.AMPLITUDE_MIN_LEVELS && q !== null) {
+    const inBand =
+      q >= 1 / rule.AMPLITUDE_RATIO_LIMIT && q <= rule.AMPLITUDE_RATIO_LIMIT;
+    return { verdict: inBand ? "pass" : "fail", ...numbers };
+  }
+  return {
+    verdict: sWegolite >= 2 * rule.AMPLITUDE_MIN_LEVELS ? "fail" : "pass",
+    ...numbers,
+  };
+}
+
+/**
+ * T2's background model, the one T2, T4 and the later plans call: the HDR of
+ * a measured background B. Per channel, a B at or below
+ * `BLACK_BACKGROUND_MAX_LEVEL` is black and gets HDR exactly 0; every other
+ * channel takes the target B - `DITHER_MEAN_LEVELS` (B is a measured level and
+ * carries Oolite's dither), the black channels' targets are 0, the HDR is
+ * `ooliteHdrForLevel` of those targets, and the black channels are then set
+ * to exactly 0.
+ */
+export function backgroundHdr(
+  background: Rgb,
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): Rgb {
+  const black = background.map(
+    (level) => level <= rule.BLACK_BACKGROUND_MAX_LEVEL,
+  );
+  if (black.every(Boolean)) return [0, 0, 0];
+  const target = (c: 0 | 1 | 2): number =>
+    black[c] === true ? 0 : background[c] - DITHER_MEAN_LEVELS;
+  const hdr = ooliteHdrForLevel([target(0), target(1), target(2)]);
+  return [
+    black[0] === true ? 0 : hdr[0],
+    black[1] === true ? 0 : hdr[1],
+    black[2] === true ? 0 : hdr[2],
+  ];
 }

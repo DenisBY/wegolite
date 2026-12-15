@@ -1016,6 +1016,7 @@ within 1e-6 per component.
   the disc level and the level outside, near Oolite's analytic ring-0 angle atan(R d / (d^2 - R^2));
   the pose's edge is the mean over its sectors.
 - **Glare (E7).** The window's per-channel median beyond ring 4 plus 1 degree.
+- **Wegolite's sample set (E8)** and the tolerances are in "The comparison rule" below.
 - **Shot times.** Since Phase 28 the shot line of `session.txt` carries `at=HH:MM:SS.mmm`, stamped
   just before the grab. A shot counts for a pose when its time lies more than 2 s after the `POSE`
   line's log time and before the `POSE-END` line's; the others are counted as rejected. The game
@@ -1076,6 +1077,117 @@ Star-glare poses and their background (Lave, the view 150 degrees from the sun):
 The glare is grey because Lave's disc colour is white; the frames of a hold agree to the level, so
 the standard error is 0. `lave-away-200` is black: its window median flips between 0 and 1 from
 frame to frame with the dither.
+
+### The comparison rule
+
+How close Wegolite must come to these numbers was fixed in plan 28-01, before any Wegolite
+prediction existed, and nothing in it may be tuned after one is seen. The constants are
+`SUN_CLOSE_RULE` in `reading.ts`, the fixture's `rule` block repeats them, and the shape test fails
+when the two differ. A later change needs model consensus and a recorded `fix(28-01): ` commit:
+`tools/oolite-reference/sun-close/rule-guard.sh <base>` fails on any other change to `reading.ts`,
+the fixture or the guard itself.
+
+- **Wegolite's sample set (E8).** For every counted Oolite cell the prediction casts a fixed
+  sub-grid of rays, 2 across the bin and one per 1.5 degrees across the sector (20 rays per cell,
+  the floors of the cost check below), drops the rays that fall off the window or inside a mask, and
+  takes the per-channel median of the rays' own levels, as the reader takes the median of the cell's
+  pixels. A counted cell left with no ray drops its bin on both sides. `e8CellRays` and
+  `e8DroppedBins` implement this once.
+- **T1, disc edge.** Wegolite's ring 0 lies within the pose's 2 px tolerance angle of the measured
+  edge.
+- **T2, band.** The prediction casts those rays against the corona's band and fan triangles on the
+  CPU, in the per-frame precomputed form: after every array rewrite each triangle's ray-independent
+  terms are computed once for the frame, because every ray starts at the eye. Falling back to the
+  plain per-ray form is a rule change. It is an ensemble of 16 members. A member replays each of the
+  pose's sessions: its own hue offset (drawn by Oolite's rule), its own warm-up of the system's
+  shimmer, and the session's frames at their recorded game times, in game-time ticks of 0.25 s at
+  most. A sample's HDR is the background's plus k times the band's; the background model
+  `backgroundHdr` is exactly 0 for a channel whose B is at most 1 level (a black sky reads 0 or 1
+  after the dither) and the tone map's inverse of B less the dither's half level above that. One
+  scale k per system is fitted in displayed levels over [0.8, 1.2] (`fitScale`: a scan in steps of
+  0.01, then a golden-section refinement of every local minimum); it must lie in [0.85, 1.15], and
+  the scale fitted over all three systems in [0.93, 1.07], the bounds of the accepted 7-radii fit.
+  The replay runs twice: the first pass evaluates every cell at k = 0.8, 1.0 and 1.2 and only steers
+  the fit; the second pass is exact at the fitted k, and every verdict reads it. From the disc edge
+  plus 0.5 degrees to ring 4 plus 1 degree, each bin and channel must lie within max(1.5 levels,
+  sqrt(3^2 (SE_O^2 + s_W^2) + (1 px x slope)^2)) of Oolite's mean: SE_O is the fixture's standard
+  error, s_W the members' spread, the slope term one pixel of position. Per system at most 1 % of
+  these tests (at least one) may exceed the bound, none by more than twice, and every pose's RMS
+  difference is at most 4 levels.
+- **T3, behind the eye.** `oresri-1p5R-side80` takes T2 over every bin to the window edge, through
+  90 degrees and beyond.
+- **T4, star glare.** At the four glare poses Wegolite's level, the background of `lave-away-200`
+  under alpha x disc colour, lies within 1.5 levels of the measured window median on every channel.
+- **T5, saturation.** A bin-channel at or above level 254 in Oolite leaves the fit; one at or above
+  254 on either side leaves the tests.
+- **T6.** A failed test is a contradiction between Wegolite and Oolite: it is reported with its
+  numbers, and no tolerance is widened.
+- **T7, shimmer amplitude.** Per pose and channel the frame-to-frame spread of the band, pooled
+  within sessions, is compared as the ratio Q of Wegolite's to Oolite's. Only pose-channels whose
+  Oolite spread S_O is at least 1 level are gated by the ratio, which must stay within a factor of
+  2; the list was fixed from the Oolite numbers alone and is the fixture's `amplitudeGate`:
+  `isence-2R-off25a` red (S_O 1.177 levels over 58 bins); `isence-2R-off25a` green (S_O 1.211 levels
+  over 58 bins). Every other pose-channel fails only when Wegolite's own spread reaches 2 levels.
+- **Artefact audit (D-04).** `artefactCandidates` flags a second difference of the cell means above
+  10 levels and 5 standard errors, along theta within a sector (away from the analytic ring angles)
+  or across sectors within a bin; every candidate is looked at in its shots. Result: 13 band poses
+  audited, 1 with candidates, 0 confirmed artefacts. `oresri-2p1R-off40a`: 6 candidates, verdict
+  `none`. Every candidate is azimuthal and lies in bin 126 (31.50 to 31.75 degrees), the bin the
+  disc edge crosses (analytic 31.63 degrees): a cell there reads the disc (255) or the level just
+  outside it (about 147) by the share of its pixels on each side, so neighbouring sectors differ by
+  design of the cell median. Shots 01, 08 and 16 of both sessions (oresri-2p1R-off40a) looked at,
+  whole and enlarged about the candidates' sectors: a smooth disc edge (its column runs 821, 818,
+  816, 814, 813, 813, 813, 813, 815, 816, 818, 821 over rows 250 to 470, the same in all six shots;
+  the level just outside it stays at about (146, 138, 119)), with no torn triangle, wedge or
+  brightness jump.
+- **Bins E8 drops.** A counted cell clipped by the window to a sliver can keep no ray; its bin then
+  leaves T2 and T7. At the pinned sample set that is 32 bins over the 13 band poses (7 at the
+  benchmark's first sample set of 60 rays per cell): `lave-2R-off25a` 3, `lave-2R-off25b` 3,
+  `lave-3R-axis` 1, `lave-3R-off20a` 3, `lave-3R-off25b` 3, `lave-4R-axis` 1, `lave-4R-off20a` 3,
+  `lave-4R-off25b` 3, `oresri-1p5R-side80` 1, `oresri-2p1R-off40a` 2, `oresri-3R-off20a` 3,
+  `isence-2R-off25a` 3, `isence-3R-off20a` 3 (the fixture's `e8DroppedBinCount`).
+
+**Replay cost, measured before pinning.** A scratch benchmark timed the replay's full product on
+the remote test machine with a stand-in corona (no Wegolite prediction): the E8 rays of all 24307
+counted cells of the 13 band poses against 9 triangles each, for every member, session and frame,
+in both passes, with the medians at the three scales, the three per-system fits and the pooled fit.
+The budget was then 60 s, and three levers lowered the sample set in the order the plan fixed.
+Times in seconds, read with tsx at the committed snapshot (the tracked copy of these readings is
+28-REVIEWS.md, "Benchmark record"):
+
+| Snapshot                                                    | Radial samples / azimuth step / members | Rays    | Pass-1 trace | Node medians | Pass-2 trace | Pass-2 median | Total  |
+| ----------------------------------------------------------- | --------------------------------------- | ------- | ------------ | ------------ | ------------ | ------------- | ------ |
+| `8c90b39b`                                                  | 4 / 1 / 32                              | 1292704 | 124.92       | 161.00       | 121.20       | 58.57         | 466.43 |
+| `62084cc0`                                                  | 2 / 1 / 32                              | 646326  | 61.39        | 85.33        | 60.07        | 31.46         | 238.78 |
+| `387a8219`                                                  | 2 / 1.5 / 32                            | 430989  | 40.42        | 57.98        | 40.08        | 21.58         | 160.53 |
+| `76e83147`                                                  | 2 / 1.5 / 16                            | 430989  | 20.77        | 29.65        | 19.94        | 10.82         | 81.47  |
+| `76e83147`, precomputed trace form (informational, one run) | 2 / 1.5 / 16                            | 430989  | 7.65         | 29.02        | 7.58         | 10.95         | 55.49  |
+
+Ray set-up, E4 and the fits took under 0.3 s together. The replay's retained arrays were the same
+at every snapshot: 301728 bytes for Lave, 184800 for Oresri and 143760 for Isence, against a
+tripwire of 268435456 (256 MB) per system.
+
+At the floors the plain trace was still over 60 s, so the plan stopped before pinning and the
+question went to model consensus (28-REVIEWS.md, "Budget Consensus (2026-12-15, 28-01 Task 3
+pre-pin stop)"). Its decision is part of the rule:
+
+- the replay traces in the per-frame precomputed form, and a test in plan 28-05 pins that form
+  against the plain per-ray form (the same hit set, values within 1e-12);
+- the floors are pinned (2 radial samples, an azimuth step of 1.5 degrees, 16 members) and no lever
+  is relaxed;
+- one shimmer variant's replay may take 100 s alone on the remote test machine
+  (`REPLAY_BUDGET_SECONDS`) and 180 s within the remote full `test` run
+  (`REPLAY_BUDGET_LOADED_SECONDS`). Both are read from the test file under Vitest with coverage on
+  and recorded; neither is asserted in a test, and an overrun stops for model consensus with the
+  numbers. The tsx times above only size the first timeouts;
+- the replay stays in the default suite, and its hooks and cases set timeouts as hang detectors: at
+  least 5 times their remote loaded reading and at least `REPLAY_BUDGET_SECONDS`.
+
+**Backgrounds.** Per pose and channel, B and its standard error are the fixture's `background` and
+`backgroundSe`. Black on every channel (B at most 1 level, modelled as HDR 0): 17 of 18 poses, the
+largest B 0.781. Lit on every channel: `oresri-1p5R-side80`, B (66.9911, 62, 51), the star glare. No
+channel lies near the model's one discontinuity at B = 1 (the shape test asserts it with each pose's
+star-glare verdict).
 
 ## Slow-bump jam against a turned ship (Phase 23)
 

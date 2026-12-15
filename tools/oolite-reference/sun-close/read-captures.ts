@@ -5,7 +5,7 @@
  * Reads close-range sun capture runs (Phase 28 plan 01) into the numbers of
  * `tests/fixtures/oolite-reference/sun-close.json`.
  *
- *   npx tsx tools/oolite-reference/sun-close/read-captures.ts <run dir>[,<run dir>...] [<pose name>...]
+ *   npx tsx tools/oolite-reference/sun-close/read-captures.ts [--audit <file>] <run dir>[,<run dir>...] [<pose name>...]
  *
  * A run directory is what `run-remote.sh --out` wrote for one session of the
  * probe `wegolite-sun-close`: `wrapper.txt`, `session.txt`, `logs/Latest.log`
@@ -22,6 +22,15 @@
  * wall clock during a hold, and a session whose pose geometry differs from the
  * other session's (the two are then not one pose and are not merged).
  *
+ * The artefact audit (D-04): every band pose gets an `artefactAudit` entry
+ * with its candidates (`artefactCandidates`: A1 and A2). A pose with a
+ * candidate needs a verdict from someone who looked at its shots (A3):
+ * `--audit <file>` names a JSON file with an `artefactAudit` list of
+ * `{ pose, verdict, note }` entries (the committed fixture is such a file),
+ * and the run fails, listing the candidates, when a pose with a candidate
+ * has none. The same pass writes each band pose's `e8DroppedBinCount` and the
+ * binding `amplitudeGate` list of rule T7, from the Oolite numbers alone.
+ *
  * Pose kinds, by name: `<system>-glare-<nnn>` is a star-glare pose and
  * `<system>-away-<nnn>` or `<pose>-bg` a background pose, both read by E7 (the
  * window median); every other pose is a band pose, read by E2 to E6.
@@ -37,9 +46,11 @@ import {
   decodeGreyscalePng,
 } from "../../oolite-ingest/convert/textures.js";
 import {
+  artefactCandidates,
   backgroundOfBins,
   colourStatistics,
   discEdge,
+  e8DroppedBins,
   frameProfile,
   meanRingRadii,
   parsePoseLine,
@@ -52,7 +63,9 @@ import {
   type CaptureImage,
   type ChannelStatistics,
   type FrameProfile,
+  type PoseProfile,
   type Rgb,
+  type SeriesStatistics,
   windowMedian,
   windowPixelsBeyond,
 } from "./reading.js";
@@ -489,7 +502,14 @@ function roundedRgb(values: readonly number[], digits: number): number[] {
 const BIN_DIGITS = 6;
 const CELL_DIGITS = 4;
 
-function sessionRecords(statistics: ChannelStatistics): unknown[] {
+interface SessionRecord {
+  readonly n: number;
+  readonly mean: number[];
+  readonly sd: number[];
+  readonly rho1: number[];
+}
+
+function sessionRecords(statistics: ChannelStatistics): SessionRecord[] {
   return statistics[0].sessions.map((session, s) => ({
     n: session.n,
     mean: roundedRgb(
@@ -643,16 +663,32 @@ function windowRecord(
   };
 }
 
+interface BinRecord {
+  readonly bin: number;
+  readonly sectors: number;
+  readonly mean: number[];
+  readonly se: number[];
+  readonly sessions: SessionRecord[];
+}
+
 interface PoseRecord {
   readonly name: string;
   readonly kind: PoseKind;
   readonly system: string;
+  readonly eyeRadii: number;
+  readonly coronaFlare: number;
+  readonly coronaHues: number;
+  readonly cells?: number[][];
+  readonly bins?: BinRecord[];
   background: number[] | null;
   backgroundSe: number[] | null;
   backgroundSource: string | null;
   readonly window?: WindowRecord;
   readonly [field: string]: unknown;
 }
+
+/** The bins E8 drops, per band pose record: the fixture keeps their count, the amplitude gate reads the bins. */
+const E8_DROPPED_BINS = new WeakMap<PoseRecord, readonly number[]>();
 
 function poseRecord(
   name: string,
@@ -723,40 +759,58 @@ function poseRecord(
   const profiles: FrameProfile[][] = sessions.map((session) =>
     session.frames.map((image) => frameProfile({ image, cells })),
   );
-  const profile = poseProfile({ cells, sessions: profiles });
+  const measured = poseProfile({ cells, sessions: profiles });
+  // B and SE_B are taken from the bin values as the fixture keeps them (rounded), so a reader of
+  // the fixture recomputes them exactly.
+  const kept = (statistics: SeriesStatistics): SeriesStatistics => ({
+    ...statistics,
+    mean: rounded(statistics.mean, BIN_DIGITS),
+    se: rounded(statistics.se, BIN_DIGITS),
+  });
+  const profile: PoseProfile = {
+    cells: measured.cells,
+    bins: measured.bins.map((bin) => ({
+      ...bin,
+      statistics: [
+        kept(bin.statistics[0]),
+        kept(bin.statistics[1]),
+        kept(bin.statistics[2]),
+      ],
+    })),
+  };
   const background = backgroundOfBins({ profile, cutDegrees });
-  return {
+  // Each counted cell: bin, sector, then M_c, SE_c and sd_c per channel (r, g, b).
+  const cellRecords = profile.cells.map((cell) => [
+    cell.bin,
+    cell.sector,
+    ...roundedRgb(
+      cell.statistics.map((channel) => channel.mean),
+      CELL_DIGITS,
+    ),
+    ...roundedRgb(
+      cell.statistics.map((channel) => channel.se),
+      CELL_DIGITS,
+    ),
+    ...roundedRgb(
+      cell.statistics.map((channel) => channel.sd),
+      CELL_DIGITS,
+    ),
+  ]);
+  const droppedBins = e8DroppedBins(
+    pose,
+    profile.cells.map((cell) => [cell.bin, cell.sector] as const),
+  );
+  const record: PoseRecord = {
     ...common,
-    // Each counted cell: bin, sector, then M_c, SE_c and sd_c per channel (r, g, b).
-    cells: profile.cells.map((cell) => [
-      cell.bin,
-      cell.sector,
-      ...roundedRgb(
-        cell.statistics.map((channel) => channel.mean),
-        CELL_DIGITS,
-      ),
-      ...roundedRgb(
-        cell.statistics.map((channel) => channel.se),
-        CELL_DIGITS,
-      ),
-      ...roundedRgb(
-        cell.statistics.map((channel) => channel.sd),
-        CELL_DIGITS,
-      ),
-    ]),
+    cells: cellRecords,
     bins: profile.bins.map((bin) => ({
       bin: bin.bin,
       sectors: bin.sectors,
-      mean: roundedRgb(
-        bin.statistics.map((channel) => channel.mean),
-        BIN_DIGITS,
-      ),
-      se: roundedRgb(
-        bin.statistics.map((channel) => channel.se),
-        BIN_DIGITS,
-      ),
+      mean: bin.statistics.map((channel) => channel.mean),
+      se: bin.statistics.map((channel) => channel.se),
       sessions: sessionRecords(bin.statistics),
     })),
+    e8DroppedBinCount: droppedBins.length,
     discEdge: discEdgeRecord(sessions),
     background:
       background === null ? null : roundedRgb(background.level, BIN_DIGITS),
@@ -765,6 +819,8 @@ function poseRecord(
     backgroundSource: background === null ? null : "bins",
     backgroundBins: background === null ? 0 : background.bins,
   };
+  E8_DROPPED_BINS.set(record, droppedBins);
+  return record;
 }
 
 /**
@@ -790,6 +846,156 @@ function resolveBackgrounds(poses: readonly PoseRecord[]): void {
     pose.backgroundSe = source.window.se;
     pose.backgroundSource = source.name;
   }
+}
+
+const CHANNEL_NAMES = ["r", "g", "b"] as const;
+/** T3's pose: its T2 bins run to the window edge. */
+const BEHIND_THE_EYE_POSE = "oresri-1p5R-side80";
+
+interface GateEntry {
+  readonly pose: string;
+  readonly channel: (typeof CHANNEL_NAMES)[number];
+  readonly sOolite: number;
+  readonly bins: number;
+}
+
+/**
+ * Rule T7's binding list, from the Oolite numbers alone: per band pose and
+ * channel, S_O = sqrt(mean sd_O^2) over the pose's T2 bins (from the analytic
+ * disc edge plus `EDGE_EXCLUSION_DEGREES` to ring 4 plus the background
+ * margin; to the window edge for T3's pose), less the bins E8 drops and the
+ * bins left with no counted neighbour, T5's first stage applied (M_O below
+ * `SATURATED_MIN_LEVEL`). sd_O^2 pools a bin's per-session variances with
+ * (n_s - 1) weights. A pose-channel is listed when S_O is at least
+ * `AMPLITUDE_MIN_LEVELS`. It reads the record's rounded numbers, so the
+ * shape test recomputes the list exactly.
+ */
+function amplitudeGateOf(pose: PoseRecord): GateEntry[] {
+  const { bins } = pose;
+  const dropped = E8_DROPPED_BINS.get(pose);
+  if (bins === undefined || dropped === undefined) return [];
+  const rule = SUN_CLOSE_RULE;
+  const rings = meanRingRadii(pose).map((radius) =>
+    ringAngleDegrees(pose.eyeRadii, radius),
+  );
+  const from = (rings[0] ?? NaN) + rule.EDGE_EXCLUSION_DEGREES;
+  const to =
+    pose.name === BEHIND_THE_EYE_POSE
+      ? Infinity
+      : (rings[4] ?? NaN) + rule.BACKGROUND_MARGIN_DEGREES;
+  const predicted = new Set(
+    bins.map((bin) => bin.bin).filter((bin) => !dropped.includes(bin)),
+  );
+  const tested = bins.filter((bin) => {
+    const edge = bin.bin * rule.ANGLE_BIN_DEGREES;
+    return (
+      edge >= from &&
+      edge < to &&
+      predicted.has(bin.bin) &&
+      (predicted.has(bin.bin - 1) || predicted.has(bin.bin + 1))
+    );
+  });
+  return CHANNEL_NAMES.flatMap((channel, c) => {
+    const unsaturated = tested.filter(
+      (bin) => (bin.mean[c] ?? NaN) < rule.SATURATED_MIN_LEVEL,
+    );
+    if (unsaturated.length === 0) return [];
+    const variance = (bin: BinRecord): number =>
+      bin.sessions.reduce(
+        (sum, session) => sum + (session.n - 1) * (session.sd[c] ?? NaN) ** 2,
+        0,
+      ) / bin.sessions.reduce((sum, session) => sum + session.n - 1, 0);
+    const sOolite = Math.sqrt(
+      unsaturated.reduce((sum, bin) => sum + variance(bin), 0) /
+        unsaturated.length,
+    );
+    return sOolite >= rule.AMPLITUDE_MIN_LEVELS
+      ? [
+          {
+            pose: pose.name,
+            channel,
+            sOolite: rounded(sOolite, BIN_DIGITS),
+            bins: unsaturated.length,
+          },
+        ]
+      : [];
+  });
+}
+
+const AuditNotes = z.object({
+  artefactAudit: z.array(
+    z.object({
+      pose: z.string(),
+      verdict: z.enum(["none", "artefact"]),
+      note: z.string().min(1),
+    }),
+  ),
+});
+
+/**
+ * The artefact audit's entries (D-04): every band pose's candidates (A1, A2)
+ * with the verdict someone gave after looking at the shots (A3). A pose with
+ * no candidate needs no look; one with a candidate and no verdict fails the
+ * run.
+ */
+function artefactAuditOf(
+  poses: readonly PoseRecord[],
+  notesFile: string | undefined,
+): unknown[] {
+  const notes =
+    notesFile === undefined
+      ? []
+      : AuditNotes.parse(JSON.parse(readFileSync(notesFile, "utf8")))
+          .artefactAudit;
+  const pending: string[] = [];
+  const entries = poses.flatMap((pose) => {
+    if (pose.cells === undefined) return [];
+    const candidates = artefactCandidates({
+      eyeRadii: pose.eyeRadii,
+      coronaFlare: pose.coronaFlare,
+      coronaHues: pose.coronaHues,
+      cells: pose.cells.map((cell): [number, number, ...number[]] => [
+        cell[0] ?? NaN,
+        cell[1] ?? NaN,
+        ...cell.slice(2),
+      ]),
+    }).map((candidate) => ({
+      kind: candidate.kind,
+      bin: candidate.bin,
+      sector: candidate.sector,
+      channel: CHANNEL_NAMES[candidate.channel],
+      secondDifference: rounded(candidate.secondDifference, CELL_DIGITS),
+      threshold: rounded(candidate.threshold, CELL_DIGITS),
+    }));
+    const note = notes.find((entry) => entry.pose === pose.name);
+    if (candidates.length > 0 && note === undefined) {
+      pending.push(
+        `${pose.name}: ${String(candidates.length)} candidates, ${candidates
+          .slice(0, 12)
+          .map(
+            (c) =>
+              `${c.kind} bin ${String(c.bin)} sector ${String(c.sector)} ${c.channel} D=${String(c.secondDifference)} (limit ${String(c.threshold)})`,
+          )
+          .join("; ")}`,
+      );
+    }
+    return [
+      {
+        pose: pose.name,
+        candidates,
+        verdict: note?.verdict ?? "none",
+        note:
+          note?.note ??
+          "No second difference of the cell means exceeds its threshold (A1, A2).",
+      },
+    ];
+  });
+  if (pending.length > 0) {
+    fail(
+      `the artefact audit has candidates without a verdict; look at the shots and pass --audit <file>:\n${pending.join("\n")}`,
+    );
+  }
+  return entries;
 }
 
 function sourceRecord(runs: readonly Run[]): unknown {
@@ -847,9 +1053,12 @@ function sourceRecord(runs: readonly Run[]): unknown {
 }
 
 function main(argv: readonly string[]): void {
-  const [directories, ...names] = argv;
+  const notesFile = argv[0] === "--audit" ? argv[1] : undefined;
+  const [directories, ...names] = argv[0] === "--audit" ? argv.slice(2) : argv;
   if (directories === undefined) {
-    fail("usage: read-captures.ts <run dir>[,<run dir>...] [<pose name>...]");
+    fail(
+      "usage: read-captures.ts [--audit <file>] <run dir>[,<run dir>...] [<pose name>...]",
+    );
   }
   const runs = directories.split(",").map(readRun);
   const poseNames =
@@ -878,8 +1087,20 @@ function main(argv: readonly string[]): void {
     return poseRecord(name, sessions);
   });
   resolveBackgrounds(poses);
+  const amplitudeGate = poses.flatMap(amplitudeGateOf);
+  const artefactAudit = artefactAuditOf(poses, notesFile);
   process.stdout.write(
-    `${JSON.stringify({ source: sourceRecord(runs), rule: SUN_CLOSE_RULE, poses, artefactAudit: [] }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        source: sourceRecord(runs),
+        rule: SUN_CLOSE_RULE,
+        poses,
+        amplitudeGate,
+        artefactAudit,
+      },
+      null,
+      2,
+    )}\n`,
   );
 }
 

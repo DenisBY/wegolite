@@ -17,16 +17,28 @@ import { z } from "zod";
 
 import { SystemSchema } from "../../../src/content/schemas/system.js";
 import { sunDiscColour } from "../../../src/render/bodies/sun.js";
+import {
+  DITHER_MEAN_LEVELS,
+  ooliteHdrForLevel,
+  ooliteLevelOfHdr,
+} from "../../../src/render/oolite-output.js";
+import { createRanrot } from "../../../src/sim/economy/ranrot.js";
 
 import {
+  amplitudeVerdict,
+  artefactCandidates,
   azimuthDegrees,
+  backgroundHdr,
+  bandBinBound,
   directionAtAngles,
   discEdge,
   e8CellRays,
   e8DroppedBins,
+  ensembleMemberSeed,
   fitScale,
   frameProfile,
   kNodeWeights,
+  meanRingRadii,
   parsePoseLine,
   poseCells,
   poseCoverage,
@@ -1013,6 +1025,387 @@ describe("fitScale", () => {
   });
 });
 
+describe("bandBinBound", () => {
+  const FLOOR =
+    SUN_CLOSE_RULE.BAND_FLOOR_LEVELS +
+    SUN_CLOSE_RULE.MEDIAN_QUANTISATION_LEVELS;
+  const QUIET = {
+    seOolite: 0,
+    sdWegolite: 0,
+    slopeLevelsPerDegree: 0,
+    pixelAngleDegrees: 0.05,
+  };
+
+  it("should be the floor of 1.5 levels for zero noise and slope", () => {
+    expect(FLOOR).toBe(1.5);
+    expect(bandBinBound(QUIET)).toBe(FLOOR);
+  });
+
+  it("should equal the quadrature sum on numbers computed by hand", () => {
+    // Arrange: 3^2 (0.4^2 + 0.3^2) = 2.25 and (1 px x 0.05 deg x 40 levels per degree)^2 = 4.
+    const input = {
+      seOolite: 0.4,
+      sdWegolite: 0.3,
+      slopeLevelsPerDegree: 40,
+      pixelAngleDegrees: 0.05,
+    };
+
+    // Act
+    const bound = bandBinBound(input);
+
+    // Assert
+    expect(bound).toBeCloseTo(2.5, 12);
+  });
+
+  it.each([
+    ["Oolite's standard error", { seOolite: 1 }, { seOolite: 2 }],
+    ["Wegolite's member spread", { sdWegolite: 1 }, { sdWegolite: 2 }],
+    ["the slope", { slopeLevelsPerDegree: 100 }, { slopeLevelsPerDegree: 200 }],
+  ])("should grow with %s", (_, smaller, larger) => {
+    expect(bandBinBound({ ...QUIET, ...larger })).toBeGreaterThan(
+      bandBinBound({ ...QUIET, ...smaller }),
+    );
+    expect(bandBinBound({ ...QUIET, ...smaller })).toBeGreaterThan(FLOOR);
+  });
+});
+
+describe("artefactCandidates", () => {
+  it("should find nothing on a linear gradient", () => {
+    // Arrange
+    const pose = cellsOf((bin) => 200 - 2 * (bin - 120));
+
+    // Act
+    const candidates = artefactCandidates(pose);
+
+    // Assert
+    expect(candidates).toEqual([]);
+  });
+
+  it("should find a step of 20 levels along theta as radial candidates", () => {
+    // Arrange
+    const pose = cellsOf((bin) => 100 + (bin >= 140 ? 20 : 0));
+
+    // Act
+    const candidates = artefactCandidates(pose);
+
+    // Assert: the triples centred on bins 139 and 140, in each of the six sectors and three channels.
+    expect(candidates.every((candidate) => candidate.kind === "radial")).toBe(
+      true,
+    );
+    expect(new Set(candidates.map((candidate) => candidate.bin))).toEqual(
+      new Set([139, 140]),
+    );
+    expect(candidates).toHaveLength(2 * 6 * 3);
+    expect(Math.abs(candidates[0]?.secondDifference ?? NaN)).toBeCloseTo(20, 9);
+    expect(candidates[0]?.threshold).toBe(10);
+  });
+
+  it("should find a step of 20 levels across sectors as azimuthal candidates", () => {
+    // Arrange
+    const pose = cellsOf((_, sector) => 100 + (sector >= 3 ? 20 : 0));
+
+    // Act
+    const candidates = artefactCandidates(pose);
+
+    // Assert
+    expect(
+      candidates.every((candidate) => candidate.kind === "azimuthal"),
+    ).toBe(true);
+    expect(new Set(candidates.map((candidate) => candidate.sector))).toEqual(
+      new Set([2, 3]),
+    );
+  });
+
+  it("should skip a kink at an analytic ring angle and find the same kink away from the rings", () => {
+    // Arrange: ring 2 of Lave's corona at 3 R lies in bin 88; bin 140 is 13 degrees past ring 4.
+    const ringBin = Math.floor(
+      ringAngleDegrees(3, meanRingRadii(LAVE_CORONA)[2]) /
+        SUN_CLOSE_RULE.ANGLE_BIN_DEGREES,
+    );
+    const kinkAt = (kink: number) => (bin: number) =>
+      200 - 20 * Math.max(0, bin - kink);
+    const onRing = cellsOf(kinkAt(ringBin), {
+      fromBin: ringBin - 12,
+      toBin: ringBin + 12,
+    });
+    const away = cellsOf(kinkAt(140));
+
+    // Act
+    const [onRingCandidates, awayCandidates] = [
+      artefactCandidates(onRing),
+      artefactCandidates(away),
+    ];
+
+    // Assert
+    expect(onRingCandidates).toEqual([]);
+    expect(new Set(awayCandidates.map((candidate) => candidate.bin))).toEqual(
+      new Set([140]),
+    );
+  });
+
+  it("should not take noise of the cells' own standard error for a step", () => {
+    // Arrange: cell means scattered by up to 2.5 standard errors of 3 levels about a gradient.
+    const scatter = (bin: number, sector: number): number =>
+      2.5 * 3 * Math.sin(12.9898 * bin + 78.233 * sector);
+    const pose = cellsOf(
+      (bin, sector) => 150 - (bin - 120) + scatter(bin, sector),
+      { se: 3 },
+    );
+    const largest = Math.max(
+      ...pose.cells.map((cell) =>
+        Math.abs((cell[2] ?? NaN) - (150 - (cell[0] - 120))),
+      ),
+    );
+
+    // Act
+    const candidates = artefactCandidates(pose);
+
+    // Assert
+    expect(largest).toBeGreaterThan(5);
+    expect(candidates).toEqual([]);
+  });
+});
+
+describe("ensembleMemberSeed", () => {
+  const MEMBERS = Array.from(
+    { length: SUN_CLOSE_RULE.MIN_SEEDS },
+    (_, index) => index + 1,
+  );
+
+  it("should be MurmurHash3's 32-bit finaliser: 0x514e28b7 for member 1", () => {
+    expect(ensembleMemberSeed(1)).toBe(0x514e28b7);
+  });
+
+  it("should give every member its own unsigned 32-bit seed", () => {
+    // Act
+    const seeds = MEMBERS.map((member) => ensembleMemberSeed(member));
+
+    // Assert
+    expect(new Set(seeds).size).toBe(MEMBERS.length);
+    for (const seed of seeds) {
+      expect(Number.isInteger(seed)).toBe(true);
+      expect(seed).toBeGreaterThanOrEqual(0);
+      expect(seed).toBeLessThan(2 ** 32);
+    }
+  });
+
+  it.each([
+    ["session 1 (draws 1 to 3)", 0],
+    ["a candidate session 2 (draws 4 to 6)", 3],
+  ])(
+    "should spread the hue offsets and warm-up phases of %s over the members",
+    (_, skipped) => {
+      // Arrange: T2's session order, two hue draws and then U, from each member's own generator.
+      const draws = MEMBERS.map((member) => {
+        const random = createRanrot(ensembleMemberSeed(member));
+        for (let i = 0; i < skipped; i += 1) random.randf();
+        const hue =
+          360 * 3 * 0.0038 * Math.abs(random.randf() - random.randf());
+        return { hue, u: random.randf() };
+      });
+      const phases = draws.map((draw) => draw.u);
+
+      // Act
+      const span = Math.max(...phases) - Math.min(...phases);
+      const meanHue =
+        draws.reduce((sum, draw) => sum + draw.hue, 0) / draws.length;
+      const secondDifferences = phases
+        .slice(2)
+        .map((u, i) => u - 2 * (phases[i + 1] ?? NaN) + (phases[i] ?? NaN));
+      const nearInteger = secondDifferences.filter(
+        (d) => Math.abs(d - Math.round(d)) < 0.01,
+      ).length;
+
+      // Assert
+      expect(span).toBeGreaterThan(0.8);
+      expect(meanHue).toBeGreaterThan(0.5);
+      expect(nearInteger).toBeLessThan(secondDifferences.length / 2);
+    },
+  );
+});
+
+describe("amplitudeVerdict", () => {
+  const GATED = { gated: true, reportOnly: false };
+  const UNLISTED = { gated: false, reportOnly: false };
+
+  it("should pass a listed pose-channel whose ratio lies in the band", () => {
+    // Act
+    const result = amplitudeVerdict({
+      sdOolite: [2, 2, 2],
+      sdWegolite: [3, 3, 3],
+      ...GATED,
+    });
+
+    // Assert
+    expect(result.verdict).toBe("pass");
+    expect(result.q).toBeCloseTo(1.5, 12);
+    expect(result.sOolite).toBeCloseTo(2, 12);
+    expect(result.sWegolite).toBeCloseTo(3, 12);
+  });
+
+  it("should fail a listed pose-channel with a ratio of 3", () => {
+    const result = amplitudeVerdict({
+      sdOolite: [2, 2],
+      sdWegolite: [6, 6],
+      ...GATED,
+    });
+
+    expect(result.verdict).toBe("fail");
+    expect(result.q).toBeCloseTo(3, 12);
+  });
+
+  it("should fail a listed pose-channel whose ratio is a third", () => {
+    const result = amplitudeVerdict({
+      sdOolite: [3, 3],
+      sdWegolite: [1, 1],
+      ...GATED,
+    });
+
+    expect(result.verdict).toBe("fail");
+  });
+
+  it("should pool the bins by their squares", () => {
+    // Arrange: Q = sqrt((9 + 16) / (1 + 4)), S_O = sqrt(5 / 2), S_W = sqrt(25 / 2).
+    const result = amplitudeVerdict({
+      sdOolite: [1, 2],
+      sdWegolite: [3, 4],
+      ...GATED,
+    });
+
+    expect(result.q).toBeCloseTo(Math.sqrt(5), 12);
+    expect(result.sOolite).toBeCloseTo(Math.sqrt(2.5), 12);
+    expect(result.sWegolite).toBeCloseTo(Math.sqrt(12.5), 12);
+  });
+
+  it.each([
+    ["S_O 0.5 and S_W 1.5, a ratio of 3", 0.5, 1.5, "pass", 3],
+    ["S_O 0.5 and S_W 2", 0.5, 2, "fail", 4],
+    ["S_O 0 and S_W 1.9", 0, 1.9, "pass", null],
+    ["S_O 0 and S_W 2.5", 0, 2.5, "fail", null],
+  ] as const)(
+    "should give a listed pose-channel whose Oolite spread fell below 1 level the S_W test: %s",
+    (_, sdOolite, sdWegolite, verdict, q) => {
+      const result = amplitudeVerdict({
+        sdOolite: [sdOolite, sdOolite],
+        sdWegolite: [sdWegolite, sdWegolite],
+        ...GATED,
+      });
+
+      expect(result.verdict).toBe(verdict);
+      if (q === null) expect(result.q).toBeNull();
+      else expect(result.q).toBeCloseTo(q, 12);
+    },
+  );
+
+  it.each([
+    ["at least 2 levels", 2, "fail"],
+    ["below 2 levels", 1.99, "pass"],
+  ] as const)(
+    "should judge an unlisted pose-channel by its Wegolite spread alone: %s",
+    (_, sdWegolite, verdict) => {
+      const result = amplitudeVerdict({
+        sdOolite: [1.5],
+        sdWegolite: [sdWegolite],
+        ...UNLISTED,
+      });
+
+      expect(result.verdict).toBe(verdict);
+    },
+  );
+
+  it.each([
+    ["listed", GATED],
+    ["unlisted", UNLISTED],
+    ["report-only", { gated: true, reportOnly: true }],
+  ] as const)(
+    "should report no-bins for a %s pose-channel without bins",
+    (_, mode) => {
+      const result = amplitudeVerdict({
+        sdOolite: [],
+        sdWegolite: [],
+        ...mode,
+      });
+
+      expect(result).toEqual({
+        verdict: "no-bins",
+        q: null,
+        sOolite: null,
+        sWegolite: null,
+      });
+    },
+  );
+
+  it.each([
+    ["a listed pose-channel with a ratio of 5", [2], [10], true],
+    ["a listed one with S_O 0.5 and S_W 2.5", [0.5], [2.5], true],
+    ["an unlisted one with S_W 2.5", [1.5], [2.5], false],
+  ] as const)(
+    "should only report, never pass or fail, with reportOnly: %s",
+    (_, sdOolite, sdWegolite, gated) => {
+      const result = amplitudeVerdict({
+        sdOolite,
+        sdWegolite,
+        gated,
+        reportOnly: true,
+      });
+
+      expect(result.verdict).toBe("reported");
+      expect(result.sWegolite).toBeCloseTo(sdWegolite[0], 12);
+      expect(result.q).toBeCloseTo(sdWegolite[0] / sdOolite[0], 12);
+    },
+  );
+
+  it("should refuse bins that do not match", () => {
+    expect(() =>
+      amplitudeVerdict({ sdOolite: [1, 2], sdWegolite: [1], ...GATED }),
+    ).toThrow(/same bins/);
+  });
+});
+
+describe("backgroundHdr", () => {
+  it.each([0.49, 0.5, 0.51, 1])(
+    "should model a grey background of %s levels as black: HDR exactly 0",
+    (level) => {
+      expect(backgroundHdr([level, level, level])).toEqual([0, 0, 0]);
+    },
+  );
+
+  it("should invert the tone map at B less the dither mean just above the black branch", () => {
+    // Act
+    const hdr = backgroundHdr([1.01, 1.01, 1.01]);
+
+    // Assert
+    expect(hdr).toEqual(ooliteHdrForLevel([0.51, 0.51, 0.51]));
+    for (const channel of hdr) expect(channel).toBeCloseTo(0.003262, 5);
+  });
+
+  it.each([7.25, 31])(
+    "should round-trip a lit grey background of %s levels",
+    (level) => {
+      // Act
+      const shown = ooliteLevelOfHdr(backgroundHdr([level, level, level]));
+
+      // Assert
+      for (const channel of shown) {
+        expect(Math.abs(channel + DITHER_MEAN_LEVELS - level)).toBeLessThan(
+          1e-6,
+        );
+      }
+    },
+  );
+
+  it("should keep a mixed background per channel", () => {
+    // Act
+    const hdr = backgroundHdr([0.6, 0.4, 20]);
+
+    // Assert
+    expect(hdr[0]).toBe(0);
+    expect(hdr[1]).toBe(0);
+    expect(hdr[2]).toBe(ooliteHdrForLevel([0, 0, 19.5])[2]);
+    expect(hdr[2]).toBeGreaterThan(0);
+  });
+});
+
 // Helpers
 
 function systemById(index: number) {
@@ -1180,4 +1573,27 @@ function scaleInSearchSpan(): fc.Arbitrary<number> {
     max: SUN_CLOSE_RULE.K_SEARCH[1],
     noNaN: true,
   });
+}
+
+/** Lave's corona, as compiled. */
+const LAVE_CORONA = { coronaFlare: 0.028528, coronaHues: 0.621948 };
+
+/**
+ * A pose record 3 radii from Lave's sun whose cell list holds sectors 0 to 5
+ * of the bins given (30 to 40 degrees by default, past ring 4), each cell's
+ * mean the same on every channel.
+ */
+function cellsOf(
+  meanAt: (bin: number, sector: number) => number,
+  options: { fromBin?: number; toBin?: number; se?: number } = {},
+) {
+  const { fromBin = 120, toBin = 160, se = 0.2 } = options;
+  const cells: [number, number, ...number[]][] = [];
+  for (let bin = fromBin; bin <= toBin; bin += 1) {
+    for (let sector = 0; sector < 6; sector += 1) {
+      const mean = meanAt(bin, sector);
+      cells.push([bin, sector, mean, mean, mean, se, se, se, 1, 1, 1]);
+    }
+  }
+  return { eyeRadii: 3, ...LAVE_CORONA, cells };
 }
