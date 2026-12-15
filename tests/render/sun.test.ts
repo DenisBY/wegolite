@@ -59,8 +59,12 @@ import {
 import type { Rgb } from "../../src/render/lighting.js";
 import { createRanrot } from "../../src/sim/economy/ranrot.js";
 import {
+  TIME_MEAN_FRAMES,
   coronaArraysProfile,
+  coronaArraysTimeMeanProfile,
+  coronaFramesWithoutHueOffset,
   drawnCoronaRings,
+  productionCoronaFrames,
   ringRadiusOfTangent,
 } from "../helpers/sun-close.js";
 
@@ -259,6 +263,61 @@ describe("sunDiscColour: Oolite's disc colour times 80 (OOSunEntity.m:103-110, 1
   });
 });
 
+describe("sunOuterCoronaColour: the hue offset of Oolite's outer corona (OOSunEntity.m:83, 114-118)", () => {
+  /** Hue in degrees, saturation and brightness of a colour that is not grey. */
+  function hsbOf([r, g, b]: Rgb): readonly [number, number, number] {
+    const max = Math.max(r, g, b);
+    const chroma = max - Math.min(r, g, b);
+    const sextant =
+      max === r
+        ? (g - b) / chroma + (g < b ? 6 : 0)
+        : max === g
+          ? (b - r) / chroma + 2
+          : (r - g) / chroma + 4;
+    return [60 * sextant, chroma / max, max];
+  }
+
+  it("adds the offset to the hue and keeps the saturation and the brightness", () => {
+    for (const key of ["oresri", "isence", "biramabi"] as const) {
+      const colour = MEASURED[key].sun_color;
+      const [hue, saturation, brightness] = hsbOf(sunOuterCoronaColour(colour));
+
+      const offset = hsbOf(sunOuterCoronaColour(colour, 4));
+
+      expect(offset[0], key).toBeCloseTo(hue + 4, 9);
+      expect(offset[1], key).toBeCloseTo(saturation, 12);
+      expect(offset[2], key).toBeCloseTo(brightness, 12);
+    }
+  });
+
+  it("carries a hue past red round to the start of the wheel (OOColor.m:49-51)", () => {
+    const colour = [1, 0, 0.02] as const;
+    const [before] = hsbOf(sunOuterCoronaColour(colour));
+    expect(before).toBeGreaterThan(356);
+
+    const [hue] = hsbOf(sunOuterCoronaColour(colour, 4));
+
+    expect(hue).toBeCloseTo(before + 4 - 360, 9);
+  });
+
+  it("leaves a grey sun grey, as Lave's is", () => {
+    for (const offset of [0, 1.5, 4.1, 180]) {
+      expect(sunOuterCoronaColour(MEASURED.lave.sun_color, offset)).toEqual([
+        60, 60, 60,
+      ]);
+    }
+  });
+
+  it("is the colour of no offset when none is given", () => {
+    for (const key of MEASURED_KEYS) {
+      const colour = MEASURED[key].sun_color;
+      expect(sunOuterCoronaColour(colour, 0)).toEqual(
+        sunOuterCoronaColour(colour),
+      );
+    }
+  });
+});
+
 describe("the disc against the capture", () => {
   // The disc saturates under Oolite's curve in every system, here and in the
   // capture, so this checks the rule's shape (white for every real sun), not
@@ -359,6 +418,10 @@ describe("the sun mesh: Oolite's disc fan and corona bands (calculateGLArrays, O
       writeCoronaArrays(
         {
           ...meanCoronaInput(MEASURED[key]),
+          outerCoronaColour: sunOuterCoronaColour(
+            MEASURED[key].sun_color,
+            shimmer.hueOffsetDegrees,
+          ),
           rvalue: shimmer.rvalue,
           stage: shimmer.stage,
         },
@@ -373,6 +436,35 @@ describe("the sun mesh: Oolite's disc fan and corona bands (calculateGLArrays, O
       expect(geometry.getAttribute("aAlpha").array).toEqual(expected.alpha);
     },
   );
+
+  it("draws ring 2 in the outer corona colour at its own hue offset, not at the sun's hue", () => {
+    const system = MEASURED.oresri;
+    const { geometry } = sunSeenFrom(system, 2).sun;
+    const shimmer = shimmerOf(system);
+    const outer = sunOuterCoronaColour(
+      system.sun_color,
+      shimmer.hueOffsetDegrees,
+    );
+    const plain = sunOuterCoronaColour(system.sun_color);
+    expect(shimmer.hueOffsetDegrees).toBeGreaterThan(0.1);
+
+    const colours = geometry.getAttribute("aColour");
+    for (let i = 0; i < CORONA_SEGMENTS; i += 1) {
+      // Ring 2's red is 0.74 plus 0.4 times the first noise value, its blue
+      // the same with the third (OOSunEntity.m:442-443, 531-536). Its green may
+      // be clamped.
+      const vertex = 1 + 3 * CORONA_SEGMENTS + i;
+      const noise = (k: number): number =>
+        0.74 + 0.4 * system.corona_hues * (shimmer.rvalue[k] ?? NaN);
+      const red = colours.getX(vertex) / noise(i);
+      const blue = colours.getZ(vertex) / noise(i + 2);
+      expect(blue / red).toBeCloseTo(outer[2] / outer[0], 5);
+      expect(red).toBeCloseTo(outer[0], 4);
+    }
+    expect(Math.abs(outer[1] / outer[0] - plain[1] / plain[0])).toBeGreaterThan(
+      1e-3,
+    );
+  });
 });
 
 describe("the sun faces the eye, as Oolite's billboard does (OOMatrixForBillboard, OOSunEntity.m:243)", () => {
@@ -733,6 +825,34 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
     const grey = 0.475 * 0.84 * 0.95;
     expectRgbCloseTo(ring1, [grey, grey, grey], 9);
   });
+
+  it("puts the hue offset on rings 2 and 3 only (OOSunEntity.m:103-118)", () => {
+    const { sun_color, corona_flare, corona_hues } = MEASURED.oresri;
+    const plain = coronaProfile(sun_color, corona_flare, corona_hues);
+    const offset = coronaProfile(sun_color, corona_flare, corona_hues, 4);
+    const w = coronaWidth(corona_flare);
+    const b = corona_hues;
+    const ring1 = (1 + w / 15) * (1 + 0.02 * b);
+
+    for (const r of [1, (1 + ring1) / 2, ring1 - 1e-9]) {
+      expect(offset(r)).toEqual(plain(r));
+    }
+    const outer = scaled(
+      sunOuterCoronaColour(sun_color, 4),
+      1 / SUN_BRIGHTNESS_FACTOR,
+    );
+    for (const [radius, factor, alpha] of [
+      [(1 + w / 3) * (1 + 0.01 * b), 0.74 + 0.2 * b, 0.6],
+      [(1 + w / 1.5) * (1 + (0.02 * b) / 3), 0.64 + 0.35 * b, 0.1],
+    ] as const) {
+      expectRgbCloseTo(
+        offset(radius),
+        greenClamp(scaled(outer, factor * alpha)),
+        9,
+      );
+      expect(offset(radius)).not.toEqual(plain(radius));
+    }
+  });
 });
 
 describe("the corona profile read from the drawn arrays", () => {
@@ -1055,23 +1175,28 @@ function glareScale(key: MeasuredKey): number {
   return minimise(objective, 0, 1e-2);
 }
 
+/** Which hue offset of the outer corona a fit runs at. */
+type HueOffset = "none" | "production";
+
 /**
  * The mean byte over a patch's pixels at corona scale `k`: a pixel inside ring
  * 0 shows the opaque disc (drawn with blending off, `OOSunEntity.m:403-409`),
- * any other pixel the corona profile of the sun mesh as drawn from the
- * capture's 7 sun radii, both plus the disc-coloured glare `g`,
- * and every pixel below 255 the dither's half level. `drift` moves rings 1 to
- * 4 outward (Oolite's radius noise); the disc edge, ring 0, has no noise.
+ * any other pixel the corona profile the sun mesh draws from the capture's 7
+ * sun radii, averaged over two minutes of its shimmer
+ * (`coronaArraysTimeMeanProfile`), both plus the disc-coloured glare `g`, and
+ * every pixel below 255 the dither's half level. `drift` moves rings 1 to 4
+ * outward (Oolite's radius noise); the disc edge, ring 0, has no noise.
  */
 function predictor(
   key: MeasuredKey,
   g: number,
+  hueOffset: HueOffset,
 ): (k: number, radii: readonly number[], drift?: number) => Rgb {
   const system = MEASURED[key];
-  const profile = coronaArraysProfile(
-    sunSeenFrom(system, 7).sun.geometry,
-    SUN_RADIUS,
-  );
+  const profile = coronaArraysTimeMeanProfile(system, {
+    sunRadius: SUN_RADIUS,
+    hueOffset,
+  });
   const disc = sunDiscColour(system.sun_color);
   const glare = scaled(disc, g);
   return (k, radii, drift = 0) => {
@@ -1130,6 +1255,9 @@ const RMS_LIMIT_LEVELS = 4;
 /** The lowest level a patch on the disc may read on any channel. */
 const SATURATED_MIN_LEVEL = 254;
 
+/** The time limit of a case that averages 3600 drawn frames or reads a fit that does. */
+const TIME_MEAN_TIMEOUT_MS = 60_000;
+
 type Predict = ReturnType<typeof predictor>;
 
 function rgbOf(value: (c: 0 | 1 | 2) => number): Rgb {
@@ -1164,10 +1292,10 @@ interface SystemFit {
   readonly rms: number;
 }
 
-function fitSystem(key: MeasuredKey): SystemFit {
+function fitSystem(key: MeasuredKey, hueOffset: HueOffset = "none"): SystemFit {
   const patches = bandPatches(key);
   const glare = glareScale(key);
-  const predict = predictor(key, glare);
+  const predict = predictor(key, glare, hueOffset);
   const k = minimise(
     (x) => sumSquares(patches, (patch, kk) => predict(kk, patch.pixels), x),
     0,
@@ -1238,14 +1366,22 @@ function printFit(key: MeasuredKey, fit: SystemFit): void {
 
 describe("corona band fit against the capture (gated, decision D2)", () => {
   // What the gate guards: the corona profile the sun mesh draws, read from its
-  // attributes after an update 7 sun radii away (Oolite's ring table at its
-  // time means, the alpha factor 0.005 included), the tone-map model
-  // (`ooliteLevelOfHdr` and the dither) and the compiled content values
+  // attributes 7 sun radii away and averaged over 3600 frames, two minutes of
+  // the shimmer at 30 frames a second (Oolite's ring table with its noise and
+  // its green clamp vertex by vertex, the alpha factor 0.005 included), the
+  // tone-map model (`ooliteLevelOfHdr` and the dither) and the compiled
+  // content values
   // (`sun_color`, `corona_flare`, `corona_hues`), replayed at each patch pixel
   // through Oolite's eye-facing billboard geometry and the capture's logged
   // pose. It reads the drawn lateral radius, colour and alpha, not the pull
   // toward the eye: the stored z is pinned in tests/render/sun-corona.test.ts,
   // and the mesh's orientation is the job of "the sun faces the eye" above.
+  //
+  // The gate runs with no hue offset of the outer corona. Oolite draws a new
+  // one, up to 4.1 degrees, at every screen change, so the captures' own is
+  // unknown. The frames without the offset are built beside `createSun`, and
+  // the case below holds them to it at grey Lave, where an offset shows
+  // nothing. The fit at each sun's own offset is logged, not gated.
   //
   // The ring1 patches lie wholly inside ring 0, on the opaque disc, so their
   // prediction is the saturated disc whatever k is: they check that the disc
@@ -1287,6 +1423,50 @@ describe("corona band fit against the capture (gated, decision D2)", () => {
       }
       expect(fit.rms).toBeLessThanOrEqual(RMS_LIMIT_LEVELS);
     },
+    TIME_MEAN_TIMEOUT_MS,
+  );
+
+  it(
+    "offset-0 frames equal createSun Lave colour alpha and position",
+    () => {
+      const production = productionCoronaFrames(MEASURED.lave, SUN_RADIUS);
+      const built = coronaFramesWithoutHueOffset(MEASURED.lave, SUN_RADIUS);
+      const differing = { aColour: 0, aAlpha: 0, position: 0 };
+      let frames = 0;
+
+      for (; frames < TIME_MEAN_FRAMES; frames += 1) {
+        production.draw(frames);
+        built.draw(frames);
+        for (const name of ["aColour", "aAlpha", "position"] as const) {
+          const drawn = production.geometry.getAttribute(name).array;
+          const expected = built.geometry.getAttribute(name).array;
+          const same =
+            drawn.length === expected.length &&
+            drawn.every((value, i) => value === expected[i]);
+          if (!same) differing[name] += 1;
+        }
+      }
+
+      expect(frames).toBe(3600);
+      expect(differing.aColour, "frames with another colour").toBe(0);
+      expect(differing.aAlpha, "frames with another alpha").toBe(0);
+      expect(differing.position, "frames with another position").toBe(0);
+    },
+    TIME_MEAN_TIMEOUT_MS,
+  );
+
+  it.each(MEASURED_KEYS)(
+    "%s: reports the fit at the sun's own hue offset, which gates nothing",
+    (key) => {
+      const fit = fitSystem(key, "production");
+
+      console.log(
+        `CORONA-FIT-OWN-OFFSET system=${key} offset=${shimmerOf(MEASURED[key]).hueOffsetDegrees.toFixed(4)} k=${fit.k.toFixed(4)} rmsOffDisc=${fit.rms.toFixed(3)}`,
+      );
+      expect(fit.patches).toHaveLength(BAND_RINGS.length);
+      expect(Number.isFinite(fit.k) && Number.isFinite(fit.rms)).toBe(true);
+    },
+    TIME_MEAN_TIMEOUT_MS,
   );
 
   it.each(MEASURED_KEYS)(
@@ -1303,34 +1483,39 @@ describe("corona band fit against the capture (gated, decision D2)", () => {
         }
       }
     },
+    TIME_MEAN_TIMEOUT_MS,
   );
 
-  it("fits the twenty patches pooled at one k in [0.93, 1.07]", () => {
-    const pooled = MEASURED_KEYS.flatMap((key) => {
-      const fit = systemFit(key);
-      return fit.patches.map((result) => ({
-        patch: result.patch,
-        predict: fit.predict,
-      }));
-    });
-    expect(pooled).toHaveLength(20);
-    const k = minimise(
-      (x) => {
-        let total = 0;
-        for (const { patch, predict } of pooled) {
-          total += sumSquares([patch], (p, kk) => predict(kk, p.pixels), x);
-        }
-        return total;
-      },
-      0,
-      20,
-    );
-    console.log(
-      `CORONA-FIT system=pooled k=${k.toFixed(4)} patches=${String(pooled.length)}`,
-    );
-    expect(k).toBeGreaterThanOrEqual(K_POOLED.min);
-    expect(k).toBeLessThanOrEqual(K_POOLED.max);
-  });
+  it(
+    "fits the twenty patches pooled at one k in [0.93, 1.07]",
+    { timeout: TIME_MEAN_TIMEOUT_MS },
+    () => {
+      const pooled = MEASURED_KEYS.flatMap((key) => {
+        const fit = systemFit(key);
+        return fit.patches.map((result) => ({
+          patch: result.patch,
+          predict: fit.predict,
+        }));
+      });
+      expect(pooled).toHaveLength(20);
+      const k = minimise(
+        (x) => {
+          let total = 0;
+          for (const { patch, predict } of pooled) {
+            total += sumSquares([patch], (p, kk) => predict(kk, p.pixels), x);
+          }
+          return total;
+        },
+        0,
+        20,
+      );
+      console.log(
+        `CORONA-FIT system=pooled k=${k.toFixed(4)} patches=${String(pooled.length)}`,
+      );
+      expect(k).toBeGreaterThanOrEqual(K_POOLED.min);
+      expect(k).toBeLessThanOrEqual(K_POOLED.max);
+    },
+  );
 
   it("finds the fixture's radiusSun to be the on-axis reading of its radiusPx, not the ring radius (decision D3)", () => {
     // The fixture keeps plan 22.3-01's on-axis numbers as the record of what

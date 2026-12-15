@@ -135,56 +135,68 @@ describe("writeCoronaArrays", () => {
     }
   });
 
-  describe.each(SYSTEMS)("at the mean noise 0.5, $name", ({ id }) => {
-    const system = systemById(id);
-    const b = system.corona_hues;
-    const w = coronaWidth(system.corona_flare);
-    const meanRadii = [
-      1,
-      (1 + w / 15) * (1 + 0.02 * b),
-      (1 + w / 3) * (1 + 0.01 * b),
-      (1 + w / 1.5) * (1 + (0.02 * b) / 3),
-      1 + w,
-    ] as const;
-    const arrays = written(
-      {
-        coronaFlare: system.corona_flare,
-        blending: b,
-        discColour: sunDiscColour(system.sun_color),
-        outerCoronaColour: sunOuterCoronaColour(system.sun_color),
-        noise: () => 0.5,
-      },
-      7 * R,
-    );
+  // With and without a hue offset of the outer corona (Phase 28 plan 05, D-02).
+  describe.each(
+    SYSTEMS.flatMap((system) =>
+      [0, 3].map((hueOffset) => ({ ...system, hueOffset })),
+    ),
+  )(
+    "at the mean noise 0.5, $name offset by $hueOffset degrees",
+    ({ id, hueOffset }) => {
+      const system = systemById(id);
+      const b = system.corona_hues;
+      const w = coronaWidth(system.corona_flare);
+      const meanRadii = [
+        1,
+        (1 + w / 15) * (1 + 0.02 * b),
+        (1 + w / 3) * (1 + 0.01 * b),
+        (1 + w / 1.5) * (1 + (0.02 * b) / 3),
+        1 + w,
+      ] as const;
+      const arrays = written(
+        {
+          coronaFlare: system.corona_flare,
+          blending: b,
+          discColour: sunDiscColour(system.sun_color),
+          outerCoronaColour: sunOuterCoronaColour(system.sun_color, hueOffset),
+          noise: () => 0.5,
+        },
+        7 * R,
+      );
 
-    it.each(RINGS)(
-      "should draw ring %i at coronaProfile's mean radius (OOSunEntity.m:459-480)",
-      (ring) => {
-        for (let i = 0; i < 360; i += 1) {
-          expectClose(ringVertex(arrays, ring, i).lateral / R, meanRadii[ring]);
-        }
-      },
-    );
-
-    it.each(RINGS)(
-      "should give ring %i coronaProfile's colour x alpha (OOSunEntity.m:501-544)",
-      (ring) => {
-        const scale = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
-        const mean = coronaProfile(
-          system.sun_color,
-          system.corona_flare,
-          system.corona_hues,
-        )(meanRadii[ring]);
-
-        for (let i = 0; i < 360; i += 1) {
-          const { colour, alpha } = ringVertex(arrays, ring, i);
-          for (const channel of [0, 1, 2] as const) {
-            expectClose(colour[channel] * alpha, mean[channel] * scale);
+      it.each(RINGS)(
+        "should draw ring %i at coronaProfile's mean radius (OOSunEntity.m:459-480)",
+        (ring) => {
+          for (let i = 0; i < 360; i += 1) {
+            expectClose(
+              ringVertex(arrays, ring, i).lateral / R,
+              meanRadii[ring],
+            );
           }
-        }
-      },
-    );
-  });
+        },
+      );
+
+      it.each(RINGS)(
+        "should give ring %i coronaProfile's colour x alpha (OOSunEntity.m:501-544)",
+        (ring) => {
+          const scale = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
+          const mean = coronaProfile(
+            system.sun_color,
+            system.corona_flare,
+            system.corona_hues,
+            hueOffset,
+          )(meanRadii[ring]);
+
+          for (let i = 0; i < 360; i += 1) {
+            const { colour, alpha } = ringVertex(arrays, ring, i);
+            for (const channel of [0, 1, 2] as const) {
+              expectClose(colour[channel] * alpha, mean[channel] * scale);
+            }
+          }
+        },
+      );
+    },
+  );
 
   it.each(NOISY_RINGS)(
     "should move ring %i by 0.04 / j times the mean of three noise values, the two sets blended by the stage (OOSunEntity.m:452-453, 477-480)",
