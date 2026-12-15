@@ -89,8 +89,8 @@ const BLACK: Rgb = [0, 0, 0];
 
 /**
  * sin and cos of each vertex's angle. Oolite adds one degree per vertex in
- * single precision (`OOSunEntity.m:482-484`); the drift of that sum, about
- * 1e-5 radians over the ring, is not reproduced.
+ * single precision (`OOSunEntity.m:482-484`); the drift of that sum, at most
+ * 2.3e-5 radians over the ring, is not reproduced.
  */
 const SIN = Float64Array.from({ length: CORONA_SEGMENTS }, (_, i) =>
   Math.sin((i * Math.PI) / 180),
