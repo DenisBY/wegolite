@@ -5,16 +5,16 @@ milestone_name: Sun, Planet and Pod
 current_phase: 28
 current_phase_name: Close-Range Sun
 status: executing
-stopped_at: Phase 28 context gathered
+stopped_at: Completed 28-01-PLAN.md
 last_updated: "2026-12-15T06:08:29.021Z"
 last_activity: 2026-12-15
-last_activity_desc: Phase 28 execution started
+last_activity_desc: Phase 28 plan 28-01 merged
 state_head: c194724a1267391a0d5f4b420a385e3244a49fc2
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 18
-  completed_plans: 10
+  completed_plans: 11
   percent: 14
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-12-14)
 ## Current Position
 
 Phase: 28 (Close-Range Sun) — EXECUTING
-Plan: 1 of 8
+Plan: 2 of 8
 Status: Executing Phase 28
-Last activity: 2026-12-15 — Phase 28 execution started
+Last activity: 2026-12-15 — Phase 28 plan 28-01 merged
 
 Progress: [█░░░░░░░░░] 14%
 
@@ -917,7 +917,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-14T07:25:49.553Z
-Stopped at: Phase 28 context gathered
+Stopped at: Completed 28-01-PLAN.md
 Resume file: .planning/phases/28-close-range-sun/28-CONTEXT.md
 
 ## Operator Next Steps
