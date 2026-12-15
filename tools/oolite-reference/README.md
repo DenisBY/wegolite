@@ -67,6 +67,7 @@ directory is kept and its path printed.
 Output layout:
 
 - `screenshots/NN-name.png`: one per `shot`, numbered in order.
+- `videos/NN-name.mp4`: one per `record`, numbered in order on their own.
 - `logs/Latest.log`: Oolite's own log, written straight into the mount.
 - `oolite-stdout.log`: stdout and stderr of the launcher and Oolite.
 - `session.txt`: version, AppImage SHA256, UTC times, every step with its status
@@ -76,7 +77,8 @@ Output layout:
 - `wrapper.txt`: local git short SHA and whether the tool tree was dirty, host,
   remote image ID, add-on folder names, container exit code, `fetch=ok` or
   `fetch=failed`, container name, elapsed seconds.
-- `xvfb.log`, `import.log`, and `xwininfo.txt` when no window appeared.
+- `xvfb.log`, `import.log`, `ffmpeg.log` (the last recording's warnings), and
+  `xwininfo.txt` when no window appeared.
 
 Run one session at a time (one run at a time): concurrent runs share
 `~/oolite-reference` and its `.tmp` sync directory on the remote, and can break
@@ -137,6 +139,15 @@ validated before anything starts.
   of the Oolite log in the container, stamped just before the grab, so every
   shot's time carries the same small offset of one grab's duration, which
   leaves the spacing between shots unchanged.
+- `record NAME SECONDS`: record the window to `videos/NN-NAME.mp4` for SECONDS
+  of real time, an integer from 1 to 120 with no leading zero, and wait for it
+  to end. NAME as for `shot`. ffmpeg (x11grab) reads the window's area of the
+  display 30 times a second and writes H.264 (yuv420p), so the file repeats a
+  frame whenever Oolite draws more slowly than that. `session.txt` records
+  the start (`step <n>: record <name> ok <bytes> bytes <seconds>s <width>x<height> at=<hh:mm:ss.mmm>`,
+  the clock of `shot`). A recording that fails, has no `window` step before it
+  or does not fit the time left before the deadline fails the session with
+  exit 1.
 
 Shipped files:
 
@@ -172,6 +183,9 @@ Shipped files:
   `steps/sun-close-isence.steps`: the Phase 28 close-range sun measurement (see
   "Close-range sun measurement (Phase 28)" below). They need a probe OXP that is
   not in the repository.
+- `steps/sun-close-video-lave.steps`, `steps/sun-close-video-oresri.steps`: the
+  Phase 28 footage of the corona's shimmer (see "Close-range sun footage (Phase
+  28)" below). They need a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -1189,6 +1203,46 @@ pre-pin stop)"). Its decision is part of the rule:
 largest B 0.781. Lit on every channel: `oresri-1p5R-side80`, B (66.9911, 62, 51), the star glare. No
 channel lies near the model's one discontinuity at B = 1 (the shape test asserts it with each pose's
 star-glare verdict).
+
+## Close-range sun footage (Phase 28)
+
+Plan 28-06 puts Oolite's corona shimmer beside two Wegolite variants on video for the owner's choice
+(D-03). The footage is for looking at, not a measurement: the comparison rule above reads the stills.
+Run on 2026-12-15:
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-video-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-video-lave \
+  --out /tmp/oolite-sun-close-video-lave-try<k> --timeout 900
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-video-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-video-oresri \
+  --out /tmp/oolite-sun-close-video-oresri-try<k> --timeout 900 --no-build
+```
+
+**Image.** `record` needs `ffmpeg` (Debian's package, 7:5.1.9-0+deb12u1), which the Dockerfile's
+runtime stage now installs. The rebuilt image is
+`sha256:71d9a267680801af6f8f5f636ddef79e6c0167f2f73b476464803eb9c3dc7d5d` (both runs' `wrapper.txt`).
+The tag did not change, so the sessions of the measurement above keep the image id the fixture
+records for each of them.
+
+**Probe.** A copy of the measurement's probe with one pose per system (`lave-2R-off25a`,
+`oresri-2p1R-off40a`), held 70 s of game time, that logs a `RATE` line once per second of real time:
+the frames drawn so far and the game seconds held. The other settings are the measurement's, so the
+recorded sky has no nebula blobs and no direct-vision glare (`sunGlareFilter` 1), bloom is off and
+the HUD is hidden.
+
+**Measured rates**, from the first to the last `RATE` line inside the 40 s recording:
+
+| System | Frames per second | Game seconds per real second |
+| ------ | ----------------- | ---------------------------- |
+| Lave   | 22.16             | 1.000                        |
+| Oresri | 22.26             | 1.000                        |
+
+Oolite draws on llvmpipe here, so the rate is this machine's, not the game's on a GPU. The game ran at
+full pace, so the footage needs no retiming. The videos stay outside the repository (CC BY-NC-SA),
+in `/home/opencode/oolite-probes/sun-close-video/`.
 
 ## Slow-bump jam against a turned ship (Phase 23)
 

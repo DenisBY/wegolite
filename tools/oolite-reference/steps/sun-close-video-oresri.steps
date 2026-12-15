@@ -1,0 +1,35 @@
+# Phase 28 plan 06, Oresri (g0-s43): video of one close-range sun pose of plan 28-01 in real Oolite, for the
+# owner's side-by-side comparison of the corona shimmers (D-03).
+# Needs the throwaway probe OXP (outside the repository, never committed):
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/sun-close-video-oresri.steps \
+#     --addons /home/opencode/oolite-probes/sun-close-video-oresri \
+#     --out /tmp/oolite-sun-close-video-oresri-try<k> --timeout 900 --no-build
+# The probe is sun-close-oresri-1's (steps/sun-close-oresri.steps) with one pose held for 70 s of game
+# time and, once per second of real time, a RATE line with the frames drawn and the game seconds held;
+# the scenario save starts the player docked at Oresri. The nebulae stay off, as in the measured
+# captures, and F9 turns bloom off during BLOOM-CHECK (one shot on either side of it). The recording
+# starts 3 s after the pose's log line and ends inside the hold. The file ends on the POSE-END wait, so
+# the log is flushed past the recording.
+# Menu: the three Up presses of steps/sun-close-oresri.steps; SETUP names the system.
+window 120
+sleep 10
+key Return
+sleep 3
+key Up
+sleep 4
+key Up
+sleep 4
+key Up
+sleep 4
+key Return
+waitlog 240 BLOOM-CHECK name=bloom-check
+sleep 3
+shot bloom-on
+key F9
+sleep 3
+shot bloom-off
+waitlog 120 POSE serial=1 name=oresri-2p1R-off40a
+sleep 3
+record oresri-2p1R-off40a 40
+waitlog 180 POSE-END serial=1
