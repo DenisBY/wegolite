@@ -7204,3 +7204,334 @@ All five found round 10's decisions applied faithfully.
 - the quoted Vitest line of the equivalence case;
 - the SUMMARY's call sites;
 - the budget readings.
+
+## Claude Opus Review (round 12)
+
+(Claude Opus, claude-opus-5-5. Report as returned to the orchestrator.)
+
+### Phase 28 round 12 review: commit 443e5069 (the round 11 fix pass)
+
+I read the diff with `git diff 94a83fca 443e5069 -- .planning/phases/28-close-range-sun/` and the full text of 28-01, 28-05, 28-06 and 28-07 at 443e5069 (`git show`). I also checked 28-REVIEWS.md "Round 11 Consensus Summary" and made these direct checks:
+- `76e83147` and `f2b551c3` resolve to the full shas the 28-01 acceptance line uses, and `f2b551c3` is on main.
+- `git worktree list` shows `.claude/worktrees/agent-aec7e342892b27b94` at `76e83147`, and that worktree is clean.
+- `git diff --name-only 39907fbf main -- . ':(exclude).planning'` prints nothing.
+- `git merge-tree --write-tree 76e83147 main` merges with no conflict.
+- I ran the new `awk` subject match on sample input. It accepts the exact subject. It rejects the subject followed by a tab and a suffix, and the subject followed by a space and a suffix.
+- compose.yaml: `name: wegolite`; the `test` service has no `depends_on`.
+- The remote wrapper's clean-up container is a plain `docker run busybox` and carries no Compose label.
+
+The scratch files were in /tmp/r12-opus, which I have deleted.
+
+### Q1: are decisions 1 to 8 applied faithfully?
+
+Yes. All eight decisions are applied, and I found no added requirement and no dropped one.
+- **D1:** 28-06 step 5 adds a `K_PER_SYSTEM` case to each candidate system block, titled so that the candidate-only report lists it by name. Each one has an explicit timeout and is carried through the SUMMARY line (L159) and T-28-47. Step 5 also explains why the `amplitudeGate` case is not repeated for the candidate.
+- **D2:** the timeout or overrun stop now comes ahead of every measurement rerun:
+  - In rule T2, the 0-test and incomplete-report reruns are listed.
+  - In 28-05 step 2, the missing-line and overlapping-run reruns are listed.
+  - In 28-06 step 5, both alone and loaded runs say so, and the 0-test or incomplete-report rerun now carries the same condition as the missing-line reruns.
+- **D3:** a live `docker events` stream replaces the `--since`/`--until` window. It is in rule T2, 28-05 step 2 and its SUMMARY line, and 28-06 step 5 and its SUMMARY line.
+- **D4:** the whole-subject `awk` is in place, with the one-sha and ancestry tests kept. 28-07 is unchanged.
+- **D5:** L114 now says 28-01's resumed Task 3 merges and never rebases or cherry-picks. The guard sentence later in L114 is unchanged.
+- **D6:** 28-05 step 3's first timeouts are now at least 5 × the scratch time and at least 5 × `REPLAY_BUDGET_LOADED_SECONDS` for a hook, and 5 × `REPLAY_BUDGET_SECONDS` for a case.
+- **D7:** the call-sites wording in the 28-05 SUMMARY line is fixed.
+- **D8:** all nine named ledger rows have their "(superseded …)" tails.
+- The "Not adopted" items (28-05 L216 and L217) are unchanged.
+
+### Q2: can the acceptance lines pass and fail correctly?
+
+- **28-01 pre-pin ancestry line:** it passes once the work is done right. The history would be the merge of main (which brings `f2b551c3`) on top of `76e83147`, then the resume commit, then the pin commit, and no commit from main carries either subject. It exits 1 at 94a83fca, as stated. The tab-suffix case is now rejected.
+- **Live event stream:** the run's own container is the only container with the project label (no `depends_on`, and the busybox clean-up has no Compose label). So a correct run gives exactly one start. If the stream attaches late, the log shows zero starts, which is a safe rejection. See F2 and F3 for the remaining edges.
+- **Candidate `K_PER_SYSTEM`:** the SUMMARY line requires the three cases to be listed by name. That is a review-checked item, not an `rg` line, which matches what D1 asked for.
+
+### Findings
+
+**F1 — MEDIUM. The reason D1 gives for not repeating the `amplitudeGate` case is broken by 28-07 when the candidate wins.**
+- Where: 28-06 L140, the new clause "the `amplitudeGate` `bins`-count case is not repeated for the candidate, because its bin set … does not depend on the variant, so the baseline's case covers it".
+- Contradicted by: 28-07 Task 1 step 3, unchanged: "The candidate's temporary cases become the main T2/T3 and 7 R cases (their titles lose "temporary"; the baseline's cases go)".
+- Evidence: 28-05 step 3 puts the `amplitudeGate` count cases inside the baseline's (`oolite`) system blocks. If the owner picks the candidate, a 28-07 executor following the text deletes them with the rest of the baseline's cases. From then on, nothing checks the replay's T2 bin set against the `bins` counts 28-01 stored. 28-07 has no `amplitudeGate` line at all (`rg` finds no match). The same may apply to the per-pose `e8DroppedBinCount` comparison if it lives only in the baseline's per-pose cases.
+- Fix (one clause): in 28-07 Task 1 step 3, add "…the baseline's cases go, except the variant-independent `amplitudeGate` `bins`-count cases (and the `e8DroppedBinCount` comparison, if it sits only in baseline cases), which move into the remaining system blocks". Optionally, 28-06 L140 can add "and 28-07 keeps it whichever variant wins".
+
+**F2 — LOW. The live stream can attach after the first `docker ps`.**
+- Where: rule T2 in 28-01 L218, repeated verbatim in 28-05 L202 and 28-06 L140.
+- Evidence: `ssh … 'docker events …' & ev=$!` only starts the ssh client. The remote subscription can begin after the first `ssh … docker ps` has returned. A container of the project that starts in that gap of under a second, and has gone before the second `docker ps`, appears in neither the listings nor the log. The reverse case (the run's own start missed) only rejects a good run, which is safe. The window is narrow and does not take deliberate evasion to hit, so it is a small hole.
+- Fix: take `t=$(ssh opencode@192.168.178.51 date +%s)` first, then start the stream with `docker events --since $((t-1)) …` and no `--until`. Docker replays from `t-1` and then streams live, which pins the start ahead of the first listing. Alternatively, wait until the background process is running and add `sleep 2` before the first `docker ps`.
+
+**F3 — LOW. `kill "$ev"` leaves the remote `docker events` process running.**
+- Where: the same rule T2 text.
+- Evidence: killing the local ssh client closes the session, but a non-tty remote command gets no SIGHUP. `docker events` lingers on the remote until its next filtered write, which is the next start of a `wegolite` container. This goes against the "leave no background process" spirit of the brief.
+- Fix: wrap the remote command as `'exec timeout 3600 docker events …'`, or say the lingering process is expected and dies at the next start.
+
+**F4 — LOW. "One shell runs the whole sequence" is likely to hit the agent Bash call's 10-minute limit.**
+- Where: the same rule T2 text.
+- Evidence: a remote full `test` run took 555 s for the unit stage alone in 23-26 (13.6k tests). The suite is now about 16.5k tests, and up to 180–360 s of replay is added. The stream, the two listings, the wrapper run and the `kill` must share one shell (`$ev` is local to it), so an executor has to run the sequence as one script in a single background Bash call.
+- Fix: add "run the whole sequence as one script in a single Bash call, in the background (`run_in_background`) since the full run can exceed 10 minutes".
+
+**F5 — LOW. Resume path (Q4): in its own worktree, the executor reads an old copy of the plan.**
+- The resume note itself is complete: worktree, branch, `PLAN_BASE`, merge-only, the guard assumption (verified empty), the pre-pin commit, step 2's clean-up, the PNG source, then step 3 onward. The merge is clean.
+- The gap: at `76e83147`, the worktree's own `.planning/phases/28-close-range-sun/28-01-PLAN.md` predates the resume note. An executor that opens the plan by its relative path in that worktree before merging reads text with no resume instructions. The plan text cannot fix this.
+- Fix (orchestrator dispatch, not a plan edit): the dispatch prompt should say "merge `main` first" and point at `/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md` (or `git show main:…`) as the plan to follow.
+
+**F6 — LOW (ledger). Older rows that round 11 made stale have no tail.** Decision 8 did not name these rows, so leaving them is faithful to the decisions:
+- 28-05 L475 (budget-consensus item 5) still says the first hook timeouts are "at least the scratch time × 5 and at least `REPLAY_BUDGET_SECONDS`", and that "per-pose cases start at `REPLAY_BUDGET_SECONDS`". D6 replaced both.
+- The round 9 decision 8 rows (28-05 L486, 28-06 L455) and the round 10 decision 5 rows (28-05 L501, 28-06 L468, 28-01 L695) still describe the bounded `docker events` window. 28-01 L679 got a tail; its siblings did not.
+- Fix (optional): add "(superseded by the round 11 fix pass: …)" tails.
+
+### Q3: does unchanged text contradict the amendments?
+
+Apart from F1 and F6, no:
+- **Stop before rerun:** the per-step precedence clauses cover every rerun clause. 28-05's "a timeout below that is raised … both remote runs are repeated" is a planned re-measurement after successful runs, not a failed-measurement rerun.
+- **Live stream:** the truths (28-05 L37) and T-28-24 refer to "rule T2's `docker ps` and `docker events` evidence", which stays consistent.
+- **First timeouts:** they match between 28-05 and 28-06.
+- **Candidate case lists:** L140, L159 and T-28-47 agree.
+
+### Verdict
+
+F1 is the only finding that needs a plan change. It is cheap (one clause in 28-07 Task 1 step 3, optionally echoed in 28-06 L140). F2 to F4 are small hardening points on the live-stream recipe. F5 is a note for the orchestrator's dispatch prompt. F6 is ledger wording.
+
+VERDICT: BLOCKING
+END-OF-REVIEW
+
+## Claude Fable Review (round 12)
+
+(Claude Fable, claude-fable-5-2. Report as returned to the orchestrator.)
+
+### Phase 28 round 12 review: round 11 fix pass (443e5069)
+
+Nothing in this diff needs a change before execution. Three LOW wording notes follow, all optional.
+
+Scope read: `git diff 94a83fca 443e5069` for 28-01, 28-05 and 28-06, the "Round 11 Consensus Summary" in 28-REVIEWS.md, the resume note and acceptance lines of 28-01 Task 3, `compose.yaml`, and `~/.claude/scripts/wegolite-remote-run.sh`. No tests were run and no files were written.
+
+### Q1. Faithful application of decisions 1 to 8
+
+All eight are applied, and the "Not adopted" item is untouched.
+
+| Decision | Where applied | Result |
+| --- | --- | --- |
+| 1. Candidate `K_PER_SYSTEM` | 28-06 L140 (step 5), L159 (SUMMARY), L247 (T-28-47) | Applied: case per candidate system block, title names `K_PER_SYSTEM`, explicit timeout, listed by name in the candidate-only report; `amplitudeGate` count case not repeated, with the reason stated |
+| 2. Precedence | 28-01 L218 (rule T2), 28-05 L202 (step 2), 28-06 L140 (step 5) | Applied: the stop comes ahead of every rerun clause, including the 0-test and incomplete report in 28-06 |
+| 3. Live event stream | 28-01 L218, 28-05 L202 and L229, 28-06 L140 and L159 | Applied; no `--since`, `--until`, `<start>`, `<end>` or "rounded outward" remains outside ledger rows |
+| 4. Whole-subject match | 28-01 L355 | Applied; one-sha and ancestry tests kept; 28-07 is not in the diff |
+| 5. Merge only | 28-01 L114 | Applied; no hunk touches the guard block at L143 |
+| 6. First baseline timeouts | 28-05 L203 (step 3) | Applied: hook at least 5 x scratch time and at least 5 x `REPLAY_BUDGET_LOADED_SECONDS`; case 5 x `REPLAY_BUDGET_SECONDS` |
+| 7. Call sites | 28-05 L229 | Applied |
+| 8. Ledger tails | 28-01 L674, L678-679; 28-05 L454, L485; 28-06 L425, L441, L454 | Applied, all seven rows |
+
+- **Not adopted:** no hunk touches 28-05 L216 or L217.
+- **Added requirements:** none beyond the decisions. The `kill "$ev"` detail, the "one shell" remark and deleting the log are mechanics of decision 3.
+
+### Q2. Can the new acceptance lines pass and fail correctly
+
+**Pre-pin ancestry check (28-01 L355).** It behaves as the plan says.
+- Run on main with `PLAN_BASE=39907fbf…`, it exits 1 (B empty), matching the line's `[HEAD=1 … @94a83fca]` note.
+- The `awk` body, fed three synthetic lines, printed only the sha of the exact subject. The line with a tab and a suffix and the line with a space and a suffix were both rejected.
+- `76e83147` and `f2b551c3` resolve to the full shas written in the line. `f2b551c3` is on main, and `PLAN_BASE` is an ancestor of both the branch and main, so the right history can pass after the merge.
+- `-F'\t'` is now redundant but harmless.
+
+**Live `docker events` sequence.** It can pass and fails closed.
+- `compose.yaml` L1 is `name: wegolite`, and the `test` service has no `depends_on`, so `docker compose run --rm test` gives exactly one labelled start.
+- The wrapper's clean-up container is a plain `docker run --rm busybox`, which carries no Compose project label, so the filter does not count it.
+- A stream that never connected leaves a log with zero starts, which "exactly one start" rejects.
+
+**Candidate `K_PER_SYSTEM` case (28-06).** It can pass and fail.
+- It passes when each system's candidate k lies in [0.85, 1.15], and fails otherwise.
+- A failure is covered by the existing "failure of T2" route, because rule T2 itself states the `K_PER_SYSTEM` bound.
+- The case sits inside a `describe` whose title carries "candidate shimmer (temporary, D-03)", so the `-t` filter selects it and the verbose report prints it by name.
+
+### Q3. Unchanged text that now contradicts the amended text
+
+None found. These unchanged passages stay compatible:
+- 28-05 L37 (must-have) and the T-28-24 row at L254 speak of "rule T2's `docker ps` and `docker events` evidence" and "first sized from the scratch script's per-system time", generic enough to hold.
+- 28-05 and 28-06 "a timeout below that is raised, committed, and both remote runs are repeated" is a timeout-sizing repeat, not a failed-measurement rerun, so the precedence sentence does not collide with it.
+- No acceptance line in 28-05, 28-06 or 28-07 counts candidate case titles, and 28-07 does not mention `K_PER_SYSTEM`, so the new case breaks no count.
+- The generic "merge or rebase onto main" in the guard's failure text (28-01 L114, 28-05 L106, 28-06 L115) addresses later plans. L114 now carves out 28-01's own Task 3.
+
+### Q4. 28-01 resume path
+
+It is complete and unambiguous for an executor arriving with no other context.
+- The note gives the branch, the worktree path, the literal `PLAN_BASE`, merge-only with the reason, the stop if the merge brings non-`.planning` changes, the budget commit's subject and content, "benchmark not rerun", the clean-up, and "continue from step 3".
+- The worktree exists at `.claude/worktrees/agent-aec7e342892b27b94` on `76e83147`.
+- `git diff --name-only "$PLAN_BASE" main -- . ':(exclude).planning'` still prints nothing at 443e5069, so the merge will not trip that stop.
+- The branch holds exactly one `feat(28-01): add the shared E8 ray geometry and k fit` commit, so the helper-before-pin acceptance line can pass.
+
+### Findings
+
+**LOW 1: 28-05 L202 (step 2), stale purpose clause.** The scratch script reports "the band pose with the most counted cells apart (for the per-pose timeouts of step 3)". After decision 6, a case's first timeout is a flat 5 x `REPLAY_BUDGET_SECONDS` (L203), so that reading sizes nothing. It is still recorded in the SUMMARY (L229), and nothing goes wrong. Optional fix: change the parenthesis to "(a report; step 3's first per-pose timeouts are 5 x `REPLAY_BUDGET_SECONDS`)".
+
+**LOW 2: 28-06 L140 and L159, "in-scope" now has two meanings.** "Every in-scope candidate case" now includes the three `K_PER_SYSTEM` cases, while the budget total a few clauses later is still "T2, T3, T7 and pooled-fit cases". An executor could wonder whether the `K_PER_SYSTEM` durations enter the total. The case only reads a stored fit, so the total does not move either way. Optional fix: say "every candidate case that reads replay output" for the by-name list, or add "(part of T2)" after the `K_PER_SYSTEM` case.
+
+**LOW 3: rule T2 (28-01 L218) and its copies in 28-05 L202 and 28-06 L140, event-stream mechanics.** Three small points, none of which defeats the check for an executor acting in good faith:
+- A log with zero starts (the stream's `ssh` failed) is rejected by "exactly one start", but it is not named among the failed measurements to rerun; only "an overlapping run" is. Optional: add "a log without exactly one start" to that list.
+- The background `ssh` and the first `docker ps` connect at the same time, so the stream may attach a fraction of a second after the listing. The run's own start comes many seconds later, after the wrapper's sync. Optional: "once the stream is connected".
+- `kill "$ev"` ends the local `ssh`. I expect the remote `docker events` (no pty) to linger until its next write fails, which would be at the next project container start, and its output goes nowhere, so no log is affected. I did not test this on the remote.
+
+An informational point, not a finding: the full remote run will likely exceed the 10-minute foreground limit of an executor's shell (a phase 27 remote run took 585 s, in 27-05-SUMMARY.md, before any replay cost). "One shell runs the whole sequence" therefore means one script or command run in the background and awaited by its exit status. The text already implies this.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (deepseek, round 12)
+
+The eight round 11 decisions are applied faithfully, including the unchanged "Not adopted" checks. The pre-pin ancestry check is sound, the live-event evidence sequence and K_PER_SYSTEM requirements are executable, and the 28-01 resume path is complete. No HIGH or MEDIUM findings.
+
+**LOW — stale history rows still describe the bounded `docker events` query**
+- **Where:** `28-01-PLAN.md:695`; `28-05-PLAN.md:501`, `:473`; `28-06-PLAN.md:468`, `:440`.
+- **Evidence:** These rows still state that the loaded reading uses `<start>`/`<end>` bounds, runs `docker events` right after the run, or has "bounds rounded outward". Rule T2, 28-05 step 2 and 28-06 step 5 now require a live stream started before the first `docker ps` and stopped after the second.
+- **Fix:** Append a "(superseded by the round 11 fix pass: live `docker events` stream …)" tail to the round 10 rows, and extend the existing round 10 supersession tails at `28-05:473` and `28-06:440` to point to the live stream.
+
+**LOW — stale first-timeout sizing row in 28-05**
+- **Where:** `28-05-PLAN.md:475` (and similarly the older round 8 row at `:453`).
+- **Evidence:** Line 475 says a hook's first timeout is at least 5× its scratch time and at least `REPLAY_BUDGET_SECONDS`, with per-pose cases starting at `REPLAY_BUDGET_SECONDS`. Amended step 3 (`:203`) requires a hook's first timeout to be at least 5× its scratch time and at least 5× `REPLAY_BUDGET_LOADED_SECONDS`, and a case's first timeout 5× `REPLAY_BUDGET_SECONDS`. Line 453 still describes the obsolete 60% sizing.
+- **Fix:** Add supersession tails naming the round 11 first-timeout rule (and the budget consensus's replacement of the 60% rule for line 453).
+
+**LOW — stale candidate timeout case list omits `K_PER_SYSTEM`**
+- **Where:** `28-06-PLAN.md:467`.
+- **Evidence:** The round 10 row lists the candidate timeout cases as the replay hooks, per-pose T2/T3 cases, T7 report-only case and pooled-fit case. Round 11 adds three candidate `K_PER_SYSTEM` cases to the timeout scope in step 5 and T-28-47.
+- **Fix:** Add a "(superseded by the round 11 fix pass: the three candidate `K_PER_SYSTEM` cases also set explicit timeouts)" tail, or extend the case list.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (step5, round 12)
+
+### Cross-AI review, Phase 28 round 12: the round 11 fix pass (443e5069)
+
+### What I checked
+
+- `git diff 94a83fca 443e5069 -- .planning/phases/28-close-range-sun/` (all seven hunks per plan, read in full at 443e5069).
+- Round 11's eight decisions and the "Not adopted" item, from 28-REVIEWS.md's "Round 11 Consensus Summary" at 94a83fca.
+- The branch's `tools/oolite-reference/sun-close/reading.ts` at `git show 76e83147:...` (constant values, the 17-name sample count), the resume note, the guard block, the remote wrapper script at `/home/opencode/.claude/scripts/wegolite-remote-run.sh`, `vitest.config.ts:103`.
+- Empirical tests in scratch repositories (deleted): the pre-pin ancestry line, and the live-`docker events` stream's exposure to the wrapper's own container.
+
+### Question 1 — faithfulness of decisions 1–8
+
+All eight are applied, none dropped, none inflated:
+
+| Decision | Where | Faithful |
+| --- | --- | --- |
+| 1 candidate `K_PER_SYSTEM` | 28-06 step 5 (L140), acceptance (L159), T-28-47 (L247), ledger (L479) | Yes: case in each candidate system block, explicit timeout, by name in the candidate-only report, SUMMARY + T-28-47, and the `amplitudeGate` count case explicitly not repeated with the reason |
+| 2 timeout/overrun stop before reruns | rule T2 (28-01 L218), 28-05 step 2 (L202), 28-06 step 5 (L140), all three ledgers | Yes, including the 0-test and incomplete-report cases in 28-06 and rule T2 |
+| 3 live `docker events` stream | rule T2, 28-05 step 2 + SUMMARY line (L229), 28-06 step 5 + SUMMARY line (L159) | Yes; the `<start>`/`<end>` bounds and "run right after the run ends" are gone everywhere live |
+| 4 whole-subject match | 28-01 L355 | Yes; one-sha and ancestry tests kept |
+| 5 merge only | 28-01 L114 | Yes; guard block byte-identical (I extracted the first `bash` block at both commits and diffed them: identical) |
+| 6 first baseline timeouts | 28-05 step 3 (L203) | Yes: hook ≥5× scratch and ≥5× `REPLAY_BUDGET_LOADED_SECONDS`; case 5× `REPLAY_BUDGET_SECONDS`; final timeouts still from the loaded readings |
+| 7 call sites | 28-05 SUMMARY line (L229) | Yes: "call sites … that both replay passes reach (one site may serve both passes)" |
+| 8 ledger tails | the six enumerated rows in 28-01 (L674, L678–679), 28-05 (L454, L485), 28-06 (L425, L441, L454) | Yes; each tail names the conditional rerun, the 5× first timeouts or rule T2's replay-output definition |
+| Not adopted | 28-05 L216/L217 | Unchanged (confirmed by hunk list), and recorded as "Not adopted" in 28-05's ledger |
+
+Ledger coverage is also correct per plan: 28-01 records decisions 2, 3, 4, 5, 8; 28-05 records 2, 3, 6, 7, 8 and the not-adopted item; 28-06 records 1, 2, 3, 8 — exactly the decisions that touch each file.
+
+### Question 2 — can the new/changed acceptance lines pass and fail?
+
+**28-01 L355 (whole-subject pre-pin ancestry).** I rebuilt the exact `git log --format='%H%x09%s'` + `awk -v s=… '{ t = index($0, "\t"); if (substr($0, t + 1) == s) print substr($0, 1, t - 1) }'` pipeline in scratch repositories shaped like the real history (branch at the lever tip, the amendment only on main). Results: the good history (merge main → budget → pin) exits 0, also with a later merge of main and with a later commit whose **body** quotes both subjects; exit 1 for a rebase onto main, a squash-merge, a cherry-pick of main's amendment, the budget commit before the merge, the pin before the budget, either subject twice, either subject with a plain suffix, either subject with a tab-and-suffix, no budget or no pin commit, a sibling branch merged after the pin, and `PLAN_BASE` at HEAD; exit 128 with `PLAN_BASE` unset. I also confirmed no commit on main carries either subject, so the merge of main cannot add a second match, and `39907fbf…` (the note's `PLAN_BASE`) and `f2b551c3` are ancestors of main while `76e83147` is only on the worktree branch. The line passes exactly on the intended history.
+
+**Live `docker events` stream.** The sequence (background the `ssh … 'docker events --filter type=container --filter event=start --filter label=com.docker.compose.project=wegolite' > /tmp/sun-close-events.log & ev=$!`, first `docker ps`, the run, second `docker ps`, `kill "$ev"`) covers strictly more than the bounded query it replaces: `docker ps` #1 shows no project container running at that instant and the stream captures every project start from before `ps` #1 until after `ps` #2, so a run that starts and ends inside the window can no longer hide. I checked the one plausible false-positive source: `wegolite-remote-run.sh` starts a throwaway `docker run --rm … busybox:1.36` for its remote clean-up before the compose run, but that container carries no `com.docker.compose.project` label, so `--filter label=…` excludes it. The log is local (`ssh`'s stdout redirected locally), quotable, and "exactly one start" identifies the run's own `test` container. Consistent wording in rule T2, 28-05 step 2/SUMMARY and 28-06 step 5/SUMMARY.
+
+**Candidate's `K_PER_SYSTEM` case.** The case asserts `K_PER_SYSTEM` on the candidate's own per-system fit, so it fails on an out-of-range fit; if it were omitted, the alone run's by-name list and the SUMMARY line both fail. Vitest 5.1.2's `-t/--testNamePattern` matches the `' > '`-joined full name (describe titles + test name), which I confirmed against the current docs, so a case inside a `describe` titled "candidate shimmer (temporary, D-03)" is selected and listed. Its bin set comes from the Oolite data alone, so the stated reason for not repeating the `amplitudeGate` count case is sound.
+
+### Question 3 — contradictions in unchanged text
+
+No **live** text contradicts the amended text: I searched all three plans for `--since`, `--until`, `date +%s`, "rounded outward", unconditional rerun clauses, first timeouts stated as the bare budgets, and candidate case lists, and every live occurrence (rule T2, 28-05 steps 2–3 and L229/L254, 28-06 step 5 and L159/L247) is the new form. The guide texts that mention "rule T2's `docker ps` and `docker events` evidence" (28-05 L37, L254; 28-06 L455) are generic and do not name a form. The guard block and 28-07 are untouched.
+
+The only stale text is in ledger rows, which is LOW at most per the scope note — see findings 1 and 2.
+
+### Question 4 — the 28-01 resume path
+
+Complete and unambiguous in substance: `PLAN_BASE` fixed at `39907fbf…` with an explicit "never re-derive", the worktree and branch named at `76e83147`, merge-main-only with the reason, the stop if the merge brings anything outside `.planning/`, the exact pre-pin commit subject and its constants, step 2's benchmark declared a record with its table, step 2's clean-up as its own item (with the acceptance line at L366 checking both machines), step 5's PNG source with the missing-file stop, and "continue from step 3". Every fact I could check against the repository is correct (`8c90b39b`'s subject, the three lever subjects, `76e83147` as the branch tip with `REPLAY_BUDGET_SECONDS: 60` and 17 of the 29 sampled constant names present). One wording nit is finding 5.
+
+---
+
+### Findings
+
+**1. LOW — 28-01 L695; 28-05 L473 (tail), L486, L501; 28-06 L440 (tail), L455, L468 — ledger rows still describe rule T2's container evidence as the bounded `docker events --since <start> --until <end>` query, which round 11 deleted.**
+Evidence: 28-01 L695 "Rule T2: `<start>` is the remote's `date +%s` minus 1 … `docker events` runs right after the run ends"; 28-05 L501 "takes rule T2's bounds (`<start>` minus 1 before the first `docker ps`, `<end>` plus 1)"; 28-06 L468 "takes rule T2's outward bounds"; plus tails at 28-05 L473 and 28-06 L440 that still say "the bounds rounded outward and exactly one start". The parallel 28-01 row (L679) did get a "(superseded by the round 10 fix pass, refined in round 11 …)" tail naming the live stream, so the same rule now reads two different ways across the ledgers.
+Fix: append to each of those rows "(superseded by the round 11 fix pass: rule T2 uses a live `docker events` stream started before the first `docker ps` and stopped after the second; the `<start>`/`<end>` bounds and the run-after-the-run query are gone)".
+
+**2. LOW — 28-05 L453 — the round-8 row still sizes the first hook timeouts "under 60 %" with no superseded tail.**
+Evidence: "step 3's first hook timeouts are sized from it (under 60 %) … the larger of the alone and the full-run reading governing the 60 % rule", while step 3 (L203) now sizes them at ≥5× the scratch time and ≥5× `REPLAY_BUDGET_LOADED_SECONDS` and rule T2's 5×/budget floors govern the finals; the 60 % rule was already replaced by the budget consensus of 2026-12-15. (The same staleness, one step removed, sits in the deferred row at 28-06 L432, "negligible against the 60 s budget".)
+Fix: append "(superseded by the round 9 budget consensus and the round 11 fix pass: the first timeouts are 5 × the scratch time or the budgets, and the finals come from the loaded readings under rule T2's floors)". The 28-06 deferred row needs no change; it records a decision not to act.
+
+**3. LOW — 28-06 step 5, L140 — the new per-system `K_PER_SYSTEM` case has no named failure route.**
+Evidence: the failing-case sentence enumerates "A failure of T2, T3 or the 7 R fit … adjust the candidate once within its bounds and rerun; … keep the failing cases out of the default run with `it.skip`", while the preceding sentence scopes that route to "comparison failures only". A candidate k fit outside `K_PER_SYSTEM` is a comparison failure but is not in the enumeration, so the executor has to infer the route (an over-budget stop is clearly not it).
+Fix: change the enumeration to "A failure of T2, T3, the 7 R fit or a k bound (`K_PER_SYSTEM`, `K_POOLED`) is not hidden…".
+
+**4. LOW — 28-05 step 3 (L203) and 28-06 step 5 (L140) — the stored per-system entry is named without the fitted k that both `K_PER_SYSTEM` cases assert.**
+Evidence: 28-05 L203 says each `beforeAll` "stores its per-bin node means, T2 bins and M_O in a module-scope map keyed by (variant, system), here `oolite`, so 28-06's candidate blocks write their own entries"; 28-06 L140 mirrors that ("the module-scope map of 28-05 under the key (`candidate`, system)"). The baseline's per-system `K_PER_SYSTEM` case and the candidate's new one both assert the bound on "the candidate's own k fit" / "its own k fit", which the three listed values do not include; the hook has just computed it, so an executor must extend the entry.
+Fix: name it: "stores its fitted k, its per-bin node means, its T2 bins and its M_O".
+
+**5. LOW — 28-01 L335 (resume note) — "every other step runs as written" can be read as covering steps 1 and 2, which have already run.**
+Evidence: the note's opening says steps 1 and 2 ran on the branch with the helper commit `8c90b39b` and the three lever commits, and the resume sequence it gives (merge main → budget commit → clean-up → step 3 onward) excludes them; but the closing sentence, "Steps 3, 6 and 7 and the acceptance lines below name the decided values; every other step runs as written", leaves steps 1–2 nominally in "every other step". Re-running step 1 would add a second commit with the helper subject and fail its own one-sha acceptance line at L361 — a bounded, immediately visible failure rather than a wrong outcome, hence LOW.
+Fix: "steps 4, 5 and 8 run as written; steps 1 and 2 have run, as the commits above record".
+
+Nothing here blocks execution: every new or changed acceptance line is satisfiable by correct work and fails on incorrect work, and no live instruction was added beyond the eight decisions or dropped from them.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## Codex Review (gpt-6.2-sol, round 12)
+
+Commit `443e5069` applies the round 11 decisions in the plan text and leaves the rejected trace-check changes, the rule guard, and 28-07 intact. The live event command still leaves a gap in the required evidence, and 28-06 needs to carry the new per-system k cases through its budget calculation and failure path.
+
+1. **HIGH — The live event capture can accept an overlapping run.** [28-01, rule T2](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:218) · [28-05, step 2](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-06, step 5](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140)  
+   `ssh … & ev=$!` starts a local process without waiting for the remote Docker subscription. A competing container can start after the first `docker ps` and before the subscription, overlap the test, and exit before the second `docker ps`. The saved log can then show exactly one start and pass. Killing the local SSH PID also leaves delivery of pending events and shutdown of the remote collector unverified. Use one collector with an observed readiness marker before the first listing and an observed end marker after the second, then stop and wait for it. For example, observe uniquely named Docker `create` events from scratch containers that are never started, and count only project `start` events between those markers.
+
+2. **MEDIUM — The candidate’s `K_PER_SYSTEM` cases have two readings in the same step.** [28-06, steps 5 and acceptance](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140) · [28-06, SUMMARY requirement](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:159)  
+   Step 5 correctly adds three cases that assert the candidate’s own k, set explicit timeouts, and appear by name in the candidate-only report. It lists those cases separately from the per-pose T2/T3 cases, then uses only “T2, T3, T7 and pooled-fit cases” when defining which durations to sum. The comparison-failure path likewise leaves the new cases implicit. A good-faith executor can omit their durations or leave a persistently failing k case active and block `verify`. Explicitly include all three durations in both budget totals and say that an out-of-range system k follows the existing T2 adjustment, reporting, and `it.skip` path after the timeout and overrun checks.
+
+3. **LOW — The baseline scratch timing still claims to size per-pose timeouts.** [28-05, step 2](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) · [28-05, step 3](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:203)  
+   Step 2 says the largest-pose scratch timing is for the per-pose timeouts. Step 3 now fixes every first case timeout at 5 × `REPLAY_BUDGET_SECONDS` and bases final case timeouts on the loaded verbose report. Keep the largest-pose timing as a report and remove the timeout-sizing parenthesis.
+
+4. **LOW — Older ledger rows still describe the bounded query and unconditional rerun.** [28-01, round 10 ledger](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:695) · [28-05, budget ledger](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:473) · [28-06, rerun ledger](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:371) · [28-06, container ledger](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:468)  
+   The rows named by decision 8 received their tails. These other rows still describe outward bounds or a 0-test report as an automatic rerun. Add supersession notes pointing to the live capture and timeout-first rule.
+
+I found no blocker in the 28-01 resume path. The whole-subject comparison accepted an exact subject and rejected a tab-suffixed subject in a shell check. I verified the recorded base, the stopped branch and its lever values, the `.planning/`-only changes on `main` since the base, and PNGs in all six fixture capture directories. No Docker tests ran, and the checkout was left untouched.
+
+VERDICT: BLOCKING
+END-OF-REVIEW
+## Round 12 Consensus Summary
+
+Round 12 reviewed the round 11 fix pass `94a83fca..443e5069`. The brief stated that executors act in good faith.
+
+| Reviewer | Verdict | Findings |
+| --- | --- | --- |
+| Fable | NON-BLOCKING | LOW only |
+| DeepSeek | NON-BLOCKING | LOW only |
+| Step-5 | NON-BLOCKING | LOW only |
+| Opus | BLOCKING | one MEDIUM |
+| Codex | BLOCKING | one HIGH, one MEDIUM |
+
+**By the owner's majority rule (2026-12-15) the round is non-blocking.** The orchestrator checked each finding from the two blocking reviewers on its merits:
+
+- **Opus F1 is real.** Round 11's decision 1 relies on the baseline's `amplitudeGate` count cases, and 28-07 Task 1 step 3 deletes the baseline's cases when the candidate wins.
+- **Codex's live-stream gap is real but narrow.** It is the sub-second window before the remote subscription attaches. Opus, Fable and Step-5 rate it LOW and propose a one-line fix.
+- **Codex's `K_PER_SYSTEM` point is a cheap clarification.** Fable and Step-5 raise the same point at LOW.
+
+The fixes below are cheap. Their commit gets a narrow confirmation by one reviewer: it checks only that the decisions are applied and that the commit adds no contradiction. No further full round follows.
+
+### Decisions for the fix pass
+
+1. **Variant-independent cases survive the pick (Opus F1).** 28-07 Task 1 step 3 deletes the baseline's cases. The cases that do not depend on the variant are exempt and move into the remaining system blocks:
+   - the `amplitudeGate` `bins`-count cases;
+   - any `e8DroppedBinCount` assertion that lives only in baseline cases.
+
+   28-06 step 5 adds that 28-07 keeps them whichever variant wins.
+2. **Live stream without an attach gap (Codex HIGH, Opus F2/F3/F4, Fable LOW 3).** In rule T2, 28-05 step 2 and 28-06 step 5:
+   - First take `t=$(ssh opencode@192.168.178.51 date +%s)`.
+   - Then start the stream as `ssh opencode@192.168.178.51 'exec timeout 3600 docker events --since <t-1> --filter type=container --filter event=start --filter label=com.docker.compose.project=wegolite'`. Docker replays from `t-1` and then streams live, so the stream covers the first `docker ps` even if it attaches late. `timeout` ends the remote collector.
+   - A log with no start is a failed measurement to rerun, only in a run with no timeout and no other sign of an overrun. A log with more than one start is an overlapping run, rejected and repeated.
+   - The whole sequence runs as one script in a single background Bash call, because the full run can exceed 10 minutes.
+
+   Codex's marker-container collector is not adopted: the `--since` replay closes the gap more simply.
+3. **Candidate `K_PER_SYSTEM` in the budget and failure path (Codex MEDIUM; Fable LOW 2; Step-5 LOW 3).**
+   - The three candidate `K_PER_SYSTEM` cases are part of T2. Their durations enter both of the candidate's budget totals.
+   - A system k out of range follows the existing comparison-failure route: one adjustment, then `it.skip` with the numbers at the checkpoint. This applies only after the timeout and overrun checks.
+   - The 28-06 SUMMARY line and T-28-47 follow.
+4. **Scratch timing is a report (Codex LOW, Fable LOW 1).** 28-05 step 2's largest-pose timing is recorded as a report. Its "(for the per-pose timeouts of step 3)" purpose is removed.
+5. **Resume note (Step-5 LOW 5).** "Every other step runs as written" becomes "every other step from step 3 on runs as written; steps 1 and 2 are not rerun".
+6. **Stored fitted k (Step-5 LOW 4).** In 28-05 step 3 and 28-06 step 5, the per-system entry stored in the module-scope map includes the fitted k that the `K_PER_SYSTEM` case asserts.
+7. **Ledger tails (all, LOW).** Each of these rows gets a "(superseded by the round 11 fix pass: …)" tail, or has its existing tail extended:
+   - 28-01 L695;
+   - 28-05 L453, L473, L475, L486 and L501;
+   - 28-06 L371, L440, L455, L467 and L468.
+
+**Orchestrator note (Opus F5).** The 28-01 resume dispatch tells the executor to merge `main` first. It also tells the executor to follow the plan at `/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md` (main), not the stale copy in its worktree.
