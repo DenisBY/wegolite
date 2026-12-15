@@ -307,6 +307,11 @@ while [ "$idx" -lt "$total" ]; do
       if ffmpeg -nostdin -hide_banner -loglevel warning -y \
         -f x11grab -draw_mouse 0 -framerate 30 -video_size "$size" -i ":99+$origin" -t "$seconds" \
         -c:v libx264 -preset ultrafast -crf 16 -pix_fmt yuv420p "$file" 2>"$OUT/ffmpeg.log" && [ -s "$file" ]; then
+        # ffmpeg films the display, so it goes on over an empty one.
+        if ! kill -0 "$OOLITE_PID" 2>/dev/null; then
+          STEP_REPORT+="step $idx: record $name FAILED"$'\n'
+          fail 1 "Oolite exited while recording $name"
+        fi
         STEP_REPORT+="step $idx: record $name ok $(stat -c %s "$file") bytes ${seconds}s $size at=$record_at"$'\n'
       else
         STEP_REPORT+="step $idx: record $name FAILED"$'\n'

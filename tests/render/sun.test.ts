@@ -26,7 +26,6 @@ import {
   CORONA_BAND_FRAGMENT_SHADER,
   CORONA_BAND_VERTEX_SHADER,
   SUN_BRIGHTNESS_FACTOR,
-  coronaProfile,
   createSun,
   sunDiscColour,
   sunOuterCoronaColour,
@@ -42,7 +41,6 @@ import {
   coronaWidth,
   createCoronaArrays,
   createCoronaShimmer,
-  greenClamp,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
 import type {
@@ -58,6 +56,7 @@ import {
 } from "../../src/render/oolite-output.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import { createRanrot } from "../../src/sim/economy/ranrot.js";
+import { coronaProfile, greenClamp } from "../helpers/corona-profile.js";
 import {
   TIME_MEAN_FRAMES,
   coronaArraysProfile,
@@ -740,6 +739,101 @@ describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D
   });
 });
 
+describe("the drawn shimmer's strength over time (OOSunEntity.m:293-302, 451-480, 531-536)", () => {
+  // What Oolite's lines give, worked out before any run of this code. A noise
+  // value is blending x ((1 - s) A + s B), with A and B uniform on [0, 1) and
+  // the stage s spread evenly over [0, 1] in time. Its variance is
+  // blending^2 x 1/12 x mean((1 - s)^2 + s^2) = blending^2 x 1/12 x 2/3, so its
+  // standard deviation is blending x sqrt(1/18). A ring's radius takes the mean
+  // of three neighbouring values: blending x sqrt(1/54).
+  //
+  // The tolerance, also fixed beforehand. Lave's speed is at least 1.19 noise
+  // sets a second, so 200 s hold at least 239 sets. The deviation read from n
+  // independent sets scatters by 0.68 / sqrt(n) of itself (less for a single
+  // value), and 119 vertices share no noise value: 0.4 %, four times that 1.6 %.
+  // Reading the stage in steps of at most 0.22 adds at most 1.2 %, and taking
+  // the mean from the same 239 sets 0.3 %. That is 3.1 %; 5 % leaves room for
+  // the generator's own flaws.
+  const TOLERANCE = 0.05;
+  const FRAMES = 2_000;
+  const FRAME_SECONDS = 0.1;
+  const lave = MEASURED.lave;
+
+  /**
+   * The standard deviation in time of what `read` takes from Lave's drawn sun
+   * at ring vertex `i`, over every third vertex: those share no noise value, and
+   * stop short of Oolite's seam.
+   */
+  function deviationInTime(
+    read: (geometry: THREE.BufferGeometry, i: number) => number,
+  ): number {
+    const body = sunSeenFrom(lave, 2);
+    const camera = cameraAtOrigin();
+    const vertices = Array.from({ length: 119 }, (_, k) => ({
+      i: 3 * k,
+      sum: 0,
+      squares: 0,
+    }));
+    for (let frame = 0; frame < FRAMES; frame += 1) {
+      body.update(frame * FRAME_SECONDS, camera);
+      for (const vertex of vertices) {
+        const value = read(body.sun.geometry, vertex.i);
+        vertex.sum += value;
+        vertex.squares += value * value;
+      }
+    }
+    body.dispose();
+    let variance = 0;
+    for (const { sum, squares } of vertices) {
+      variance += (squares / FRAMES - (sum / FRAMES) ** 2) / vertices.length;
+    }
+    return Math.sqrt(Math.max(0, variance));
+  }
+
+  /** The first vertex of band ring `ring`: the centre and the fan's rim come first. */
+  function firstVertex(ring: number): number {
+    return 1 + (1 + ring) * CORONA_SEGMENTS;
+  }
+
+  it.each([
+    [1, 1 / 15],
+    [2, 1 / 3],
+    [3, 1 / 1.5],
+  ] as const)(
+    "moves ring %i's radius by Oolite's 0.04 / j of it",
+    (ring, offset) => {
+      const radius = SUN_RADIUS * (1 + offset * 8 * lave.corona_flare);
+      const expected =
+        (0.04 / ring) * radius * lave.corona_hues * Math.sqrt(1 / 54);
+
+      const measured = deviationInTime((geometry, i) => {
+        const position = geometry.getAttribute("position");
+        const vertex = firstVertex(ring) + i;
+        return Math.hypot(position.getX(vertex), position.getY(vertex));
+      });
+
+      expect(
+        Math.abs(measured / expected - 1),
+        `${String(measured)} m against ${String(expected)} m`,
+      ).toBeLessThanOrEqual(TOLERANCE);
+    },
+  );
+
+  it("moves ring 2's red by Oolite's 0.4 of the outer corona's", () => {
+    // Lave's outer corona is (60, 60, 60), and the green clamp leaves red alone.
+    const expected = 60 * 0.4 * lave.corona_hues * Math.sqrt(1 / 18);
+
+    const measured = deviationInTime((geometry, i) =>
+      geometry.getAttribute("aColour").getX(firstVertex(2) + i),
+    );
+
+    expect(
+      Math.abs(measured / expected - 1),
+      `${String(measured)} against ${String(expected)}`,
+    ).toBeLessThanOrEqual(TOLERANCE);
+  });
+});
+
 describe("coronaProfile: Oolite's ring table at its time means", () => {
   const lave = MEASURED.lave;
   const biramabi = MEASURED.biramabi;
@@ -799,12 +893,12 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
     for (const r of [1, 1.02, 1.05, 1.079]) expect(tiny(r)).toEqual(floor(r));
     expect(tiny(1.05)[0]).toBeGreaterThan(0);
     expect(tiny(1.0801)).toEqual([0, 0, 0]);
-    const body = createSun(
-      { ...lave, corona_flare: 0.0001 },
-      SUN_RADIUS,
-      lave.sun_color,
+    const { geometry } = sunSeenFrom({ ...lave, corona_flare: 0.0001 }, 2).sun;
+    // Six digits: the drawn radius is stored in single precision.
+    expect(drawnCoronaRings(geometry, SUN_RADIUS)[4]?.radius).toBeCloseTo(
+      1.08,
+      6,
     );
-    expect(body.coronaRadius).toBeCloseTo(1080, 9);
   });
 
   it("is 0 inside the disc and beyond the corona's outer radius", () => {

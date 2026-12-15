@@ -162,19 +162,12 @@ export function coronaWidth(coronaFlare: number): number {
   return 8 * flare;
 }
 
+/**
+ * The green of rings 1 to 4 after Oolite's clamp (`OOSunEntity.m:537-539`): a
+ * colour whose green is above both red and blue takes the larger of the two.
+ */
 function clampedGreen(r: number, g: number, b: number): number {
   return g > b && g > r ? Math.max(r, b) : g;
-}
-
-/**
- * Oolite's green clamp of rings 1 to 4 (`OOSunEntity.m:537-539`): a colour
- * whose green is above both red and blue takes the larger of the two as its
- * green. `writeCoronaArrays` applies the rule to each vertex's own colour, as
- * Oolite does; sun.ts's `coronaProfile` applies it to the mean ring colour.
- */
-export function greenClamp(colour: Rgb): Rgb {
-  const [r, g, b] = colour;
-  return [r, clampedGreen(r, g, b), b];
 }
 
 /** Zeroed buffers for `writeCoronaArrays`, allocated once per sun. */

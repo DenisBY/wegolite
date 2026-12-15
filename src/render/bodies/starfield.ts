@@ -6,9 +6,11 @@
  *
  * `sky_n_stars` is the exact authored star count (8,887 for Lave) and is capped
  * at 20,000 so a tampered record cannot allocate an unbounded GPU buffer. Every
- * star sits on one shell at 1.5e6 m — inside the 2.5e6 m far plane and outside
- * the sun at 1.14e6 m — and the object itself stays at the camera origin, so the
- * camera's rotation changes the view and its translation never moves the sky.
+ * star sits on one shell at 1.5e6 m, inside the 2.5e6 m far plane, and the
+ * object itself stays at the camera origin, so the camera's rotation changes the
+ * view and its translation never moves the sky. A body can lie beyond the shell
+ * (in some systems the sun does), so the stars are drawn before everything else
+ * and write no depth: every body covers them, as in Oolite.
  *
  * The golden-angle spiral is deterministic by construction; the small per-star
  * jitter and brightness variation come from `createSeededRandom(fnv1a32(seed))`,
@@ -89,5 +91,7 @@ export function createSystemStarfield(
 
   const starfield = new THREE.Points(geometry, material);
   starfield.name = "starfield";
+  // Below the default 0 of every other body, so the sky is drawn first.
+  starfield.renderOrder = -1;
   return starfield;
 }

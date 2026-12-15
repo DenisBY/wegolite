@@ -882,6 +882,12 @@ describe("the artefact audit", () => {
       bandPoses.map((pose) => pose.name),
     );
   });
+
+  it("should find no artefact in any pose", () => {
+    expect(
+      fixture.artefactAudit.filter((entry) => entry.verdict !== "none"),
+    ).toEqual([]);
+  });
 });
 
 describe("the backgrounds and Oolite's star glare", () => {

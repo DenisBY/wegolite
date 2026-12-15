@@ -12,8 +12,7 @@
  *   1.2282R for Lave — a thin rim, not a 3-4R halo; Oolite raises a flare
  *   below 0.01 to 0.01 (`coronaWidth`);
  * - `corona_hues` is Oolite's `corona_blending` (`OOSunEntity.m:140`): it
- *   scales the noise term of the ring colours and radii, whose time means
- *   this module ports;
+ *   scales the noise term of the ring colours and radii;
  * - `corona_shimmer` is an animation **speed**, not an intensity.
  *
  * Both parts take Oolite's HDR values and go through the one output contract
@@ -58,19 +57,15 @@ import { sunLightFor } from "../lighting.js";
 import type { Rgb } from "../lighting.js";
 import { fromHsb, toHsb } from "./nebulae.js";
 import {
-  CORONA_ACTIVITY,
   CORONA_BAND_INDEX_COUNT,
   CORONA_FAN_INDEX_COUNT,
-  CORONA_RING_ALPHAS,
   billboardBasis,
   clamp01,
   coronaBoundingRadius,
   coronaIndex,
   coronaRanrotSeed,
-  coronaWidth,
   createCoronaArrays,
   createCoronaShimmer,
-  greenClamp,
   writeCoronaArrays,
 } from "./sun-corona.js";
 import type { CoronaInput } from "./sun-corona.js";
@@ -94,8 +89,6 @@ export interface SunBody {
    * triangle in the disc colour, hidden at alpha 0.
    */
   readonly starGlare: THREE.Mesh;
-  /** The corona's outer radius in metres (`R * (1 + coronaWidth(corona_flare))`). */
-  readonly coronaRadius: number;
   /** The system's `corona_flare`, which sets the star glare's altitude. */
   readonly coronaFlare: number;
   /**
@@ -186,91 +179,6 @@ export function sunOuterCoronaColour(
     ),
     SUN_BRIGHTNESS_FACTOR,
   );
-}
-
-/**
- * The corona's colour x alpha at a radius, in sun radii, divided by
- * `SUN_BRIGHTNESS_FACTOR` (so the values stay in [0, 1]);
- * `SUN_BRIGHTNESS_FACTOR x SUN_CORONA_ALPHA_FACTOR` restores Oolite's scale.
- * This is the model the arrays equal when the noise is held at its mean
- * (`tests/render/sun-corona.test.ts`); nothing draws from it, and the fit to
- * the captures at 7 sun radii reads the drawn arrays' own time mean instead.
- *
- * Oolite's ring table (`OOSunEntity.m:459-545`) at its time means, with
- * `b = clamp(corona_hues, 0, 1)` and the corona width `w = coronaWidth(flare)`
- * sun radii:
- *
- * - ring radii `1`, `(1 + w/15)(1 + 0.02 b)`, `(1 + w/3)(1 + 0.01 b)`,
- *   `(1 + w/1.5)(1 + 0.02 b / 3)` and `1 + w`: the radius noise `rm` of
- *   rings 1 to 3 has the mean `1 + 0.02 b / j` (`:476-480`; `rvalue` is
- *   uniform on [0, 1), `:155`);
- * - ring colours: the disc colour (rings 0 and 1), the outer corona colour
- *   (rings 2 and 3) and black (ring 4), rings 1 to 3 times
- *   `CORONA_ACTIVITY[j - 1] + 0.5 b x CORONA_ACTIVITY[j + 3]`, with the green
- *   clamp of rings 1 to 4 applied to that mean colour, where the drawn arrays
- *   clamp each vertex's own colour. `hueOffsetDegrees` is the outer corona
- *   colour's (`sunOuterCoronaColour`), so it turns rings 2 and 3 only;
- * - ring alphas 1, 0.95, 0.6, 0.1 and 0 (`:501-529`).
- *
- * Between consecutive rings the colour and the alpha are each interpolated
- * linearly and multiplied, as Oolite's smooth-shaded RGBA ring vertices add
- * `lerp(colour) x lerp(alpha)` under `GL_SRC_ALPHA, GL_ONE`. The profile is 0
- * inside one sun radius (the opaque disc covers it) and beyond `1 + w`. With
- * Oolite's lower bound on the flare (`coronaWidth`) the mean rings are in
- * radial order for every `corona_hues` in [0, 1].
- */
-export function coronaProfile(
-  sunColor: readonly number[],
-  coronaFlare: number,
-  coronaHues: number,
-  hueOffsetDegrees = 0,
-): (radiusOverSunRadius: number) => Rgb {
-  const b = clamp01(coronaHues);
-  const w = coronaWidth(coronaFlare);
-  const disc = times(sunDiscColour(sunColor), 1 / SUN_BRIGHTNESS_FACTOR);
-  const outer = times(
-    sunOuterCoronaColour(sunColor, hueOffsetDegrees),
-    1 / SUN_BRIGHTNESS_FACTOR,
-  );
-  const factor = (j: 1 | 2 | 3): number =>
-    (CORONA_ACTIVITY[j - 1] ?? 0) + 0.5 * b * (CORONA_ACTIVITY[j + 3] ?? 0);
-
-  const radii = [
-    1,
-    (1 + w / 15) * (1 + 0.02 * b),
-    (1 + w / 3) * (1 + 0.01 * b),
-    (1 + w / 1.5) * (1 + (0.02 * b) / 3),
-    1 + w,
-  ] as const;
-  const colours: readonly Rgb[] = [
-    disc,
-    greenClamp(times(disc, factor(1))),
-    greenClamp(times(outer, factor(2))),
-    greenClamp(times(outer, factor(3))),
-    [0, 0, 0],
-  ];
-  const outerEdge = radii[4];
-
-  return (radius: number): Rgb => {
-    if (!(radius >= 1) || radius > outerEdge) return [0, 0, 0];
-    for (let j = 0; j < 4; j += 1) {
-      const r0 = radii[j] ?? 0;
-      const r1 = radii[j + 1] ?? 0;
-      if (r1 <= r0 || radius < r0 || radius > r1) continue;
-      const t = (radius - r0) / (r1 - r0);
-      const c0 = colours[j] ?? [0, 0, 0];
-      const c1 = colours[j + 1] ?? [0, 0, 0];
-      const alpha =
-        (CORONA_RING_ALPHAS[j] ?? 0) * (1 - t) +
-        (CORONA_RING_ALPHAS[j + 1] ?? 0) * t;
-      return [
-        (c0[0] * (1 - t) + c1[0] * t) * alpha,
-        (c0[1] * (1 - t) + c1[1] * t) * alpha,
-        (c0[2] * (1 - t) + c1[2] * t) * alpha,
-      ];
-    }
-    return [0, 0, 0];
-  };
 }
 
 /**
@@ -380,7 +288,6 @@ export function createSun(
   const sun = new THREE.Mesh(geometry, [discMaterial, bandMaterial]);
   sun.name = "sun";
 
-  const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
   const shimmer = createCoronaShimmer({
     random: createRanrot(coronaRanrotSeed(system.random_seed)),
     coronaShimmer: system.corona_shimmer,
@@ -416,7 +323,6 @@ export function createSun(
     sun,
     glare: glare.mesh,
     starGlare: starGlare.mesh,
-    coronaRadius,
     coronaFlare: system.corona_flare,
     setGlare(alpha: number): void {
       glare.set(alpha);
