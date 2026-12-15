@@ -6557,3 +6557,331 @@ The 28-01 executor's remote benchmark logs are scratch files. This table is the 
 12. **Wording (Opus LOW).** The rule's doc comment for `REPLAY_BUDGET_SECONDS` says "alone".
 
 Rejected or not needed: none. Every finding is taken in some form.
+
+## Claude Opus Review (round 10)
+
+(Claude Opus, claude-opus-5-5. Report as returned to the orchestrator.)
+
+### Phase 28, round 10 review: fix pass aef87e04 (diff 4b8cdcda..aef87e04)
+
+I reviewed this read-only, using `git show`, `git diff` and `rg`. My scratch directory was /tmp/r10rev and I have deleted it. I ran no tests.
+
+### Q1: Are decisions 1 to 12 applied faithfully?
+
+Yes, all twelve are applied. I found no dropped decision and no added requirement beyond what the decisions state.
+
+- **D1.** The brief at 28-01:112 now makes an exception for a resumed Task 3. The resume note at 335 gives `PLAN_BASE=39907fbf…`, and I confirmed that this is the parent of `1907efd2`. The SUMMARY line at 369 records it beside `RULE_BASE`.
+- **D2.** Implemented at 28-01:355. There is one deviation in method; see finding 1.
+- **D3.** The resume note and step 2 now point to the "Benchmark record". Step 2 reads as a past-tense record. The 55.49 s reason is gone; it survives only in the ledger. The SUMMARY line takes the totals, shares and tripwire bytes from the table.
+- **D4.**
+  - Step 3 lists 50 names: 51 backticked identifiers, one of which is `SUN_CLOSE_RULE` itself.
+  - All 26 keys present in `git show 76e83147:…/reading.ts` are on the list, and the eight E1/E5/E6 values match the branch.
+  - Step 6's key-set assertion cites "its 50 names".
+  - Running the count line on `76e83147:reading.ts` prints **17**, as the plan states. The resume commit adds `REPLAY_BUDGET_LOADED_SECONDS`, giving 18. The eleven names still missing bring the total to 29.
+  - Type lines such as `readonly X: number;` do not match the pattern.
+- **D5.** 28-06 has a single route for budget overruns. The brief's stop list at 115 names an overrun by either variant, the candidate's or the baseline's. Step 5 at 140 stops for model consensus and confines the `it.skip` / failing-case route to comparison failures. The older ledger row is marked superseded.
+- **D6.** All six `replay-hook` lines are required. Each variant's loaded total is checked separately, alongside the 400 s ceiling. The alone run must list every in-scope candidate case by name. T-28-47 and the SUMMARY line follow.
+- **D7.** Covered in 28-01 T2, 28-05 step 3 and truth, and 28-06 step 5. `vitest.config.ts:103` is `testTimeout: 15_000`, as cited. One wording problem remains; see finding 2.
+- **D8.**
+  - The `docker ps` and `docker events` evidence is in 28-01 T2, 28-05 and 28-06.
+  - `compose.yaml` has `name: wegolite`, and the `test` service has no `depends_on`, so the run's own `test` container is the only start the events should show.
+  - The wrapper's busybox clean-up container carries no compose label, so the filter does not count it.
+- **D9.**
+  - `function plainTraceCoronaRay(` is declared at module level, unexported, in the test file only.
+  - Two acceptance lines (28-05:216 and 217) check this.
+  - The SUMMARY quotes the Vitest report line.
+  - T-28-46 and the truth name both checks.
+- **D10.** Step 6 adds the case "SUN_CLOSE_RULE holds the budget consensus values" with five separate `expect`s on the imported rule. `fails_when` and the acceptance line at 354 are updated, and the `rg` value line stays.
+- **D11.** The [28-05] row is byte-identical in all eight plans (identical md5). The "Artifacts this phase produces" section is the names ledger itself, so the one row edit covers both halves of the decision.
+- **D12.** The resume note and step 3 both say "alone".
+
+### Q2: Can each new acceptance line pass when the work is right and fail when it is wrong?
+
+- **Ancestry check (28-01:355).**
+  - The full SHAs are correct: `76e83147`, `f2b551c3` and `39907fbf`.
+  - On main, B is empty and the line exits 1.
+  - A resume commit made before the merge fails, because `f2b551c3` is not yet an ancestor.
+  - The `PLAN_BASE..HEAD` diff and media guards stay clean after the merge, because main changed only `.planning/` since `39907fbf`.
+  - The branch touches no `.planning/` file, so the merge should not conflict.
+  - One weakness is real; see finding 1.
+- **Count line, value line and five-value line.** All three are sound, and the stated counts are correct.
+- **28-05's two trace-form lines.** Both are sound for what they claim, and their limits are stated: a comment naming a call also satisfies the second line, which is why the quoted report line and the budget readings carry the behaviour.
+
+### Q3: Does unchanged text contradict the amended text?
+
+I found no contradiction on any of the five points:
+
+- **Budget-overrun route in 28-06:** single.
+- **Timeout cases:** consistent across 28-01, 28-05 and 28-06; finding 2 is the one wording gap.
+- **Container evidence:** the "no other test container" wording survives only in historical ledger rows.
+- **50-name list:** the only rule-section constants missing from it are `DITHER_MEAN_LEVELS` (imported from oolite-output.ts) and `MINIMUM_GAME_TICK` (Oolite's own), so it is complete.
+- **Where `plainTraceCoronaRay` lives:** every mention says the test file only.
+
+### Q4: Is the 28-01 resume path complete?
+
+Mostly. The note covers the branch, the commits, `PLAN_BASE`, the merge of main, the pre-pin commit's content, subject and doc comments, why the benchmark is not rerun, and "continue from step 3". On the branch the shape schema's `rule` field is `z.record(...)`, so adding `REPLAY_BUDGET_LOADED_SECONDS` to the fixture parses, and `fixture.rule toEqual SUN_CLOSE_RULE` holds once both are updated. One small gap remains; see finding 3.
+
+### Findings
+
+**1. LOW. 28-01:355: the ancestry check reads whole commit messages, and the range includes main's merged commits.**
+- *Evidence:* `git log -F --grep` matches message bodies too. After the merge, `PLAN_BASE..HEAD` contains every main commit since `39907fbf`. A later orchestrator commit (for example the round 10 record or a fix pass) whose body quotes either subject would make B or P resolve to two SHAs. The check would then fail with exit 1 even though the work is right, and the executor cannot fix that. I reproduced it in a synthetic repository: a body that quotes the subject gives 2 matches. Today no commit in `39907fbf..main` matches. Decision 2 also says "resolves … by subject", not by message.
+- *Fix:* match the subject exactly, for example `B=$(git log --format='%H %s' "$PLAN_BASE"..HEAD | rg -x '[0-9a-f]{40} feat\(28-01\): set the replay budgets from the budget consensus' | cut -d' ' -f1)`, and the same for P. The remaining tests stay unchanged and every tried case keeps its result. The alternative is to state that no commit message may quote either subject until 28-01 is merged.
+
+**2. LOW. Which cases count as reading the hooks' output (28-01:218 T2, 28-05:203 step 3, 28-06:140 step 5).**
+- *Evidence:* the rule gives an explicit timeout to "every … case that … reads its output". It then exempts `memberDraws`, a case that elsewhere "reads the hook's stored `memberDraws`", which is literally the hook's output. The named exception resolves it in practice, but the rule as written contradicts it.
+- *Fix:* define "output" as the replay's predicted band values, k fits and verdicts, and add "the stored member draws are not replay output".
+
+**3. LOW. The 28-01 resume note does not say where the branch is checked out or forbid rebasing it.**
+- *Evidence:* the branch is checked out in the existing worktree `.claude/worktrees/agent-aec7e342892b27b94`. An executor started in a fresh isolated worktree cannot check the branch out while that worktree holds it. If it rebased or cherry-picked the lever commits instead, the `76e83147` ancestry check would fail. The failure is safe, but the executor would stall.
+- *Fix:* add one sentence: work in that worktree on branch `worktree-agent-aec7e342892b27b94` at `76e83147`; merge main and never rebase or cherry-pick, because the check needs `76e83147` itself as an ancestor.
+
+None of the three blocks execution: finding 1 can only cause a check to fail on correct work, never to pass on wrong work, and findings 2 and 3 are wording.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## Claude Fable Review (round 10)
+
+(Claude Fable, claude-fable-5-2. Report as returned to the orchestrator.)
+
+### Phase 28 round 10 review: the round 9 fix pass (aef87e04)
+
+Nothing in the diff needs a change before 28-01 resumes. I found six LOW items and no HIGH or MEDIUM ones.
+
+Method: I read the round 9 decisions and the budget consensus in `28-REVIEWS.md`, the word-level diff `4b8cdcda..aef87e04` of all eight plans, and the amended lines in full. I ran the acceptance commands against `git show 76e83147:` output and a scratch object store (alternates, no clone, deleted afterwards). No Docker run was needed.
+
+### Q1. Faithfulness to decisions 1 to 12
+
+All twelve are applied; none is dropped and no requirement is added beyond them.
+
+| Decision | Where applied | Result |
+| --- | --- | --- |
+| 1 `PLAN_BASE` | 28-01 L112, L335, L369 | Faithful. `1907efd2^` is `39907fbffcfd714f4aa845691f66ad4879d3474a`, which is also `git merge-base main 76e83147`. |
+| 2 ancestry | 28-01 L355 | Faithful, see Q2 and finding 1. |
+| 3 benchmark record | 28-01 L335, L338, L343, L369 | Faithful. Step 2 reads as a past-tense record, the "55.49 s under 100 s" reason is gone, and the table is cited. |
+| 4 eight keys | 28-01 L339, L342, L352 | Faithful. All eight values equal the branch's `reading.ts` at `76e83147`. |
+| 5 one overrun route | 28-01 L218, 28-06 L115, L140, L247, L440 | Faithful. |
+| 6 per-variant checks | 28-06 L140, L159, T-28-47 | Faithful: six hook lines, each variant against the loaded budget, every in-scope candidate case by name. |
+| 7 timeouts | 28-01 L218, 28-05 L201 to L203, 28-06 L140 | Faithful. `vitest.config.ts:103` is `testTimeout: 15_000`. See finding 2. |
+| 8 contention evidence | 28-01 L218, 28-05 L37, L202, L229, 28-06 L140, L159 | Faithful. `compose.yaml` line 1 is `name: wegolite`, and the `docker events` flags match the current Docker CLI reference. See finding 5. |
+| 9 trace form in use | 28-05 L37, L42, L44, L201, L216, L217, L229, T-28-46 (L255) | Faithful. |
+| 10 five values on the imported rule | 28-01 L342, L348, L354 | Faithful. |
+| 11 shared sections | all eight plans | Faithful. The `[28-05]` row is byte-identical in all eight (same md5). |
+| 12 "alone" | 28-01 L335 | Faithful. |
+
+### Q2. Acceptance lines
+
+- **Pre-pin ancestry check (28-01 L355).** It passes on the expected history: merge of `76e83147` with `aef87e04`, then the budget commit, an intermediate commit, then the pin gives exit 0. It gives exit 1 with the budget commit before the merge of main. No commit message in `39907fbf..aef87e04` or `39907fbf..76e83147` contains either subject today, so the merge of main does not break it. See finding 1 for its weak spot.
+- **Constant-count line (28-01 L352).** The stated counts are right:
+  - the pattern holds 29 distinct names;
+  - it prints 17 on `76e83147`'s `reading.ts`;
+  - the resume commit adds only `REPLAY_BUDGET_LOADED_SECONDS`, giving 18;
+  - the remaining eleven are all in step 3's list, giving 29;
+  - step 3 lists exactly 50 distinct names, and all 26 keys the branch holds are among them.
+
+  Prettier keeps double quotes here, so `MEMBER_SEED_HASH: "murmur3-fmix32"` matches.
+- **Five-value case line (28-01 L354).** It can pass and fail as intended. `tests/render/sun-close.oolite.test.ts` exists on the branch and is in the default Vitest include. No lint rule constrains test titles, so the mandated title is allowed. The quoted report line covers the case where the title appears only in a comment.
+- **28-05 L216.** Sound. On main it exits 2 as annotated. A missing `tests/helpers/` cannot make it pass falsely, because the first clause needs the test file. See finding 3.
+- **28-05 L217.** Sound for its stated limit (a comment naming a call also matches, which the line admits). On main it exits 1 as annotated.
+
+### Q3. Contradictions with unchanged text
+
+- **One overrun route in 28-06.** The active text has one route. One history row still states the old one, see finding 4.
+- **Which cases set explicit timeouts.** 28-01, 28-05 and 28-06 agree, with `memberDraws` the named exception. The wording has a small tension, see finding 2.
+- **Container evidence.** The same in the 28-01 rule, 28-05 and 28-06.
+- **50-name key list.** Step 3, step 6 and the acceptance line agree. The older "21" row is kept as a record and says so.
+- **Where `plainTraceCoronaRay` lives.** All eight mentions in 28-05 and the shared row say the test file only. No leftover text places it in `tests/helpers/`.
+
+### Q4. The 28-01 resume path
+
+It is complete for an executor arriving with no other context. The note gives the branch, the commits already made, the `PLAN_BASE` value, the merge of main, the pre-pin commit's subject and content, the reason the benchmark is not rerun, where its numbers are tracked, and the step to continue from.
+
+I checked three things that could have tripped it:
+- The branch touches no `.planning` file, so the merge of main cannot conflict.
+- The fixture already has a `rule` block and the shape test already asserts `toEqual(SUN_CLOSE_RULE)`, so "its type and the fixture's rule block" is actionable in the pre-pin commit.
+- `reading.test.ts` holds no literal `REPLAY_BUDGET` or `MIN_SEEDS` value, so the budget change breaks no existing test.
+
+### Findings
+
+1. **LOW, 28-01 L355: the subjects are matched as substrings of whole commit messages.**
+   - Evidence, from the scratch run:
+     - a later commit whose body quotes the pin subject (a SUMMARY commit, for example) makes P two shas, exit 1;
+     - a main commit whose body quotes the budget subject, brought in by a merge of main, makes B two shas, exit 1;
+     - a pin commit with the subject `... comparison rule and audit` passes.
+   - The line states the first limit ("neither subject appears in any other commit message of the range, bodies included"), so an executor is warned. Orchestrator commits on main, such as the round 10 record, are not bound by 28-01's text.
+   - Fix: match the subject exactly, as 28-07 L99 already does:
+     `B=$(git log --format='%H%x09%s' "$PLAN_BASE"..HEAD | awk -F'\t' '$2 == "feat(28-01): set the replay budgets from the budget consensus" { print $1 }')`, and the same for P.
+   - Without that fix, keep both subject strings out of every commit message on main and out of the merge and SUMMARY commit messages.
+
+2. **LOW, 28-01 L218, 28-05 L201 and L203, 28-06 L140: the `memberDraws` exemption reads against the rule's own wording.**
+   - The rule gives an explicit timeout to every case that "reads its output", then exempts `memberDraws`, which "reads only the draws its hook stored". Those draws are hook output.
+   - The tension comes from decision 7 itself. Every plan names the exception, so no wrong outcome follows.
+   - Fix: say "reads the replay's traced results" and call `memberDraws` the one named exception.
+   - Also on L218: "(... the T2, T3, T7 and pooled-fit cases, the pooled-fit case included)" says "pooled-fit" twice.
+
+3. **LOW, 28-05 L216: any mention of the name in `tests/helpers/` fails the line.**
+   - A doc comment in `tests/helpers/sun-close.ts` such as "pinned against plainTraceCoronaRay" fails `! rg -q 'plainTraceCoronaRay' tests/helpers/` although the work is right.
+   - The text says "finds nothing", so this is strict but stated.
+   - Fix: add "(not in a comment either)" to step 1.
+
+4. **LOW, 28-06 L424: a history row still states the old route.**
+   - The row says "a candidate hook needing longer breaks the variant's budget by itself, a failing case". L440 received a "superseded by the round 9 fix pass" note and L424 did not. The active text at L140 is correct.
+   - Fix: add the same note to L424.
+
+5. **LOW, the decision 8 evidence in 28-01 L218, 28-05 L202 and 28-06 L140: the event log is bounded.**
+   - The Docker CLI reference says `docker events` returns only the last 256 logged events. Chatty unrelated containers on the remote (healthcheck `exec_start` events, for example) could push a start event out of the log during a long full run.
+   - The `docker ps` listings before and after still stand, and the evidence stays conservative otherwise.
+   - Fix: run the `docker events` command right after the run ends, and have the SUMMARY note that its output includes the run's own `test` start. That shows the window was still in the log.
+
+6. **LOW, 28-01 L355: the check does not require the fix pass itself.**
+   - It requires `f2b551c3` as an ancestor, not `aef87e04`. This follows decision 2 as written.
+   - Main already contains `aef87e04`, so any merge of main from now on brings it. No change is needed.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (deepseek, round 10)
+
+### Findings
+
+**1. MEDIUM — `28-05-PLAN.md:37, 202, 203, 229, 254` (also wording in `28-06-PLAN.md:140, 454`): "every case that reads the hooks' output" literally includes the `memberDraws` case, which contradicts rule T2 and step 3 on the 15 s default.**
+- Evidence: `28-05:201` and `28-01:218` say the `memberDraws` case reads its hook's stored `memberDraws` result, and T2 says such a case keeps the project's 15 s `testTimeout` rather than getting an explicit timeout. But `28-05:37` says "its hook timeouts and the timeouts of every case that reads the hooks' output (the per-pose and pooled-fit cases included) are hang detectors"; `28-05:202` says "check each hook timeout and the timeout of every case that reads the hooks' output ... against rule T2's timeout rule"; `28-05:229` and `T-28-24` (`:254`) repeat the same phrase. Literally applying step 2 to the `memberDraws` case would raise its 15 s default to at least `REPLAY_BUDGET_SECONDS` (100 s), contrary to `28-05:203` and T2's explicit example. `28-06:140` has the same phrase though it adds the `memberDraws` exception in the same sentence.
+- Fix: use T2's exact distinction everywhere: "every case that reads the replay's output (the T2, T3, T7 and pooled-fit cases)" — or "every hook and case that runs replay work or reads its output, excluding the case that reads only the hook's stored `memberDraws` and keeps the project's 15 s `testTimeout`". Apply this to `28-05:37, 202, 203, 229, 254` and the `28-06:140, 454` wording.
+
+**2. LOW — `28-01-PLAN.md:355`: the pre-pin check resolves commits by whole-message `--grep`, not by subject as decision 2 states.**
+- Evidence: Decision 2 says the budget and pin commits are resolved "to unique SHAs by subject." The command uses `git log --format=%H -F --grep='<subject>'`. `--grep` searches commit bodies too; the line itself notes "`--grep` reads whole messages." If an otherwise correct pin or resume commit body quotes the other subject (or a merge message does), `$B` or `$P` gains a second SHA and the `wc -w` count fails, even though the history and subjects are right. I checked current/main and branch commit messages: neither subject appears today, and the full SHAs and ancestry predicates are correct (`76e831471f0fd377e6ab9f41b5b2500e31edda45`, `f2b551c3ead236d19317d9b38a7de24c380063c6`), so the check passes on the expected history.
+- Fix: resolve exact subjects the same way the phase-gate rule check already does: `B=$(git log --format='%H%x09%s' "$PLAN_BASE"..HEAD | awk -F'\t' '$2 == "feat(28-01): set the replay budgets from the budget consensus" { print $1 }')` and the same for `P`.
+
+**3. LOW — `28-01-PLAN.md:354`: the new acceptance line adds a SUMMARY quotation requirement that decision 10 did not state.**
+- Evidence: Decision 10 requires only that the shape test assert the five values on the imported `SUN_CLOSE_RULE` and that the `rg` value line remain a quick check. The added line requires both a title count and that the SUMMARY quote the verbose Vitest report line showing the five-value case passed. The ledger row for decision 10 presents this as part of the decision, but the consensus decision itself does not ask for a report quotation for this case; it only requires the report evidence for the 28-05 equivalence case (decision 9). The requirement is workable, just extra.
+- Fix: either drop the SUMMARY-quote half from `:354` (keeping the title count) or record the extra check explicitly as an owner/consensus addition.
+
+### Checks that found no problem
+- Decisions 1–12 are otherwise applied: `PLAN_BASE` is stated as `39907fbffcfd714f4aa845691f66ad4879d3474a` and never re-derived; benchmark readings and tripwire bytes come from the tracked table; the eight added keys are present at the branch's existing values in step 3 and step 6; the list has 50 unique names; the acceptance pattern has 29 names and prints 17 on `76e83147` output (I ran the exact pattern on `git show 76e83147:...`), 18 after the resume commit, and 29 once all 50 keys exist; the five decided values match the branch/plan; 28-06 has one stop route for either variant's budget overrun and keeps the failing-case/`it.skip` route for comparison failures only; all eight plans carry the identical `[28-05]` artifact row with `coronaTriangleTerms` and test-local `plainTraceCoronaRay`; the container evidence, `plainTraceCoronaRay` location, and `alone` doc-comment instruction are consistent in the live text. The two 28-05 trace-form acceptance commands behave as stated on scratch layouts and baseline annotations are right.
+- The remaining old statements in 28-06 (`:333`, `:424`, `:440` context) and 28-05 (`:368`, `:475`) are in historical Review Dispositions Ledger tables, not live instructions; I found no live contradiction between unchanged text and the amended text.
+- Resume path: the branch, the floor values, the merge of main, the pre-pin commit subject/edits, `PLAN_BASE`, the benchmark source and the "continue from step 3" instruction are all present and unambiguous for a fresh executor; no files were modified and no tests were run (read-only review).
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (step5, round 10)
+
+### Cross-AI review, round 10: the round 9 fix pass (`aef87e04`)
+
+Read: `git diff 4b8cdcda aef87e04 -- .planning/phases/28-close-range-sun/`, both sides of the eight plans, the round 9 consensus in `28-REVIEWS.md` (L6485-6559), and the stopped branch's `reading.ts` and fixture through `git show 76e83147:<path>`. All replays of the acceptance commands were run against `git show` copies and synthetic scratch repositories under `/tmp` (now deleted); no test, build or Docker run was attempted.
+
+### 1. Do decisions 1-12 come over faithfully?
+
+All twelve are present, none dropped, none inflated:
+
+| # | Where applied | Faithful |
+|---|---|---|
+| 1 | 28-01 brief (`PLAN_BASE` sentence), resume note L335, SUMMARY line L369 | Yes |
+| 2 | 28-01 acceptance L355 replaces the `git log --reverse` line-order check | Yes |
+| 3 | 28-01 step 2 (past-tense record), resume note, step 7, SUMMARY line | Yes, except L659 (finding 1) |
+| 4 | 28-01 step 3 (eight keys, 50 names), step 6 (`its 50 names`), count line L352 | Yes |
+| 5 | 28-01 rule T2 L218, 28-06 brief L115 + step 5 L140 + T-28-47 + Item 3 row marked superseded | Yes |
+| 6 | 28-06 step 5 (six hook lines; per-variant loaded check; alone-run case list) + SUMMARY + T-28-47 | Yes |
+| 7 | 28-01 rule T2, 28-05 steps 1/3, 28-06 step 5, 28-05/28-06 SUMMARY lines, T-28-24/T-28-47 | Yes, except 28-05 L368 (finding 3) |
+| 8 | 28-01 rule T2, 28-05 step 2 + truth + SUMMARY + T-28-24, 28-06 step 5 + SUMMARY + T-28-47 | Yes, except the Item 3 rows (finding 2) |
+| 9 | 28-05 step 1, artifacts (helper + test file), L216/L217, T-28-46, SUMMARY | Yes |
+| 10 | 28-01 step 6, L354, `fails_when` L348 | Yes |
+| 11 | The `[28-05]` artifacts row in all eight plans; 28-05's two artifacts rows; names ledger | Yes |
+| 12 | 28-01 resume note (the type's doc comments) | Yes |
+
+The diff adds nothing the decisions do not state: the exact-titled case, the full-SHA `merge-base` checks and the "strict ancestor" test are decision 2's requirements spelled out, and decision 5's "failing-case route stays for T2/T3/7R only" is scoped to comparison failures exactly as decided.
+
+### 2. Can every new/changed acceptance line pass when done right, and fail when not?
+
+Yes. Empirically verified:
+
+- **The constant-count line (28-01 L352).** Against the branch's own file: **17** names matched at `76e83147`; **18** after the resume commit's two budget constants (only `REPLAY_BUDGET_LOADED_SECONDS` is new, `REPLAY_BUDGET_SECONDS` is already 60 there); **29** once all 50 keys of step 3 are present. The 29 names in the pattern (21 + 8) are exactly the list, the value-character class covers numbers, arrays and the string hash, and the type-interface lines cannot match. Step 3's list is 50 keys and is a superset of the 26 the branch holds, at the branch's own values (57.2, 1280, 720, 1, `[-2, -1]`, `[1, 1.5]`, 1, 0.01 — all read off `git show 76e83147:.../reading.ts:118-151`).
+- **The pre-pin ancestry check (28-01 L355).** `39907fbf` is verified as `1907efd2`'s parent, and both full SHAs resolve to the lever tip and the amendment. Rebuilt in a scratch repository with the same subjects: merge of main → resume commit → pin exits **0**; resume before the merge, resume twice, pin without resume, `PLAN_BASE` at HEAD each exit **1**; `PLAN_BASE` unset exits **128** at the first `git rev-parse --verify`; on this repository's real main the line exits **1** (`B` empty), matching its own `[HEAD=1]` annotation. The branch commits touch only `tools/` and `tests/fixtures/`, so the merge it asks for is conflict-free (`git merge-tree` shows no "changed in both"). One stated assumption holds today and is checked: no commit in `39907fbf..HEAD` on main or the branch carries either subject in its message, so `--grep` resolves to one sha each.
+- **The five-value line (28-01 L354).** The title has no regex metacharacters, and step 6 fixes the case on the imported `SUN_CLOSE_RULE`; the plan correctly refuses to let a bare title count stand alone by requiring the quoted verbose report line, which a passing case prints.
+- **28-05's two trace-form lines.** L216's `^function plainTraceCoronaRay\(` matches step 1's now-explicit "module-level `function plainTraceCoronaRay(` … never in tests/helpers/", and the `! rg -q 'plainTraceCoronaRay' tests/helpers/` half is exactly decision 9's `rg` command. L217 is satisfiable whenever the helper actually calls `coronaTriangleTerms` and `traceCoronaRay` (their definitions are filtered out by `rg -v`); its stated weakness — a comment naming a call matches — is explicitly handed off to the quoted report line and the budget readings. `vitest.config.ts:103` really is `testTimeout: 15_000` and `compose.yaml`'s `name: wegolite`, so the referenced facts hold.
+
+### 3. Unchanged text that now contradicts the amended text
+
+**Finding 1 — MEDIUM — 28-01-PLAN.md L659 (the budget-consensus Item 3 row).** This row was not touched by the fix pass and still carries: "step 2's benchmark is not rerun (**its precomputed reading, 55.49 s, lies under 100 s**)" — the exact reason decision 3 ordered dropped, which the round 9 row (L675) asserts "is gone"; "the constant check now **counts 21 names**" — superseded by L352's 29; and "a **commit-order check** … are new" — superseded by L355's ancestry check. It is also the row the round 9 Decision-3/4 rows point at ("the budget-consensus row above"), which is what makes it look authoritative. An executor reading the plan top-to-bottom meets two different counts for the same acceptance line and a dropped reason for a decision that was reconsidered. Fix: append the plan's own convention to that row's tail, as was done for 28-06's Item 3 row — e.g. "(superseded by the round 9 fix pass: the constant check samples 29 names, the commit-order check is the ancestry check at the acceptance line, and the 55.49 s reading is a recorded value in the Benchmark record table, not the reason not to rerun)".
+
+**Finding 2 — LOW — 28-01 L659, 28-05 L473, 28-06 L440 (the three Item 3 rows).** Each still describes the contention condition as "the wrapper's lock with no other test container" / "the `docker ps` listings before and after the full run", which decision 8 superseded with `docker ps` + `docker events` + reject-and-repeat. The live text (28-01 rule T2, 28-05 step 2, 28-06 step 5), the truth lines, the SUMMARY lines and T-28-24/T-28-47 all carry the full evidence, so no wrong outcome follows; but 28-06's row got a superseded marker for decision 5 and not for decision 8, which reads as if `docker ps` were still sufficient. Fix: the same "(superseded by the round 9 fix pass: …)" tail naming the two evidence sources.
+
+**Finding 3 — LOW — 28-05-PLAN.md L368 (the round-7 "Agreed 8" row).** Still "runs inside Vitest's default 15 s test timeout"; decision 7's wording change was applied to step 1, step 3, rule T2 and the round-9 row but not here. Fix: "the project's 15 s `testTimeout`".
+
+**Finding 4 — LOW — 28-01-PLAN.md L495 (the round-4 "Agreed concern 8" row).** "The constant check counts distinct property definitions … `= 16`" — a count from an older revision, now stale beside L352's 29. Fix: mark it "16 at that revision" or drop the number.
+
+**Finding 5 — LOW — 28-01-PLAN.md L364-L365.** Decision 1 pins `PLAN_BASE` at the true phase base `39907fbf`, so `git diff --name-only $PLAN_BASE..HEAD -- src` and the `package.json`/`package-lock.json` diff now span the whole phase range, while the guard's own `GUARD MUTATION` note says "a commit of **this plan**". Verified: nothing in `39907fbf..HEAD` on main touches `src` or the manifests, and Phase 28's waves are strictly sequential, so it passes now — but if the merge of main the resume note asks for brought another plan's `src` or manifest change, the line would fail on a commit this plan never made. Fix: one clause in the executor brief — those two guards assume no other plan's work has landed on main since `$PLAN_BASE`; if it has, list the merge as an exception or narrow the range to the plan's own commits.
+
+No contradiction in the three areas the brief singles out beyond the above: **the 28-06 overrun route** is single everywhere (brief L115, step 5 L140 "the failing-case route below is for comparison failures only", T-28-47, SUMMARY L159, and the old route marked superseded); **the explicit timeouts** cover every case that reads hook output in both 28-05 (per-pose, `K_PER_SYSTEM`, the `amplitudeGate` count case, T7, the pooled fit) and 28-06 (per-pose, the T7 report-only case, the pooled fit), with `memberDraws` the sole named exemption and its exemption justified in step 1 ("it runs no replay work and reads only the draws its hook stored, so it keeps that default"); **the 50-name key list** is stated identically in step 3 ("50 names"), step 6 ("its 50 names") and L352; and **`plainTraceCoronaRay`** is test-local in all eight plans (two mentions each in the six plans that did not need more, eight in 28-05, all in the helper list guarded by "never in tests/helpers/").
+
+### 4. Is the 28-01 resume path complete and unambiguous?
+
+Yes, with the caveat of finding 1. The note now names the branch, the four commits that ran, the floors they left, the explicit `PLAN_BASE` sha with the ban on re-deriving it (the merge of main makes both `HEAD` and `git merge-base` wrong now, and the note says so), the merge order, the exact pre-pin subject and its full content (both budgets in the object, its type and the fixture's `rule` block, with decision 12's doc comments), the three levers held, the not-rerun decision with its real reason and where the readings live, and "continue from step 3", with steps 3/6/7 and the acceptance lines flagged as naming the decided values. The branch state matches: the fixture at `76e83147` already carries `background`/`backgroundSe` per pose, an empty `artefactAudit`, and no `e8DroppedBinCount` — exactly what steps 5 and 6 write — and the branch holds no `.planning` file, so the merge it asks for is clean. The scratch-benchmark cleanup step and its two acceptance lines still line up, and the unchanged helper-before-pin line check (L359) still passes on the resumed history because the merge and the resume commit come after `8c90b39b`.
+
+VERDICT: NON-BLOCKING
+
+END-OF-REVIEW
+
+## Codex Review (gpt-6.2-sol, round 10)
+
+The expected merge of `main` satisfies the proposed ancestry checks when followed by the budget commit and then the pin. I verified the 50-key list, the sampled counts of 17, 18 and 29, and the five values the shape test must assert on the imported `SUN_CLOSE_RULE`. The benchmark figures match the tracked record, and all eight plans agree on where the trace functions live. I ran Git and shell checks only.
+
+- **HIGH — 28-06, Task 1 step 5.** A candidate hook can hit its initial 180 s timeout before emitting `replay-hook candidate`. Step 5 says a hook that needs longer triggers the model-consensus stop, but also says a missing hook line requires a rerun. Give the first measurement a hang timeout above the budget so a slow hook can report its duration. State that a timeout which establishes an overrun takes the consensus route, and reserve the missing-line retry for runs without evidence of an overrun. Mark the older failing-case instructions at lines 333 and 424 superseded as well. [28-06, line 140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140)
+
+- **HIGH — 28-05 and 28-06, timeout acceptance.** Both plans explicitly leave `memberDraws` on the project’s 15 s default. The baseline acceptance then covers every case that reads hook output, which includes `memberDraws`, and the candidate acceptance asks for *each* case’s final timeout to be at least 100 s. The candidate line also asks for a loaded reading for every case while requiring skipped cases to be listed as unmeasured. Use the same explicit scope in T2, the plan truths, the SUMMARY criteria and the threat rows. Keep `memberDraws` at 15 s, apply the hang-detector rule to the replay hooks and in-scope cases including the pooled fit, and compare timeouts against loaded durations for cases that ran. [28-05, line 229](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:229) · [28-06, line 159](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:159)
+
+- **MEDIUM — 28-01, pre-pin ancestry acceptance.** `git log -F --grep` matches substrings anywhere in a commit message. A body-only mention can supply the sole SHA, and a later commit that quotes the real subject can reject a correct history. The line explicitly adds a ban on such quotations, which decision 2 never imposed. Reuse the phase gate’s `git log --format='%H%x09%s'` and exact subject comparison, then keep the uniqueness and ancestry checks. [28-01, line 355](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:355)
+
+- **MEDIUM — 28-05, trace-form acceptance.** I reproduced a pass for the second check with both call names in a comment and the replay calling a different tracer. The equivalence case can still pass because it exercises the two implementations separately. The first check also accepts a separate `export { plainTraceCoronaRay }`, and its negated `rg` treats a search error as success. Require a successful no-match search outside the equivalence file, verify that the reference is unexported, and inspect the actual call path from both replay passes. Keep the quoted Vitest pass as evidence of equivalence. [28-05, line 216](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:216) · [28-05, line 217](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:217)
+
+- **MEDIUM — 28-01 T2, container evidence inherited by 28-05 and 28-06.** The whole-second `date +%s` end timestamp can omit a competing container that starts and exits in the final partial second. Both `docker ps` snapshots can still be empty. Take the remote start timestamp before the first snapshot and the end timestamp after the second, using subsecond precision or rounding the bounds outward. Check that the event output contains exactly the timed test container’s start. [28-01, line 218](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:218)
+
+- **LOW — 28-01, resume note.** The Git handoff is clear. The note jumps straight to step 3 while step 2 still owns scratch cleanup and step 5 needs the original PNGs. Put cleanup explicitly in the resume sequence, and point the executor to the fixture’s `source.sessions[].runDirectory` entries under `/tmp` for the audit. State what to do if those captures have expired. [28-01, line 335](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:335) · [28-01, line 341](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:341)
+
+- **LOW — 28-01, five-value case.** The imported-rule assertion covers decision 10. The exact case title, one `expect` per value and a quoted verbose result add acceptance requirements. Allow any shape-test assertion that checks all five values on the imported rule, keep the quick `rg` check and use the existing Docker verification. [28-01, line 342](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:342) · [28-01, line 354](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:354)
+
+VERDICT: BLOCKING  
+END-OF-REVIEW
+## Round 10 Consensus Summary
+
+Round 10 reviewed the round 9 fix pass `4b8cdcda..aef87e04`. The same five reviewers took part. Codex returned BLOCKING with two HIGH findings. Opus, Fable, DeepSeek and Step-5 returned NON-BLOCKING. All five found decisions 1 to 12 applied faithfully. The orchestrator checked both HIGH findings against the plan text and confirmed them. A fix pass follows, then a narrow round 11.
+
+### Decisions for the fix pass
+
+1. **Candidate hook timeout hides an overrun (Codex HIGH, confirmed).** In 28-06 step 5 the candidate's first hook timeout is `REPLAY_BUDGET_LOADED_SECONDS`. A hook that needs longer is killed before it prints its `replay-hook candidate` line, and the missing-line rule then asks for a rerun, not the consensus stop.
+   - The first timeouts become 5 × `REPLAY_BUDGET_LOADED_SECONDS` for a hook and 5 × `REPLAY_BUDGET_SECONDS` for a case, so a slow hook still reports its duration.
+   - A replay hook or case that times out during a budget measurement is evidence of an overrun, in 28-06 and in 28-05 alike. It stops the plan with the numbers for model consensus and is never rerun silently.
+   - The missing-line rerun applies only to a run with no timeout and no other sign of an overrun.
+   - The final timeouts are then set from the loaded readings, as before.
+2. **What "replay output" means (Codex HIGH; Opus, Fable, DeepSeek LOW or MEDIUM).** Replay output is the replay's predicted band values, its k fits and its verdicts. The member draws the hook stores are not replay output.
+   - Explicit timeouts cover the replay hooks and every case that reads replay output: the per-pose T2/T3 cases, the T7 cases, `K_PER_SYSTEM`, the `amplitudeGate` count case and the pooled-fit case.
+   - The never-skipped `memberDraws` case keeps the project's 15 s `testTimeout`.
+   - The same scope and wording go into rule T2, the 28-05 truth, steps 2 and 3, the SUMMARY line and T-28-24, and the 28-06 step 5, SUMMARY line and T-28-47.
+   - The SUMMARY compares timeouts with loaded durations only for cases that ran. Skipped cases are listed as unmeasured.
+   - The doubled "pooled-fit" in T2 is removed.
+3. **Exact subject match (all five).** The 28-01 pre-pin ancestry check resolves each commit by its exact subject, as the 28-07 phase gate does: `git log --format='%H%x09%s' "$PLAN_BASE"..HEAD | awk -F'\t' '$2 == "<subject>" { print $1 }'`. The uniqueness and ancestry tests stay. The ban on quoting either subject in other commit messages is dropped.
+4. **Trace-form checks (Codex MEDIUM; Fable LOW).**
+   - The no-match search over `tests/helpers/` must exit with status 1. Exit 2, a search error, fails.
+   - The reference must be unexported: no `export` names `plainTraceCoronaRay` in the test file.
+   - The call check over `tests/helpers/sun-close.ts` ignores comment lines.
+   - Step 1 says the name appears in `tests/helpers/` nowhere, not even in a comment.
+   - The 28-05 SUMMARY gives the call sites (file and line) of `coronaTriangleTerms` and `traceCoronaRay` in both replay passes, beside the quoted Vitest line.
+5. **Container evidence bounds (Codex MEDIUM; Fable LOW).**
+   - Take the remote `<start>` before the first `docker ps` and `<end>` after the second.
+   - Round the bounds outward: `<start>` = `date +%s` minus 1, `<end>` = `date +%s` plus 1.
+   - Run `docker events` right after the run ends.
+   - Its output must hold exactly one start: the run's own `test` container. That also shows the window was still inside the event log.
+6. **28-01 resume note (Opus LOW; Codex LOW; Step-5 LOW).** The note gains:
+   - where to work: the existing worktree `.claude/worktrees/agent-aec7e342892b27b94` on branch `worktree-agent-aec7e342892b27b94` at `76e83147`;
+   - merge main, never rebase or cherry-pick, because the ancestry check needs `76e83147` itself;
+   - step 2's scratch clean-up as an explicit item of the resume sequence;
+   - step 5's audit reads the original PNGs from the fixture's `source.sessions[].runDirectory` entries under `/tmp`. If any is missing, stop and report; a recapture is a Task 2 rerun, decided by consensus.
+   - The `src` and manifest guards over `$PLAN_BASE..HEAD` assume that main has carried only `.planning/` changes since `$PLAN_BASE`. If the merge brings anything else, stop and report.
+7. **Old ledger rows (Step-5 MEDIUM and LOW; Fable LOW).** Superseded history rows get a "(superseded by the round 9 or round 10 fix pass: …)" tail naming what replaced them:
+   - 28-01 L659 (the 55.49 s reason, 21 names, the line-order check, "no other test container");
+   - 28-01 L495 (count 16 at that revision);
+   - 28-05 L368 ("Vitest's default 15 s");
+   - 28-05 L473 and 28-06 L440 (the container evidence);
+   - 28-06 L333 and L424 (the failing-case route for a candidate overrun).
+
+**Not adopted.** The five-value case keeps its exact title, one `expect` per value and the quoted report line. DeepSeek and Codex called it an addition (LOW). It is a small, cheap tightening of decision 10 that stops a pass on a comment alone. The three other reviewers accepted it.
