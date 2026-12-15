@@ -41,7 +41,7 @@
  *
  * The noise on the rings moves in time as Oolite's does (`createCoronaShimmer`),
  * from a generator of this sun alone, seeded from the system's `random_seed`.
- * The hue offset of the outer corona is not drawn yet (FIDELITY E-230).
+ * The same generator gives the outer corona its hue offset, one per sun.
  *
  * The body also owns Oolite's direct-vision glare
  * (`drawDirectVisionSunGlare`): a full-screen overlay in the disc colour,
@@ -162,15 +162,25 @@ export function sunDiscColour(sunColor: readonly number[]): Rgb {
 }
 
 /**
- * Oolite's outer corona colour (`OOSunEntity.m:114-118`) without its random
- * hue drift: the blended sun colour at its own saturation and three quarters
- * of its brightness, times `SUN_BRIGHTNESS_FACTOR`. Lave's is (60, 60, 60).
+ * Oolite's outer corona colour (`OOSunEntity.m:114-118`): the blended sun
+ * colour, its hue offset by `hueOffsetDegrees`, at its own saturation and three
+ * quarters of its brightness, times `SUN_BRIGHTNESS_FACTOR`. Lave's is
+ * (60, 60, 60).
+ *
+ * The hue offset is what Oolite calls `hue_drift * 3`, a fraction of the
+ * colour wheel there (`CoronaShimmer.hueOffsetDegrees` in degrees here). A hue
+ * past 360 degrees comes round to the start of the wheel: `colorWithHue:`
+ * multiplies the fraction by 360 and takes it modulo 360 (`OOColor.m:40-60,
+ * 100-105`), as `fromHsb` does. A grey sun has no hue to offset.
  */
-export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
+export function sunOuterCoronaColour(
+  sunColor: readonly number[],
+  hueOffsetDegrees = 0,
+): Rgb {
   const [hue, saturation, brightness] = blendedHsb(sunColor);
   return times(
     fromHsb(
-      hue,
+      hue + hueOffsetDegrees,
       clamp01(saturation),
       brightness * OUTER_CORONA_BRIGHTNESS_FACTOR,
     ),
@@ -182,8 +192,9 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
  * The corona's colour x alpha at a radius, in sun radii, divided by
  * `SUN_BRIGHTNESS_FACTOR` (so the values stay in [0, 1]);
  * `SUN_BRIGHTNESS_FACTOR x SUN_CORONA_ALPHA_FACTOR` restores Oolite's scale.
- * This is the model the drawn arrays equal while the noise is held at its mean
- * (`tests/render/sun.test.ts`); nothing draws from it.
+ * This is the model the arrays equal when the noise is held at its mean
+ * (`tests/render/sun-corona.test.ts`); nothing draws from it, and the fit to
+ * the captures at 7 sun radii reads the drawn arrays' own time mean instead.
  *
  * Oolite's ring table (`OOSunEntity.m:459-545`) at its time means, with
  * `b = clamp(corona_hues, 0, 1)` and the corona width `w = coronaWidth(flare)`
@@ -196,7 +207,9 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
  * - ring colours: the disc colour (rings 0 and 1), the outer corona colour
  *   (rings 2 and 3) and black (ring 4), rings 1 to 3 times
  *   `CORONA_ACTIVITY[j - 1] + 0.5 b x CORONA_ACTIVITY[j + 3]`, with the green
- *   clamp of rings 1 to 4 applied to that mean colour;
+ *   clamp of rings 1 to 4 applied to that mean colour, where the drawn arrays
+ *   clamp each vertex's own colour. `hueOffsetDegrees` is the outer corona
+ *   colour's (`sunOuterCoronaColour`), so it turns rings 2 and 3 only;
  * - ring alphas 1, 0.95, 0.6, 0.1 and 0 (`:501-529`).
  *
  * Between consecutive rings the colour and the alpha are each interpolated
@@ -210,12 +223,13 @@ export function coronaProfile(
   sunColor: readonly number[],
   coronaFlare: number,
   coronaHues: number,
+  hueOffsetDegrees = 0,
 ): (radiusOverSunRadius: number) => Rgb {
   const b = clamp01(coronaHues);
   const w = coronaWidth(coronaFlare);
   const disc = times(sunDiscColour(sunColor), 1 / SUN_BRIGHTNESS_FACTOR);
   const outer = times(
-    sunOuterCoronaColour(sunColor),
+    sunOuterCoronaColour(sunColor, hueOffsetDegrees),
     1 / SUN_BRIGHTNESS_FACTOR,
   );
   const factor = (j: 1 | 2 | 3): number =>
@@ -376,7 +390,7 @@ export function createSun(
     sunRadius,
     coronaFlare: system.corona_flare,
     discColour,
-    outerCoronaColour: sunOuterCoronaColour(sunColor),
+    outerCoronaColour: sunOuterCoronaColour(sunColor, shimmer.hueOffsetDegrees),
     blending: shimmer.blending,
     rvalue: shimmer.rvalue,
     get stage(): number {

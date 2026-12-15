@@ -3,19 +3,30 @@
 
 /**
  * Reading Oolite's close-range sun rings by their angle from the eye-to-sun
- * line, and the corona profile a sun mesh draws (Phase 28, WORLD-29). Pure
- * geometry: no fixture is read here.
+ * line, and the corona profile a sun mesh draws, in one frame and over time
+ * (Phase 28, WORLD-29). No fixture is read here.
  */
 
-import type * as THREE from "three";
+import * as THREE from "three";
 
-import { SUN_BRIGHTNESS_FACTOR } from "../../src/render/bodies/sun.js";
+import type { System } from "../../src/content/types.js";
+import {
+  SUN_BRIGHTNESS_FACTOR,
+  createSun,
+  sunDiscColour,
+  sunOuterCoronaColour,
+} from "../../src/render/bodies/sun.js";
 import {
   CORONA_RINGS,
   CORONA_SEGMENTS,
   SUN_CORONA_ALPHA_FACTOR,
+  coronaRanrotSeed,
+  createCoronaArrays,
+  createCoronaShimmer,
+  writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
 import type { Rgb } from "../../src/render/lighting.js";
+import { createRanrot } from "../../src/sim/economy/ranrot.js";
 
 /**
  * The radius `rho`, in sun radii, of the Oolite ring seen at the angle whose
@@ -124,5 +135,127 @@ export function coronaArraysProfile(
       return [channel(0), channel(1), channel(2)];
     }
     return [0, 0, 0];
+  };
+}
+
+/** The frames a time mean averages: two minutes of the shimmer. */
+export const TIME_MEAN_FRAMES = 3600;
+
+/** The time between two of those frames. */
+const TIME_MEAN_FRAME_SECONDS = 1 / 30;
+
+/** The eye's distance in sun radii, the one the captures of plan 22.3-01 were shot at. */
+const TIME_MEAN_EYE_RADII = 7;
+
+/** One system's corona drawn frame by frame, the eye 7 sun radii from the sun's centre. */
+export interface CoronaFrames {
+  /** The attributes of the last frame drawn: `position`, `aColour` and `aAlpha`. */
+  readonly geometry: THREE.BufferGeometry;
+  /** Draw frame `index`, 1/30 s after the one before. */
+  draw(index: number): void;
+}
+
+/** The frames `createSun` draws. */
+export function productionCoronaFrames(
+  system: System,
+  sunRadius: number,
+): CoronaFrames {
+  const body = createSun(system, sunRadius, system.sun_color);
+  body.sun.position.set(0, 0, -TIME_MEAN_EYE_RADII * sunRadius);
+  const camera = new THREE.PerspectiveCamera();
+  return {
+    geometry: body.sun.geometry,
+    draw(index) {
+      body.update(index * TIME_MEAN_FRAME_SECONDS, camera);
+    },
+  };
+}
+
+/**
+ * The same frames without the outer corona's hue offset: the system's own
+ * shimmer through `writeCoronaArrays`. At a grey sun, where an offset changes
+ * nothing, they must equal `productionCoronaFrames` (tests/render/sun.test.ts).
+ */
+export function coronaFramesWithoutHueOffset(
+  system: System,
+  sunRadius: number,
+): CoronaFrames {
+  const shimmer = createCoronaShimmer({
+    random: createRanrot(coronaRanrotSeed(system.random_seed)),
+    coronaShimmer: system.corona_shimmer,
+    coronaHues: system.corona_hues,
+  });
+  const colours = {
+    discColour: sunDiscColour(system.sun_color),
+    outerCoronaColour: sunOuterCoronaColour(system.sun_color, 0),
+  };
+  const arrays = createCoronaArrays();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(arrays.position, 3),
+  );
+  geometry.setAttribute("aColour", new THREE.BufferAttribute(arrays.colour, 3));
+  geometry.setAttribute("aAlpha", new THREE.BufferAttribute(arrays.alpha, 1));
+  return {
+    geometry,
+    draw(index) {
+      shimmer.step(index * TIME_MEAN_FRAME_SECONDS);
+      writeCoronaArrays(
+        {
+          sunRadius,
+          coronaFlare: system.corona_flare,
+          ...colours,
+          blending: shimmer.blending,
+          rvalue: shimmer.rvalue,
+          stage: shimmer.stage,
+        },
+        TIME_MEAN_EYE_RADII * sunRadius,
+        arrays,
+      );
+    },
+  };
+}
+
+/**
+ * `coronaArraysProfile` averaged over `TIME_MEAN_FRAMES` drawn frames of the
+ * system's shimmer, at each radius asked for: what a capture's average over
+ * time sees of the drawn corona, Oolite's green clamp vertex by vertex
+ * included. With the hue offset "production" the frames are `createSun`'s; with
+ * "none" the outer corona keeps the sun's own hue.
+ */
+export function coronaArraysTimeMeanProfile(
+  system: System,
+  options: {
+    readonly sunRadius: number;
+    readonly hueOffset: "none" | "production";
+  },
+): (radiusOverSunRadius: number) => Rgb {
+  const { sunRadius, hueOffset } = options;
+  const frames =
+    hueOffset === "production"
+      ? productionCoronaFrames(system, sunRadius)
+      : coronaFramesWithoutHueOffset(system, sunRadius);
+  const profiles = Array.from({ length: TIME_MEAN_FRAMES }, (_, index) => {
+    frames.draw(index);
+    return coronaArraysProfile(frames.geometry, sunRadius);
+  });
+  // A fit asks for the same few hundred radii at every trial scale.
+  const means = new Map<number, Rgb>();
+  return (radius) => {
+    const known = means.get(radius);
+    if (known !== undefined) return known;
+    const sum: [number, number, number] = [0, 0, 0];
+    for (const profile of profiles) {
+      const value = profile(radius);
+      for (const c of [0, 1, 2] as const) sum[c] += value[c];
+    }
+    const mean: Rgb = [
+      sum[0] / TIME_MEAN_FRAMES,
+      sum[1] / TIME_MEAN_FRAMES,
+      sum[2] / TIME_MEAN_FRAMES,
+    ];
+    means.set(radius, mean);
+    return mean;
   };
 }

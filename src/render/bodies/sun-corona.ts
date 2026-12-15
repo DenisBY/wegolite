@@ -169,8 +169,8 @@ function clampedGreen(r: number, g: number, b: number): number {
 /**
  * Oolite's green clamp of rings 1 to 4 (`OOSunEntity.m:537-539`): a colour
  * whose green is above both red and blue takes the larger of the two as its
- * green. sun.ts's `coronaProfile` applies it to the mean ring colour, not per
- * vertex; `writeCoronaArrays` applies the same rule per vertex, as Oolite does.
+ * green. `writeCoronaArrays` applies the rule to each vertex's own colour, as
+ * Oolite does; sun.ts's `coronaProfile` applies it to the mean ring colour.
  */
 export function greenClamp(colour: Rgb): Rgb {
   const [r, g, b] = colour;
