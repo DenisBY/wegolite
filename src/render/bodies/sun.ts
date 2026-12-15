@@ -24,8 +24,8 @@
  * centre and five rings of 360 vertices on a billboard that faces the eye,
  * every ring of radius `r` pulled toward the eye by `r^2 / d`, so that the
  * corona bends toward an eye close to the sun. `d` is the camera's distance
- * from the sun's centre, never the ship's, so the arrays are rewritten on every
- * frame that changes it.
+ * from the sun's centre, never the ship's. The arrays are rewritten on every
+ * frame that changes it or moves the noise.
  *
  * - The disc is the flat fan out to ring 0, opaque with blending off, in an
  *   unlit `MeshBasicMaterial` in Oolite's disc colour: the white-blended sun
@@ -39,8 +39,9 @@
  *   per fragment, as Oolite's blend does, so colour x alpha reaches the tone
  *   map in RGB (rule P, `exposure.ts`).
  *
- * The noise on the rings is held at its mean here; its drift in time (the
- * shimmer) and the random hue drift are not drawn yet (FIDELITY E-230).
+ * The noise on the rings moves in time as Oolite's does (`createCoronaShimmer`),
+ * from a generator of this sun alone, seeded from the system's `random_seed`.
+ * The same generator gives the outer corona its hue offset, one per sun.
  *
  * The body also owns Oolite's direct-vision glare
  * (`drawDirectVisionSunGlare`): a full-screen overlay in the disc colour,
@@ -51,6 +52,7 @@
 
 import * as THREE from "three";
 import type { System } from "../../content/types.js";
+import { createRanrot } from "../../sim/economy/ranrot.js";
 import { LayoutError } from "../../sim/world/layout.js";
 import { sunLightFor } from "../lighting.js";
 import type { Rgb } from "../lighting.js";
@@ -60,12 +62,14 @@ import {
   CORONA_BAND_INDEX_COUNT,
   CORONA_FAN_INDEX_COUNT,
   CORONA_RING_ALPHAS,
-  CORONA_SAMPLES,
   billboardBasis,
+  clamp01,
   coronaBoundingRadius,
   coronaIndex,
+  coronaRanrotSeed,
   coronaWidth,
   createCoronaArrays,
+  createCoronaShimmer,
   greenClamp,
   writeCoronaArrays,
 } from "./sun-corona.js";
@@ -95,10 +99,12 @@ export interface SunBody {
   /** The system's `corona_flare`, which sets the star glare's altitude. */
   readonly coronaFlare: number;
   /**
-   * Turn the mesh to the camera and shape it for the camera's distance. The
-   * mesh must already be placed for this frame (`sync.ts`).
+   * Turn the mesh to the camera, move the shimmer to the clock's reading and
+   * shape the mesh for the camera's distance. The mesh must already be placed
+   * for this frame, and `seconds` stands still only while the game is paused
+   * (`sync.ts`).
    */
-  update(elapsedSeconds: number, camera: THREE.Camera): void;
+  update(seconds: number, camera: THREE.Camera): void;
   /** Set the glare's alpha for the next drawn frame (`sunGlareAlpha`). */
   setGlare(alpha: number): void;
   /** The glare overlay's current alpha, the value the next drawn frame uses, 0 while hidden. */
@@ -122,12 +128,6 @@ const DISC_SATURATION_FACTOR = 0.75;
 
 /** The outer corona's brightness factor (`OOSunEntity.m:117`). */
 const OUTER_CORONA_BRIGHTNESS_FACTOR = 0.75;
-
-function clamp01(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  if (value >= 1) return 1;
-  return value;
-}
 
 function times(colour: Rgb, factor: number): Rgb {
   return [colour[0] * factor, colour[1] * factor, colour[2] * factor];
@@ -162,15 +162,25 @@ export function sunDiscColour(sunColor: readonly number[]): Rgb {
 }
 
 /**
- * Oolite's outer corona colour (`OOSunEntity.m:114-118`) without its random
- * hue drift: the blended sun colour at its own saturation and three quarters
- * of its brightness, times `SUN_BRIGHTNESS_FACTOR`. Lave's is (60, 60, 60).
+ * Oolite's outer corona colour (`OOSunEntity.m:114-118`): the blended sun
+ * colour, its hue offset by `hueOffsetDegrees`, at its own saturation and three
+ * quarters of its brightness, times `SUN_BRIGHTNESS_FACTOR`. Lave's is
+ * (60, 60, 60).
+ *
+ * The hue offset is what Oolite calls `hue_drift * 3`, a fraction of the
+ * colour wheel there (`CoronaShimmer.hueOffsetDegrees` in degrees here). A hue
+ * past 360 degrees comes round to the start of the wheel: `colorWithHue:`
+ * multiplies the fraction by 360 and takes it modulo 360 (`OOColor.m:40-60,
+ * 100-105`), as `fromHsb` does. A grey sun has no hue to offset.
  */
-export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
+export function sunOuterCoronaColour(
+  sunColor: readonly number[],
+  hueOffsetDegrees = 0,
+): Rgb {
   const [hue, saturation, brightness] = blendedHsb(sunColor);
   return times(
     fromHsb(
-      hue,
+      hue + hueOffsetDegrees,
       clamp01(saturation),
       brightness * OUTER_CORONA_BRIGHTNESS_FACTOR,
     ),
@@ -182,8 +192,9 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
  * The corona's colour x alpha at a radius, in sun radii, divided by
  * `SUN_BRIGHTNESS_FACTOR` (so the values stay in [0, 1]);
  * `SUN_BRIGHTNESS_FACTOR x SUN_CORONA_ALPHA_FACTOR` restores Oolite's scale.
- * This is the model the drawn arrays equal while the noise is held at its mean
- * (`tests/render/sun.test.ts`); nothing draws from it.
+ * This is the model the arrays equal when the noise is held at its mean
+ * (`tests/render/sun-corona.test.ts`); nothing draws from it, and the fit to
+ * the captures at 7 sun radii reads the drawn arrays' own time mean instead.
  *
  * Oolite's ring table (`OOSunEntity.m:459-545`) at its time means, with
  * `b = clamp(corona_hues, 0, 1)` and the corona width `w = coronaWidth(flare)`
@@ -196,7 +207,9 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
  * - ring colours: the disc colour (rings 0 and 1), the outer corona colour
  *   (rings 2 and 3) and black (ring 4), rings 1 to 3 times
  *   `CORONA_ACTIVITY[j - 1] + 0.5 b x CORONA_ACTIVITY[j + 3]`, with the green
- *   clamp of rings 1 to 4 applied to that mean colour;
+ *   clamp of rings 1 to 4 applied to that mean colour, where the drawn arrays
+ *   clamp each vertex's own colour. `hueOffsetDegrees` is the outer corona
+ *   colour's (`sunOuterCoronaColour`), so it turns rings 2 and 3 only;
  * - ring alphas 1, 0.95, 0.6, 0.1 and 0 (`:501-529`).
  *
  * Between consecutive rings the colour and the alpha are each interpolated
@@ -210,12 +223,13 @@ export function coronaProfile(
   sunColor: readonly number[],
   coronaFlare: number,
   coronaHues: number,
+  hueOffsetDegrees = 0,
 ): (radiusOverSunRadius: number) => Rgb {
   const b = clamp01(coronaHues);
   const w = coronaWidth(coronaFlare);
   const disc = times(sunDiscColour(sunColor), 1 / SUN_BRIGHTNESS_FACTOR);
   const outer = times(
-    sunOuterCoronaColour(sunColor),
+    sunOuterCoronaColour(sunColor, hueOffsetDegrees),
     1 / SUN_BRIGHTNESS_FACTOR,
   );
   const factor = (j: 1 | 2 | 3): number =>
@@ -367,15 +381,21 @@ export function createSun(
   sun.name = "sun";
 
   const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
+  const shimmer = createCoronaShimmer({
+    random: createRanrot(coronaRanrotSeed(system.random_seed)),
+    coronaShimmer: system.corona_shimmer,
+    coronaHues: system.corona_hues,
+  });
   const coronaInput: CoronaInput = {
     sunRadius,
     coronaFlare: system.corona_flare,
     discColour,
-    outerCoronaColour: sunOuterCoronaColour(sunColor),
-    blending: clamp01(system.corona_hues),
-    // The noise at its mean: uniform on [0, 1) in Oolite (`OOSunEntity.m:155`).
-    rvalue: new Float32Array(CORONA_SAMPLES).fill(0.5),
-    stage: 0,
+    outerCoronaColour: sunOuterCoronaColour(sunColor, shimmer.hueOffsetDegrees),
+    blending: shimmer.blending,
+    rvalue: shimmer.rvalue,
+    get stage(): number {
+      return shimmer.stage;
+    },
   };
 
   // Oolite draws both glares in the disc colour (`OOSunEntity.m:570, 600`).
@@ -410,7 +430,7 @@ export function createSun(
     get starGlareAlpha(): number {
       return starGlare.alpha;
     },
-    update(_elapsedSeconds: number, camera: THREE.Camera): void {
+    update(seconds: number, camera: THREE.Camera): void {
       // The camera sits at the origin in this renderer (`sync.ts`), so this is
       // the position the mesh was placed at; subtracting the eye keeps it right
       // for any camera. The mesh itself is never moved here.
@@ -424,8 +444,9 @@ export function createSun(
       turn.makeBasis(axes.v1, axes.v2, axes.v0);
       sun.quaternion.setFromRotationMatrix(turn);
 
+      const shimmered = shimmer.step(seconds);
       const distanceSquared = sunFromEye.lengthSq();
-      if (distanceSquared === lastDistanceSquared) return;
+      if (!shimmered && distanceSquared === lastDistanceSquared) return;
       lastDistanceSquared = distanceSquared;
 
       const distance = Math.sqrt(distanceSquared);

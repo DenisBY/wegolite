@@ -12,6 +12,9 @@ const LINT_PROBE_GUARDS = [
   "tests/guards/tools-determinism.test.ts",
 ];
 
+/** The replay of the close-range sun captures (see the `sun-close-replay` project). */
+const SUN_CLOSE_REPLAY = "tests/render/sun-close.oolite.test.ts";
+
 export default defineConfig({
   // A Vitest path that reaches the build-time read sees the production default.
   define: {
@@ -96,10 +99,27 @@ export default defineConfig({
             "tests/**/*.test.ts",
             "tools/**/*.test.ts",
           ],
-          exclude: [...configDefaults.exclude, "tests/guards/**"],
+          exclude: [
+            ...configDefaults.exclude,
+            "tests/guards/**",
+            SUN_CLOSE_REPLAY,
+          ],
           // Heavy simulation replays passed the 5 s default under the full
           // suite's load at the Phase 23 gate (tick-flyers 5.4 s); 15 s keeps
           // a hang visible while leaving room for slower CI runners.
+          testTimeout: 15_000,
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // The close-range sun replay (Phase 28, rule T2) runs as the second
+        // stage of `npm test`, without coverage: V8 coverage slows every
+        // script of a worker, whatever `coverage.include` names, and the
+        // replay about six times (82 s against 515 s, 2026-12-15).
+        test: {
+          name: "sun-close-replay",
+          environment: "node",
+          include: [SUN_CLOSE_REPLAY],
           testTimeout: 15_000,
           sequence: { groupOrder: 0 },
         },

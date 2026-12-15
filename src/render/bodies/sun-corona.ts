@@ -11,13 +11,15 @@
  * ring 0, drawn opaque; the four bands between the rings are drawn additively.
  *
  * Pure TypeScript with no renderer import, so that Node tests and the replays
- * of the Oolite captures run the code that draws. The noise is an input: this
- * module draws no random number.
+ * of the Oolite captures run the code that draws. The noise is an input of
+ * `writeCoronaArrays`; `createCoronaShimmer` makes it, and moves it in time,
+ * from the generator it is given (D-01, D-02).
  *
  * The local frame of the arrays is Oolite's billboard frame: the sun's centre
  * at the origin, the eye at (0, 0, -d), x and y across the line of sight.
  */
 
+import type { Ranrot } from "../../sim/economy/ranrot.js";
 import type { Vec3 } from "../../sim/math.js";
 import type { Rgb } from "../lighting.js";
 
@@ -81,6 +83,23 @@ export const CORONA_RING_OFFSETS = [0, 1 / 15, 1 / 3, 1 / 1.5, 1] as const;
  * case for an eye inside the sun.
  */
 export const CORONA_MIN_CAMERA_DISTANCE = 1;
+
+/**
+ * The longest time, in seconds, that one step of the shimmer covers: Oolite's
+ * `MINIMUM_GAME_TICK` (`GameController.h:36`, applied at
+ * `GameController.m:340-346`).
+ */
+export const CORONA_MAX_TICK_SECONDS = 0.25;
+
+/**
+ * The factor of Oolite's `hue_drift` (`OOSunEntity.m:83`), a fraction of the
+ * colour wheel: the outer corona's hue is offset by three times it times the
+ * distance between two random numbers (`:114`), at most about 4.1 degrees.
+ */
+export const CORONA_HUE_OFFSET_FACTOR = 0.0038;
+
+/** The values each wrap of the stage moves and redraws (`OOSunEntity.m:298-301`). */
+const CORONA_NOISE_SET = 360;
 
 /** The first vertex of band ring 0; the rings follow each other. */
 const FIRST_BAND_VERTEX = 1 + CORONA_SEGMENTS;
@@ -150,8 +169,8 @@ function clampedGreen(r: number, g: number, b: number): number {
 /**
  * Oolite's green clamp of rings 1 to 4 (`OOSunEntity.m:537-539`): a colour
  * whose green is above both red and blue takes the larger of the two as its
- * green. sun.ts's `coronaProfile` applies it to the mean ring colour, not per
- * vertex; `writeCoronaArrays` applies the same rule per vertex, as Oolite does.
+ * green. `writeCoronaArrays` applies the rule to each vertex's own colour, as
+ * Oolite does; sun.ts's `coronaProfile` applies it to the mean ring colour.
  */
 export function greenClamp(colour: Rgb): Rgb {
   const [r, g, b] = colour;
@@ -164,6 +183,144 @@ export function createCoronaArrays(): CoronaArrays {
     position: new Float32Array(CORONA_VERTEX_COUNT * 3),
     colour: new Float32Array(CORONA_VERTEX_COUNT * 3),
     alpha: new Float32Array(CORONA_VERTEX_COUNT),
+  };
+}
+
+/** Oolite's `OOClamp_0_1_f`; a non-finite value reads as 0. */
+export function clamp01(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+/**
+ * The seed of the generator that Oolite draws a system's sun with, from the
+ * system's `random_seed` string ("a b c d e f", six bytes in decimal).
+ *
+ * `setUpSpace` calls `seed_for_planet_description` just before it builds the
+ * sun (`Universe.m:1444, 1522`), which puts bytes c to f into one 32-bit
+ * RANROT seed, c highest (`RanrotSeedFromRNGSeed`, `legacy_random.c:120-123,
+ * 177-189`).
+ *
+ * @throws {Error} when the string is not exactly six bytes. Oolite logs the
+ *   error and draws from a zero seed; compiled content never has one.
+ */
+export function coronaRanrotSeed(randomSeed: string): number {
+  const bytes = randomSeed
+    .trim()
+    .split(/\s+/)
+    .map((text) => (/^\d{1,3}$/.test(text) ? Number(text) : Number.NaN));
+  const [, , c, d, e, f] = bytes;
+  if (
+    bytes.length !== 6 ||
+    !bytes.every((byte) => byte <= 255) ||
+    c === undefined ||
+    d === undefined ||
+    e === undefined ||
+    f === undefined
+  ) {
+    throw new Error(
+      `Wegolite: random_seed must be six bytes from 0 to 255, received "${randomSeed}".`,
+    );
+  }
+  return ((c << 24) | (d << 16) | (e << 8) | f) >>> 0;
+}
+
+/** The noise the corona is drawn from, and its motion in time. */
+export interface CoronaShimmer {
+  /** The `CORONA_SAMPLES` noise values: two sets of 360 and nine values past them. */
+  readonly rvalue: Float32Array;
+  /** `corona_stage` in [0, 1], the blend from the first noise set to the second. */
+  readonly stage: number;
+  /** `corona_speed_factor`: how many noise sets pass in a second. */
+  readonly speed: number;
+  /** `corona_blending` in [0, 1], the strength of the noise. */
+  readonly blending: number;
+  /** Degrees added to the outer corona colour's hue, one value per sun. */
+  readonly hueOffsetDegrees: number;
+  /**
+   * Move the noise to the clock's reading, in seconds. The first call only
+   * takes the reading; a clock that stands still or runs back moves nothing.
+   *
+   * Returns true exactly when a value that `writeCoronaArrays` reads changed,
+   * whichever value that is in a given shimmer, so that the caller rewrites the
+   * arrays only then.
+   */
+  step(seconds: number): boolean;
+}
+
+/** What a sun's shimmer is made from. */
+export interface CoronaShimmerOptions {
+  /** The generator Oolite's sun draws from (`coronaRanrotSeed`). */
+  readonly random: Ranrot;
+  /**
+   * The generator of the values drawn after each wrap; `random` itself when
+   * omitted, as in the game. The replays of the captures give another one.
+   */
+  readonly refreshRandom?: Ranrot;
+  /** The system's `corona_shimmer`. */
+  readonly coronaShimmer: number;
+  /** The system's `corona_hues`. */
+  readonly coronaHues: number;
+}
+
+/**
+ * Oolite's corona shimmer (`OOSunEntity.m:83, 140-155, 293-302`), drawn from
+ * `random` in Oolite's order: two numbers for the hue offset, two for the
+ * speed, then the `CORONA_SAMPLES` noise values.
+ *
+ * Here `step` returns true when the stage moved: the noise values change only
+ * where the stage passes 1, which moves it too.
+ *
+ * Oolite draws the values after a wrap from the generator the whole game
+ * shares, whose state depends on every other draw of the session. They come
+ * from `refreshRandom` here: another sequence of the same distribution, which
+ * repeats at every visit to a system.
+ */
+export function createCoronaShimmer(
+  options: CoronaShimmerOptions,
+): CoronaShimmer {
+  const { random, refreshRandom = random } = options;
+  const hueDrift =
+    CORONA_HUE_OFFSET_FACTOR * Math.abs(random.randf() - random.randf());
+  const first = random.randf();
+  const second = random.randf();
+  const speed =
+    options.coronaShimmer < 0
+      ? 1 / (0.5 + 2 * (first + second))
+      : clamp01(options.coronaShimmer) * 2 + first * second;
+  const rvalue = Float32Array.from({ length: CORONA_SAMPLES }, () =>
+    random.randf(),
+  );
+
+  let stage = 0;
+  let last: number | undefined;
+
+  return {
+    rvalue,
+    get stage(): number {
+      return stage;
+    },
+    speed,
+    blending: clamp01(options.coronaHues),
+    hueOffsetDegrees: 360 * 3 * hueDrift,
+    step(seconds: number): boolean {
+      const tick = Math.min(
+        Math.max(seconds - (last ?? seconds), 0),
+        CORONA_MAX_TICK_SECONDS,
+      );
+      last = seconds;
+      const before = stage;
+      stage += speed * tick;
+      while (stage > 1) {
+        stage -= 1;
+        for (let i = 0; i < CORONA_NOISE_SET; i += 1) {
+          rvalue[i] = rvalue[CORONA_NOISE_SET + i] ?? 0;
+          rvalue[CORONA_NOISE_SET + i] = refreshRandom.randf();
+        }
+      }
+      return stage !== before;
+    },
   };
 }
 
@@ -397,8 +554,7 @@ const Z_AXIS: Vec3 = { x: 0, y: 0, z: 1 };
  * A faithful form with determinant +1 exists: `arbv` = -Z (X on the axis),
  * every vertex's x negated and the index winding reversed. It is not used,
  * because only the order of random noise would change and the winding would
- * reverse. The divergence belongs to the billboard-basis row of FIDELITY.md,
- * which lands with the mesh that draws these arrays (plan 28-03).
+ * reverse. The divergence is FIDELITY E-406.
  */
 export function billboardBasis(sunFromEye: Vec3, out: BillboardBasis): void {
   const { v1, v2, v0 } = out;

@@ -16,6 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Close to the sun the disc and its corona are drawn as in Oolite: the corona
   bends toward you, the disc's edge sits where Oolite puts it, and the corona
   no longer turns over when you fly around the sun.
+- Close to the sun the corona now shimmers as Oolite's does, and the outer
+  corona of a coloured sun carries Oolite's small shift of hue, a different one
+  for each sun.
 
 ## [0.10.0] - 2026-12-13
 

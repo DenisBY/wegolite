@@ -10,6 +10,10 @@
  * `coronaProfile`, the time-mean model Phase 22.3 fitted to the captures; none
  * is read back from a run of the arrays. The arrays hold single-precision
  * numbers, so comparisons allow a relative 1e-6.
+ *
+ * The shimmer that feeds the arrays (Phase 28 plan 05, D-01, D-02) is held to
+ * `OOSunEntity.m:83, 141-155, 293-302` and to the RANROT stream that
+ * `seed_for_planet_description` (`legacy_random.c:177-189`) starts.
  */
 
 import { readFileSync } from "node:fs";
@@ -32,15 +36,20 @@ import {
   billboardBasis,
   coronaBoundingRadius,
   coronaIndex,
+  coronaRanrotSeed,
   coronaWidth,
   createCoronaArrays,
+  createCoronaShimmer,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
 import type {
   BillboardBasis,
   CoronaArrays,
   CoronaInput,
+  CoronaShimmer,
 } from "../../src/render/bodies/sun-corona.js";
+import { createRanrot } from "../../src/sim/economy/ranrot.js";
+import type { Ranrot } from "../../src/sim/economy/ranrot.js";
 import type { Vec3 } from "../../src/sim/math.js";
 
 const R = 84_449;
@@ -126,56 +135,68 @@ describe("writeCoronaArrays", () => {
     }
   });
 
-  describe.each(SYSTEMS)("at the mean noise 0.5, $name", ({ id }) => {
-    const system = systemById(id);
-    const b = system.corona_hues;
-    const w = coronaWidth(system.corona_flare);
-    const meanRadii = [
-      1,
-      (1 + w / 15) * (1 + 0.02 * b),
-      (1 + w / 3) * (1 + 0.01 * b),
-      (1 + w / 1.5) * (1 + (0.02 * b) / 3),
-      1 + w,
-    ] as const;
-    const arrays = written(
-      {
-        coronaFlare: system.corona_flare,
-        blending: b,
-        discColour: sunDiscColour(system.sun_color),
-        outerCoronaColour: sunOuterCoronaColour(system.sun_color),
-        noise: () => 0.5,
-      },
-      7 * R,
-    );
+  // With and without a hue offset of the outer corona (Phase 28 plan 05, D-02).
+  describe.each(
+    SYSTEMS.flatMap((system) =>
+      [0, 3].map((hueOffset) => ({ ...system, hueOffset })),
+    ),
+  )(
+    "at the mean noise 0.5, $name offset by $hueOffset degrees",
+    ({ id, hueOffset }) => {
+      const system = systemById(id);
+      const b = system.corona_hues;
+      const w = coronaWidth(system.corona_flare);
+      const meanRadii = [
+        1,
+        (1 + w / 15) * (1 + 0.02 * b),
+        (1 + w / 3) * (1 + 0.01 * b),
+        (1 + w / 1.5) * (1 + (0.02 * b) / 3),
+        1 + w,
+      ] as const;
+      const arrays = written(
+        {
+          coronaFlare: system.corona_flare,
+          blending: b,
+          discColour: sunDiscColour(system.sun_color),
+          outerCoronaColour: sunOuterCoronaColour(system.sun_color, hueOffset),
+          noise: () => 0.5,
+        },
+        7 * R,
+      );
 
-    it.each(RINGS)(
-      "should draw ring %i at coronaProfile's mean radius (OOSunEntity.m:459-480)",
-      (ring) => {
-        for (let i = 0; i < 360; i += 1) {
-          expectClose(ringVertex(arrays, ring, i).lateral / R, meanRadii[ring]);
-        }
-      },
-    );
-
-    it.each(RINGS)(
-      "should give ring %i coronaProfile's colour x alpha (OOSunEntity.m:501-544)",
-      (ring) => {
-        const scale = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
-        const mean = coronaProfile(
-          system.sun_color,
-          system.corona_flare,
-          system.corona_hues,
-        )(meanRadii[ring]);
-
-        for (let i = 0; i < 360; i += 1) {
-          const { colour, alpha } = ringVertex(arrays, ring, i);
-          for (const channel of [0, 1, 2] as const) {
-            expectClose(colour[channel] * alpha, mean[channel] * scale);
+      it.each(RINGS)(
+        "should draw ring %i at coronaProfile's mean radius (OOSunEntity.m:459-480)",
+        (ring) => {
+          for (let i = 0; i < 360; i += 1) {
+            expectClose(
+              ringVertex(arrays, ring, i).lateral / R,
+              meanRadii[ring],
+            );
           }
-        }
-      },
-    );
-  });
+        },
+      );
+
+      it.each(RINGS)(
+        "should give ring %i coronaProfile's colour x alpha (OOSunEntity.m:501-544)",
+        (ring) => {
+          const scale = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
+          const mean = coronaProfile(
+            system.sun_color,
+            system.corona_flare,
+            system.corona_hues,
+            hueOffset,
+          )(meanRadii[ring]);
+
+          for (let i = 0; i < 360; i += 1) {
+            const { colour, alpha } = ringVertex(arrays, ring, i);
+            for (const channel of [0, 1, 2] as const) {
+              expectClose(colour[channel] * alpha, mean[channel] * scale);
+            }
+          }
+        },
+      );
+    },
+  );
 
   it.each(NOISY_RINGS)(
     "should move ring %i by 0.04 / j times the mean of three noise values, the two sets blended by the stage (OOSunEntity.m:452-453, 477-480)",
@@ -405,6 +426,206 @@ describe("coronaBoundingRadius", () => {
   });
 });
 
+describe("coronaRanrotSeed", () => {
+  it("should pack Lave's last four seed bytes as seed_for_planet_description does (legacy_random.c:120-123, 177-189)", () => {
+    expect(coronaRanrotSeed("56 173 156 20 29 21")).toBe(0x9c141d15);
+    expect(coronaRanrotSeed(systemById("g0-s7").random_seed)).toBe(2618563861);
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])(
+    "should give every system of galaxy %i an unsigned 32-bit seed",
+    (galaxy) => {
+      const seeds = systemsOfGalaxy(galaxy).map((system) =>
+        coronaRanrotSeed(system.random_seed),
+      );
+
+      expect(seeds).toHaveLength(256);
+      for (const seed of seeds) {
+        expect(Number.isInteger(seed)).toBe(true);
+        expect(seed).toBeGreaterThanOrEqual(0);
+        expect(seed).toBeLessThanOrEqual(0xffffffff);
+      }
+    },
+  );
+
+  it.each([
+    ["nothing", ""],
+    ["five bytes", "56 173 156 20 29"],
+    ["seven bytes", "56 173 156 20 29 21 7"],
+    ["a byte of 256", "56 173 256 20 29 21"],
+    ["a negative byte", "56 173 -1 20 29 21"],
+    ["a fraction", "56 173 1.5 20 29 21"],
+    ["a letter", "56 173 x 20 29 21"],
+    ["a hexadecimal byte", "56 173 0x1f 20 29 21"],
+  ])("should throw for %s", (_what, randomSeed) => {
+    expect(() => coronaRanrotSeed(randomSeed)).toThrow(/random_seed/);
+  });
+});
+
+describe("createCoronaShimmer", () => {
+  const lave = systemById("g0-s7");
+  const oresri = systemById("g0-s43");
+
+  it.each([
+    { name: "Lave", system: lave },
+    { name: "Oresri", system: oresri },
+  ])(
+    "should draw $name's hue offset, then its speed (OOSunEntity.m:83, 114, 146)",
+    ({ system }) => {
+      const random = createRanrot(coronaRanrotSeed(system.random_seed));
+      const [q1, q2, q3, q4] = firstFour(random);
+
+      const shimmer = shimmerOf(system);
+
+      expect(shimmer.hueOffsetDegrees).toBeCloseTo(
+        360 * 3 * 0.0038 * Math.abs(q1 - q2),
+        12,
+      );
+      expect(shimmer.hueOffsetDegrees).toBeGreaterThan(0);
+      expect(system.corona_shimmer).toBeGreaterThan(0);
+      expect(shimmer.speed).toBeCloseTo(
+        system.corona_shimmer * 2 + q3 * q4,
+        12,
+      );
+    },
+  );
+
+  it("should draw a speed between 2/9 and 2 for a negative corona_shimmer (OOSunEntity.m:142-144)", () => {
+    const random = createRanrot(coronaRanrotSeed(lave.random_seed));
+    const [, , q3, q4] = firstFour(random);
+
+    const shimmer = shimmerOf(lave, { coronaShimmer: -1 });
+
+    expect(shimmer.speed).toBeCloseTo(1 / (0.5 + 2 * (q3 + q4)), 12);
+  });
+
+  it("should clamp corona_shimmer and corona_hues to [0, 1] (OOSunEntity.m:140, 146)", () => {
+    const random = createRanrot(coronaRanrotSeed(lave.random_seed));
+    const [, , q3, q4] = firstFour(random);
+
+    const over = shimmerOf(lave, { coronaShimmer: 7, coronaHues: 3 });
+
+    expect(over.speed).toBeCloseTo(2 + q3 * q4, 12);
+    expect(over.blending).toBe(1);
+    expect(shimmerOf(lave, { coronaHues: -2 }).blending).toBe(0);
+    expect(shimmerOf(lave).blending).toBe(lave.corona_hues);
+  });
+
+  it("should start at stage 0 with the next 729 draws as its noise (OOSunEntity.m:153-155)", () => {
+    const random = createRanrot(coronaRanrotSeed(lave.random_seed));
+    draws(random, 4);
+
+    const shimmer = shimmerOf(lave);
+
+    expect(shimmer.stage).toBe(0);
+    expect([...shimmer.rvalue]).toEqual(draws(random, CORONA_SAMPLES));
+    for (const value of shimmer.rvalue) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(1);
+      expect(Number.isInteger(value * 65536)).toBe(true);
+    }
+  });
+
+  it("should move the second noise set into the first and draw a new one when the stage passes 1 (OOSunEntity.m:294-301)", () => {
+    const random = createRanrot(coronaRanrotSeed(lave.random_seed));
+    draws(random, 4 + CORONA_SAMPLES);
+    const shimmer = shimmerOf(lave);
+    const before = [...shimmer.rvalue];
+
+    const stages = stepUntilWrap(shimmer);
+
+    const after = [...shimmer.rvalue];
+    expect(after.slice(0, 360)).toEqual(before.slice(360, 720));
+    expect(after.slice(360, 720)).toEqual(draws(random, 360));
+    expect(after.slice(720)).toEqual(before.slice(720));
+    // The stage keeps what lies past 1.
+    expect(shimmer.stage).toBeCloseTo(
+      stages.before + shimmer.speed * 0.25 - 1,
+      12,
+    );
+  });
+
+  it("should leave the noise alone until the stage passes 1", () => {
+    const shimmer = shimmerOf(lave);
+    const before = [...shimmer.rvalue];
+    shimmer.step(0);
+
+    for (let tick = 1; (tick + 1) * 0.25 * shimmer.speed < 1; tick += 1) {
+      shimmer.step(tick * 0.25);
+      expect([...shimmer.rvalue]).toEqual(before);
+    }
+  });
+
+  it("should take only the refreshed values from a separate refresh generator", () => {
+    const production = shimmerOf(lave);
+    const separate = shimmerOf(lave, { refreshRandom: createRanrot(1) });
+    expect(separate.rvalue).toEqual(production.rvalue);
+    expect(separate.speed).toBe(production.speed);
+
+    stepUntilWrap(production);
+    stepUntilWrap(separate);
+
+    expect([...separate.rvalue.subarray(360, 720)]).toEqual(
+      draws(createRanrot(1), 360),
+    );
+    expect(separate.rvalue.subarray(0, 360)).toEqual(
+      production.rvalue.subarray(0, 360),
+    );
+    expect(separate.rvalue.subarray(360, 720)).not.toEqual(
+      production.rvalue.subarray(360, 720),
+    );
+  });
+
+  it("should advance by speed x time, at most a quarter of a second a step (GameController.m:340-346)", () => {
+    const shimmer = shimmerOf(lave);
+
+    // The first call only sets the clock, whatever it reads.
+    expect(shimmer.step(1_000)).toBe(false);
+    expect(shimmer.stage).toBe(0);
+
+    expect(shimmer.step(1_000.125)).toBe(true);
+    expect(shimmer.stage).toBeCloseTo(0.125 * shimmer.speed, 12);
+
+    expect(shimmer.step(1_010.125)).toBe(true);
+    expect(shimmer.stage).toBeCloseTo((0.125 + 0.25) * shimmer.speed, 12);
+  });
+
+  it("should stand still while the clock does, and when it runs back", () => {
+    const shimmer = shimmerOf(lave);
+    shimmer.step(5);
+    shimmer.step(5.1);
+    const { stage } = shimmer;
+
+    expect(shimmer.step(5.1)).toBe(false);
+    expect(shimmer.step(3)).toBe(false);
+    expect(shimmer.stage).toBe(stage);
+
+    // From there it goes on at the clock's new reading.
+    expect(shimmer.step(3.1)).toBe(true);
+    expect(shimmer.stage).toBeCloseTo(stage + 0.1 * shimmer.speed, 12);
+  });
+
+  it("should always keep the stage in [0, 1] and say whether it moved", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.double({ min: 0, noNaN: true, noDefaultInfinity: true })),
+        fc.double({ noNaN: true }),
+        (times, coronaShimmer) => {
+          const shimmer = shimmerOf(lave, { coronaShimmer });
+
+          for (const time of times) {
+            const before = shimmer.stage;
+            const moved = shimmer.step(time);
+            expect(moved).toBe(shimmer.stage !== before);
+            expect(shimmer.stage).toBeGreaterThanOrEqual(0);
+            expect(shimmer.stage).toBeLessThanOrEqual(1);
+          }
+        },
+      ),
+    );
+  });
+});
+
 describe("billboardBasis", () => {
   // Worked by hand from OOMatrix.m:186-205 in Wegolite's axes: the arbitrary
   // axis is X on the Z axis and Z elsewhere, v1 = v0 x arbv, v2 = v0 x v1.
@@ -475,6 +696,56 @@ function systemById(id: string) {
   const system = galaxy0.find((candidate) => candidate.id === id);
   if (system === undefined) throw new Error(`no system ${id} in galaxy 0`);
   return system;
+}
+
+function systemsOfGalaxy(galaxy: number) {
+  return z
+    .array(SystemSchema)
+    .parse(
+      JSON.parse(
+        readFileSync(
+          new URL(
+            `../../src/content/generated/systems/g${String(galaxy)}.json`,
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+    );
+}
+
+/** The next `count` values of a generator, in the order it gives them. */
+function draws(random: Ranrot, count: number): number[] {
+  return Array.from({ length: count }, () => random.randf());
+}
+
+/** The draws Oolite spends before the noise: two on the hue, two on the speed. */
+function firstFour(random: Ranrot): readonly [number, number, number, number] {
+  return [random.randf(), random.randf(), random.randf(), random.randf()];
+}
+
+/** The system's shimmer, seeded as `createSun` seeds it. */
+function shimmerOf(
+  system: ReturnType<typeof systemById>,
+  changes: Partial<Parameters<typeof createCoronaShimmer>[0]> = {},
+): CoronaShimmer {
+  return createCoronaShimmer({
+    random: createRanrot(coronaRanrotSeed(system.random_seed)),
+    coronaShimmer: system.corona_shimmer,
+    coronaHues: system.corona_hues,
+    ...changes,
+  });
+}
+
+/** Step by quarter seconds from 0 until the stage wraps once. */
+function stepUntilWrap(shimmer: CoronaShimmer): { readonly before: number } {
+  shimmer.step(0);
+  for (let tick = 1; tick < 1_000; tick += 1) {
+    const before = shimmer.stage;
+    shimmer.step(tick * 0.25);
+    if (shimmer.stage < before) return { before };
+  }
+  throw new Error("the stage never passed 1");
 }
 
 type InputChanges = Partial<Omit<CoronaInput, "rvalue" | "sunRadius">> & {
