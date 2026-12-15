@@ -13,8 +13,8 @@
  * edge and the background, for a glare or background pose the window median.
  * This file checks the fixture's shape and the reader against Oolite alone:
  * each measured disc edge lies within its 2 px tolerance angle of Oolite's
- * analytic ring-0 angle atan(R d / (d^2 - R^2)). No Wegolite prediction is
- * read here.
+ * analytic ring-0 angle atan(R d / (d^2 - R^2)). The one Wegolite prediction
+ * read here is rule T1's: ring 0 of `writeCoronaArrays` (plan 28-02).
  *
  * A failure here is a contradiction between the fixture and its own rule; it
  * is answered by a new capture or a model-consensus rule change, never by a
@@ -77,7 +77,15 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SystemSchema } from "../../src/content/schemas/system.js";
-import { sunDiscColour } from "../../src/render/bodies/sun.js";
+import {
+  sunDiscColour,
+  sunOuterCoronaColour,
+} from "../../src/render/bodies/sun.js";
+import {
+  CORONA_SAMPLES,
+  createCoronaArrays,
+  writeCoronaArrays,
+} from "../../src/render/bodies/sun-corona.js";
 import {
   e8DroppedBins,
   meanRingRadii,
@@ -87,6 +95,7 @@ import {
   SUN_CLOSE_RULE,
   type CapturedPose,
 } from "../../tools/oolite-reference/sun-close/reading.js";
+import { coronaRingAngleDegrees } from "../helpers/sun-close.js";
 
 const DEGREE = Math.PI / 180;
 
@@ -698,6 +707,59 @@ describe.each(bandPoses)("the band pose $name", (pose) => {
 
     expect(["none", "lit"]).toContain(glare.verdict);
   });
+});
+
+/**
+ * Rule T1: ring 0 of Wegolite's ported arrays against Oolite's measured disc
+ * edge. The capture against the analytic angle is plan 28-01's self-check
+ * above. Ring 0 carries no noise, so the noise values given here do not matter.
+ * T1 pins the port's arrays and the compiled system data to the captured edge;
+ * rings 1 to 4 meet the captures in plan 28-05 (T2). A failure is a
+ * contradiction (T6), never answered by a wider tolerance.
+ */
+describe("rule T1, the disc edge of the ported arrays", () => {
+  const edgePoses = bandPoses.flatMap((pose) =>
+    pose.discEdge === null ? [] : [{ ...pose, discEdge: pose.discEdge }],
+  );
+
+  it("should replay every band pose but the behind-the-eye one, which shows no edge", () => {
+    expect(edgePoses.map((pose) => pose.name)).toEqual(
+      bandPoses
+        .map((pose) => pose.name)
+        .filter((name) => name !== BEHIND_THE_EYE_POSE),
+    );
+  });
+
+  it.each(edgePoses)(
+    "$name should see ring 0 within 2 px of Oolite's measured edge",
+    (pose) => {
+      const system = systemOf(pose);
+      expect(pose.coronaFlare).toBe(system.corona_flare);
+      expect(pose.coronaHues).toBe(system.corona_hues);
+      expect(system.sunRadius / pose.sunRadius).toBeCloseTo(1, 6);
+      const distance = pose.eyeRadii * system.sunRadius;
+      const arrays = createCoronaArrays();
+
+      writeCoronaArrays(
+        {
+          sunRadius: system.sunRadius,
+          coronaFlare: system.corona_flare,
+          discColour: sunDiscColour(system.sun_color),
+          outerCoronaColour: sunOuterCoronaColour(system.sun_color),
+          blending: system.corona_hues,
+          rvalue: new Float32Array(CORONA_SAMPLES).fill(0.5),
+          stage: 0,
+        },
+        distance,
+        arrays,
+      );
+
+      const angle = coronaRingAngleDegrees(arrays.position, 0, distance);
+      expect(
+        Math.abs(angle - pose.discEdge.measuredDegrees),
+      ).toBeLessThanOrEqual(pose.discEdge.toleranceDegrees);
+    },
+  );
 });
 
 describe.each(windowPoses)("the $kind pose $name", (pose) => {

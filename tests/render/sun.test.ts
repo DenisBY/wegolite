@@ -23,11 +23,11 @@ import type { System } from "../../src/content/types.js";
 import {
   CORONA_TEXTURE_SIZE,
   SUN_BRIGHTNESS_FACTOR,
-  SUN_CORONA_ALPHA_FACTOR,
   coronaProfile,
   createSun,
   sunDiscColour,
 } from "../../src/render/bodies/sun.js";
+import { SUN_CORONA_ALPHA_FACTOR } from "../../src/render/bodies/sun-corona.js";
 import { linearToSrgb } from "../../src/render/color.js";
 import {
   DITHER_MEAN_LEVELS,
@@ -37,6 +37,7 @@ import {
   ooliteLevelOfHdr,
 } from "../../src/render/oolite-output.js";
 import type { Rgb } from "../../src/render/lighting.js";
+import { ringRadiusOfTangent } from "../helpers/sun-close.js";
 
 // Fixtures
 
@@ -482,16 +483,6 @@ function sunClosePose(key: MeasuredKey, pass: string): SunClosePose {
 function normalise(v: Vec3): Vec3 {
   const length = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / length, v[1] / length, v[2] / length];
-}
-
-/**
- * The radius `rho`, in sun radii, of the Oolite ring seen at the angle whose
- * tangent is `t` from the eye-to-sun line, the eye `d` sun radii from the
- * sun's centre: the smaller root of `t (d^2 - rho^2) = rho d`.
- */
-function ringRadiusOfTangent(t: number, d: number): number {
-  if (!(t > 0)) return 0;
-  return (d * (Math.sqrt(1 + 4 * t * t) - 1)) / (2 * t);
 }
 
 /**
