@@ -14,7 +14,8 @@
  * repopulation setting (Phase 26, WORLD-19) follows the AI's rule: on without
  * the hook when traffic and the AI are on, exactly `repop=1` with it. The
  * flight descriptor (Phase 26.1, D-14) is the raw `flight` parameter under the
- * hook and absent without it.
+ * hook and absent without it. The shimmer (Phase 28, D-03, temporary) is there
+ * only for exactly `test=1&shimmer=candidate`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -258,6 +259,46 @@ describe("parseTestFlags", () => {
         false,
       );
       expect({ ...withFlight, flight: without.flight }).toEqual(without);
+    }
+  });
+
+  it("should carry the candidate shimmer under the hook (D-03, temporary)", () => {
+    expect(parseTestFlags("?test=1&shimmer=candidate").shimmer).toBe(
+      "candidate",
+    );
+  });
+
+  it.each([
+    // Without the hook.
+    ["?shimmer=candidate", true],
+    ["?shimmer=candidate", false],
+    ["?test=0&shimmer=candidate", true],
+    ["?test=2&shimmer=candidate", false],
+    // Any other value.
+    ["?test=1", true],
+    ["?test=1&shimmer=", true],
+    ["?test=1&shimmer=1", true],
+    ["?test=1&shimmer=oolite", true],
+    ["?test=1&shimmer=Candidate", false],
+    ["?test=1&shimmer=oolite&shimmer=candidate", false],
+  ])(
+    "should carry no shimmer for %j (traffic default %j)",
+    (search, trafficDefault) => {
+      expect(parseTestFlags(search, trafficDefault)).not.toHaveProperty(
+        "shimmer",
+      );
+    },
+  );
+
+  it("should never let the shimmer parameter change any other setting", () => {
+    for (const search of ["", "?test=1", "?test=1&traffic=1", "?traffic=1"]) {
+      const flags = parseTestFlags(
+        `${search}${search === "" ? "?" : "&"}shimmer=candidate`,
+        false,
+      );
+      expect({ ...flags, shimmer: undefined }).toEqual(
+        parseTestFlags(search, false),
+      );
     }
   });
 
