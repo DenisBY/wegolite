@@ -48,6 +48,13 @@ import { linearToSrgb } from "../color.js";
 import { sunLightFor } from "../lighting.js";
 import type { Rgb } from "../lighting.js";
 import { fromHsb, toHsb } from "./nebulae.js";
+import {
+  CORONA_ACTIVITY,
+  CORONA_RING_ALPHAS,
+  SUN_CORONA_ALPHA_FACTOR,
+  coronaWidth,
+  greenClamp,
+} from "./sun-corona.js";
 import { createSunGlareOverlay } from "./sun-glare.js";
 
 /**
@@ -79,26 +86,8 @@ export interface SunBody {
  */
 export const SUN_BRIGHTNESS_FACTOR = 80;
 
-/**
- * `_sunCoronaAlphaFactor` (`OOSunEntity.m:134`, the `scaf` default): every
- * ring alpha of the corona is multiplied by it.
- */
-export const SUN_CORONA_ALPHA_FACTOR = 0.005;
-
-/**
- * Oolite's corona activity table (`OOSunEntity.m:442-443`): ring `j` (1 to 3)
- * multiplies its colour by `activity[j - 1] + rv x activity[j + 3]`, where
- * `rv` is a noise value of mean `corona_blending / 2` (`:531-536`).
- */
-export const CORONA_ACTIVITY = [
-  0.84, 0.74, 0.64, 0.54, 0.3, 0.4, 0.7, 0.8,
-] as const;
-
 /** Texels per side of the corona texture. */
 export const CORONA_TEXTURE_SIZE = 256;
-
-/** Oolite's ring alphas before `_sunCoronaAlphaFactor` (`OOSunEntity.m:501-529`). */
-const RING_ALPHAS = [1, 0.95, 0.6, 0.1, 0] as const;
 
 /** The disc's saturation factor (`OOSunEntity.m:104`). */
 const DISC_SATURATION_FACTOR = 0.75;
@@ -106,28 +95,10 @@ const DISC_SATURATION_FACTOR = 0.75;
 /** The outer corona's brightness factor (`OOSunEntity.m:117`). */
 const OUTER_CORONA_BRIGHTNESS_FACTOR = 0.75;
 
-/**
- * The smallest `corona_flare` Oolite draws: `setRadius:andCorona:` raises a
- * smaller one to 0.01 (`OOSunEntity.m:672-674`).
- */
-export const CORONA_FLARE_MIN = 0.01;
-
 function clamp01(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
   if (value >= 1) return 1;
   return value;
-}
-
-/**
- * The corona width `w` in sun radii, `8 x corona_flare` (`cor16k`,
- * `OOSunEntity.m:675`), with Oolite's lower bound on the flare; a non-finite
- * flare takes that bound.
- */
-export function coronaWidth(coronaFlare: number): number {
-  const flare = Number.isFinite(coronaFlare)
-    ? Math.max(coronaFlare, CORONA_FLARE_MIN)
-    : CORONA_FLARE_MIN;
-  return 8 * flare;
 }
 
 function times(colour: Rgb, factor: number): Rgb {
@@ -177,16 +148,6 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
     ),
     SUN_BRIGHTNESS_FACTOR,
   );
-}
-
-/**
- * Oolite's green clamp of rings 1 to 4 (`OOSunEntity.m:537-539`): a colour
- * whose green is above both red and blue takes the larger of the two as its
- * green. Applied here to the mean ring colour, not per vertex.
- */
-function greenClamp(colour: Rgb): Rgb {
-  const [r, g, b] = colour;
-  return g > b && g > r ? [r, Math.max(r, b), b] : colour;
 }
 
 /**
@@ -257,7 +218,8 @@ export function coronaProfile(
       const c0 = colours[j] ?? [0, 0, 0];
       const c1 = colours[j + 1] ?? [0, 0, 0];
       const alpha =
-        (RING_ALPHAS[j] ?? 0) * (1 - t) + (RING_ALPHAS[j + 1] ?? 0) * t;
+        (CORONA_RING_ALPHAS[j] ?? 0) * (1 - t) +
+        (CORONA_RING_ALPHAS[j + 1] ?? 0) * t;
       return [
         (c0[0] * (1 - t) + c1[0] * t) * alpha,
         (c0[1] * (1 - t) + c1[1] * t) * alpha,
