@@ -6157,3 +6157,46 @@ Fable, Opus and Codex all state that the comparison rule is complete: nothing mu
    - OXP layer mechanism (DeepSeek): core entries are on the same default layer. Describe the merge order as the code does it, and say the acceptance check is the SETUP-logged value.
    - `EXPECTED_EYE_RADII` (Codex): grep the table's declaration, not the bare word.
    - Bin counts (Fable, suggestion): assert each pose-channel's T2 bin count against the fixture's `amplitudeGate` data.
+
+## Budget Consensus (2026-12-15, 28-01 Task 3 pre-pin stop)
+
+**Trigger.** 28-01 Task 3 step 2 stopped before pinning. Its remote cost check of the replay's full product was still over `REPLAY_BUDGET_SECONDS` 60 at the lever floors: 81.47 s at `WEGOLITE_RADIAL_SAMPLES` 2, `WEGOLITE_AZIMUTH_STEP_DEGREES` 1.5 and `MIN_SEEDS` 16. Snapshot and log details:
+
+- Snapshots `8c90b39b`, `62084cc0`, `387a8219` and `76e83147` on branch `worktree-agent-aec7e342892b27b94`.
+- Totals: 466.43 s, 238.78 s, 160.53 s and 81.47 s.
+- Informational variant: with the per-frame precomputed triangle terms, the total is 55.49 s, from one run.
+- No Wegolite prediction existed, so nothing could be tuned to pass.
+- The plan routes this stop to model consensus. The decision then amends the "Comparison rule (D-09)" text, the amendment goes through cross-AI review, and Task 3 resumes.
+
+**Voters.** Five independent voters received the same neutral brief, `.review-diagnostics/20261215-budget-vote/brief.md`. It gave options A to E and no recommendation.
+
+| Voter | Choice | Levers | Budget alone | Budget within the full run | Where | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Opus | D (A + B) | 2 / 1.5 / 16 | 180 s | 180 s | default suite | E agreed now as the fallback; budget readings taken with coverage on; timeouts from the largest of the remote alone, remote loaded and CI readings |
+| Claude Fable | D (A + B) | 2 / 1.5 / 16 | 90 s | 180 s (new `REPLAY_BUDGET_LOADED_SECONDS`) | default suite | E rejected; timeouts as hang detectors with the loaded reading at most 20 % of the timeout; loaded reading only under the wrapper lock with no other test container; 28-06 file total under 400 s |
+| Codex gpt-6.2-sol | D (A + B) | 2 / 1.5 / 16 | 100 s | 100 s | default suite | equivalence on real arrays incl. seams and the behind-eye pose; dropped-bin count is 32, not 25 |
+| DeepSeek v4.1 flash | D (A + B) | 2 / **1** / 16 | 180 s | 180 s | default suite | wants 30 rays per cell; a fresh timing before pinning |
+| Step-5 preview | D (A + B) | 2 / 1.5 / 16 | 90 s | 90 s | default suite | `S = 16` fixed; the plain form is forbidden in the replay path |
+
+**Decision. The majority, or the median where values differ, applies.**
+
+1. **Trace form (B), 5 of 5.** The replay must use the per-frame precomputed form, which computes each triangle's ray-independent terms once per frame after every array rewrite; both passes use it.
+   - A default-suite test pins it against the plain per-ray Moller-Trumbore form.
+   - The test runs on real corona arrays, on several frames of every band pose and of the behind-eye pose `oresri-1p5R-side80`.
+   - Both forms must find the same hit set, with values within 1e-12.
+   - Both forms use the same parallel-ray guard (|det| < 1e-12).
+   - Falling back to the plain form is a rule change.
+2. **Levers, 4 of 5.** The floors are pinned: `WEGOLITE_RADIAL_SAMPLES` 2, `WEGOLITE_AZIMUTH_STEP_DEGREES` 1.5 and `MIN_SEEDS` 16. That gives 20 rays per cell. T2's "at least 16" becomes S = `MIN_SEEDS` = 16. No lever is relaxed.
+3. **Budget (A), the median of the five votes in each column.**
+   - `REPLAY_BUDGET_SECONDS` = 100 for the replay alone (votes 90, 90, 100, 180, 180).
+   - New `REPLAY_BUDGET_LOADED_SECONDS` = 180 for the reading inside the remote full `test` run (votes 90, 100, 180, 180, 180).
+   - Both readings come from the test file under Vitest exactly as the `test` service runs it, with coverage on, in rule T2's scope.
+   - The loaded reading counts only from a full run under the remote wrapper's lock, with no other test container running.
+   - Both are recorded remote readings with a stop. Neither is an in-test wall-clock assertion.
+   - A tsx scratch time only sizes the first timeouts.
+4. **Where, 5 of 5.** The replay stays in the default suite. An overrun of either budget on the real corona stops for consensus with the numbers. E is not decided in advance (rejected by Fable, DeepSeek, Codex and Step-5).
+5. **Timeouts.** Hook and per-case timeouts are hang detectors for CI's slower runner:
+   - each is at least 5 times the remote loaded reading, so the loaded reading is at most 20 % of it, and at least the alone budget;
+   - the CI checks-job `replay-hook` lines are reported beside the remote ones when a CI run exists.
+6. **28-06.** Each shimmer variant keeps its own two budgets. While the candidate sits beside the baseline, the file's summed loaded total stays under 400 s.
+7. **Evidence correction (Codex, verified).** At the floors E8 drops 32 bins over the 13 band poses (`six3-floors.json`), against 7 at the defaults (`six3.json`), not 25. The T7 amplitude gate keeps 58 of 60 bins (`isence-2R-off25a` red and green).
