@@ -265,7 +265,7 @@ Plans:
 **Research flag**: Medium; a measurement rather than design research: no close-range reference capture exists, so headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude (the behind-the-eye ring case included) come first; the geometry design is already specified in the todo.
 **Pitfalls to address**: 11 (sun heat shipped without the geometry), 12 (wrong billboard basis, culled rings or wrong depth), 13 (placement order and the output contract; a new test pins placement before update in `src/render/sync.ts`)
 **Todos**: `2026-11-30-sun-close-range-corona-geometry.md` (closed here)
-**Plans**: 2/8 plans executed in 7 waves
+**Plans**: 3/8 plans executed in 7 waves
 
 Plans:
 **Wave 1**
@@ -275,7 +275,7 @@ Plans:
 - [x] 28-02-PLAN.md — Oolite's corona arrays (fan and five rings, depth r²/d) and billboard basis in a pure module, replayed against the captured disc edge (D-05, D-06, D-09)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 28-03-PLAN.md — the ported sun mesh replaces the sphere and corona plane in the commit that retires the sun-proximity tripwire; E-230 rewritten, the pole and placement-order tests, the draw-call budget (D-04, D-05, D-06, D-08, D-10, D-11)
+- [x] 28-03-PLAN.md — the ported sun mesh replaces the sphere and corona plane in the commit that retires the sun-proximity tripwire; E-230 rewritten, the pole and placement-order tests, the draw-call budget (D-04, D-05, D-06, D-08, D-10, D-11)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 28-04-PLAN.md — Oolite's star glare inside its altitude, drawn after the direct-vision glare, matched against the glare captures (D-07, D-09)
@@ -445,7 +445,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
-| 28. Close-Range Sun | v2.5 | 2/8 | In Progress | - |
+| 28. Close-Range Sun | v2.5 | 3/8 | In Progress | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
