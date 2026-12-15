@@ -147,3 +147,17 @@ why the gameplay may go ahead without it.
 ## When to act
 
 With, or before, the first sun proximity gameplay (sun heat, sun skimming for fuel), when the tripwire fires.
+
+## Closed by Phase 28
+
+The todo is closed by Phase 28 (WORLD-29, owner decisions 2026-12-14 and 2026-12-15). Each part of the Fix and who closed it:
+
+- **Rings pulled toward the eye, the disc as a flat fan** (Fix 1 and 2): plans 28-02 (the arrays, the index list, the billboard rule and the bound as pure TypeScript, ring 0 held to the 12 captured disc edges, rule T1) and 28-03 (one mesh with the opaque fan and the four additive bands replacing the sphere and the plane; the eye-facing basis is Oolite's own, which also removes the `lookAt` roll note). The mesh is updated after the placement and the order is pinned (28-03, `tests/render/sync.test.ts`).
+- **Star glare** (Fix 3): plan 28-04 (`starGlareAlpha` and the overlay, held to the four captured Lave levels within 1.5 levels, rule T4) and plan 28-08 (the probe's `world.starGlare`, the browser spec and its draw call in the budget text).
+- **Shimmer** (not in the original Fix, added by the owner's decisions D-01 to D-03): plan 28-05 (Oolite's two noise sets, stage, wrap and speed on a render-local RANROT, and the hue offset, held to the 13 captured band profiles, rules T2, T3 and T7), plan 28-06 (a smoother Wegolite candidate, compared in side-by-side videos and by cost) and plan 28-07 (the owner kept Oolite's shimmer on 2026-12-15; the candidate, its selector and its test flag were removed).
+- **Tripwire**: plan 28-03 retired `tests/guards/sun-proximity-tripwire.test.ts` in the commit that ported the geometry.
+- **Validation**: plan 28-01 took the close-range captures (Lave, Oresri and Isence, 18 poses) and froze the comparison rule before any Wegolite prediction existed.
+
+Records: FIDELITY.md E-230 (rewritten, final in 28-07), E-406 (the billboard basis), E-407 (the star glare), E-408 (the stage and wrap), E-409 (the speed) and E-410 (the hue offset); PROJECT.md Key Decisions row "Close-range sun ported (Phase 28, WORLD-29; owner decisions 2026-12-14)"; docs/PERFORMANCE.md "Close-range sun (Phase 28)" and "Close-range sun shimmer cost (Phase 28, D-03)".
+
+Out of scope, left as they were: the sun's heat and fuel scooping (still not ported, `EXTERNAL_TEMPERATURE` stays 0, D-05) and Oolite's break-pattern hiding of the star glare (it never shows, see E-407).

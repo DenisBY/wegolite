@@ -13,8 +13,7 @@
  *
  * The shimmer that feeds the arrays (Phase 28 plan 05, D-01, D-02) is held to
  * `OOSunEntity.m:83, 141-155, 293-302` and to the RANROT stream that
- * `seed_for_planet_description` (`legacy_random.c:177-189`) starts. Wegolite's
- * candidate shimmer (plan 28-06, D-03) is held to the bounds D-03 gives it.
+ * `seed_for_planet_description` (`legacy_random.c:177-189`) starts.
  */
 
 import { readFileSync } from "node:fs";
@@ -39,14 +38,12 @@ import {
   coronaIndex,
   coronaRanrotSeed,
   coronaWidth,
-  createCandidateShimmer,
   createCoronaArrays,
   createCoronaShimmer,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
 import type {
   BillboardBasis,
-  CandidateShimmer,
   CoronaArrays,
   CoronaInput,
   CoronaShimmer,
@@ -629,188 +626,6 @@ describe("createCoronaShimmer", () => {
   });
 });
 
-describe("createCandidateShimmer (temporary, D-03)", () => {
-  // D-03's bounds: waves of amplitudes that sum below 0.5, each at 0.2 to 2
-  // times the shimmer's speed, in radians a second.
-  const SLOWEST_RATE = 0.2;
-  const FASTEST_RATE = 2;
-  const LARGEST_SWING = 0.5;
-
-  it("should keep the system's own hue offset, speed and noise strength", () => {
-    fc.assert(
-      fc.property(shimmerMakings(), (makings) => {
-        const oolite = ooliteOf(makings);
-        const candidate = candidateOf(makings);
-
-        expect(candidate.hueOffsetDegrees).toBe(oolite.hueOffsetDegrees);
-        expect(candidate.speed).toBe(oolite.speed);
-        expect(candidate.blending).toBe(oolite.blending);
-      }),
-    );
-  });
-
-  it("should give the same noise for the same seed, and another for another", () => {
-    const [first, second, other] = [7, 7, 8].map((seed) => {
-      const shimmer = candidateOf({ ...MAKINGS, seed });
-      runFor(shimmer, 3);
-      return [...shimmer.rvalue];
-    });
-
-    expect(second).toEqual(first);
-    expect(other).not.toEqual(first);
-  });
-
-  it("should always hold values strictly between 0 and 1 that close around the ring", () => {
-    fc.assert(
-      fc.property(
-        shimmerMakings(),
-        fc.array(fc.double({ min: 0, noNaN: true, noDefaultInfinity: true })),
-        (makings, times) => {
-          const shimmer = candidateOf(makings);
-          expectClosedField(shimmer);
-
-          for (const time of times) {
-            shimmer.step(time);
-            expectClosedField(shimmer);
-          }
-        },
-      ),
-    );
-  });
-
-  it("should change its values whenever time passes, and say so", () => {
-    const shimmer = candidateOf(MAKINGS);
-    const before = [...shimmer.rvalue];
-
-    // The first call only sets the clock, whatever it reads.
-    expect(shimmer.step(1_000)).toBe(false);
-    expect([...shimmer.rvalue]).toEqual(before);
-
-    expect(shimmer.step(1_000 + 1 / 60)).toBe(true);
-    const later = [...shimmer.rvalue];
-    expect(later).not.toEqual(before);
-    expect(shimmer.stage).toBe(0);
-
-    // A clock that stands still or runs back moves nothing.
-    expect(shimmer.step(1_000 + 1 / 60)).toBe(false);
-    expect(shimmer.step(900)).toBe(false);
-    expect([...shimmer.rvalue]).toEqual(later);
-  });
-
-  it("should cover at most a quarter of a second in one step, as Oolite's does", () => {
-    const long = candidateOf(MAKINGS);
-    const quarter = candidateOf(MAKINGS);
-    for (const shimmer of [long, quarter]) shimmer.step(0);
-
-    long.step(60);
-    quarter.step(0.25);
-
-    expect([...long.rvalue]).toEqual([...quarter.rvalue]);
-  });
-
-  it("should never jump between two frames", () => {
-    const frame = 1 / 60;
-    fc.assert(
-      fc.property(shimmerMakings(), (makings) => {
-        const shimmer = candidateOf(makings);
-        // A wave of amplitude a and rate w moves by at most a w a second.
-        const limit =
-          LARGEST_SWING * FASTEST_RATE * shimmer.speed * frame + 1e-6;
-        shimmer.step(0);
-
-        for (let index = 1; index <= 20; index += 1) {
-          const before = shimmer.rvalue.slice();
-          shimmer.step(index * frame);
-          const moved = shimmer.rvalue.map((value, i) =>
-            Math.abs(value - (before[i] ?? NaN)),
-          );
-          expect(Math.max(...moved)).toBeLessThanOrEqual(limit);
-        }
-      }),
-    );
-  });
-
-  it("should vary smoothly around the ring, at most 12 waves to the turn", () => {
-    fc.assert(
-      fc.property(shimmerMakings(), (makings) => {
-        const { rvalue } = candidateOf(makings);
-        const steepest = (LARGEST_SWING * 12 * Math.PI) / 180;
-
-        for (let i = 0; i < 360; i += 1) {
-          const rise = (rvalue[i + 1] ?? NaN) - (rvalue[i] ?? NaN);
-          expect(Math.abs(rise)).toBeLessThanOrEqual(steepest);
-        }
-      }),
-    );
-  });
-
-  it("should say how long its slowest wave takes", () => {
-    fc.assert(
-      fc.property(shimmerMakings(), (makings) => {
-        const { slowestPeriodSeconds, speed } = candidateOf(makings);
-        expect(slowestPeriodSeconds).toBeGreaterThanOrEqual(
-          (2 * Math.PI) / (FASTEST_RATE * speed),
-        );
-        expect(slowestPeriodSeconds).toBeLessThanOrEqual(
-          (2 * Math.PI) / (SLOWEST_RATE * speed),
-        );
-      }),
-    );
-  });
-
-  it.each([1, 2, 3, 5, 8, 13, 21, 34])(
-    "should give every value Oolite's mean of 0.5 over time (seed %i)",
-    (seed) => {
-      const shimmer = candidateOf({ ...MAKINGS, seed });
-      // A cosine of rate w averages to at most 2 / (w T) over a time T, so over
-      // T = 100 / (the slowest rate) the waves leave at most 0.5 x 0.02.
-      const seconds = (100 * shimmer.slowestPeriodSeconds) / (2 * Math.PI);
-      const steps = Math.ceil(seconds / 0.25);
-      const sums = new Float64Array(362);
-
-      for (let index = 0; index < steps; index += 1) {
-        shimmer.step(index * 0.25);
-        for (const [i] of sums.entries()) {
-          sums[i] = (sums[i] ?? NaN) + (shimmer.rvalue[i] ?? NaN);
-        }
-      }
-
-      for (const sum of sums) {
-        expect(Math.abs(sum / steps - 0.5)).toBeLessThanOrEqual(0.01);
-      }
-    },
-  );
-
-  it("should leave the disc and ring 0 exactly as Oolite's shimmer draws them, at every step", () => {
-    const [oolite, candidate] = [ooliteOf(MAKINGS), candidateOf(MAKINGS)];
-    const drawn = (shimmer: CoronaShimmer) => {
-      const arrays = createCoronaArrays();
-      writeCoronaArrays(
-        { ...inputOf({}), ...MAKINGS_COLOURS, ...shownBy(shimmer) },
-        2 * R,
-        arrays,
-      );
-      // The centre, the fan's rim and band ring 0; then rings 1 to 3.
-      return {
-        still: [
-          ...arrays.position.subarray(0, 3 * 721),
-          ...arrays.colour.subarray(0, 3 * 721),
-          ...arrays.alpha,
-        ],
-        moving: [...arrays.colour.subarray(3 * 721)],
-      };
-    };
-
-    for (let index = 0; index < 60; index += 1) {
-      oolite.step(index * 0.1);
-      candidate.step(index * 0.1);
-      const [a, b] = [drawn(oolite), drawn(candidate)];
-      expect(b.still).toEqual(a.still);
-      expect(b.moving).not.toEqual(a.moving);
-    }
-  });
-});
-
 describe("billboardBasis", () => {
   // Worked by hand from OOMatrix.m:186-205 in Wegolite's axes: the arbitrary
   // axis is X on the Z axis and Z elsewhere, v1 = v0 x arbv, v2 = v0 x v1.
@@ -931,60 +746,6 @@ function stepUntilWrap(shimmer: CoronaShimmer): { readonly before: number } {
     if (shimmer.stage < before) return { before };
   }
   throw new Error("the stage never passed 1");
-}
-
-interface ShimmerMakings {
-  readonly seed: number;
-  readonly coronaShimmer: number;
-  readonly coronaHues: number;
-}
-
-const MAKINGS: ShimmerMakings = {
-  seed: 7,
-  coronaShimmer: 0.5,
-  coronaHues: 0.8,
-};
-
-const MAKINGS_COLOURS = {
-  discColour: [80, 70, 60],
-  outerCoronaColour: [60, 50, 30],
-} as const;
-
-/** A system's own numbers: any generator seed, and the compiled values' range with Oolite's -1. */
-function shimmerMakings(): fc.Arbitrary<ShimmerMakings> {
-  return fc.record({
-    seed: fc.integer({ min: 0, max: 0xffffffff }),
-    coronaShimmer: fc.oneof(
-      fc.constant(-1),
-      fc.double({ min: 0.01, max: 1, noNaN: true }),
-    ),
-    coronaHues: unitInterval(),
-  });
-}
-
-function ooliteOf({ seed, ...rest }: ShimmerMakings): CoronaShimmer {
-  return createCoronaShimmer({ random: createRanrot(seed), ...rest });
-}
-
-function candidateOf({ seed, ...rest }: ShimmerMakings): CandidateShimmer {
-  return createCandidateShimmer({ random: createRanrot(seed), ...rest });
-}
-
-function runFor(shimmer: CoronaShimmer, seconds: number): void {
-  for (let time = 0; time <= seconds; time += 0.1) shimmer.step(time);
-}
-
-/** What `writeCoronaArrays` takes from a shimmer. */
-function shownBy({ rvalue, stage, blending }: CoronaShimmer) {
-  return { rvalue, stage, blending };
-}
-
-function expectClosedField({ rvalue, stage }: CandidateShimmer): void {
-  expect(rvalue).toHaveLength(CORONA_SAMPLES);
-  expect(rvalue.every((value) => value > 0 && value < 1)).toBe(true);
-  expect(rvalue[360]).toBe(rvalue[0]);
-  expect(rvalue[361]).toBe(rvalue[1]);
-  expect(stage).toBe(0);
 }
 
 type InputChanges = Partial<Omit<CoronaInput, "rvalue" | "sunRadius">> & {

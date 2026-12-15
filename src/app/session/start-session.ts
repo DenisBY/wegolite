@@ -58,7 +58,6 @@ import {
   profileFromSave,
   restoreFromSave,
 } from "../../persistence/autosave.js";
-import { selectCoronaShimmerVariant } from "../../render/bodies/sun.js";
 import { createHud } from "../../render/hud/hud.js";
 import type { Command } from "../../sim/commands.js";
 import { createPlayerCombatState } from "../../sim/combat/state.js";
@@ -564,8 +563,6 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
       __WEGOLITE_TRAFFIC_DEFAULT__,
     );
     ctx.runtime.testHookEnabled = ctx.runtime.testFlags.hook;
-    // Temporary (D-03, removed by plan 28-07): set before any scene exists.
-    selectCoronaShimmerVariant(ctx.runtime.testFlags.shimmer ?? "oolite");
     // D-05/D-10: the world lifecycle carries the traffic setting parsed above
     // and the system populator (Phase 22, WORLD-08): every arrival with traffic
     // on is populated as Oolite does. The inert table and createInertPopulate
