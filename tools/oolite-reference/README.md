@@ -145,9 +145,9 @@ validated before anything starts.
   display 30 times a second and writes H.264 (yuv420p), so the file repeats a
   frame whenever Oolite draws more slowly than that. `session.txt` records
   the start (`step <n>: record <name> ok <bytes> bytes <seconds>s <width>x<height> at=<hh:mm:ss.mmm>`,
-  the clock of `shot`). A recording that fails, has no `window` step before it
-  or does not fit the time left before the deadline fails the session with
-  exit 1.
+  the clock of `shot`). A recording that fails, during which Oolite exits, that has
+  no `window` step before it or does not fit the time left before the deadline
+  fails the session with exit 1.
 
 Shipped files:
 
