@@ -123,7 +123,7 @@ export function applyFrame(
   placeRelative(scene.planet.mesh, layout.planet.position, cameraWorld);
   scene.planet.update(elapsedSeconds);
   placeRelative(scene.sun.sun, layout.sun.position, cameraWorld);
-  placeRelative(scene.sun.corona, layout.sun.position, cameraWorld);
+  // Load-bearing order (D-08): update reads the position placed just above.
   scene.sun.update(elapsedSeconds, scene.camera);
   placeRelative(scene.station.root, layout.station.position, cameraWorld);
   placeRelative(scene.ship, pose.position, cameraWorld);

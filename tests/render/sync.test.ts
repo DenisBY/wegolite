@@ -55,7 +55,7 @@ describe("sync.ts structure", () => {
     expect(helpers).toHaveLength(1);
     // Every body placement goes through the one helper.
     const calls = code.match(/placeRelative\(/g) ?? [];
-    expect(calls.length).toBeGreaterThanOrEqual(8); // 1 definition + 7 bodies
+    expect(calls.length).toBeGreaterThanOrEqual(8); // 1 definition + 6 body placements + the buoy group
     // Only one function definition may contain the world->render subtraction.
     const definitions = code.split(/\n(?=(?:export )?function )/);
     const transformDefinitions = definitions.filter((block) =>
@@ -197,7 +197,6 @@ describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
       planet: { mesh: new THREE.Object3D(), update: () => undefined },
       sun: {
         sun: new THREE.Object3D(),
-        corona: new THREE.Object3D(),
         update: () => undefined,
       },
       station: {

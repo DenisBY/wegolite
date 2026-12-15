@@ -17,26 +17,32 @@
  * - `corona_shimmer` is an animation **speed**, not an intensity.
  *
  * Both parts take Oolite's HDR values and go through the one output contract
- * (Oolite's tone map, `exposure.ts`); neither is display-referred. The disc is
- * an unlit `MeshBasicMaterial` sphere in Oolite's disc colour, the white-blended
- * sun colour with three quarters of its saturation at full brightness, times
- * `_sunBrightnessFactor` 80 (`OOSunEntity.m:103-110, 133`); it saturates to
- * white under the tone map for every sun, as Oolite's does. The corona is a
- * plane through the sun's centre that faces the eye, as Oolite's billboard
- * does (`OOMatrixForBillboard`, `OOSunEntity.m:243`), carrying Oolite's ring
- * table: one ring set of four bands, as `drawTranslucentParts` draws it
- * (`OOSunEntity.m:427-433`), with Oolite's five ring radii and ring colours
- * at their time means (`calculateGLArrays`, `:438-545`), written into a
- * `DataTexture` and scaled by `80 x _sunCoronaAlphaFactor` (0.4) as the
- * material colour, additive, so the colour x alpha of each ring reaches the
- * tone map in RGB (rule P, `exposure.ts`). The per-vertex noise around those
- * means, its drift in time (the shimmer) and the random hue drift are not
- * ported, and neither is Oolite's pull of each ring of radius `r` toward the
- * eye by `r^2 / d` (`:481-487`), which widens Oolite's rings seen from close
- * by; the plane stays flat (FIDELITY E-230). The corona is depth-write-off
- * but depth-test-on, so it glows around the disc without punching through it.
- * Both use built-in materials, which keeps the logarithmic-depth contract for
- * free. The body also owns Oolite's direct-vision glare
+ * (Oolite's tone map, `exposure.ts`); neither is display-referred.
+ *
+ * They are one mesh, Oolite's own geometry (`calculateGLArrays`,
+ * `OOSunEntity.m:438-547`, ported in `src/render/bodies/sun-corona.ts`): a
+ * centre and five rings of 360 vertices on a billboard that faces the eye,
+ * every ring of radius `r` pulled toward the eye by `r^2 / d`, so that the
+ * corona bends toward an eye close to the sun. `d` is the camera's distance
+ * from the sun's centre, never the ship's, so the arrays are rewritten on every
+ * frame that changes it.
+ *
+ * - The disc is the flat fan out to ring 0, opaque with blending off, in an
+ *   unlit `MeshBasicMaterial` in Oolite's disc colour: the white-blended sun
+ *   colour with three quarters of its saturation at full brightness, times
+ *   `_sunBrightnessFactor` 80 (`OOSunEntity.m:103-110, 133`). It saturates to
+ *   white under the tone map for every sun, as Oolite's does. It writes depth,
+ *   which Oolite's does not.
+ * - The corona is the four bands between the rings, additive, depth-write-off
+ *   but depth-test-on, so it glows around the disc without punching through
+ *   what lies in front. Colour and alpha are interpolated apart and multiplied
+ *   per fragment, as Oolite's blend does, so colour x alpha reaches the tone
+ *   map in RGB (rule P, `exposure.ts`).
+ *
+ * The noise on the rings is held at its mean here; its drift in time (the
+ * shimmer) and the random hue drift are not drawn yet (FIDELITY E-230).
+ *
+ * The body also owns Oolite's direct-vision glare
  * (`drawDirectVisionSunGlare`): a full-screen overlay in the disc colour,
  * built and documented in `src/render/bodies/sun-glare.ts` (FIDELITY E-245).
  */
@@ -44,26 +50,33 @@
 import * as THREE from "three";
 import type { System } from "../../content/types.js";
 import { LayoutError } from "../../sim/world/layout.js";
-import { linearToSrgb } from "../color.js";
 import { sunLightFor } from "../lighting.js";
 import type { Rgb } from "../lighting.js";
 import { fromHsb, toHsb } from "./nebulae.js";
 import {
   CORONA_ACTIVITY,
+  CORONA_BAND_INDEX_COUNT,
+  CORONA_FAN_INDEX_COUNT,
   CORONA_RING_ALPHAS,
-  SUN_CORONA_ALPHA_FACTOR,
+  CORONA_SAMPLES,
+  billboardBasis,
+  coronaBoundingRadius,
+  coronaIndex,
   coronaWidth,
+  createCoronaArrays,
   greenClamp,
+  writeCoronaArrays,
 } from "./sun-corona.js";
+import type { CoronaInput } from "./sun-corona.js";
 import { createSunGlareOverlay } from "./sun-glare.js";
 
 /**
- * The GPU-facing sun: the disc, the corona plane, the direct-vision glare
- * overlay and the per-frame step.
+ * The GPU-facing sun: the disc and corona mesh, the direct-vision glare overlay
+ * and the per-frame step.
  */
 export interface SunBody {
+  /** The disc (group 0) and the corona's bands (group 1) on one geometry. */
   readonly sun: THREE.Mesh;
-  readonly corona: THREE.Mesh;
   /**
    * Oolite's direct-vision glare (`src/render/bodies/sun-glare.ts`): one
    * full-screen triangle in the disc colour, hidden at alpha 0.
@@ -71,6 +84,10 @@ export interface SunBody {
   readonly glare: THREE.Mesh;
   /** The corona's outer radius in metres (`R * (1 + coronaWidth(corona_flare))`). */
   readonly coronaRadius: number;
+  /**
+   * Turn the mesh to the camera and shape it for the camera's distance. The
+   * mesh must already be placed for this frame (`sync.ts`).
+   */
   update(elapsedSeconds: number, camera: THREE.Camera): void;
   /** Set the glare's alpha for the next drawn frame (`sunGlareAlpha`). */
   setGlare(alpha: number): void;
@@ -85,9 +102,6 @@ export interface SunBody {
  * colour's own components.
  */
 export const SUN_BRIGHTNESS_FACTOR = 80;
-
-/** Texels per side of the corona texture. */
-export const CORONA_TEXTURE_SIZE = 256;
 
 /** The disc's saturation factor (`OOSunEntity.m:104`). */
 const DISC_SATURATION_FACTOR = 0.75;
@@ -152,9 +166,10 @@ export function sunOuterCoronaColour(sunColor: readonly number[]): Rgb {
 
 /**
  * The corona's colour x alpha at a radius, in sun radii, divided by
- * `SUN_BRIGHTNESS_FACTOR` (so the values stay in [0, 1]); the material
- * colour `SUN_BRIGHTNESS_FACTOR x SUN_CORONA_ALPHA_FACTOR` restores Oolite's
- * scale.
+ * `SUN_BRIGHTNESS_FACTOR` (so the values stay in [0, 1]);
+ * `SUN_BRIGHTNESS_FACTOR x SUN_CORONA_ALPHA_FACTOR` restores Oolite's scale.
+ * This is the model the drawn arrays equal while the noise is held at its mean
+ * (`tests/render/sun.test.ts`); nothing draws from it.
  *
  * Oolite's ring table (`OOSunEntity.m:459-545`) at its time means, with
  * `b = clamp(corona_hues, 0, 1)` and the corona width `w = coronaWidth(flare)`
@@ -231,48 +246,50 @@ export function coronaProfile(
 }
 
 /**
- * The corona texture: `CORONA_TEXTURE_SIZE` square RGBA bytes over the corona
- * plane, whose half-side is the corona radius `1 + w` sun radii. Each texel
- * holds `255 x linearToSrgb(profile(r))` at its centre's radius, alpha 255;
- * the texels inside one sun radius take the ring-0 value, so linear filtering
- * cannot darken a strip just outside the disc (the disc covers them). The
- * bytes are sRGB-encoded so the dark end keeps fine steps under the tone
- * map's toe; `SRGBColorSpace` samples them back to linear.
+ * The bands' vertex shader: colour and alpha travel as separate varyings,
+ * because Oolite's smooth-shaded RGBA vertices are interpolated per component
+ * and multiplied only when blended.
  */
-function createCoronaTexture(
-  profile: (radiusOverSunRadius: number) => Rgb,
-  halfSideSunRadii: number,
-): THREE.DataTexture {
-  const size = CORONA_TEXTURE_SIZE;
-  const data = new Uint8Array(size * size * 4);
-  const inner = profile(1);
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const u = (((x + 0.5) / size) * 2 - 1) * halfSideSunRadii;
-      const v = (((y + 0.5) / size) * 2 - 1) * halfSideSunRadii;
-      const radius = Math.hypot(u, v);
-      const value = radius < 1 ? inner : profile(radius);
-      const index = (y * size + x) * 4;
-      data[index] = Math.round(255 * linearToSrgb(value[0]));
-      data[index + 1] = Math.round(255 * linearToSrgb(value[1]));
-      data[index + 2] = Math.round(255 * linearToSrgb(value[2]));
-      data[index + 3] = 255;
-    }
-  }
-  const texture = new THREE.DataTexture(
-    data,
-    size,
-    size,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType,
-  );
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  texture.needsUpdate = true;
-  return texture;
+export const CORONA_BAND_VERTEX_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+
+attribute vec3 aColour;
+attribute float aAlpha;
+
+varying vec3 vColour;
+varying float vAlpha;
+
+void main() {
+  vColour = aColour;
+  vAlpha = aAlpha;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+
+  #include <logdepthbuf_vertex>
 }
+`;
+
+/**
+ * The bands' fragment shader: colour x alpha in RGB before the tone map (rule P
+ * of `exposure.ts`), through both output chunks. With the material's ONE, ONE
+ * blend this is Oolite's `GL_SRC_ALPHA, GL_ONE`.
+ */
+export const CORONA_BAND_FRAGMENT_SHADER = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+
+varying vec3 vColour;
+varying float vAlpha;
+
+void main() {
+  gl_FragColor = vec4(vColour * vAlpha, vAlpha);
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <logdepthbuf_fragment>
+}
+`;
 
 /**
  * Build the sun body.
@@ -298,49 +315,70 @@ export function createSun(
     discColour[2],
     THREE.LinearSRGBColorSpace,
   );
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(sunRadius, 64, 32),
-    discMaterial,
-  );
-  sun.name = "sun";
 
-  const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
-  const texture = createCoronaTexture(
-    coronaProfile(sunColor, system.corona_flare, system.corona_hues),
-    coronaRadius / sunRadius,
-  );
-  const coronaScale = SUN_BRIGHTNESS_FACTOR * SUN_CORONA_ALPHA_FACTOR;
-  const coronaMaterial = new THREE.MeshBasicMaterial({
-    map: texture,
+  const bandMaterial = new THREE.ShaderMaterial({
+    name: "sun-corona",
+    vertexShader: CORONA_BAND_VERTEX_SHADER,
+    fragmentShader: CORONA_BAND_FRAGMENT_SHADER,
     // Three applies `blending` only to transparent materials.
     transparent: true,
     blending: THREE.AdditiveBlending,
-    opacity: 1,
+    premultipliedAlpha: true,
     depthWrite: false,
     depthTest: true,
-    toneMapped: true,
+    // Oolite draws the bands unculled; one pass, not back faces then front.
     side: THREE.DoubleSide,
+    forceSinglePass: true,
+    toneMapped: true,
   });
-  coronaMaterial.color.setRGB(
-    coronaScale,
-    coronaScale,
-    coronaScale,
-    THREE.LinearSRGBColorSpace,
-  );
-  const corona = new THREE.Mesh(
-    new THREE.PlaneGeometry(coronaRadius * 2, coronaRadius * 2),
-    coronaMaterial,
-  );
-  corona.name = "sun-corona";
+
+  const arrays = createCoronaArrays();
+  const attributes = {
+    position: new THREE.BufferAttribute(arrays.position, 3),
+    aColour: new THREE.BufferAttribute(arrays.colour, 3),
+    aAlpha: new THREE.BufferAttribute(arrays.alpha, 1),
+  };
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(attributes)) {
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute(name, attribute);
+  }
+  geometry.setIndex(new THREE.BufferAttribute(coronaIndex(), 1));
+  geometry.addGroup(0, CORONA_FAN_INDEX_COUNT, 0);
+  geometry.addGroup(CORONA_FAN_INDEX_COUNT, CORONA_BAND_INDEX_COUNT, 1);
+  const bound = new THREE.Sphere(new THREE.Vector3(), 0);
+  geometry.boundingSphere = bound;
+
+  const sun = new THREE.Mesh(geometry, [discMaterial, bandMaterial]);
+  sun.name = "sun";
+
+  const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
+  const coronaInput: CoronaInput = {
+    sunRadius,
+    coronaFlare: system.corona_flare,
+    discColour,
+    outerCoronaColour: sunOuterCoronaColour(sunColor),
+    blending: clamp01(system.corona_hues),
+    // The noise at its mean: uniform on [0, 1) in Oolite (`OOSunEntity.m:155`).
+    rvalue: new Float32Array(CORONA_SAMPLES).fill(0.5),
+    stage: 0,
+  };
 
   // Oolite's glare is drawn in the disc colour (`OOSunEntity.m:570`).
   const glare = createSunGlareOverlay(discColour);
 
   const eye = new THREE.Vector3();
+  const sunFromEye = new THREE.Vector3();
+  const axes = {
+    v1: new THREE.Vector3(),
+    v2: new THREE.Vector3(),
+    v0: new THREE.Vector3(),
+  };
+  const turn = new THREE.Matrix4();
+  let lastDistanceSquared = Number.NaN;
 
   return {
     sun,
-    corona,
     glare: glare.mesh,
     coronaRadius,
     setGlare(alpha: number): void {
@@ -350,23 +388,38 @@ export function createSun(
       return glare.alpha;
     },
     update(_elapsedSeconds: number, camera: THREE.Camera): void {
-      // Oolite's corona is a billboard that faces the eye
-      // (`OOMatrixForBillboard(position, viewpointPosition)`,
-      // `OOSunEntity.m:243`): its plane is perpendicular to the eye-to-sun
-      // line, not to the view axis, so the rings keep their angular size on
-      // every side of a sun away from the screen centre. A plane parallel to
-      // the screen is foreshortened on the sun's outward side, where the
-      // sphere's limb then hides the inner rings. The corona must already be
-      // placed for this frame.
+      // The camera sits at the origin in this renderer (`sync.ts`), so this is
+      // the position the mesh was placed at; subtracting the eye keeps it right
+      // for any camera. The mesh itself is never moved here.
       camera.getWorldPosition(eye);
-      corona.lookAt(eye);
+      sun.getWorldPosition(sunFromEye).sub(eye);
+
+      // Oolite's billboard (`OOMatrixForBillboard`, `OOSunEntity.m:243`) faces
+      // the eye, not the screen, so the rings keep their angular size on every
+      // side of a sun away from the screen centre.
+      billboardBasis(sunFromEye, axes);
+      turn.makeBasis(axes.v1, axes.v2, axes.v0);
+      sun.quaternion.setFromRotationMatrix(turn);
+
+      const distanceSquared = sunFromEye.lengthSq();
+      if (distanceSquared === lastDistanceSquared) return;
+      lastDistanceSquared = distanceSquared;
+
+      const distance = Math.sqrt(distanceSquared);
+      writeCoronaArrays(coronaInput, distance, arrays);
+      attributes.position.needsUpdate = true;
+      attributes.aColour.needsUpdate = true;
+      attributes.aAlpha.needsUpdate = true;
+      bound.radius = coronaBoundingRadius(
+        sunRadius,
+        system.corona_flare,
+        distance,
+      );
     },
     dispose(): void {
-      sun.geometry.dispose();
+      geometry.dispose();
       discMaterial.dispose();
-      corona.geometry.dispose();
-      coronaMaterial.dispose();
-      texture.dispose();
+      bandMaterial.dispose();
       glare.dispose();
     },
   };

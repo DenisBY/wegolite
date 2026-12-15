@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Close to the sun the disc and its corona are drawn as in Oolite: the corona
+  bends toward you, the disc's edge sits where Oolite puts it, and the corona
+  no longer turns over when you fly around the sun.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

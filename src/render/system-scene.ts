@@ -341,7 +341,6 @@ export function assembleSystemScene(
     ambient,
     parts.planet.mesh,
     parts.sun.sun,
-    parts.sun.corona,
     // Oolite's direct-vision glare: a full-screen triangle drawn last into the
     // HDR scene target, so the one render draws it before the output pass
     // (plan 22.3-16, E-245). The sun body owns and frees it.
