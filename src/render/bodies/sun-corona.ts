@@ -18,6 +18,7 @@
  * at the origin, the eye at (0, 0, -d), x and y across the line of sight.
  */
 
+import type { Vec3 } from "../../sim/math.js";
 import type { Rgb } from "../lighting.js";
 
 /**
@@ -264,4 +265,34 @@ export function writeCoronaArrays(
       );
     }
   }
+}
+
+/** A vector written in place; a renderer's own vector type fits as well. */
+export interface MutableVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** The billboard's axes: local x to `v1`, y to `v2`, z to `v0`. */
+export interface BillboardBasis {
+  readonly v1: MutableVec3;
+  readonly v2: MutableVec3;
+  readonly v0: MutableVec3;
+}
+
+export function coronaIndex(): Uint16Array<ArrayBuffer> {
+  return new Uint16Array(0);
+}
+
+export function billboardBasis(_sunFromEye: Vec3, _out: BillboardBasis): void {
+  // Not ported yet.
+}
+
+export function coronaBoundingRadius(
+  _sunRadius: number,
+  _coronaFlare: number,
+  _cameraDistance: number,
+): number {
+  return 0;
 }
