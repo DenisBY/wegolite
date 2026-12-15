@@ -154,7 +154,7 @@ The extra geometry, texture and program are the output pass's triangle, the scen
 
 ### Sun glare (Phase 22.3)
 
-Plan 22.3-16 ports Oolite's direct-vision sun glare (FIDELITY E-245) as one full-screen triangle in the scene (`src/render/bodies/sun-glare.ts`), drawn last into the HDR target before the output pass. A frame with glare (the sun inside the glare cone, the viewpoint not in the shadow of the planet or of the sunlit main station, not docked; behind the opaque galactic chart no frame is drawn at all) costs one draw call, one triangle and one full-screen blended pass over the HDR target; a frame without glare costs nothing, because the mesh is hidden at alpha 0. Both faces are drawn in one pass (`forceSinglePass`), so the overlay is never the two calls a transparent double-sided material would cost. The overlay's program and geometry appear in the probe's `memory` only after its first drawn frame.
+Plan 22.3-16 ports Oolite's direct-vision sun glare (FIDELITY E-245) as one full-screen triangle in the scene (`src/render/bodies/sun-glare.ts`), drawn into the HDR target after everything else but the star glare (plan 28-04, "Close-range sun (Phase 28)" below), before the output pass. A frame with glare (the sun inside the glare cone, the viewpoint not in the shadow of the planet or of the sunlit main station, not docked; behind the opaque galactic chart no frame is drawn at all) costs one draw call, one triangle and one full-screen blended pass over the HDR target; a frame without glare costs nothing, because the mesh is hidden at alpha 0. Both faces are drawn in one pass (`forceSinglePass`), so the overlay is never the two calls a transparent double-sided material would cost. The overlay's program and geometry appear in the probe's `memory` only after its first drawn frame.
 
 Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser-test bundle, SwiftShader counts) at `9571acc7`: `budget.spec.ts` and `stations.spec.ts` passed with the counts below, each equal to plan 22.3-15's "after" column, and `world.sunGlare` read 0 on every one of these scenes (a scratch copy of `budget.spec.ts`'s steps; the three docked station rows read in the docked state reached by a docked save at Lave, Biarge and Zaonce), so these are the last recorded counts.
 
@@ -169,7 +169,9 @@ Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser
 | Dodecahedron docked (`budget-stations-docked-dodecahedron`) | 13    | 42105     | 0                |
 | Icosahedron docked (`budget-stations-docked-icosahedron`)   | 13    | 43891     | 0                |
 
-The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). It does not count the two conditional calls, the station flasher batch's (while the station is in view) and the glare's (while the sun is in its cone), so the true ceiling is 48 of the 80-call budget.
+The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). That is 11 for the scene, 25 for the most hull keys any census world has (`g6-s125`) and 10 for the fight layers. It does not count three conditional calls: the station flasher batch's (while the station is in view), the direct-vision glare's (while the sun is in its cone) and the star glare's (while the eye is inside its altitude, 0.456 sun radii over Lave's sun; measured in "Close-range sun (Phase 28)" below). With all three the ceiling is 46 + 3 = 49 of the 80-call budget.
+
+The 11 is one pose, Lave in flight after a launch, with the station behind the camera and the sun 93 degrees off the view axis, so three more things lie outside the 49: the sun's mesh (2 calls, "Close-range sun (Phase 28)"), the lit police lights (1 call, "Police lights (plan 25-17)") and the station itself (3 calls, estimated as the launching row's 15 less the in-flight row's 11 and the flasher batch). Adding all of them gives an estimated 55, 25 under the budget.
 
 ### Close-range sun (Phase 28)
 
@@ -185,7 +187,20 @@ Measured on 2026-12-15 in the local e2e container with one scratch Playwright sp
 
 Against the pose with the sun out of view, the sun costs three calls and 3241 triangles, the direct-vision glare's call and triangle included (both in-view poses lie inside its cone), so the sun body itself went from 3 calls and 3972 triangles to 2 calls and 3240.
 
-The fixed scenes did not move: on the remote test machine at `24ec9a80` (the port plus its tests), `budget.spec.ts`, `stations.spec.ts`, `scene.spec.ts` and `traffic.spec.ts` passed 17 of 17, the eight scenes of the "Sun glare (Phase 22.3)" table read the counts of that table, and the traffic-on scene read 10 calls and 39193 triangles with its models held, 23 and 63848 with them loaded, as at the Phase 22.3 gate. The census constants and the ceiling above therefore stay.
+The fixed scenes did not move: on the remote test machine at `24ec9a80` (the port plus its tests), `budget.spec.ts`, `stations.spec.ts`, `scene.spec.ts` and `traffic.spec.ts` passed 17 of 17, the eight scenes of the "Sun glare (Phase 22.3)" table read the counts of that table, and the traffic-on scene read 10 calls and 39193 triangles with its models held, 23 and 63848 with them loaded, as at the Phase 22.3 gate. The census constants and the census's 46-call ceiling therefore stay.
+
+**The star glare's call (plan 28-08).** Plan 28-04 draws Oolite's star glare (FIDELITY E-407) as a second full-screen triangle after the direct-vision glare, hidden at alpha 0. Measured on 2026-12-15 on the remote test machine at `caeac935` by `tests/e2e/star-glare.spec.ts` (`--project=chromium`, browser-test bundle, traffic off, 1280x720, SwiftShader), at Lave with the eye on the line from the planet through the sun, beyond the sun, looking straight away from both; `world.sunGlare` is 0 at 1.4 and 1.5 sun radii:
+
+| Eye, in sun radii from the sun's centre | `world.starGlare` | Calls | Triangles |
+| --------------------------------------- | ----------------- | ----- | --------- |
+| 1.1                                     | 3.0492e-3         | 6     | 3242      |
+| 1.2                                     | 1.5783e-3         | 6     | 3242      |
+| 1.3                                     | 5.8739e-4         | 6     | 3242      |
+| 1.4                                     | 7.6469e-5         | 6     | 3242      |
+| 1.5                                     | 0                 | 5     | 3241      |
+| 3                                       | 0                 | 3     | 1         |
+
+Between 1.4 and 1.5 sun radii the frame loses exactly one call and one triangle, the star glare's. The spec first shows that no other body changes its culling between the two poses; the sun's mesh is drawn at both, because both eyes lie inside its bounding sphere, and is culled at 3, which takes away its 2 calls and 3240 triangles. Inside the glare altitude the overlay also costs one full-screen blended pass.
 
 ### Phase gate (Phase 22.3)
 

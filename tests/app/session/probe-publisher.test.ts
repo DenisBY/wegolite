@@ -250,6 +250,7 @@ function sceneWithStationModel(
   modelKind: "coriolis" | "dodecahedron" | "icosahedron" | undefined,
   glareAlpha = 0,
   npcLights = 0,
+  starGlareAlpha = 0,
 ): SessionState["core"]["scene"] {
   const named = (name: string): { name: string; visible: boolean } => ({
     name,
@@ -264,8 +265,9 @@ function sceneWithStationModel(
       },
     },
     planet: { mesh: named("planet") },
-    // The overlay's current alpha (plan 22.3-16), read back by the probe.
-    sun: { sun: named("sun"), glareAlpha },
+    // The two overlays' current alphas (plans 22.3-16 and 28-08), read back by
+    // the probe.
+    sun: { sun: named("sun"), glareAlpha, starGlareAlpha },
     starfield: named("starfield"),
     // The police lights the last frame drew (plan 25-17).
     npcFlashers: { count: npcLights },
@@ -312,6 +314,21 @@ describe("probe.world station facts (plan 22.1-12)", () => {
     ctx.core.scene = sceneWithStationModel("coriolis", 0);
     publisher.updateProbe();
     expect(probe.world?.sunGlare).toBe(0);
+  });
+
+  it("publishes the scene sun body's star-glare alpha as world.starGlare, apart from world.sunGlare (plan 28-08)", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 2.55e-4, 0, 3.05e-3);
+    publisher.updateProbe();
+    expect(probe.world?.starGlare).toBe(3.05e-3);
+    expect(probe.world?.sunGlare).toBe(2.55e-4);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 2.55e-4, 0, 0);
+    publisher.updateProbe();
+    expect(probe.world?.starGlare).toBe(0);
   });
 
   it("publishes the number of police lights the last frame drew as world.npcFlashers, 0 with none lit (plan 25-17)", () => {
