@@ -202,6 +202,45 @@ The fixed scenes did not move: on the remote test machine at `24ec9a80` (the por
 
 Between 1.4 and 1.5 sun radii the frame loses exactly one call and one triangle, the star glare's. The spec first shows that no other body changes its culling between the two poses; the sun's mesh is drawn at both, because both eyes lie inside its bounding sphere, and is culled at 3, which takes away its 2 calls and 3240 triangles. Inside the glare altitude the overlay also costs one full-screen blended pass.
 
+### Close-range sun shimmer cost (Phase 28, D-03)
+
+Plan 28-06 compares two shimmers of the sun's corona, Oolite's and a candidate of a few slow waves, behind the test-only flag `shimmer`. Both write the same vertex arrays and draw through the same shader, so only the CPU work of a frame differs. Measured on 2026-12-15 on the remote test machine's NVIDIA GeForce RTX 4060 (`ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 4060), OpenGL 4.6)`), in Chromium 159.0.8154.6 headed under Xvfb, viewport 1920x1080 at `devicePixelRatio` 1, unpaced (`--disable-gpu-vsync --disable-frame-rate-limit`), with the sampler of "Scenarios and sampler" below, 30 s per row. The page was the browser-test bundle (`npm run build:e2e`) of `fe20300d`, traffic off, served from the development machine over the LAN; both variants came from the same build. The flight-start seam put the ship at the two poses. All four rows were read twice.
+
+| Reading | Scene                                  | Shimmer   | Count  | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | Share above 16.7 ms | Share above 33.3 ms | Calls | Triangles |
+| ------- | -------------------------------------- | --------- | ------ | -------- | -------- | -------- | -------- | ------------------- | ------------------- | ----- | --------- |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | Oolite's  | 19 272 | 1.40     | 4.80     | 8.70     | 23.00    | 0.12 %              | 0.00 %              | 6     | 3 242     |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | candidate | 19 242 | 1.40     | 5.10     | 8.70     | 22.10    | 0.08 %              | 0.00 %              | 6     | 3 242     |
+| 1       | Oresri, 1.5 sun radii, side-on         | Oolite's  | 19 398 | 1.40     | 4.50     | 8.50     | 22.00    | 0.12 %              | 0.00 %              | 7     | 3 243     |
+| 1       | Oresri, 1.5 sun radii, side-on         | candidate | 19 517 | 1.40     | 4.60     | 8.50     | 26.40    | 0.11 %              | 0.00 %              | 7     | 3 243     |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | Oolite's  | 19 499 | 1.40     | 4.70     | 8.50     | 20.60    | 0.11 %              | 0.00 %              | 6     | 3 242     |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | candidate | 19 372 | 1.40     | 4.60     | 8.70     | 22.30    | 0.12 %              | 0.00 %              | 6     | 3 242     |
+| 2       | Oresri, 1.5 sun radii, side-on         | Oolite's  | 19 730 | 1.40     | 4.40     | 8.30     | 21.50    | 0.11 %              | 0.00 %              | 7     | 3 243     |
+| 2       | Oresri, 1.5 sun radii, side-on         | candidate | 19 163 | 1.40     | 4.70     | 8.70     | 23.80    | 0.10 %              | 0.00 %              | 7     | 3 243     |
+
+**Equal cost: yes.** The criterion was fixed before measuring: the candidate's unpaced p95 lies within the larger of 0.2 ms and 10 % of the p95 with Oolite's shimmer, on the same row.
+
+| Reading | Scene                                  | Candidate minus Oolite's, p95 (ms) | Allowed (ms) | Equal in cost |
+| ------- | -------------------------------------- | ---------------------------------- | ------------ | ------------- |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | +0.30                              | 0.48         | yes           |
+| 1       | Oresri, 1.5 sun radii, side-on         | +0.10                              | 0.45         | yes           |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | -0.10                              | 0.47         | yes           |
+| 2       | Oresri, 1.5 sun radii, side-on         | +0.30                              | 0.44         | yes           |
+
+**Budgets: met by both.** Every row keeps p95 at most 16.7 ms (the condition of Phase 21's D-05), at most 80 draw calls and at most 250 000 triangles. The seventh call at Oresri is the star glare's.
+
+**CPU part alone.** One frame's `step` plus `writeCoronaArrays` in Node, in the test container on the same machine, 10 000 frames at 60 per second after 2 000 to warm up, two readings:
+
+| Scene                 | Shimmer   | p50 (µs)   | p95 (µs)   | Of it `step`, p50 (µs) |
+| --------------------- | --------- | ---------- | ---------- | ---------------------- |
+| Lave, 2 sun radii     | Oolite's  | 14.4, 14.5 | 17.0, 17.4 | 0.1, 0.1               |
+| Lave, 2 sun radii     | candidate | 16.9, 19.1 | 18.9, 21.3 | 3.0, 5.3               |
+| Oresri, 1.5 sun radii | Oolite's  | 15.2, 15.2 | 18.2, 17.9 | 0.1, 0.1               |
+| Oresri, 1.5 sun radii | candidate | 18.9, 19.1 | 20.9, 21.0 | 5.2, 5.2               |
+
+The candidate evaluates its waves on every frame, 2.5 to 4.6 µs more per frame at the median, which the frame times above cannot show.
+
+For context only: the unpaced baseline of "GPU frame time (D-06, one-off)" above (p50 1.40 ms, p95 1.70 ms) was read at `f8ea61cb`, before the sun's port, on the production preview served on the same machine and in another scene. It is not comparable with these rows.
+
 ### Phase gate (Phase 22.3)
 
 Measured on 2026-11-30 on the remote test machine by plan 22.3-13, in one session, back to back: `budget.spec.ts`, `traffic.spec.ts`, `npc-flight.spec.ts`, `combat.spec.ts`, `anarchy.spec.ts`, `population-anarchy.spec.ts` and `stations.spec.ts` (`--project=chromium`, browser-test bundle, SwiftShader counts, JSON report) at the phase's base `05ff6601` (before any commit of the phase) and at the gated head `23922710`. Both runs passed 16 of 16. The eight scenes of the "Sun glare (Phase 22.3)" table read the same counts as there. Every other scene is its base count plus one call and one triangle, the output pass of plan 22.3-15; no scene of these specs had the station's flasher batch in view or any sun glare.

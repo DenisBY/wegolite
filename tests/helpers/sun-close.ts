@@ -20,6 +20,8 @@ import type { System } from "../../src/content/types.js";
 import {
   SUN_BRIGHTNESS_FACTOR,
   createSun,
+  selectCoronaShimmerVariant,
+  selectedCoronaShimmerVariant,
   sunDiscColour,
   sunOuterCoronaColour,
 } from "../../src/render/bodies/sun.js";
@@ -33,6 +35,7 @@ import {
   billboardBasis,
   coronaIndex,
   coronaRanrotSeed,
+  createCandidateShimmer,
   createCoronaArrays,
   createCoronaShimmer,
   writeCoronaArrays,
@@ -41,6 +44,7 @@ import type {
   CoronaArrays,
   CoronaInput,
   CoronaShimmer,
+  CoronaShimmerVariant,
 } from "../../src/render/bodies/sun-corona.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import {
@@ -195,12 +199,28 @@ export interface CoronaFrames {
   draw(index: number): void;
 }
 
+/** `createSun` with one variant's shimmer; the selection is left as it was. */
+function createSunWith(
+  variant: CoronaShimmerVariant,
+  system: System,
+  sunRadius: number,
+) {
+  const selected = selectedCoronaShimmerVariant();
+  selectCoronaShimmerVariant(variant);
+  try {
+    return createSun(system, sunRadius, system.sun_color);
+  } finally {
+    selectCoronaShimmerVariant(selected);
+  }
+}
+
 /** The frames `createSun` draws. */
 export function productionCoronaFrames(
   system: System,
   sunRadius: number,
+  variant: CoronaShimmerVariant = "oolite",
 ): CoronaFrames {
-  const body = createSun(system, sunRadius, system.sun_color);
+  const body = createSunWith(variant, system, sunRadius);
   body.sun.position.set(0, 0, -TIME_MEAN_EYE_RADII * sunRadius);
   const camera = new THREE.PerspectiveCamera();
   return {
@@ -219,8 +239,11 @@ export function productionCoronaFrames(
 export function coronaFramesWithoutHueOffset(
   system: System,
   sunRadius: number,
+  variant: CoronaShimmerVariant = "oolite",
 ): CoronaFrames {
-  const shimmer = createCoronaShimmer({
+  const createShimmer =
+    variant === "candidate" ? createCandidateShimmer : createCoronaShimmer;
+  const shimmer = createShimmer({
     random: createRanrot(coronaRanrotSeed(system.random_seed)),
     coronaShimmer: system.corona_shimmer,
     coronaHues: system.corona_hues,
@@ -269,13 +292,14 @@ export function coronaArraysTimeMeanProfile(
   options: {
     readonly sunRadius: number;
     readonly hueOffset: "none" | "production";
+    readonly variant?: CoronaShimmerVariant;
   },
 ): (radiusOverSunRadius: number) => Rgb {
-  const { sunRadius, hueOffset } = options;
+  const { sunRadius, hueOffset, variant } = options;
   const frames =
     hueOffset === "production"
-      ? productionCoronaFrames(system, sunRadius)
-      : coronaFramesWithoutHueOffset(system, sunRadius);
+      ? productionCoronaFrames(system, sunRadius, variant)
+      : coronaFramesWithoutHueOffset(system, sunRadius, variant);
   const profiles = Array.from({ length: TIME_MEAN_FRAMES }, (_, index) => {
     frames.draw(index);
     return coronaArraysProfile(frames.geometry, sunRadius);
@@ -790,17 +814,41 @@ export interface ReplaySession {
   advanceTo(gameSeconds: number): void;
 }
 
+/** A session's shimmer and how long rule T2 warms it up, for the session's U. */
+function sessionShimmer(
+  variant: CoronaShimmerVariant,
+  system: System,
+  refreshRandom: Ranrot,
+  warmup: { readonly u: number; readonly rule: SunCloseRule },
+): { readonly shimmer: CoronaShimmer; readonly warmupSeconds: number } {
+  const makings = {
+    random: createRanrot(coronaRanrotSeed(system.random_seed)),
+    coronaShimmer: system.corona_shimmer,
+    coronaHues: system.corona_hues,
+  };
+  const { u, rule } = warmup;
+  if (variant === "candidate") {
+    // Its stage never wraps: U spreads its slowest wave over every phase.
+    const shimmer = createCandidateShimmer(makings);
+    return { shimmer, warmupSeconds: u * shimmer.slowestPeriodSeconds };
+  }
+  const shimmer = createCoronaShimmer({ ...makings, refreshRandom });
+  return { shimmer, warmupSeconds: (rule.WARMUP_WRAPS + u) / shimmer.speed };
+}
+
 /**
  * Start a session as rule T2 orders it: the member's generator gives the hue
- * offset (2 draws), then U, then the shimmer's refreshed values. The shimmer is
- * the system's own, with its own speed and first 729 values; the session's hue
- * offset takes the place of the one it drew, as Oolite's launch redraw does.
+ * offset (2 draws), then U, then the shimmer's refreshed values; the candidate
+ * shimmer has none. The shimmer is the system's own, with its own speed and
+ * first values; the session's hue offset takes the place of the one it drew, as
+ * Oolite's launch redraw does.
  */
 export function startReplaySession(
   system: System,
   sunRadius: number,
   random: Ranrot,
   rule: SunCloseRule,
+  variant: CoronaShimmerVariant = "oolite",
 ): ReplaySession {
   const hueOffsetDegrees =
     360 *
@@ -808,14 +856,12 @@ export function startReplaySession(
     CORONA_HUE_OFFSET_FACTOR *
     Math.abs(random.randf() - random.randf());
   const u = random.randf();
-  const shimmer = createCoronaShimmer({
-    random: createRanrot(coronaRanrotSeed(system.random_seed)),
-    refreshRandom: random,
-    coronaShimmer: system.corona_shimmer,
-    coronaHues: system.corona_hues,
+  const { shimmer, warmupSeconds } = sessionShimmer(variant, system, random, {
+    u,
+    rule,
   });
   const clock: ReplayClock = { seconds: 0 };
-  advanceShimmer(shimmer, clock, (rule.WARMUP_WRAPS + u) / shimmer.speed, rule);
+  advanceShimmer(shimmer, clock, warmupSeconds, rule);
   let shown = 0;
   return {
     draws: { hueOffsetDegrees, u },
@@ -871,13 +917,15 @@ export interface BandPrediction {
  * of which only each bin's mean is kept. With `k` it is the second pass, the
  * same members, draws and frames again at that scale, with the spreads the
  * bounds and T7 need. The members' generators are seeded by
- * `ensembleMemberSeed`, so a call gives the same numbers every time.
+ * `ensembleMemberSeed`, so a call gives the same numbers every time. `variant`
+ * is the shimmer the sessions run.
  */
 export function predictBandProfile(
   pose: ReplayPose,
   system: System,
   rule: SunCloseRule,
   k?: number,
+  variant: CoronaShimmerVariant = "oolite",
 ): BandPrediction {
   const { cameraDistance, bins, droppedBins, emptyCells } = replayRays(
     pose,
@@ -954,6 +1002,7 @@ export function predictBandProfile(
           pose.sunRadius,
           random,
           rule,
+          variant,
         );
         const shots: FrameProfile[] = [];
         for (const gameSeconds of frameGameSeconds) {

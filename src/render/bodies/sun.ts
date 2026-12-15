@@ -68,12 +68,13 @@ import {
   coronaIndex,
   coronaRanrotSeed,
   coronaWidth,
+  createCandidateShimmer,
   createCoronaArrays,
   createCoronaShimmer,
   greenClamp,
   writeCoronaArrays,
 } from "./sun-corona.js";
-import type { CoronaInput } from "./sun-corona.js";
+import type { CoronaInput, CoronaShimmerVariant } from "./sun-corona.js";
 import { createStarGlareOverlay } from "./star-glare.js";
 import { createSunGlareOverlay } from "./sun-glare.js";
 
@@ -319,6 +320,23 @@ void main() {
 }
 `;
 
+let selectedShimmerVariant: CoronaShimmerVariant = "oolite";
+
+/**
+ * Choose the shimmer of the suns built from now on (temporary, D-03, removed by
+ * plan 28-07). Oolite's unless `?test=1&shimmer=candidate` asks otherwise.
+ */
+export function selectCoronaShimmerVariant(
+  variant: CoronaShimmerVariant,
+): void {
+  selectedShimmerVariant = variant;
+}
+
+/** The shimmer the next sun is built with (temporary, D-03, removed by plan 28-07). */
+export function selectedCoronaShimmerVariant(): CoronaShimmerVariant {
+  return selectedShimmerVariant;
+}
+
 /**
  * Build the sun body.
  *
@@ -381,7 +399,11 @@ export function createSun(
   sun.name = "sun";
 
   const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
-  const shimmer = createCoronaShimmer({
+  const createShimmer =
+    selectedShimmerVariant === "candidate"
+      ? createCandidateShimmer
+      : createCoronaShimmer;
+  const shimmer = createShimmer({
     random: createRanrot(coronaRanrotSeed(system.random_seed)),
     coronaShimmer: system.corona_shimmer,
     coronaHues: system.corona_hues,

@@ -97,7 +97,10 @@ import {
   createCoronaShimmer,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
-import type { CoronaArrays } from "../../src/render/bodies/sun-corona.js";
+import type {
+  CoronaArrays,
+  CoronaShimmerVariant,
+} from "../../src/render/bodies/sun-corona.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import {
   DITHER_MEAN_LEVELS,
@@ -1259,9 +1262,6 @@ describe("predictBandProfile", () => {
   );
 });
 
-/** The production shimmer. A later variant's replay keeps its own entries. */
-const OOLITE_VARIANT = "oolite";
-
 const REPLAYED_SYSTEMS = ["Lave", "Oresri", "Isence"] as const;
 type ReplayedSystem = (typeof REPLAYED_SYSTEMS)[number];
 
@@ -1290,13 +1290,20 @@ interface FitInput {
   readonly nodes: BandPrediction;
 }
 
+/** Each shimmer variant's replays, under keys of their own. */
 const replays = new Map<string, SystemReplay>();
 
-function replayKey(variant: string, system: ReplayedSystem): string {
+function replayKey(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+): string {
   return `${variant}:${system}`;
 }
 
-function replayOf(variant: string, system: ReplayedSystem): SystemReplay {
+function replayOf(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+): SystemReplay {
   const replay = replays.get(replayKey(variant, system));
   if (replay === undefined) {
     throw new Error(`the ${variant} replay of ${system} has not run`);
@@ -1305,7 +1312,7 @@ function replayOf(variant: string, system: ReplayedSystem): SystemReplay {
 }
 
 function poseReplayOf(
-  variant: string,
+  variant: CoronaShimmerVariant,
   system: ReplayedSystem,
   name: string,
 ): PoseReplay {
@@ -1325,45 +1332,19 @@ describe.each(REPLAYED_SYSTEMS)(
     );
 
     beforeAll(() => {
-      const start = performance.now();
-      replays.set(replayKey(OOLITE_VARIANT, system), replaySystem(poses));
-      const seconds = (performance.now() - start) / 1000;
-      console.log(
-        `replay-hook ${OOLITE_VARIANT} ${system} ${seconds.toFixed(2)}`,
-      );
+      runReplay("oolite", system, poses);
     }, REPLAY_HOOK_TIMEOUT_MS);
 
     it("should give its members spread draws, not a progression", () => {
       // Read from the hook's result: this case traces nothing and is never
       // skipped, because Vitest skips the hook of a block with no case to run.
-      const first = replayOf(OOLITE_VARIANT, system).poses[0];
-      const draws = first?.exact.memberDraws.map((sessions) => sessions[0]);
-      const us = draws?.map((draw) => draw?.u ?? NaN) ?? [];
-      const offsets = draws?.map((draw) => draw?.hueOffsetDegrees ?? NaN) ?? [];
-
-      expect(us).toHaveLength(SUN_CLOSE_RULE.MIN_SEEDS);
-      expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.8);
-      expect(
-        offsets.reduce((sum, offset) => sum + offset, 0) / offsets.length,
-      ).toBeGreaterThan(0.5);
-      const bends = us
-        .slice(2)
-        .map((u, i) => u - 2 * (us[i + 1] ?? NaN) + (us[i] ?? NaN));
-      const straight = bends.filter(
-        (bend) => Math.abs(bend - Math.round(bend)) < 0.01,
-      );
-      expect(straight.length).toBeLessThan(bends.length / 2);
+      expectSpreadDraws("oolite", system, 0);
     });
 
     it(
       "should fit one scale k within K_PER_SYSTEM",
       () => {
-        const { k, interpolationError } = replayOf(OOLITE_VARIANT, system);
-        console.log(
-          `replay-fit ${OOLITE_VARIANT} ${system} k=${k.toFixed(4)} interpolationError=${interpolationError.toExponential(2)}`,
-        );
-        expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[0]);
-        expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[1]);
+        expectSystemScale("oolite", system);
       },
       REPLAY_CASE_TIMEOUT_MS,
     );
@@ -1371,31 +1352,7 @@ describe.each(REPLAYED_SYSTEMS)(
     it.each(poses)(
       "$name should show Oolite's band profile within its bounds",
       ({ name }) => {
-        const replay = poseReplayOf(OOLITE_VARIANT, system, name);
-        const tests = bandTestsOf(replay);
-        const rms = Math.sqrt(
-          tests.reduce((sum, test) => sum + test.residual ** 2, 0) /
-            tests.length,
-        );
-        const worst = Math.max(
-          ...tests.map((test) => Math.abs(test.residual) / test.bound),
-        );
-        console.log(
-          `replay-pose ${OOLITE_VARIANT} ${name} bins=${String(replay.bins.length)} tests=${String(tests.length)} saturatedFit=${String(saturatedCounts(replay).fit)} saturatedTest=${String(saturatedCounts(replay).test)} dropped=${String(replay.exact.droppedBins.length)} emptyCells=${String(replay.exact.emptyCells)} exceeding=${String(tests.filter(isExceeded).length)} worstRatio=${worst.toFixed(3)} rms=${rms.toFixed(3)}`,
-        );
-
-        expect(replay.exact.droppedBins).toHaveLength(
-          replay.pose.e8DroppedBinCount,
-        );
-        expect(tests.length).toBeGreaterThan(0);
-        expect(
-          tests.filter(
-            (test) =>
-              Math.abs(test.residual) >
-              SUN_CLOSE_RULE.BAND_EXCEEDANCE_MAX_FACTOR * test.bound,
-          ),
-        ).toEqual([]);
-        expect(rms).toBeLessThanOrEqual(SUN_CLOSE_RULE.BAND_RMS_LIMIT_LEVELS);
+        expectBandProfile("oolite", system, name);
       },
       REPLAY_CASE_TIMEOUT_MS,
     );
@@ -1403,20 +1360,7 @@ describe.each(REPLAYED_SYSTEMS)(
     it(
       "should exceed its bounds in no more than the allowed few of its tests",
       () => {
-        const tests = replayOf(OOLITE_VARIANT, system).poses.flatMap(
-          bandTestsOf,
-        );
-        const exceeding = tests.filter(isExceeded);
-        const allowed = Math.max(
-          1,
-          Math.floor(SUN_CLOSE_RULE.BAND_EXCEEDANCE_FRACTION * tests.length),
-        );
-        console.log(
-          `replay-exceedances ${OOLITE_VARIANT} ${system} tests=${String(tests.length)} exceeding=${String(exceeding.length)} allowed=${String(allowed)}`,
-        );
-        expect(exceeding.length, JSON.stringify(exceeding)).toBeLessThanOrEqual(
-          allowed,
-        );
+        expectFewExceedances("oolite", system);
       },
       REPLAY_CASE_TIMEOUT_MS,
     );
@@ -1424,11 +1368,7 @@ describe.each(REPLAYED_SYSTEMS)(
     it.each(listed)(
       "should read the $bins bins the amplitude gate lists for $pose $channel",
       (entry) => {
-        const { bins, exact } = poseReplayOf(
-          OOLITE_VARIANT,
-          system,
-          entry.pose,
-        );
+        const { bins, exact } = poseReplayOf("oolite", system, entry.pose);
         const c = CHANNEL_NAMES.indexOf(entry.channel) as 0 | 1 | 2;
         const read = bins.filter(
           (bin) =>
@@ -1443,15 +1383,9 @@ describe.each(REPLAYED_SYSTEMS)(
     it.each(poses)(
       "$name should shimmer as strongly as Oolite's corona does",
       ({ name }) => {
-        const replay = poseReplayOf(OOLITE_VARIANT, system, name);
+        const replay = poseReplayOf("oolite", system, name);
         for (const c of [0, 1, 2] as const) {
-          const { gated, verdict, q, sOolite, sWegolite, bins } = amplitudeOf(
-            replay,
-            c,
-          );
-          console.log(
-            `replay-amplitude ${OOLITE_VARIANT} ${name} ${CHANNEL_NAMES[c]} gated=${String(gated)} verdict=${verdict} bins=${String(bins)} Q=${q?.toFixed(3) ?? "none"} sOolite=${sOolite?.toFixed(3) ?? "none"} sWegolite=${sWegolite?.toFixed(3) ?? "none"}`,
-          );
+          const { verdict } = loggedAmplitude("oolite", replay, c);
           expect(verdict, `channel ${CHANNEL_NAMES[c]}`).not.toBe("fail");
         }
       },
@@ -1464,19 +1398,7 @@ describe("rules T2 and T7 over the three systems", () => {
   it(
     "should fit one scale k to every system's bins within K_POOLED",
     () => {
-      const replayed = REPLAYED_SYSTEMS.map((system) =>
-        replayOf(OOLITE_VARIANT, system),
-      );
-      const poses = replayed.flatMap((replay) => replay.poses);
-      expect(poses.map(({ pose }) => pose.name).sort()).toEqual(
-        bandPoses.map((pose) => pose.name).sort(),
-      );
-
-      const k = fitScale(fitObjective(poses), SUN_CLOSE_RULE);
-
-      console.log(`replay-fit ${OOLITE_VARIANT} pooled k=${k.toFixed(4)}`);
-      expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_POOLED[0]);
-      expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_POOLED[1]);
+      expectPooledScale("oolite");
     },
     REPLAY_CASE_TIMEOUT_MS,
   );
@@ -1486,7 +1408,7 @@ describe("rules T2 and T7 over the three systems", () => {
     () => {
       // None left would be a contradiction to report (T6), not a pass.
       const kept = REPLAYED_SYSTEMS.flatMap(
-        (system) => replayOf(OOLITE_VARIANT, system).poses,
+        (system) => replayOf("oolite", system).poses,
       ).flatMap((replay) =>
         ([0, 1, 2] as const)
           .map((c) => amplitudeOf(replay, c))
@@ -1494,9 +1416,78 @@ describe("rules T2 and T7 over the three systems", () => {
       );
 
       console.log(
-        `replay-gate ${OOLITE_VARIANT} kept=${String(kept.length)} of ${String(fixture.amplitudeGate.length)}`,
+        `replay-gate oolite kept=${String(kept.length)} of ${String(fixture.amplitudeGate.length)}`,
       );
       expect(kept.length).toBeGreaterThan(0);
+    },
+    REPLAY_CASE_TIMEOUT_MS,
+  );
+});
+
+describe.each(REPLAYED_SYSTEMS)(
+  "candidate shimmer (temporary, D-03): rules T2, T3 and T7, the band replay of %s",
+  (system) => {
+    const poses = bandPoses.filter((pose) => pose.system === system);
+
+    beforeAll(() => {
+      runReplay("candidate", system, poses);
+    }, REPLAY_HOOK_TIMEOUT_MS);
+
+    it.each([1, 2])(
+      "should give its members spread draws in session %i, not a progression",
+      (session) => {
+        // Never skipped, as the baseline's case. The candidate draws no
+        // refreshes, so session 2 reads the member's draws 4 to 6.
+        expectSpreadDraws("candidate", system, session - 1);
+      },
+    );
+
+    it(
+      "should fit one scale k within K_PER_SYSTEM",
+      () => {
+        expectSystemScale("candidate", system);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it.each(poses)(
+      "$name should show Oolite's band profile within its bounds",
+      ({ name }) => {
+        expectBandProfile("candidate", system, name);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it(
+      "should exceed its bounds in no more than the allowed few of its tests",
+      () => {
+        expectFewExceedances("candidate", system);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it(
+      "candidate T7 verdicts are report-only",
+      () => {
+        // D-03 lets the candidate change how the band moves and varies, which
+        // T7 measures: rule T7 reports it and gates nothing.
+        for (const replay of replayOf("candidate", system).poses) {
+          for (const c of [0, 1, 2] as const) {
+            const { verdict } = loggedAmplitude("candidate", replay, c);
+            expect(["reported", "no-bins"]).toContain(verdict);
+          }
+        }
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+  },
+);
+
+describe("candidate shimmer (temporary, D-03): pooled fit", () => {
+  it(
+    "should fit one scale k to every system's bins within K_POOLED",
+    () => {
+      expectPooledScale("candidate");
     },
     REPLAY_CASE_TIMEOUT_MS,
   );
@@ -1672,7 +1663,10 @@ function replayPoseOf(pose: FixtureBandPose): ReplayPose {
 }
 
 /** Replay a system's band poses: the node pass, the scale fit, the exact pass. */
-function replaySystem(poses: readonly FixtureBandPose[]): SystemReplay {
+function replaySystem(
+  variant: CoronaShimmerVariant,
+  poses: readonly FixtureBandPose[],
+): SystemReplay {
   const fitted = poses.map((pose): FitInput => ({
     pose,
     bins: gateBinsOf(pose).bins,
@@ -1680,6 +1674,8 @@ function replaySystem(poses: readonly FixtureBandPose[]): SystemReplay {
       replayPoseOf(pose),
       systemOf(pose),
       SUN_CLOSE_RULE,
+      undefined,
+      variant,
     ),
   }));
   const k = fitScale(fitObjective(fitted), SUN_CLOSE_RULE);
@@ -1690,6 +1686,7 @@ function replaySystem(poses: readonly FixtureBandPose[]): SystemReplay {
       systemOf(input.pose),
       SUN_CLOSE_RULE,
       k,
+      variant,
     ),
   }));
   return {
@@ -1706,6 +1703,133 @@ function replaySystem(poses: readonly FixtureBandPose[]): SystemReplay {
       }),
     ),
   };
+}
+
+/** Run and keep one system's replay, and log its time: the bulk of rule T2's budget. */
+function runReplay(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+  poses: readonly FixtureBandPose[],
+): void {
+  const start = performance.now();
+  replays.set(replayKey(variant, system), replaySystem(variant, poses));
+  const seconds = (performance.now() - start) / 1000;
+  console.log(`replay-hook ${variant} ${system} ${seconds.toFixed(2)}`);
+}
+
+// The checks of rules T2, T3 and T7, the same for every shimmer variant.
+
+/** The members' draws in one session, as the system's hook stored them: spread out, no progression. */
+function expectSpreadDraws(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+  session: number,
+): void {
+  const first = replayOf(variant, system).poses[0];
+  const draws = first?.exact.memberDraws.map((sessions) => sessions[session]);
+  const us = draws?.map((draw) => draw?.u ?? NaN) ?? [];
+  const offsets = draws?.map((draw) => draw?.hueOffsetDegrees ?? NaN) ?? [];
+
+  expect(us).toHaveLength(SUN_CLOSE_RULE.MIN_SEEDS);
+  expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.8);
+  expect(
+    offsets.reduce((sum, offset) => sum + offset, 0) / offsets.length,
+  ).toBeGreaterThan(0.5);
+  const bends = us
+    .slice(2)
+    .map((u, i) => u - 2 * (us[i + 1] ?? NaN) + (us[i] ?? NaN));
+  const straight = bends.filter(
+    (bend) => Math.abs(bend - Math.round(bend)) < 0.01,
+  );
+  expect(straight.length).toBeLessThan(bends.length / 2);
+}
+
+function expectSystemScale(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+): void {
+  const { k, interpolationError } = replayOf(variant, system);
+  console.log(
+    `replay-fit ${variant} ${system} k=${k.toFixed(4)} interpolationError=${interpolationError.toExponential(2)}`,
+  );
+  expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[0]);
+  expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[1]);
+}
+
+function expectBandProfile(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+  name: string,
+): void {
+  const replay = poseReplayOf(variant, system, name);
+  const tests = bandTestsOf(replay);
+  const rms = Math.sqrt(
+    tests.reduce((sum, test) => sum + test.residual ** 2, 0) / tests.length,
+  );
+  const worst = Math.max(
+    ...tests.map((test) => Math.abs(test.residual) / test.bound),
+  );
+  console.log(
+    `replay-pose ${variant} ${name} bins=${String(replay.bins.length)} tests=${String(tests.length)} saturatedFit=${String(saturatedCounts(replay).fit)} saturatedTest=${String(saturatedCounts(replay).test)} dropped=${String(replay.exact.droppedBins.length)} emptyCells=${String(replay.exact.emptyCells)} exceeding=${String(tests.filter(isExceeded).length)} worstRatio=${worst.toFixed(3)} rms=${rms.toFixed(3)}`,
+  );
+
+  expect(replay.exact.droppedBins).toHaveLength(replay.pose.e8DroppedBinCount);
+  expect(tests.length).toBeGreaterThan(0);
+  expect(
+    tests.filter(
+      (test) =>
+        Math.abs(test.residual) >
+        SUN_CLOSE_RULE.BAND_EXCEEDANCE_MAX_FACTOR * test.bound,
+    ),
+  ).toEqual([]);
+  expect(rms).toBeLessThanOrEqual(SUN_CLOSE_RULE.BAND_RMS_LIMIT_LEVELS);
+}
+
+function expectFewExceedances(
+  variant: CoronaShimmerVariant,
+  system: ReplayedSystem,
+): void {
+  const tests = replayOf(variant, system).poses.flatMap(bandTestsOf);
+  const exceeding = tests.filter(isExceeded);
+  const allowed = Math.max(
+    1,
+    Math.floor(SUN_CLOSE_RULE.BAND_EXCEEDANCE_FRACTION * tests.length),
+  );
+  console.log(
+    `replay-exceedances ${variant} ${system} tests=${String(tests.length)} exceeding=${String(exceeding.length)} allowed=${String(allowed)}`,
+  );
+  expect(exceeding.length, JSON.stringify(exceeding)).toBeLessThanOrEqual(
+    allowed,
+  );
+}
+
+function expectPooledScale(variant: CoronaShimmerVariant): void {
+  const poses = REPLAYED_SYSTEMS.flatMap(
+    (system) => replayOf(variant, system).poses,
+  );
+  expect(poses.map(({ pose }) => pose.name).sort()).toEqual(
+    bandPoses.map((pose) => pose.name).sort(),
+  );
+
+  const k = fitScale(fitObjective(poses), SUN_CLOSE_RULE);
+
+  console.log(`replay-fit ${variant} pooled k=${k.toFixed(4)}`);
+  expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_POOLED[0]);
+  expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_POOLED[1]);
+}
+
+/** T7 for one pose and channel, with its numbers logged. */
+function loggedAmplitude(
+  variant: CoronaShimmerVariant,
+  replay: PoseReplay,
+  c: 0 | 1 | 2,
+) {
+  const amplitude = amplitudeOf(replay, c, variant);
+  const { gated, verdict, q, sOolite, sWegolite, bins } = amplitude;
+  console.log(
+    `replay-amplitude ${variant} ${replay.pose.name} ${CHANNEL_NAMES[c]} gated=${String(gated)} verdict=${verdict} bins=${String(bins)} Q=${q?.toFixed(3) ?? "none"} sOolite=${sOolite?.toFixed(3) ?? "none"} sWegolite=${sWegolite?.toFixed(3) ?? "none"}`,
+  );
+  return amplitude;
 }
 
 /** The node means' interpolant at a scale: per bin, then channel. */
@@ -1865,7 +1989,11 @@ function pixelAngleOf(pose: FixtureBandPose, bin: number): number {
 }
 
 /** T7 for one pose and channel of a replay. */
-function amplitudeOf(replay: PoseReplay, c: 0 | 1 | 2) {
+function amplitudeOf(
+  replay: PoseReplay,
+  c: 0 | 1 | 2,
+  variant: CoronaShimmerVariant = "oolite",
+) {
   const bins = unsaturatedBins(replay, c);
   const gated = fixture.amplitudeGate.some(
     (entry) =>
@@ -1879,9 +2007,10 @@ function amplitudeOf(replay: PoseReplay, c: 0 | 1 | 2) {
         sdOolite: bins.map(({ bin }) => ooliteSdOf(bin, c)),
         sdWegolite: bins.map(({ predicted }) => predicted.withinSd),
         gated,
-        // The production shimmer wraps, so its spread is tested within
-        // `AMPLITUDE_RATIO_LIMIT` of Oolite's.
-        reportOnly: false,
+        // Oolite's shimmer wraps, so its spread is tested within
+        // `AMPLITUDE_RATIO_LIMIT` of Oolite's own; one that never wraps is
+        // reported only (T7).
+        reportOnly: variant === "candidate",
       },
       SUN_CLOSE_RULE,
     ),
