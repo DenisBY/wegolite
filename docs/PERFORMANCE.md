@@ -175,7 +175,7 @@ The 11 is one pose, Lave in flight after a launch, with the station behind the c
 
 ### Close-range sun (Phase 28)
 
-Plan 28-03 replaces the sun's sphere and corona plane by Oolite's own geometry (FIDELITY E-230): one mesh of 2161 vertices with two draw groups, the opaque disc fan (360 triangles) and the additive corona bands (2880 triangles, drawn in one pass). The vertex arrays (60.5 kB) are rewritten and uploaded only on a frame in which the camera's distance from the sun changed.
+Plan 28-03 replaces the sun's sphere and corona plane by Oolite's own geometry (FIDELITY E-230): one mesh of 2161 vertices with two draw groups, the opaque disc fan (360 triangles) and the additive corona bands (2880 triangles, drawn in one pass). The vertex arrays (60.5 kB) are rewritten and uploaded on every frame in which the shimmer's clock or the camera's distance from the sun changed, so on every unpaused frame.
 
 Measured on 2026-12-15 in the local e2e container with one scratch Playwright spec (`--project=chromium`, browser-test bundle, traffic off, 1280x720, SwiftShader), the probe's calls and triangles of a frame at Lave with the eye 3 sun radii from the sun's centre. These counts are bookkeeping on the CPU after the frustum test, so they do not depend on the GPU.
 
