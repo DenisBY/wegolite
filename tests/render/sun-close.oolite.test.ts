@@ -13,8 +13,9 @@
  * edge and the background, for a glare or background pose the window median.
  * This file checks the fixture's shape and the reader against Oolite alone:
  * each measured disc edge lies within its 2 px tolerance angle of Oolite's
- * analytic ring-0 angle atan(R d / (d^2 - R^2)). The one Wegolite prediction
- * read here is rule T1's: ring 0 of `writeCoronaArrays` (plan 28-02).
+ * analytic ring-0 angle atan(R d / (d^2 - R^2)). Two Wegolite predictions are
+ * read here: rule T1's, ring 0 of `writeCoronaArrays` (plan 28-02), and rule
+ * T4's, the star glare of `createSun` (plan 28-04).
  *
  * A failure here is a contradiction between the fixture and its own rule; it
  * is answered by a new capture or a model-consensus rule change, never by a
@@ -73,11 +74,14 @@
 
 import { readFileSync } from "node:fs";
 
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SystemSchema } from "../../src/content/schemas/system.js";
+import { starGlareAlpha } from "../../src/render/bodies/star-glare.js";
 import {
+  createSun,
   sunDiscColour,
   sunOuterCoronaColour,
 } from "../../src/render/bodies/sun.js";
@@ -86,7 +90,13 @@ import {
   createCoronaArrays,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
+import type { Rgb } from "../../src/render/lighting.js";
 import {
+  DITHER_MEAN_LEVELS,
+  ooliteLevelOfHdr,
+} from "../../src/render/oolite-output.js";
+import {
+  backgroundHdr,
   e8DroppedBins,
   meanRingRadii,
   poseCoverage,
@@ -905,6 +915,83 @@ describe("the star-glare poses and their background", () => {
   });
 });
 
+/**
+ * Rule T4: the level of the star glare Wegolite draws, the colour and alpha
+ * read from the built overlay's uniforms, against Oolite's captured window. A
+ * failure is a contradiction (T6), never answered by a wider tolerance.
+ */
+describe("rule T4, the star glare of the built overlay", () => {
+  const background = windowOf("lave-away-200").mean;
+  const tolerance =
+    SUN_CLOSE_RULE.GLARE_TOLERANCE_LEVELS +
+    SUN_CLOSE_RULE.MEDIAN_QUANTISATION_LEVELS;
+
+  it.each([
+    "lave-glare-110",
+    "lave-glare-120",
+    "lave-glare-130",
+    "lave-glare-140",
+  ])("%s should show the captured level on every channel", (name) => {
+    const { visible, colour, alpha } = drawnStarGlare(poseNamed(name));
+
+    expect(visible).toBe(true);
+    const level = starGlareLevel(background, alpha, colour);
+    for (const channel of [0, 1, 2] as const) {
+      expect(
+        Math.abs(level[channel] - windowOf(name).mean[channel]),
+      ).toBeLessThanOrEqual(tolerance);
+    }
+  });
+
+  it("should draw nothing at lave-away-200 and predict its captured level", () => {
+    const { visible, colour, alpha } = drawnStarGlare(
+      poseNamed("lave-away-200"),
+    );
+
+    expect(visible).toBe(false);
+    expect(alpha).toBe(0);
+    const level = starGlareLevel(background, alpha, colour);
+    for (const channel of [0, 1, 2] as const) {
+      expect(
+        Math.abs(level[channel] - background[channel]),
+      ).toBeLessThanOrEqual(tolerance);
+    }
+  });
+
+  it.each([
+    { b: 0.49, level: 0.5 },
+    { b: 0.5, level: 0.5 },
+    { b: 0.51, level: 0.5 },
+    { b: 1, level: 0.5 },
+    { b: 7.25, level: 7.25 },
+    { b: 31, level: 31 },
+  ])(
+    "should read a grey background of $b as level $level without a glare",
+    ({ b, level }) => {
+      const predicted = starGlareLevel([b, b, b], 0, [80, 80, 80]);
+
+      for (const channel of predicted) {
+        expect(Math.abs(channel - level)).toBeLessThanOrEqual(1e-6);
+      }
+    },
+  );
+
+  it("should predict one level under lave-glare-130's glare for every black background", () => {
+    const { colour, alpha } = drawnStarGlare(poseNamed("lave-glare-130"));
+    const black = starGlareLevel([0.5, 0.5, 0.5], alpha, colour);
+
+    for (const b of [0.45, 0.55, 1]) {
+      const predicted = starGlareLevel([b, b, b], alpha, colour);
+      for (const channel of [0, 1, 2] as const) {
+        expect(
+          Math.abs(predicted[channel] - black[channel]),
+          String(b),
+        ).toBeLessThanOrEqual(1e-9);
+      }
+    }
+  });
+});
+
 // Helpers
 
 function systemById(id: string) {
@@ -933,15 +1020,55 @@ function windowOf(name: string) {
   return pose.window;
 }
 
-/** Oolite's star glare at the pose's own eye distance, from its POSE vectors. */
-function glareAt(pose: FixturePose) {
-  const distance = Math.hypot(
+/** The eye's distance from the sun's centre in metres, from the pose's POSE vectors. */
+function eyeDistanceOf(pose: FixturePose): number {
+  return Math.hypot(
     pose.pose.eye[0] - pose.pose.sun[0],
     pose.pose.eye[1] - pose.pose.sun[1],
     pose.pose.eye[2] - pose.pose.sun[2],
   );
+}
+
+/** What Wegolite's sun body draws as its star glare at the pose's eye distance. */
+function drawnStarGlare(pose: FixturePose) {
+  const system = systemOf(pose);
+  const sun = createSun(system, pose.sunRadius, system.sun_color);
+  sun.setStarGlare(
+    starGlareAlpha({
+      cameraDistance: eyeDistanceOf(pose),
+      sunRadius: pose.sunRadius,
+      coronaFlare: sun.coronaFlare,
+    }),
+  );
+  const { material, visible } = sun.starGlare;
+  if (!(material instanceof THREE.ShaderMaterial)) {
+    throw new Error("the star glare is not drawn by one ShaderMaterial");
+  }
+  const colour = z
+    .instanceof(THREE.Vector3)
+    .parse(material.uniforms["uColour"]?.value);
+  const alpha = Finite.parse(material.uniforms["uAlpha"]?.value);
+  sun.dispose();
+  return { visible, alpha, colour: [colour.x, colour.y, colour.z] as Rgb };
+}
+
+/** T4's level model: the glare blended over the background's HDR, displayed and dithered. */
+function starGlareLevel(background: Rgb, alpha: number, colour: Rgb): Rgb {
+  const hdr = backgroundHdr(background, SUN_CLOSE_RULE);
+  const blended = (channel: 0 | 1 | 2) =>
+    hdr[channel] * (1 - alpha) + colour[channel] * alpha;
+  const level = ooliteLevelOfHdr([blended(0), blended(1), blended(2)]);
+  return [
+    level[0] + DITHER_MEAN_LEVELS,
+    level[1] + DITHER_MEAN_LEVELS,
+    level[2] + DITHER_MEAN_LEVELS,
+  ];
+}
+
+/** Oolite's star glare at the pose's own eye distance, from its POSE vectors. */
+function glareAt(pose: FixturePose) {
   return starGlareCheck({
-    eyeRadii: distance / pose.sunRadius,
+    eyeRadii: eyeDistanceOf(pose) / pose.sunRadius,
     coronaFlare: pose.coronaFlare,
     discColour: sunDiscColour(systemOf(pose).sun_color),
   });

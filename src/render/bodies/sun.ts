@@ -44,7 +44,9 @@
  *
  * The body also owns Oolite's direct-vision glare
  * (`drawDirectVisionSunGlare`): a full-screen overlay in the disc colour,
- * built and documented in `src/render/bodies/sun-glare.ts` (FIDELITY E-245).
+ * built and documented in `src/render/bodies/sun-glare.ts` (FIDELITY E-245),
+ * and its star glare (`drawStarGlare`), a second overlay of the same kind
+ * (`src/render/bodies/star-glare.ts`).
  */
 
 import * as THREE from "three";
@@ -68,11 +70,12 @@ import {
   writeCoronaArrays,
 } from "./sun-corona.js";
 import type { CoronaInput } from "./sun-corona.js";
+import { createStarGlareOverlay } from "./star-glare.js";
 import { createSunGlareOverlay } from "./sun-glare.js";
 
 /**
- * The GPU-facing sun: the disc and corona mesh, the direct-vision glare overlay
- * and the per-frame step.
+ * The GPU-facing sun: the disc and corona mesh, the two glare overlays and the
+ * per-frame step.
  */
 export interface SunBody {
   /** The disc (group 0) and the corona's bands (group 1) on one geometry. */
@@ -82,8 +85,15 @@ export interface SunBody {
    * full-screen triangle in the disc colour, hidden at alpha 0.
    */
   readonly glare: THREE.Mesh;
+  /**
+   * Oolite's star glare (`src/render/bodies/star-glare.ts`): one full-screen
+   * triangle in the disc colour, hidden at alpha 0.
+   */
+  readonly starGlare: THREE.Mesh;
   /** The corona's outer radius in metres (`R * (1 + coronaWidth(corona_flare))`). */
   readonly coronaRadius: number;
+  /** The system's `corona_flare`, which sets the star glare's altitude. */
+  readonly coronaFlare: number;
   /**
    * Turn the mesh to the camera and shape it for the camera's distance. The
    * mesh must already be placed for this frame (`sync.ts`).
@@ -93,6 +103,10 @@ export interface SunBody {
   setGlare(alpha: number): void;
   /** The glare overlay's current alpha, the value the next drawn frame uses, 0 while hidden. */
   readonly glareAlpha: number;
+  /** Set the star glare's alpha for the next drawn frame (`starGlareAlpha`). */
+  setStarGlare(alpha: number): void;
+  /** The star glare's current alpha, the value the next drawn frame uses, 0 while hidden. */
+  readonly starGlareAlpha: number;
   dispose(): void;
 }
 
@@ -364,8 +378,9 @@ export function createSun(
     stage: 0,
   };
 
-  // Oolite's glare is drawn in the disc colour (`OOSunEntity.m:570`).
+  // Oolite draws both glares in the disc colour (`OOSunEntity.m:570, 600`).
   const glare = createSunGlareOverlay(discColour);
+  const starGlare = createStarGlareOverlay(discColour);
 
   const eye = new THREE.Vector3();
   const sunFromEye = new THREE.Vector3();
@@ -380,12 +395,20 @@ export function createSun(
   return {
     sun,
     glare: glare.mesh,
+    starGlare: starGlare.mesh,
     coronaRadius,
+    coronaFlare: system.corona_flare,
     setGlare(alpha: number): void {
       glare.set(alpha);
     },
     get glareAlpha(): number {
       return glare.alpha;
+    },
+    setStarGlare(alpha: number): void {
+      starGlare.set(alpha);
+    },
+    get starGlareAlpha(): number {
+      return starGlare.alpha;
     },
     update(_elapsedSeconds: number, camera: THREE.Camera): void {
       // The camera sits at the origin in this renderer (`sync.ts`), so this is
@@ -421,6 +444,7 @@ export function createSun(
       discMaterial.dispose();
       bandMaterial.dispose();
       glare.dispose();
+      starGlare.dispose();
     },
   };
 }

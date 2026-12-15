@@ -30,7 +30,7 @@ import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
 import { hostilesNearPlayer } from "../../sim/combat/alert.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
-import { add, dot, rotate, scale, sub, vec } from "../../sim/math.js";
+import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
@@ -60,6 +60,7 @@ import {
 } from "../../render/launch-camera.js";
 import type { CameraPose } from "../../render/launch-camera.js";
 import { drawFrame } from "../../render/frame-counters.js";
+import { starGlareAlpha } from "../../render/bodies/star-glare.js";
 import {
   PLAYER_SUN_GLARE_FILTER,
   sunGlareAlpha,
@@ -602,6 +603,21 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
             stationBox,
           });
     currentScene.sun.setGlare(glare);
+    // Oolite's star glare (FIDELITY's "Star glare" row), set on every frame,
+    // drawn or not, as the glare above: from the camera's distance, never the
+    // ship's; 0 while docked, as behind Oolite's GUI screen; the pause keeps
+    // the frame drawn before it.
+    const starGlare =
+      camera === null
+        ? 0
+        : starGlareAlpha({
+            cameraDistance: length(
+              sub(cameraWorld, currentLayout.sun.position),
+            ),
+            sunRadius: currentLayout.sun.radius,
+            coronaFlare: currentScene.sun.coronaFlare,
+          });
+    currentScene.sun.setStarGlare(starGlare);
     // Plan 18-08: the buoys as the live world has them, read at this frame and
     // not kept (G-8). The one value feeds the scene and the scanner, so a
     // destroyed buoy leaves both on the same frame and a moved one is drawn,

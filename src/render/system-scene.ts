@@ -341,10 +341,13 @@ export function assembleSystemScene(
     ambient,
     parts.planet.mesh,
     parts.sun.sun,
-    // Oolite's direct-vision glare: a full-screen triangle drawn last into the
+    // Oolite's direct-vision glare: a full-screen triangle drawn late into the
     // HDR scene target, so the one render draws it before the output pass
     // (plan 22.3-16, E-245). The sun body owns and frees it.
     parts.sun.glare,
+    // Oolite's star glare: the same kind of triangle, drawn after the
+    // direct-vision glare by its render order. The sun body owns and frees it.
+    parts.sun.starGlare,
     parts.starfield,
     parts.station.root,
     parts.ship,

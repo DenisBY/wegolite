@@ -17,15 +17,22 @@
  */
 
 import * as THREE from "three";
+import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 
+import { stationRecord } from "../../src/content/stations.js";
+import type { AssetCache } from "../../src/render/asset-cache.js";
+import { createNebulae } from "../../src/render/bodies/nebulae.js";
+import { STAR_GLARE_RENDER_ORDER } from "../../src/render/bodies/star-glare.js";
 import {
   PLAYER_SUN_GLARE_FILTER,
+  SUN_GLARE_RENDER_ORDER,
   createSunGlareOverlay,
   insideAtmosphereFraction,
   sunGlareAlpha,
 } from "../../src/render/bodies/sun-glare.js";
 import { createSun, sunDiscColour } from "../../src/render/bodies/sun.js";
+import { createSystemScene } from "../../src/render/system-scene.js";
 import {
   add,
   cross,
@@ -223,12 +230,6 @@ describe("createSunGlareOverlay: one full-screen triangle in Oolite's overlay st
     overlay.dispose();
   });
 
-  it("is drawn after every other object of the scene", () => {
-    const overlay = createSunGlareOverlay([80, 80, 80]);
-    expect(overlay.mesh.renderOrder).toBe(Number.MAX_SAFE_INTEGER);
-    overlay.dispose();
-  });
-
   it("writes the disc colour times alpha with alpha, then the tone map and colour space, in order", () => {
     const overlay = createSunGlareOverlay([80, 80, 80]);
     const material = overlay.mesh.material;
@@ -327,6 +328,44 @@ describe("createSun: the sun body owns the glare overlay", () => {
     sun.dispose();
     expect(geometry()).toBe(1);
     expect(materialDisposals()).toBe(1);
+  });
+});
+
+describe("the two glares' draw order in a built system scene", () => {
+  it("draws the star glare after the direct-vision glare, and that after every other object", () => {
+    const built = builtLaveScene();
+    const { scene } = built;
+    const glares = new Set(["sun-glare", "star-glare"]);
+    const orderOf = (name: string): number => {
+      const object = scene.getObjectByName(name);
+      if (object === undefined) throw new Error(`the scene has no ${name}`);
+      return object.renderOrder;
+    };
+    const others: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (!glares.has(object.name)) others.push(object);
+    });
+
+    // Positive control: the walk reaches the station's own ordered nodes.
+    expect(orderOf("dock")).toBeGreaterThan(0);
+    for (const object of others) {
+      expect(object.renderOrder, object.name).toBeLessThan(
+        orderOf("sun-glare"),
+      );
+    }
+    expect(orderOf("sun-glare")).toBe(SUN_GLARE_RENDER_ORDER);
+    expect(orderOf("star-glare")).toBe(STAR_GLARE_RENDER_ORDER);
+    expect(STAR_GLARE_RENDER_ORDER).toBeGreaterThan(SUN_GLARE_RENDER_ORDER);
+
+    // Three sorts by a group's order before an object's, so no group may hold
+    // one, and the glares must lie in the scene itself.
+    for (const object of others) {
+      if (object instanceof THREE.Group) expect(object.renderOrder).toBe(0);
+    }
+    for (const name of glares) {
+      expect(scene.getObjectByName(name)?.parent, name).toBe(scene);
+    }
+    built.dispose();
   });
 });
 
@@ -501,3 +540,58 @@ describe("insideAtmosphereFraction: Oolite's chain from geometry (OOPlanetEntity
     );
   });
 });
+
+// Helpers
+
+const LIGHT = {
+  position: [0, 0, 1],
+  size: 1,
+  frequency: 0.5,
+  phase: 0,
+  brightFraction: 0.5,
+  colors: [[1, 1, 1]],
+};
+
+/** A model with one box mesh per name and `flashers` in its scene extras. */
+function model(names: readonly string[], flashers: object = {}): GLTF {
+  const scene = new THREE.Group();
+  scene.userData = { oolite: { flashers } };
+  for (const name of names) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial(),
+    );
+    mesh.name = name;
+    scene.add(mesh);
+  }
+  return { scene } as unknown as GLTF;
+}
+
+/** Lave's scene at High from the real bodies, over synthetic models. */
+function builtLaveScene() {
+  const record = stationRecord(system.station);
+  const station = model(
+    record.nodes.map((node) => node.name),
+    { [record.shipKey]: [LIGHT] },
+  );
+  const cobra = model(["cobra-hull"]);
+  const buoy = model(["hull", "core"], {
+    buoy: [LIGHT],
+    "buoy-witchpoint": [LIGHT],
+  });
+  const assets: Pick<AssetCache, "station" | "cobra" | "buoy"> = {
+    station: () => station,
+    cobra: () => cobra,
+    buoy: () => buoy,
+  };
+  return createSystemScene(
+    layout,
+    assets as AssetCache,
+    system,
+    {
+      nebulae: (count, seed) =>
+        createNebulae(count, seed, "/", () => new THREE.Texture()),
+    },
+    "high",
+  );
+}

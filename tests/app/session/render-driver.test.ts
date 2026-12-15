@@ -409,8 +409,12 @@ function flyableScene(
       sun: fakeObject(),
       glare: fakeObject(),
       glareAlpha: 0,
+      starGlare: fakeObject(),
+      starGlareAlpha: 0,
+      coronaFlare: system.corona_flare,
       update: () => undefined,
       setGlare: () => undefined,
+      setStarGlare: () => undefined,
     },
     // A real root: `applyFrame` reads the placed root's squared distance for
     // the flashers' fade.
@@ -2400,6 +2404,7 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
   function session() {
     const h = harness();
     const glare: number[] = [];
+    const starGlare: number[] = [];
     h.ctx.core.layout = layout;
     h.ctx.core.config = config;
     const scene = flyableScene(h.nebula);
@@ -2407,21 +2412,23 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
       sun: {
         ...scene.sun,
         setGlare: (alpha: number) => glare.push(alpha),
+        setStarGlare: (alpha: number) => starGlare.push(alpha),
       },
     });
     h.ctx.core.scene = scene;
     h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
-    return { h, glare };
+    return { h, glare, starGlare };
   }
 
   /**
-   * The ship pose whose `view` camera sits at `EYE`: the orientation turns the
+   * The ship pose whose `view` camera sits at `eye`: the orientation turns the
    * ship's forward onto `forward`, and the ship is placed so the view's own
    * offset lands the camera on the viewpoint.
    */
   function shipFor(
     cameraForward: Vec3,
     view: Facing,
+    eye: Vec3 = EYE,
   ): { position: Vec3; orientation: Quat } {
     // The view turns the ship about its own up axis (`launch-camera.ts`:
     // aft pi, port +pi/2, starboard -pi/2), so the ship takes the camera's
@@ -2432,7 +2439,7 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
     // The view under test really looks along `cameraForward`.
     const looks = rotate(placed.quaternion, vec(0, 0, -1));
     expect(length(sub(looks, cameraForward))).toBeLessThan(1e-12);
-    return { position: sub(EYE, placed.position), orientation };
+    return { position: sub(eye, placed.position), orientation };
   }
 
   function fly(h: Harness, pose: { position: Vec3; orientation: Quat }) {
@@ -2474,6 +2481,36 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
       expect(glare.at(-1), `docked frame ${String(frame)}`).toBe(0);
     }
     expect(drawnDocked).toBe(IDLE_SETTLE_DRAWS);
+  });
+
+  it("hands the star glare's alpha from the camera's distance looking away from the sun at 1.1 sun radii, and 0 docked", () => {
+    // 0.005 x (1 - 0.1 / (16 x 0.028528))^2 by hand: OOSunEntity.m:590-599 at
+    // Lave's corona_flare. The ship sits 32 m from the camera, which would
+    // change the value by more than the tolerance.
+    const { h, glare, starGlare } = session();
+    const eye = add(layout.sun.position, scale(OUTWARD, 1.1 * R));
+    fly(h, shipFor(OUTWARD, "fore", eye));
+    h.driver.renderFrame(0);
+    expect(starGlare).toHaveLength(1);
+    expectRelative(starGlare[0], 3.049156e-3);
+    // The direct-vision glare reads the view's axis and draws none here.
+    expect(glare.at(-1)).toBe(0);
+
+    h.ctx.core.state = {
+      ...(h.ctx.core.state as FlightState),
+      mode: "docked",
+    };
+    h.driver.renderFrame(0);
+    expect(starGlare).toHaveLength(2);
+    expect(starGlare.at(-1)).toBe(0);
+  });
+
+  it("hands no star glare outside its altitude, 1.46 sun radii from Lave's sun", () => {
+    const { h, starGlare } = session();
+    const eye = add(layout.sun.position, scale(OUTWARD, 1.46 * R));
+    fly(h, shipFor(OUTWARD, "fore", eye));
+    h.driver.renderFrame(0);
+    expect(starGlare).toEqual([0]);
   });
 
   /** A flying session drawn from `view`, its camera looking along `cameraForward`. */
