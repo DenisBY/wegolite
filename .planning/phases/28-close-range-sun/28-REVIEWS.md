@@ -7580,3 +7580,19 @@ VERDICT: NON-BLOCKING
 END-OF-REVIEW
 
 **Outcome.** All seven round 12 decisions are applied and nothing new contradicts them. The review loop on the replay-budget amendment ends here, and 28-01 Task 3 resumes. The confirmation raised one LOW item: under `set -e`, `wait "$ev"` returning 143 would end the script before the count. The orchestrator handles this in the resume dispatch: the executor runs the sequence without `set -e`, or puts `|| true` after `wait`. The plan text is unchanged.
+
+## Guard Licence Header Vote (2026-12-15, after the pin)
+
+**Trigger.** The remote full suite at the pin commit `1cbe46ec` failed one test: `tests/compliance.test.ts` requires an SPDX header in every `.sh` file, and the plan's guard block had none. The guard is a pinned file, so its change needs model consensus.
+
+**Proposal.** Commit `f0d248c8` adds three comment lines after the shebang in the plan's block. An orchestrator `fix(28-01): ` commit on 28-01's unmerged branch makes the same change in the file. `RULE_BASE` does not move. The alternative was an exemption in the compliance test.
+
+| Voter | Vote | Verdict on the plan diff |
+| --- | --- | --- |
+| Claude Opus | APPROVE | NON-BLOCKING, LOW only |
+| Codex gpt-6.2-sol | APPROVE | NON-BLOCKING, LOW only |
+| DeepSeek v4.1 flash | APPROVE | NON-BLOCKING, LOW only |
+
+Opus and DeepSeek ran both guard checks in scratch repositories with the planned history (pin, merge of main, fix, SUMMARY, merge to main), and Codex traced them by reading. Both checks pass. The orchestrator reran the plan's 28 guard cases on the new text: 28 of 28 as listed.
+
+**Decision: approved.** All three voters noted at LOW that the executor brief still said "directly on the main branch"; the brief now points at the exception. The SUMMARY entry carries the full sha, the reason and this section as its consensus reference. The final merge keeps the shas: no squash, rebase or cherry-pick.
