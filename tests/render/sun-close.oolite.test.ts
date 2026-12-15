@@ -13,9 +13,11 @@
  * edge and the background, for a glare or background pose the window median.
  * This file checks the fixture's shape and the reader against Oolite alone:
  * each measured disc edge lies within its 2 px tolerance angle of Oolite's
- * analytic ring-0 angle atan(R d / (d^2 - R^2)). Two Wegolite predictions are
- * read here: rule T1's, ring 0 of `writeCoronaArrays` (plan 28-02), and rule
- * T4's, the star glare of `createSun` (plan 28-04).
+ * analytic ring-0 angle atan(R d / (d^2 - R^2)). Three Wegolite predictions
+ * are read here: rule T1's, ring 0 of `writeCoronaArrays` (plan 28-02), rule
+ * T4's, the star glare of `createSun` (plan 28-04), and the band replay of
+ * rules T2, T3, T5 and T7, the shimmering corona cast against every captured
+ * band profile (plan 28-05, `predictBandProfile` in tests/helpers).
  *
  * A failure here is a contradiction between the fixture and its own rule; it
  * is answered by a new capture or a model-consensus rule change, never by a
@@ -74,8 +76,9 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SystemSchema } from "../../src/content/schemas/system.js";
@@ -87,25 +90,58 @@ import {
 } from "../../src/render/bodies/sun.js";
 import {
   CORONA_SAMPLES,
+  coronaIndex,
+  coronaRanrotSeed,
   createCoronaArrays,
+  createCoronaShimmer,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
+import type { CoronaArrays } from "../../src/render/bodies/sun-corona.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import {
   DITHER_MEAN_LEVELS,
   ooliteLevelOfHdr,
 } from "../../src/render/oolite-output.js";
+import { createRanrot } from "../../src/sim/economy/ranrot.js";
 import {
+  amplitudeVerdict,
   backgroundHdr,
+  bandBinBound,
+  directionAtAngles,
   e8DroppedBins,
+  ensembleMemberSeed,
+  fitScale,
+  kNodeWeights,
   meanRingRadii,
+  medianOf,
   poseCoverage,
   ringAngleDegrees,
   starGlareCheck,
   SUN_CLOSE_RULE,
+  windowPointOfDirection,
   type CapturedPose,
 } from "../../tools/oolite-reference/sun-close/reading.js";
-import { coronaRingAngleDegrees } from "../helpers/sun-close.js";
+import {
+  PARALLEL_DETERMINANT,
+  TRIANGLES_PER_SECTOR,
+  advanceShimmer,
+  cellMedianLevels,
+  coronaRingAngleDegrees,
+  coronaTriangleTerms,
+  createCoronaRayHits,
+  createCoronaTriangleTerms,
+  predictBandProfile,
+  replayRays,
+  sectorTriangle,
+  startReplaySession,
+  traceCoronaRay,
+} from "../helpers/sun-close.js";
+import type {
+  BandPrediction,
+  BillboardRay,
+  CoronaRayHits,
+  ReplayPose,
+} from "../helpers/sun-close.js";
 
 const DEGREE = Math.PI / 180;
 
@@ -208,6 +244,20 @@ const ESTIMATOR_CONSTANT_NAMES = [
 
 /** T3's pose: its T2 bins run to the window edge. */
 const BEHIND_THE_EYE_POSE = "oresri-1p5R-side80";
+
+const CHANNEL_NAMES = ["r", "g", "b"] as const;
+
+/**
+ * The replay's time limits detect a hang, they do not hold the budget (rule
+ * T2): each is at least 5 times the hook's or case's reading in the remote
+ * full test run and at least `REPLAY_BUDGET_SECONDS`.
+ */
+const REPLAY_HOOK_TIMEOUT_MS =
+  5 * SUN_CLOSE_RULE.REPLAY_BUDGET_LOADED_SECONDS * 1000;
+const REPLAY_CASE_TIMEOUT_MS = 5 * SUN_CLOSE_RULE.REPLAY_BUDGET_SECONDS * 1000;
+
+/** The time limit of the case that casts every ray in both trace forms. */
+const TRACE_FORM_TIMEOUT_MS = 120_000;
 
 const Finite = z.number().refine(Number.isFinite, "not a finite number");
 const Count = z.number().int().nonnegative();
@@ -992,6 +1042,465 @@ describe("rule T4, the star glare of the built overlay", () => {
   });
 });
 
+// The band replay (rules E8, T2, T3, T5 and T7, plan 28-05)
+
+describe("traceCoronaRay", () => {
+  it(
+    "precomputed trace form equals the plain Moller-Trumbore form",
+    () => {
+      const terms = createCoronaTriangleTerms();
+      const arrays = createCoronaArrays();
+      const precomputed = createCoronaRayHits();
+      const plain = createCoronaRayHits();
+      let cast = 0;
+      let disc = 0;
+      let bands = 0;
+      let otherTriangles = 0;
+      let largestDifference = 0;
+
+      for (const pose of bandPoses) {
+        const replay = replayPoseOf(pose);
+        const { cameraDistance, bins } = replayRays(replay, SUN_CLOSE_RULE);
+        const times = pose.sessions[0]?.frameGameSeconds ?? [];
+        const session = startReplaySession(
+          systemOf(pose),
+          pose.sunRadius,
+          createRanrot(ensembleMemberSeed(1)),
+          SUN_CLOSE_RULE,
+        );
+        for (const index of [0, times.length >> 1, times.length - 1]) {
+          session.advanceTo(times[index] ?? NaN);
+          writeCoronaArrays(session.input, cameraDistance, arrays);
+          coronaTriangleTerms(arrays, cameraDistance, terms);
+          for (const ray of bins.flatMap((bin) => bin.cells.flat())) {
+            traceCoronaRay(terms, ray, precomputed);
+            plainTraceCoronaRay(arrays, cameraDistance, ray, plain);
+            cast += 1;
+            const hit = plain.triangles.subarray(0, plain.count);
+            if (hit.some((triangle) => triangle < 360)) disc += 1;
+            if (hit.some((triangle) => triangle >= 360)) bands += 1;
+            if (
+              precomputed.count !== plain.count ||
+              hit.some((triangle, i) => triangle !== precomputed.triangles[i])
+            ) {
+              otherTriangles += 1;
+            }
+            largestDifference = Math.max(
+              largestDifference,
+              Math.abs(precomputed.red - plain.red),
+              Math.abs(precomputed.green - plain.green),
+              Math.abs(precomputed.blue - plain.blue),
+            );
+          }
+        }
+      }
+
+      console.log(
+        `trace-form rays=${String(cast)} disc=${String(disc)} bands=${String(bands)} largestDifference=${largestDifference.toExponential(2)}`,
+      );
+      expect(bandPoses.map((pose) => pose.name)).toContain(BEHIND_THE_EYE_POSE);
+      expect(disc).toBeGreaterThan(1_000);
+      expect(bands).toBeGreaterThan(1_000);
+      expect(otherTriangles).toBe(0);
+      expect(largestDifference).toBeLessThanOrEqual(1e-12);
+    },
+    TRACE_FORM_TIMEOUT_MS,
+  );
+});
+
+describe("cellMedianLevels", () => {
+  function medianLevels(
+    rays: readonly Rgb[],
+    hdrB: Rgb,
+    glareAlpha: number,
+    k: number,
+  ): number[] {
+    const out = new Float64Array(3);
+    cellMedianLevels(Float64Array.from(rays.flat()), hdrB, glareAlpha, k, out);
+    return [...out];
+  }
+
+  it("should take the median after the tone map, which mixes the channels", () => {
+    // Three rays whose red levels are 146.11, 147.69 and 147.27: the ray with
+    // the middle red colour is not the one with the middle red level.
+    const [red] = medianLevels(
+      [
+        [0.39, 0.4, 0.4],
+        [0.4, 0.4, 0.4],
+        [0.408, 0.3, 0.4],
+      ],
+      [0, 0, 0],
+      0,
+      1,
+    );
+
+    expect(Math.abs((red ?? NaN) - 147.27)).toBeLessThanOrEqual(0.01);
+  });
+
+  it("should equal the per-channel median of each ray's dithered, capped level", () => {
+    const channel = fc.double({ min: 0, max: 2, noNaN: true });
+    const [low, high] = SUN_CLOSE_RULE.K_SEARCH;
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(channel, channel, channel), {
+          minLength: 1,
+          maxLength: 60,
+          size: "max",
+        }),
+        fc.tuple(channel, channel, channel),
+        fc.double({ min: 0, max: 0.005, noNaN: true }),
+        fc.double({ min: low, max: high, noNaN: true }),
+        (rays, hdrB, glareAlpha, k) => {
+          const shown = rays.map((ray) => {
+            const at = (c: 0 | 1 | 2): number =>
+              hdrB[c] + (1 - glareAlpha) * k * ray[c];
+            return ooliteLevelOfHdr([at(0), at(1), at(2)]).map((level) =>
+              Math.min(255, level + DITHER_MEAN_LEVELS),
+            );
+          });
+
+          const levels = medianLevels(rays, hdrB, glareAlpha, k);
+
+          for (const c of [0, 1, 2] as const) {
+            const expected = medianOf(shown.map((level) => level[c] ?? NaN));
+            expect(Math.abs((levels[c] ?? NaN) - expected)).toBeLessThanOrEqual(
+              1e-9,
+            );
+          }
+        },
+      ),
+      { seed: 2805, numRuns: 300 },
+    );
+  });
+});
+
+describe("advanceShimmer", () => {
+  const lave = systemById("g0-s7");
+
+  /** Lave's shimmer, counting the values its wraps draw. */
+  function countedShimmer() {
+    const refreshes = createRanrot(1);
+    let drawn = 0;
+    const shimmer = createCoronaShimmer({
+      random: createRanrot(coronaRanrotSeed(lave.random_seed)),
+      refreshRandom: {
+        randf() {
+          drawn += 1;
+          return refreshes.randf();
+        },
+      },
+      coronaShimmer: lave.corona_shimmer,
+      coronaHues: lave.corona_hues,
+    });
+    return { shimmer, wraps: () => drawn / 360 };
+  }
+
+  it("should move a fresh shimmer by its speed times the whole time, whatever the gaps", () => {
+    const { shimmer, wraps } = countedShimmer();
+    const clock = { seconds: 0 };
+    const gaps = Array.from({ length: 40 }, (_, i) => 0.31 + 0.083 * (i % 11));
+
+    for (const gap of gaps) advanceShimmer(shimmer, clock, gap, SUN_CLOSE_RULE);
+
+    const total = gaps.reduce((sum, gap) => sum + gap, 0);
+    const stages = shimmer.speed * total;
+    expect(clock.seconds).toBeCloseTo(total, 9);
+    expect(stages).toBeGreaterThan(2);
+    expect(stages % 1).toBeGreaterThan(0.01);
+    expect(Math.abs(shimmer.stage - (stages % 1))).toBeLessThanOrEqual(1e-9);
+    expect(wraps()).toBe(Math.floor(stages));
+  });
+
+  it("should cross a gap longer than one tick in full", () => {
+    const { shimmer, wraps } = countedShimmer();
+
+    advanceShimmer(shimmer, { seconds: 5 }, 2, SUN_CLOSE_RULE);
+
+    expect(SUN_CLOSE_RULE.REPLAY_TICK_SECONDS).toBeLessThan(2);
+    expect(wraps() + shimmer.stage).toBeCloseTo(shimmer.speed * 2, 9);
+  });
+});
+
+describe("predictBandProfile", () => {
+  it.each([
+    { b: 16, level: 16 },
+    { b: 0.49, level: 0.5 },
+    { b: 0.5, level: 0.5 },
+    { b: 0.51, level: 0.5 },
+    { b: 1, level: 0.5 },
+  ])(
+    "should predict level $level beyond the corona over a grey background of $b",
+    ({ b, level }) => {
+      const pose = bandPoses.find(({ name }) => name === "lave-3R-axis");
+      if (pose === undefined) throw new Error("no pose lave-3R-axis");
+      const beyond = pose.cells.filter(
+        ([bin]) =>
+          bin * SUN_CLOSE_RULE.ANGLE_BIN_DEGREES >= pose.backgroundCutDegrees,
+      );
+      const [first] = beyond;
+      if (first === undefined) throw new Error("no cell beyond the corona");
+      const cells = beyond.filter(([bin]) => bin === first[0]).slice(0, 2);
+      expect(cells).toHaveLength(2);
+
+      const predicted = predictBandProfile(
+        { ...replayPoseOf(pose), cells, background: [b, b, b] },
+        systemOf(pose),
+        SUN_CLOSE_RULE,
+        1,
+      );
+
+      expect(predicted.bins).toEqual([first[0]]);
+      expect(predicted.means).toHaveLength(3);
+      for (const mean of predicted.means) {
+        expect(Math.abs(mean - level)).toBeLessThanOrEqual(1e-6);
+      }
+    },
+  );
+});
+
+/** The production shimmer. A later variant's replay keeps its own entries. */
+const OOLITE_VARIANT = "oolite";
+
+const REPLAYED_SYSTEMS = ["Lave", "Oresri", "Isence"] as const;
+type ReplayedSystem = (typeof REPLAYED_SYSTEMS)[number];
+
+/**
+ * One system's replay, run once in its block's `beforeAll`: rule E8's first
+ * pass over every band pose, the scale fit on its node means, then the exact
+ * second pass at the fitted scale. The T2 bins of each pose are fixed from
+ * Oolite's data before the fit, so one set feeds the fit, the bounds, the
+ * exceedances, the RMS and T7.
+ */
+interface SystemReplay {
+  readonly k: number;
+  readonly poses: readonly PoseReplay[];
+  /** The largest |interpolated - exact| bin value at the fitted scale: a record only. */
+  readonly interpolationError: number;
+}
+
+interface PoseReplay extends FitInput {
+  readonly exact: BandPrediction;
+}
+
+/** What the scale fit reads of a pose. */
+interface FitInput {
+  readonly pose: FixtureBandPose;
+  readonly bins: ReturnType<typeof gateBinsOf>["bins"];
+  readonly nodes: BandPrediction;
+}
+
+const replays = new Map<string, SystemReplay>();
+
+function replayKey(variant: string, system: ReplayedSystem): string {
+  return `${variant}:${system}`;
+}
+
+function replayOf(variant: string, system: ReplayedSystem): SystemReplay {
+  const replay = replays.get(replayKey(variant, system));
+  if (replay === undefined) {
+    throw new Error(`the ${variant} replay of ${system} has not run`);
+  }
+  return replay;
+}
+
+function poseReplayOf(
+  variant: string,
+  system: ReplayedSystem,
+  name: string,
+): PoseReplay {
+  const replay = replayOf(variant, system).poses.find(
+    ({ pose }) => pose.name === name,
+  );
+  if (replay === undefined) throw new Error(`no replay of ${name}`);
+  return replay;
+}
+
+describe.each(REPLAYED_SYSTEMS)(
+  "rules T2, T3 and T7, the band replay of %s",
+  (system) => {
+    const poses = bandPoses.filter((pose) => pose.system === system);
+    const listed = fixture.amplitudeGate.filter((entry) =>
+      poses.some((pose) => pose.name === entry.pose),
+    );
+
+    beforeAll(() => {
+      const start = performance.now();
+      replays.set(replayKey(OOLITE_VARIANT, system), replaySystem(poses));
+      const seconds = (performance.now() - start) / 1000;
+      console.log(
+        `replay-hook ${OOLITE_VARIANT} ${system} ${seconds.toFixed(2)}`,
+      );
+    }, REPLAY_HOOK_TIMEOUT_MS);
+
+    it("should give its members spread draws, not a progression", () => {
+      // Read from the hook's result: this case traces nothing and is never
+      // skipped, because Vitest skips the hook of a block with no case to run.
+      const first = replayOf(OOLITE_VARIANT, system).poses[0];
+      const draws = first?.exact.memberDraws.map((sessions) => sessions[0]);
+      const us = draws?.map((draw) => draw?.u ?? NaN) ?? [];
+      const offsets = draws?.map((draw) => draw?.hueOffsetDegrees ?? NaN) ?? [];
+
+      expect(us).toHaveLength(SUN_CLOSE_RULE.MIN_SEEDS);
+      expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.8);
+      expect(
+        offsets.reduce((sum, offset) => sum + offset, 0) / offsets.length,
+      ).toBeGreaterThan(0.5);
+      const bends = us
+        .slice(2)
+        .map((u, i) => u - 2 * (us[i + 1] ?? NaN) + (us[i] ?? NaN));
+      const straight = bends.filter(
+        (bend) => Math.abs(bend - Math.round(bend)) < 0.01,
+      );
+      expect(straight.length).toBeLessThan(bends.length / 2);
+    });
+
+    it(
+      "should fit one scale k within K_PER_SYSTEM",
+      () => {
+        const { k, interpolationError } = replayOf(OOLITE_VARIANT, system);
+        console.log(
+          `replay-fit ${OOLITE_VARIANT} ${system} k=${k.toFixed(4)} interpolationError=${interpolationError.toExponential(2)}`,
+        );
+        expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[0]);
+        expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_PER_SYSTEM[1]);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it.each(poses)(
+      "$name should show Oolite's band profile within its bounds",
+      ({ name }) => {
+        const replay = poseReplayOf(OOLITE_VARIANT, system, name);
+        const tests = bandTestsOf(replay);
+        const rms = Math.sqrt(
+          tests.reduce((sum, test) => sum + test.residual ** 2, 0) /
+            tests.length,
+        );
+        const worst = Math.max(
+          ...tests.map((test) => Math.abs(test.residual) / test.bound),
+        );
+        console.log(
+          `replay-pose ${OOLITE_VARIANT} ${name} bins=${String(replay.bins.length)} tests=${String(tests.length)} saturatedFit=${String(saturatedCounts(replay).fit)} saturatedTest=${String(saturatedCounts(replay).test)} dropped=${String(replay.exact.droppedBins.length)} emptyCells=${String(replay.exact.emptyCells)} exceeding=${String(tests.filter(isExceeded).length)} worstRatio=${worst.toFixed(3)} rms=${rms.toFixed(3)}`,
+        );
+
+        expect(replay.exact.droppedBins).toHaveLength(
+          replay.pose.e8DroppedBinCount,
+        );
+        expect(tests.length).toBeGreaterThan(0);
+        expect(
+          tests.filter(
+            (test) =>
+              Math.abs(test.residual) >
+              SUN_CLOSE_RULE.BAND_EXCEEDANCE_MAX_FACTOR * test.bound,
+          ),
+        ).toEqual([]);
+        expect(rms).toBeLessThanOrEqual(SUN_CLOSE_RULE.BAND_RMS_LIMIT_LEVELS);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it(
+      "should exceed its bounds in no more than the allowed few of its tests",
+      () => {
+        const tests = replayOf(OOLITE_VARIANT, system).poses.flatMap(
+          bandTestsOf,
+        );
+        const exceeding = tests.filter(isExceeded);
+        const allowed = Math.max(
+          1,
+          Math.floor(SUN_CLOSE_RULE.BAND_EXCEEDANCE_FRACTION * tests.length),
+        );
+        console.log(
+          `replay-exceedances ${OOLITE_VARIANT} ${system} tests=${String(tests.length)} exceeding=${String(exceeding.length)} allowed=${String(allowed)}`,
+        );
+        expect(exceeding.length, JSON.stringify(exceeding)).toBeLessThanOrEqual(
+          allowed,
+        );
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it.each(listed)(
+      "should read the $bins bins the amplitude gate lists for $pose $channel",
+      (entry) => {
+        const { bins, exact } = poseReplayOf(
+          OOLITE_VARIANT,
+          system,
+          entry.pose,
+        );
+        const c = CHANNEL_NAMES.indexOf(entry.channel) as 0 | 1 | 2;
+        const read = bins.filter(
+          (bin) =>
+            exact.bins.includes(bin.bin) &&
+            bin.mean[c] < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL,
+        );
+        expect(read).toHaveLength(entry.bins);
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+
+    it.each(poses)(
+      "$name should shimmer as strongly as Oolite's corona does",
+      ({ name }) => {
+        const replay = poseReplayOf(OOLITE_VARIANT, system, name);
+        for (const c of [0, 1, 2] as const) {
+          const { gated, verdict, q, sOolite, sWegolite, bins } = amplitudeOf(
+            replay,
+            c,
+          );
+          console.log(
+            `replay-amplitude ${OOLITE_VARIANT} ${name} ${CHANNEL_NAMES[c]} gated=${String(gated)} verdict=${verdict} bins=${String(bins)} Q=${q?.toFixed(3) ?? "none"} sOolite=${sOolite?.toFixed(3) ?? "none"} sWegolite=${sWegolite?.toFixed(3) ?? "none"}`,
+          );
+          expect(verdict, `channel ${CHANNEL_NAMES[c]}`).not.toBe("fail");
+        }
+      },
+      REPLAY_CASE_TIMEOUT_MS,
+    );
+  },
+);
+
+describe("rules T2 and T7 over the three systems", () => {
+  it(
+    "should fit one scale k to every system's bins within K_POOLED",
+    () => {
+      const replayed = REPLAYED_SYSTEMS.map((system) =>
+        replayOf(OOLITE_VARIANT, system),
+      );
+      const poses = replayed.flatMap((replay) => replay.poses);
+      expect(poses.map(({ pose }) => pose.name).sort()).toEqual(
+        bandPoses.map((pose) => pose.name).sort(),
+      );
+
+      const k = fitScale(fitObjective(poses), SUN_CLOSE_RULE);
+
+      console.log(`replay-fit ${OOLITE_VARIANT} pooled k=${k.toFixed(4)}`);
+      expect(k).toBeGreaterThanOrEqual(SUN_CLOSE_RULE.K_POOLED[0]);
+      expect(k).toBeLessThanOrEqual(SUN_CLOSE_RULE.K_POOLED[1]);
+    },
+    REPLAY_CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "should still gate the amplitude of at least one listed pose-channel",
+    () => {
+      // None left would be a contradiction to report (T6), not a pass.
+      const kept = REPLAYED_SYSTEMS.flatMap(
+        (system) => replayOf(OOLITE_VARIANT, system).poses,
+      ).flatMap((replay) =>
+        ([0, 1, 2] as const)
+          .map((c) => amplitudeOf(replay, c))
+          .filter(({ gated, bins }) => gated && bins > 0),
+      );
+
+      console.log(
+        `replay-gate ${OOLITE_VARIANT} kept=${String(kept.length)} of ${String(fixture.amplitudeGate.length)}`,
+      );
+      expect(kept.length).toBeGreaterThan(0);
+    },
+    REPLAY_CASE_TIMEOUT_MS,
+  );
+});
+
 // Helpers
 
 function systemById(id: string) {
@@ -1148,4 +1657,304 @@ function capturedPoseOf(pose: FixturePose): CapturedPose {
     clock: 0,
     frames: 0,
   };
+}
+
+/** The fixture's band pose as the replay takes it. */
+function replayPoseOf(pose: FixtureBandPose): ReplayPose {
+  return {
+    captured: capturedPoseOf(pose),
+    cells: pose.cells,
+    sunRadius: pose.sunRadius,
+    background: pose.background,
+    sessions: pose.sessions,
+  };
+}
+
+/** Replay a system's band poses: the node pass, the scale fit, the exact pass. */
+function replaySystem(poses: readonly FixtureBandPose[]): SystemReplay {
+  const fitted = poses.map((pose): FitInput => ({
+    pose,
+    bins: gateBinsOf(pose).bins,
+    nodes: predictBandProfile(
+      replayPoseOf(pose),
+      systemOf(pose),
+      SUN_CLOSE_RULE,
+    ),
+  }));
+  const k = fitScale(fitObjective(fitted), SUN_CLOSE_RULE);
+  const replayed = fitted.map((input): PoseReplay => ({
+    ...input,
+    exact: predictBandProfile(
+      replayPoseOf(input.pose),
+      systemOf(input.pose),
+      SUN_CLOSE_RULE,
+      k,
+    ),
+  }));
+  return {
+    k,
+    poses: replayed,
+    interpolationError: Math.max(
+      ...replayed.map(({ nodes, exact }) => {
+        const interpolated = interpolatedMeans(nodes, k);
+        return exact.means.reduce(
+          (largest, mean, i) =>
+            Math.max(largest, Math.abs(mean - (interpolated[i] ?? NaN))),
+          0,
+        );
+      }),
+    ),
+  };
+}
+
+/** The node means' interpolant at a scale: per bin, then channel. */
+function interpolatedMeans(nodes: BandPrediction, k: number): Float64Array {
+  const weights = kNodeWeights(k, nodes.scales);
+  return Float64Array.from({ length: nodes.bins.length * 3 }, (_, i) => {
+    const bin = Math.floor(i / 3);
+    return weights.reduce(
+      (sum, weight, node) =>
+        sum +
+        weight *
+          (nodes.means[(bin * weights.length + node) * 3 + (i % 3)] ?? NaN),
+      0,
+    );
+  });
+}
+
+/**
+ * T2's objective: the squared difference in displayed levels over the poses' T2
+ * bins and channels, without those saturated in Oolite (T5, first stage).
+ */
+function fitObjective(poses: readonly FitInput[]): (k: number) => number {
+  const inputs = poses.map(({ bins, nodes }) => ({
+    nodes,
+    targets: bins.flatMap((bin) => {
+      const at = nodes.bins.indexOf(bin.bin);
+      return ([0, 1, 2] as const)
+        .filter((c) => bin.mean[c] < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL)
+        .map((c) => ({ index: at * 3 + c, level: bin.mean[c] }));
+    }),
+  }));
+  return (k) =>
+    inputs.reduce((total, { nodes, targets }) => {
+      const means = interpolatedMeans(nodes, k);
+      return targets.reduce(
+        (sum, { index, level }) => sum + (level - (means[index] ?? NaN)) ** 2,
+        total,
+      );
+    }, 0);
+}
+
+/** One bin and channel of rule T2, at the fitted scale. */
+interface BandTest {
+  readonly pose: string;
+  readonly bin: number;
+  readonly channel: "r" | "g" | "b";
+  /** Oolite's level less Wegolite's. */
+  readonly residual: number;
+  readonly bound: number;
+}
+
+function isExceeded(test: BandTest): boolean {
+  return Math.abs(test.residual) > test.bound;
+}
+
+/** The exact second pass at one bin and channel. */
+function exactAt(exact: BandPrediction, bin: number, c: 0 | 1 | 2) {
+  const at = exact.bins.indexOf(bin);
+  if (at < 0) return null;
+  return {
+    mean: exact.means[at * 3 + c] ?? NaN,
+    memberSd: exact.memberSd[at * 3 + c] ?? NaN,
+    withinSd: exact.withinSd[at * 3 + c] ?? NaN,
+  };
+}
+
+/**
+ * A pose's T2 bins of one channel after both stages of T5: without the bins
+ * saturated in Oolite or in the prediction.
+ */
+function unsaturatedBins({ bins, exact }: PoseReplay, c: 0 | 1 | 2) {
+  return bins.flatMap((bin) => {
+    const predicted = exactAt(exact, bin.bin, c);
+    if (predicted === null) {
+      throw new Error(`the replay has no bin ${String(bin.bin)}`);
+    }
+    return bin.mean[c] < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL &&
+      predicted.mean < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL
+      ? [{ bin, predicted }]
+      : [];
+  });
+}
+
+/** How many of a pose's bin-channels each stage of T5 takes out. */
+function saturatedCounts(replay: PoseReplay): { fit: number; test: number } {
+  const all = replay.bins.length * 3;
+  const below = replay.bins.reduce(
+    (sum, bin) =>
+      sum +
+      bin.mean.filter((level) => level < SUN_CLOSE_RULE.SATURATED_MIN_LEVEL)
+        .length,
+    0,
+  );
+  const kept = ([0, 1, 2] as const).reduce<number>(
+    (sum, c) => sum + unsaturatedBins(replay, c).length,
+    0,
+  );
+  return { fit: all - below, test: all - kept };
+}
+
+/** T2's tests of a pose: every unsaturated bin and channel against `bandBinBound`. */
+function bandTestsOf(replay: PoseReplay): BandTest[] {
+  const { pose, exact } = replay;
+  return ([0, 1, 2] as const).flatMap((c) =>
+    unsaturatedBins(replay, c).map(({ bin, predicted }): BandTest => {
+      // The central difference where both neighbours are predicted, else the
+      // one-sided one; a bin with neither is not among the T2 bins.
+      const before = exactAt(exact, bin.bin - 1, c);
+      const after = exactAt(exact, bin.bin + 1, c);
+      const span = (before === null ? 0 : 1) + (after === null ? 0 : 1);
+      const rise = (after ?? predicted).mean - (before ?? predicted).mean;
+      return {
+        pose: pose.name,
+        bin: bin.bin,
+        channel: CHANNEL_NAMES[c],
+        residual: bin.mean[c] - predicted.mean,
+        bound: bandBinBound(
+          {
+            seOolite: bin.se[c],
+            sdWegolite: predicted.memberSd,
+            slopeLevelsPerDegree:
+              rise / (span * SUN_CLOSE_RULE.ANGLE_BIN_DEGREES),
+            pixelAngleDegrees: pixelAngleOf(pose, bin.bin),
+          },
+          SUN_CLOSE_RULE,
+        ),
+      };
+    }),
+  );
+}
+
+/**
+ * The angle one pixel subtends along the radius at a bin, the smallest over the
+ * bin's counted sectors as E6 takes a pose's edge tolerance, each read on the
+ * sector's centre line across the bin.
+ */
+function pixelAngleOf(pose: FixtureBandPose, bin: number): number {
+  const captured = capturedPoseOf(pose);
+  const width = SUN_CLOSE_RULE.ANGLE_BIN_DEGREES;
+  const angles = pose.cells
+    .filter((cell) => cell[0] === bin)
+    .flatMap(([, sector]) => {
+      const phi = ((sector + 0.5) * 360) / SUN_CLOSE_RULE.AZIMUTH_SECTORS;
+      const [inner, outer] = [bin, bin + 1].map((edge) =>
+        windowPointOfDirection(
+          captured,
+          directionAtAngles(captured, edge * width, phi),
+        ),
+      );
+      if (inner == null || outer == null) return [];
+      return [width / Math.hypot(outer[0] - inner[0], outer[1] - inner[1])];
+    });
+  if (angles.length === 0) {
+    throw new Error(`bin ${String(bin)} of ${pose.name} is off the window`);
+  }
+  return Math.min(...angles);
+}
+
+/** T7 for one pose and channel of a replay. */
+function amplitudeOf(replay: PoseReplay, c: 0 | 1 | 2) {
+  const bins = unsaturatedBins(replay, c);
+  const gated = fixture.amplitudeGate.some(
+    (entry) =>
+      entry.pose === replay.pose.name && entry.channel === CHANNEL_NAMES[c],
+  );
+  return {
+    gated,
+    bins: bins.length,
+    ...amplitudeVerdict(
+      {
+        sdOolite: bins.map(({ bin }) => ooliteSdOf(bin, c)),
+        sdWegolite: bins.map(({ predicted }) => predicted.withinSd),
+        gated,
+        // The production shimmer wraps, so its spread is tested within
+        // `AMPLITUDE_RATIO_LIMIT` of Oolite's.
+        reportOnly: false,
+      },
+      SUN_CLOSE_RULE,
+    ),
+  };
+}
+
+/** sd_O of one bin and channel: the sessions' standard deviations pooled with (n_s - 1) weights. */
+function ooliteSdOf(
+  bin: FixtureBandPose["bins"][number],
+  c: 0 | 1 | 2,
+): number {
+  const squares = bin.sessions.reduce(
+    (sum, session) => sum + (session.n - 1) * session.sd[c] ** 2,
+    0,
+  );
+  const freedom = bin.sessions.reduce((sum, session) => sum + session.n - 1, 0);
+  return Math.sqrt(squares / freedom);
+}
+
+/**
+ * The plain Moller-Trumbore test of one ray, every term computed for the ray:
+ * what `traceCoronaRay` must equal. It is kept in this file alone, so that the
+ * replay cannot fall back to it.
+ */
+function plainTraceCoronaRay(
+  arrays: CoronaArrays,
+  cameraDistance: number,
+  ray: BillboardRay,
+  out: CoronaRayHits,
+): void {
+  const index = coronaIndex();
+  const eye = new THREE.Vector3(0, 0, -cameraDistance);
+  const direction = new THREE.Vector3(ray.x, ray.y, ray.z);
+  const corner = (vertex: number): THREE.Vector3 =>
+    new THREE.Vector3().fromArray(arrays.position, vertex * 3);
+  Object.assign(out, { red: 0, green: 0, blue: 0, count: 0 });
+
+  const sectors =
+    ray.sectorBelow < 0 ? [ray.sector] : [ray.sector, ray.sectorBelow];
+  for (const sector of sectors) {
+    if (out.count > 0) return;
+    for (let slot = 0; slot < TRIANGLES_PER_SECTOR; slot += 1) {
+      const triangle = sectorTriangle(sector, slot);
+      const vertices = [0, 1, 2].map((i) => index[triangle * 3 + i] ?? NaN);
+      const [a = NaN, b = NaN, c = NaN] = vertices;
+      const origin = corner(a);
+      const edge1 = corner(b).sub(origin);
+      const edge2 = corner(c).sub(origin);
+      const p = direction.clone().cross(edge2);
+      const determinant = edge1.dot(p);
+      if (Math.abs(determinant) < PARALLEL_DETERMINANT) continue;
+      const toEye = eye.clone().sub(origin);
+      const u = toEye.dot(p) / determinant;
+      const q = toEye.cross(edge1);
+      const v = direction.dot(q) / determinant;
+      const distance = edge2.dot(q) / determinant;
+      if (u < 0 || v < 0 || u + v > 1 || !(distance > 0)) continue;
+
+      out.triangles[out.count] = triangle;
+      out.count += 1;
+      const colour = (channel: number): number =>
+        (1 - u - v) * (arrays.colour[a * 3 + channel] ?? NaN) +
+        u * (arrays.colour[b * 3 + channel] ?? NaN) +
+        v * (arrays.colour[c * 3 + channel] ?? NaN);
+      // The disc is opaque and of one colour; a band adds colour x alpha.
+      const strength =
+        triangle < 360
+          ? 1
+          : (1 - u - v) * (arrays.alpha[a] ?? NaN) +
+            u * (arrays.alpha[b] ?? NaN) +
+            v * (arrays.alpha[c] ?? NaN);
+      out.red += colour(0) * strength;
+      out.green += colour(1) * strength;
+      out.blue += colour(2) * strength;
+    }
+  }
 }
