@@ -7535,3 +7535,48 @@ The fixes below are cheap. Their commit gets a narrow confirmation by one review
    - 28-06 L371, L440, L455, L467 and L468.
 
 **Orchestrator note (Opus F5).** The 28-01 resume dispatch tells the executor to merge `main` first. It also tells the executor to follow the plan at `/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md` (main), not the stale copy in its worktree.
+
+## Round 12 Fix Confirmation (Claude Opus, commit fb9fa581)
+
+### Narrow confirmation of fix commit fb9fa581 (diff b7ee9388..fb9fa581, phase 28 plans)
+
+### 1. Are decisions 1 to 7 applied as stated?
+
+| # | Applied | Where |
+|---|---|---|
+| 1 | yes | 28-07 L121, Task 1 step 3: the baseline's cases go, except the `amplitudeGate` `bins`-count cases. The `e8DroppedBinCount` case is also kept if 28-05 placed it only in baseline cases. Kept cases move into the remaining system blocks. 28-06 L140, step 5: "28-07 keeps the `amplitudeGate` `bins`-count cases, and any `e8DroppedBinCount` assertion that lives only in the baseline's cases, whichever variant wins". |
+| 2 | yes | 28-01 L218 (rule T2), 28-05 L202 (step 2) and 28-06 L140 (step 5) all carry the change. The sequence text is byte-identical in the three plans (same md5 of the extracted span). It covers: `t=$(ssh … date +%s)`; `"exec timeout 3600 docker events --since $((t - 1)) …"`; one script in a single background Bash call; the no-start rule (rerun only with no timeout and no overrun sign); more than one start means an overlapping run, rejected and repeated. |
+| 3 | yes | 28-06 L140: the three `K_PER_SYSTEM` cases are part of T2 and count in both totals. A k out of range takes the comparison-failure route "once the timeout and overrun checks above have found nothing". SUMMARY line L159 and T-28-47 L247 follow. |
+| 4 | yes | 28-05 L202: "(a report; step 3's first per-pose timeouts are 5 x `REPLAY_BUDGET_SECONDS`; round 12)". The old "(for the per-pose timeouts of step 3)" wording is gone; rg finds no other copy. |
+| 5 | yes | 28-01 L335: "every other step from step 3 on runs as written; steps 1 and 2 are not rerun." |
+| 6 | yes | 28-05 L203 (step 3): each `beforeAll` stores its fitted k. 28-06 L140 (step 5): the candidate's entry holds the fitted k its block's `K_PER_SYSTEM` case asserts. |
+| 7 | yes | Tails added or extended on all the listed rows: 28-01 L695; 28-05 L453, L473, L475, L486, L501; 28-06 L371, L440, L455, L467, L468. |
+
+### 2. New contradictions or commands that fail
+
+I ran the sequence in /tmp with a fake `ssh` (logs its arguments and runs them through `bash -c`) and a fake `docker`. The scratch directory is deleted.
+
+- **`$((t - 1))` expands locally:** confirmed. The remote received `exec timeout 3600 docker events --since 1797341051 --filter … --filter label=com.docker.compose.project=wegolite` with the number already in place.
+- **`timeout` runs on the remote:** yes. It is inside the double-quoted string ssh passes to the remote shell. With real ssh, `kill "$ev"` kills only the local ssh client, so the remote `docker events` can linger until `timeout 3600` ends it. That is what the text says. It is harmless: it is not a container, so neither `docker ps` nor the start filter sees it.
+- **`kill "$ev"; wait "$ev"`:** behaves as described. `wait` returned 143, the "expected non-zero status". No local process was left over.
+- **Start count:** `wc -l < log` gave 1 for one start line. That is correct, because `docker events` prints one line per event by default.
+- **Docker behaviour (Context7, /docker/cli docs):** `--since` takes Unix seconds and returns past events. Without `--until` the stream stays live. The replay buffer holds 256 events, which is not an issue for a 1 s window.
+- **No false starts from the wrapper:** its sync step runs `docker run busybox`, which has no compose label, so the label filter ignores it.
+
+**LOW findings**
+
+- **`set -e` aborts the script at step 6.** With `set -e` at the top, `wait` returning 143 ends the script with exit 143 before step 7's count (reproduced). The text does say the non-zero status is expected, and the log stays on disk for a manual count, so this is not a silent wrong outcome. A `|| true` after `wait`, or "do not use `set -e`", would remove the trap.
+- **Stale round 11 ledger rows** (28-01 L709, 28-05 L513, 28-06 L481) still quote the old single-quoted `'docker events …'` form. They were not on decision 7's list, so this is ledger wording and out of scope.
+
+**Other checks**
+
+- **No new contradictions** between the three copies of the sequence, or with the SUMMARY lines, T-28-47 or the 28-05 step 3 timeout sizing. Hook timeouts are still sized from the scratch time; per-pose case timeouts start at 5 x `REPLAY_BUDGET_SECONDS`.
+- **28-07** changed only in Task 1 step 3 (L121) and the new round 12 ledger section (L395 on).
+- **28-01 guard block** (about L120-170) is unchanged against 443e5069. The 443e5069..fb9fa581 hunks in 28-01 fall only at L215, L332, L692 and L711. 443e5069..b7ee9388 touched only 28-REVIEWS.md.
+
+No HIGH or MEDIUM findings.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+**Outcome.** All seven round 12 decisions are applied and nothing new contradicts them. The review loop on the replay-budget amendment ends here, and 28-01 Task 3 resumes. The confirmation raised one LOW item: under `set -e`, `wait "$ev"` returning 143 would end the script before the count. The orchestrator handles this in the resume dispatch: the executor runs the sequence without `set -e`, or puts `|| true` after `wait`. The plan text is unchanged.
