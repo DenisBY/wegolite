@@ -264,32 +264,6 @@ export interface CoronaShimmerOptions {
   readonly coronaHues: number;
 }
 
-/** The first four numbers a sun's shimmer draws, as hue offset and speed. */
-function drawHueOffsetAndSpeed(
-  random: Ranrot,
-  coronaShimmer: number,
-): Pick<CoronaShimmer, "hueOffsetDegrees" | "speed"> {
-  const hueDrift =
-    CORONA_HUE_OFFSET_FACTOR * Math.abs(random.randf() - random.randf());
-  const first = random.randf();
-  const second = random.randf();
-  return {
-    hueOffsetDegrees: 360 * 3 * hueDrift,
-    speed:
-      coronaShimmer < 0
-        ? 1 / (0.5 + 2 * (first + second))
-        : clamp01(coronaShimmer) * 2 + first * second,
-  };
-}
-
-/** The time one step covers: from 0, also before the first reading, to Oolite's longest tick. */
-function tickSeconds(seconds: number, last: number | undefined): number {
-  return Math.min(
-    Math.max(seconds - (last ?? seconds), 0),
-    CORONA_MAX_TICK_SECONDS,
-  );
-}
-
 /**
  * Oolite's corona shimmer (`OOSunEntity.m:83, 140-155, 293-302`), drawn from
  * `random` in Oolite's order: two numbers for the hue offset, two for the
@@ -307,10 +281,14 @@ export function createCoronaShimmer(
   options: CoronaShimmerOptions,
 ): CoronaShimmer {
   const { random, refreshRandom = random } = options;
-  const { hueOffsetDegrees, speed } = drawHueOffsetAndSpeed(
-    random,
-    options.coronaShimmer,
-  );
+  const hueDrift =
+    CORONA_HUE_OFFSET_FACTOR * Math.abs(random.randf() - random.randf());
+  const first = random.randf();
+  const second = random.randf();
+  const speed =
+    options.coronaShimmer < 0
+      ? 1 / (0.5 + 2 * (first + second))
+      : clamp01(options.coronaShimmer) * 2 + first * second;
   const rvalue = Float32Array.from({ length: CORONA_SAMPLES }, () =>
     random.randf(),
   );
@@ -325,9 +303,12 @@ export function createCoronaShimmer(
     },
     speed,
     blending: clamp01(options.coronaHues),
-    hueOffsetDegrees,
+    hueOffsetDegrees: 360 * 3 * hueDrift,
     step(seconds: number): boolean {
-      const tick = tickSeconds(seconds, last);
+      const tick = Math.min(
+        Math.max(seconds - (last ?? seconds), 0),
+        CORONA_MAX_TICK_SECONDS,
+      );
       last = seconds;
       const before = stage;
       stage += speed * tick;
@@ -339,126 +320,6 @@ export function createCoronaShimmer(
         }
       }
       return stage !== before;
-    },
-  };
-}
-
-/** Which shimmer a sun is built with (temporary, D-03, reduced by plan 28-07). */
-export type CoronaShimmerVariant = "oolite" | "candidate";
-
-/**
- * The bounds the candidate's waves are drawn from, each range uniform and both
- * ends included; `wavenumbers` and `terms` are whole numbers.
- *
- * `swing` is the sum of the waves' amplitudes. Below 0.5 it keeps every value
- * inside (0, 1), the range of Oolite's noise, about the same mean 0.5.
- *
- * Chosen by looking at Lave from 2 and Oresri from 2.1 sun radii (plan 28-06).
- * There the window shows about a fifth of the ring: waves longer than 51
- * degrees (wavenumbers below 7) and more than 6 of them left Lave's band almost
- * even, while these show one or two bright patches that pass in some seconds.
- */
-const CANDIDATE_WAVES = {
-  terms: [4, 6],
-  wavenumbers: [7, 12],
-  rates: [0.25, 1],
-  weights: [0.5, 1],
-  swing: 0.48,
-} as const;
-
-/** A shimmer whose noise is a sum of waves, and so never wraps. */
-export interface CandidateShimmer extends CoronaShimmer {
-  /**
-   * The longest period of its waves, in seconds: the time after which a wave
-   * of any rate has been through every phase.
-   */
-  readonly slowestPeriodSeconds: number;
-}
-
-/**
- * Wegolite's candidate shimmer (D-03, temporary until plan 28-07 keeps one
- * variant): a few smooth waves that drift around the ring, in place of Oolite's
- * random value per degree.
- *
- * The noise value at degree `i` and time `t` is
- *
- *     0.5 + sum over the waves of a cos(k i degrees + phase + w speed t)
- *
- * with `k` whole, so the field closes around the ring and the two values read
- * past 359 are the first two again. The waves are 30 to 51 degrees long:
- * neighbouring vertices, and the three neighbouring values a vertex reads for
- * red, green and blue, are nearly equal, so the structure is broad and keeps
- * the ring's colour. Waves of different lengths drift at different speeds, so
- * the pattern changes as it turns.
- *
- * What Oolite fixes stays: the ring radii, colours and alphas and the disc are
- * `writeCoronaArrays`', the hue offset and the speed are the same first four
- * draws, and each value's time mean is 0.5. Only the first noise set is used:
- * the stage stays 0, and `step` returns true whenever time passed, because the
- * values themselves move.
- */
-export function createCandidateShimmer(
-  options: Omit<CoronaShimmerOptions, "refreshRandom">,
-): CandidateShimmer {
-  const { random } = options;
-  const { hueOffsetDegrees, speed } = drawHueOffsetAndSpeed(
-    random,
-    options.coronaShimmer,
-  );
-  const between = ([low, high]: readonly [number, number]): number =>
-    low + (high - low) * random.randf();
-  const whole = ([low, high]: readonly [number, number]): number =>
-    Math.floor(between([low, high + 1]));
-  const drawn = Array.from({ length: whole(CANDIDATE_WAVES.terms) }, () => ({
-    wavenumber: whole(CANDIDATE_WAVES.wavenumbers),
-    rate: speed * between(CANDIDATE_WAVES.rates),
-    phase: between([0, 2 * Math.PI]),
-    weight: between(CANDIDATE_WAVES.weights),
-  }));
-  const weights = drawn.reduce((sum, { weight }) => sum + weight, 0);
-  const waves = drawn.map(({ weight, ...wave }) => ({
-    ...wave,
-    amplitude: (CANDIDATE_WAVES.swing * weight) / weights,
-  }));
-
-  const rvalue = new Float32Array(CORONA_SAMPLES).fill(0.5);
-  let elapsed = 0;
-  let last: number | undefined;
-
-  const writeField = (): void => {
-    rvalue.fill(0.5, 0, CORONA_NOISE_SET);
-    for (const { wavenumber, rate, phase, amplitude } of waves) {
-      const angle = phase + rate * elapsed;
-      const cos = amplitude * Math.cos(angle);
-      const sin = amplitude * Math.sin(angle);
-      for (let i = 0; i < CORONA_NOISE_SET; i += 1) {
-        const degree = (wavenumber * i) % CORONA_SEGMENTS;
-        rvalue[i] =
-          sample(rvalue, i) +
-          (COS[degree] ?? 0) * cos -
-          (SIN[degree] ?? 0) * sin;
-      }
-    }
-    rvalue[CORONA_NOISE_SET] = sample(rvalue, 0);
-    rvalue[CORONA_NOISE_SET + 1] = sample(rvalue, 1);
-  };
-  writeField();
-
-  return {
-    rvalue,
-    stage: 0,
-    speed,
-    blending: clamp01(options.coronaHues),
-    hueOffsetDegrees,
-    slowestPeriodSeconds:
-      (2 * Math.PI) / Math.min(...waves.map(({ rate }) => rate)),
-    step(seconds: number): boolean {
-      const tick = tickSeconds(seconds, last);
-      last = seconds;
-      if (!(tick > 0)) return false;
-      elapsed += tick;
-      writeField();
-      return true;
     },
   };
 }

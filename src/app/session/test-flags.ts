@@ -37,10 +37,6 @@
  * carried raw: the seam parses it and refuses a malformed one loudly. Without
  * the hook a `flight` parameter is ignored, so no link can start an ordinary
  * session in flight.
- *
- * `shimmer` (Phase 28, D-03; temporary, removed by plan 28-07) draws the sun's
- * corona with Wegolite's candidate shimmer, so that both variants run from one
- * build. It is present only for exactly `test=1&shimmer=candidate`.
  */
 
 /**
@@ -72,11 +68,6 @@ export interface TestFlags {
    * `test=1` URL, absent otherwise (see the module comment).
    */
   readonly flight?: string;
-  /**
-   * Exactly `test=1&shimmer=candidate`, absent otherwise (temporary, D-03; see
-   * the module comment).
-   */
-  readonly shimmer?: "candidate";
 }
 
 export function parseTestFlags(
@@ -95,8 +86,5 @@ export function parseTestFlags(
     ai,
     repop: hook ? params.get("repop") === "1" : traffic && ai,
     ...(flight === null ? {} : { flight }),
-    ...(hook && params.get("shimmer") === "candidate"
-      ? { shimmer: "candidate" }
-      : {}),
   };
 }

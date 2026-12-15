@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 
 import fc from "fast-check";
 import * as THREE from "three";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { SystemSchema } from "../../src/content/schemas/system.js";
@@ -28,8 +28,6 @@ import {
   SUN_BRIGHTNESS_FACTOR,
   coronaProfile,
   createSun,
-  selectCoronaShimmerVariant,
-  selectedCoronaShimmerVariant,
   sunDiscColour,
   sunOuterCoronaColour,
 } from "../../src/render/bodies/sun.js";
@@ -50,7 +48,6 @@ import {
 import type {
   CoronaInput,
   CoronaShimmer,
-  CoronaShimmerVariant,
 } from "../../src/render/bodies/sun-corona.js";
 import {
   DITHER_MEAN_LEVELS,
@@ -722,48 +719,6 @@ describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D
     expect(versions(body)).toEqual(first.map((version) => version + 1));
   });
 
-  describe("with the candidate shimmer selected (temporary, D-03)", () => {
-    afterEach(() => {
-      selectCoronaShimmerVariant("oolite");
-    });
-
-    it("builds Oolite's shimmer unless the candidate is selected", () => {
-      const noise = (): number[] => {
-        const body = sunOf(MEASURED.lave);
-        aim(body, new THREE.Vector3(0, 0, -1), 3 * SUN_RADIUS);
-        return Array.from(body.sun.geometry.getAttribute("aColour").array);
-      };
-      expect(selectedCoronaShimmerVariant()).toBe("oolite");
-      const oolite = noise();
-
-      selectCoronaShimmerVariant("candidate");
-      expect(noise()).not.toEqual(oolite);
-
-      selectCoronaShimmerVariant("oolite");
-      expect(noise()).toEqual(oolite);
-    });
-
-    it("uploads the arrays once, with other band colours, for a later time at the same distance", () => {
-      selectCoronaShimmerVariant("candidate");
-      const body = sunOf(MEASURED.lave);
-      const ahead = new THREE.Vector3(0, 0, -1);
-      const bandColours = (): number[] =>
-        Array.from(body.sun.geometry.getAttribute("aColour").array).slice(
-          3 * (1 + 2 * CORONA_SEGMENTS),
-        );
-      aim(body, ahead, 3 * SUN_RADIUS, 40);
-      const first = versions(body);
-      const drawn = bandColours();
-
-      aim(body, ahead, 3 * SUN_RADIUS, 40.1);
-      expect(versions(body)).toEqual(first.map((version) => version + 1));
-      expect(bandColours()).not.toEqual(drawn);
-
-      aim(body, ahead, 3 * SUN_RADIUS, 40.1);
-      expect(versions(body)).toEqual(first.map((version) => version + 1));
-    });
-  });
-
   it("stands still while the game is paused, and goes on from there", () => {
     const body = sunOf(MEASURED.lave);
     const ahead = new THREE.Vector3(0, 0, -1);
@@ -1236,13 +1191,11 @@ function predictor(
   key: MeasuredKey,
   g: number,
   hueOffset: HueOffset,
-  variant: CoronaShimmerVariant,
 ): (k: number, radii: readonly number[], drift?: number) => Rgb {
   const system = MEASURED[key];
   const profile = coronaArraysTimeMeanProfile(system, {
     sunRadius: SUN_RADIUS,
     hueOffset,
-    variant,
   });
   const disc = sunDiscColour(system.sun_color);
   const glare = scaled(disc, g);
@@ -1339,14 +1292,10 @@ interface SystemFit {
   readonly rms: number;
 }
 
-function fitSystem(
-  key: MeasuredKey,
-  hueOffset: HueOffset = "none",
-  variant: CoronaShimmerVariant = "oolite",
-): SystemFit {
+function fitSystem(key: MeasuredKey, hueOffset: HueOffset = "none"): SystemFit {
   const patches = bandPatches(key);
   const glare = glareScale(key);
-  const predict = predictor(key, glare, hueOffset, variant);
+  const predict = predictor(key, glare, hueOffset);
   const k = minimise(
     (x) => sumSquares(patches, (patch, kk) => predict(kk, patch.pixels), x),
     0,
@@ -1382,17 +1331,13 @@ function fitSystem(
   return { k, glare, predict, patches: results, rms };
 }
 
-const systemFits = new Map<string, SystemFit>();
+const systemFits = new Map<MeasuredKey, SystemFit>();
 
-function systemFit(
-  key: MeasuredKey,
-  variant: CoronaShimmerVariant = "oolite",
-): SystemFit {
-  const cacheKey = `${variant}:${key}`;
-  const cached = systemFits.get(cacheKey);
+function systemFit(key: MeasuredKey): SystemFit {
+  const cached = systemFits.get(key);
   if (cached !== undefined) return cached;
-  const fit = fitSystem(key, "none", variant);
-  systemFits.set(cacheKey, fit);
+  const fit = fitSystem(key);
+  systemFits.set(key, fit);
   return fit;
 }
 
@@ -1403,13 +1348,9 @@ function withinBound(result: PatchResult, c: 0 | 1 | 2): boolean {
   );
 }
 
-function printFit(
-  key: MeasuredKey,
-  fit: SystemFit,
-  variant: CoronaShimmerVariant = "oolite",
-): void {
+function printFit(key: MeasuredKey, fit: SystemFit): void {
   console.log(
-    `CORONA-FIT variant=${variant} system=${key} k=${fit.k.toFixed(4)} g=${fit.glare.toExponential(4)} patches=${String(fit.patches.length)} rmsOffDisc=${fit.rms.toFixed(3)}`,
+    `CORONA-FIT system=${key} k=${fit.k.toFixed(4)} g=${fit.glare.toExponential(4)} patches=${String(fit.patches.length)} rmsOffDisc=${fit.rms.toFixed(3)}`,
   );
   for (const result of fit.patches) {
     const { patch } = result;
@@ -1421,47 +1362,6 @@ function printFit(
       `CORONA-PATCH system=${key} ring=${patch.ring} r=${patch.radiusSun.toFixed(4)} fixtureR=${patch.fixtureRadiusSun.toFixed(4)} onDisc=${String(result.onDisc)} measured=${fmtRgb(patch.measured)} predicted=${fmtRgb(result.predicted)} atK1=${fmtRgb(result.atOolite)} residual=${fmtRgb(result.residual)} slopePerPx=${fmtRgb(result.slopePerPx)} shimmer=${fmtRgb(result.shimmer)} uncertainty=${fmtRgb(result.uncertainty)} sd=${fmtRgb(patch.sd)} fits=${fits ? "yes" : "no"}`,
     );
   }
-}
-
-/** The gate on one system's fit. */
-function expectFit(key: MeasuredKey, fit: SystemFit): void {
-  expect(fit.patches).toHaveLength(BAND_RINGS.length);
-  expect(fit.k).toBeGreaterThanOrEqual(K_PER_SYSTEM.min);
-  expect(fit.k).toBeLessThanOrEqual(K_PER_SYSTEM.max);
-  for (const result of fit.patches) {
-    for (const c of [0, 1, 2] as const) {
-      expect(
-        Math.abs(result.residual[c]),
-        `${key} ${result.patch.ring} channel ${String(c)}`,
-      ).toBeLessThanOrEqual(
-        Math.max(result.uncertainty[c], RESIDUAL_FLOOR_LEVELS),
-      );
-    }
-  }
-  expect(fit.rms).toBeLessThanOrEqual(RMS_LIMIT_LEVELS);
-}
-
-/** The one k fitted over the twenty patches. */
-function pooledScale(variant: CoronaShimmerVariant): number {
-  const pooled = MEASURED_KEYS.flatMap((key) => {
-    const fit = systemFit(key, variant);
-    return fit.patches.map((result) => ({
-      patch: result.patch,
-      predict: fit.predict,
-    }));
-  });
-  expect(pooled).toHaveLength(20);
-  return minimise(
-    (x) => {
-      let total = 0;
-      for (const { patch, predict } of pooled) {
-        total += sumSquares([patch], (p, kk) => predict(kk, p.pixels), x);
-      }
-      return total;
-    },
-    0,
-    20,
-  );
 }
 
 describe("corona band fit against the capture (gated, decision D2)", () => {
@@ -1508,7 +1408,20 @@ describe("corona band fit against the capture (gated, decision D2)", () => {
     (key) => {
       const fit = systemFit(key);
       printFit(key, fit);
-      expectFit(key, fit);
+      expect(fit.patches).toHaveLength(BAND_RINGS.length);
+      expect(fit.k).toBeGreaterThanOrEqual(K_PER_SYSTEM.min);
+      expect(fit.k).toBeLessThanOrEqual(K_PER_SYSTEM.max);
+      for (const result of fit.patches) {
+        for (const c of [0, 1, 2] as const) {
+          expect(
+            Math.abs(result.residual[c]),
+            `${key} ${result.patch.ring} channel ${String(c)}`,
+          ).toBeLessThanOrEqual(
+            Math.max(result.uncertainty[c], RESIDUAL_FLOOR_LEVELS),
+          );
+        }
+      }
+      expect(fit.rms).toBeLessThanOrEqual(RMS_LIMIT_LEVELS);
     },
     TIME_MEAN_TIMEOUT_MS,
   );
@@ -1577,8 +1490,28 @@ describe("corona band fit against the capture (gated, decision D2)", () => {
     "fits the twenty patches pooled at one k in [0.93, 1.07]",
     { timeout: TIME_MEAN_TIMEOUT_MS },
     () => {
-      const k = pooledScale("oolite");
-      console.log(`CORONA-FIT system=pooled k=${k.toFixed(4)} patches=20`);
+      const pooled = MEASURED_KEYS.flatMap((key) => {
+        const fit = systemFit(key);
+        return fit.patches.map((result) => ({
+          patch: result.patch,
+          predict: fit.predict,
+        }));
+      });
+      expect(pooled).toHaveLength(20);
+      const k = minimise(
+        (x) => {
+          let total = 0;
+          for (const { patch, predict } of pooled) {
+            total += sumSquares([patch], (p, kk) => predict(kk, p.pixels), x);
+          }
+          return total;
+        },
+        0,
+        20,
+      );
+      console.log(
+        `CORONA-FIT system=pooled k=${k.toFixed(4)} patches=${String(pooled.length)}`,
+      );
       expect(k).toBeGreaterThanOrEqual(K_POOLED.min);
       expect(k).toBeLessThanOrEqual(K_POOLED.max);
     },
@@ -1606,42 +1539,4 @@ describe("corona band fit against the capture (gated, decision D2)", () => {
     }
     expect(rows).toBe(2 * 20);
   });
-});
-
-describe("candidate shimmer (temporary, D-03): the corona band fit of decision D2", () => {
-  it.each(MEASURED_KEYS)(
-    "%s: passes the fit's gate with no hue offset",
-    (key) => {
-      const fit = systemFit(key, "candidate");
-      printFit(key, fit, "candidate");
-      expectFit(key, fit);
-    },
-    TIME_MEAN_TIMEOUT_MS,
-  );
-
-  it.each(MEASURED_KEYS)(
-    "%s: reports the fit at the sun's own hue offset, which gates nothing",
-    (key) => {
-      const fit = fitSystem(key, "production", "candidate");
-
-      console.log(
-        `CORONA-FIT-OWN-OFFSET variant=candidate system=${key} k=${fit.k.toFixed(4)} rmsOffDisc=${fit.rms.toFixed(3)}`,
-      );
-      expect(Number.isFinite(fit.k) && Number.isFinite(fit.rms)).toBe(true);
-    },
-    TIME_MEAN_TIMEOUT_MS,
-  );
-
-  it(
-    "fits the twenty patches pooled at one k in [0.93, 1.07]",
-    () => {
-      const k = pooledScale("candidate");
-      console.log(
-        `CORONA-FIT variant=candidate system=pooled k=${k.toFixed(4)}`,
-      );
-      expect(k).toBeGreaterThanOrEqual(K_POOLED.min);
-      expect(k).toBeLessThanOrEqual(K_POOLED.max);
-    },
-    TIME_MEAN_TIMEOUT_MS,
-  );
 });
