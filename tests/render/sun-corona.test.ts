@@ -458,6 +458,13 @@ describe("billboardBasis", () => {
         const sun = { x: x / largest, y: y / largest, z: depth / largest };
         expect(dotOf(v0, sun)).toBeCloseTo(Math.sqrt(dotOf(sun, sun)), 12);
       }),
+      {
+        // The smallest and the largest numbers, where a plain length fails.
+        examples: [
+          [Number.MIN_VALUE, Number.MIN_VALUE, 1],
+          [Number.MAX_VALUE, -Number.MAX_VALUE, Number.MAX_VALUE],
+        ],
+      },
     );
   });
 });

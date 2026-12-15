@@ -267,6 +267,67 @@ export function writeCoronaArrays(
   }
 }
 
+/**
+ * Oolite's index list (`OOSunEntity.m:160-198`): first the disc, 360 triangles
+ * around the centre (`CORONA_FAN_INDEX_COUNT`), then the four bands between
+ * the rings, two triangles per degree and band in Oolite's order
+ * (`CORONA_BAND_INDEX_COUNT`). The bands start 360 vertices later than
+ * Oolite's, past the fan's own copy of ring 0.
+ */
+const CORONA_INDEX = ((): Uint16Array<ArrayBuffer> => {
+  const index = new Uint16Array(
+    CORONA_FAN_INDEX_COUNT + CORONA_BAND_INDEX_COUNT,
+  );
+  let k = 0;
+  for (let i = 0; i < CORONA_SEGMENTS; i += 1) {
+    const j = (i + 1) % CORONA_SEGMENTS;
+    index.set([0, 1 + i, 1 + j], k);
+    k += 3;
+  }
+  for (let i = 0; i < CORONA_SEGMENTS; i += 1) {
+    const j = (i + 1) % CORONA_SEGMENTS;
+    for (let band = 0; band < CORONA_RINGS - 1; band += 1) {
+      const inner = FIRST_BAND_VERTEX + band * CORONA_SEGMENTS;
+      const outer = inner + CORONA_SEGMENTS;
+      index.set(
+        [inner + i, inner + j, outer + i, inner + j, outer + i, outer + j],
+        k,
+      );
+      k += 6;
+    }
+  }
+  return index;
+})();
+
+/** Oolite's index list, built once and shared: callers only read it. */
+export function coronaIndex(): Uint16Array<ArrayBuffer> {
+  return CORONA_INDEX;
+}
+
+/**
+ * The radius in metres, around the sun's centre, of the smallest sphere that
+ * holds every vertex of `writeCoronaArrays` at that eye distance, up to
+ * single-precision rounding: ring 4's, whose vertices lie `r4` across and
+ * `r4^2 / d` toward the eye.
+ *
+ * Rings 1 to 3 stay inside ring 4 at their largest noise, `rm < 1 + 0.04 / j`
+ * (`OOSunEntity.m:479`), because `coronaWidth` is at least 0.08: in sun radii
+ * ring 1 reaches at most `(1 + w/15) x 1.04`, ring 2 `(1 + w/3) x 1.02` and
+ * ring 3 `(1 + w/1.5) x 1.0134`, all below `1 + w` from `w` = 0.08 up. A
+ * smaller lateral radius is also pulled less.
+ */
+export function coronaBoundingRadius(
+  sunRadius: number,
+  coronaFlare: number,
+  cameraDistance: number,
+): number {
+  const r4 = sunRadius * (1 + coronaWidth(coronaFlare));
+  return Math.hypot(
+    r4,
+    (r4 * r4) / Math.max(cameraDistance, CORONA_MIN_CAMERA_DISTANCE),
+  );
+}
+
 /** A vector written in place; a renderer's own vector type fits as well. */
 export interface MutableVec3 {
   x: number;
@@ -274,25 +335,74 @@ export interface MutableVec3 {
   z: number;
 }
 
-/** The billboard's axes: local x to `v1`, y to `v2`, z to `v0`. */
+/** The billboard's axes: local x turns to `v1`, y to `v2` and z to `v0`. */
 export interface BillboardBasis {
   readonly v1: MutableVec3;
   readonly v2: MutableVec3;
   readonly v0: MutableVec3;
 }
 
-export function coronaIndex(): Uint16Array<ArrayBuffer> {
-  return new Uint16Array(0);
+/**
+ * Write the unit vector of (x, y, z), or +Z for the zero vector
+ * (`vector_normal_or_fallback`, `OOVector.h:247-253`). Dividing by the largest
+ * component first keeps the tiniest and the largest inputs from losing
+ * precision in the length.
+ */
+function writeUnit(out: MutableVec3, x: number, y: number, z: number): void {
+  const largest = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+  if (!(largest > 0)) {
+    out.x = 0;
+    out.y = 0;
+    out.z = 1;
+    return;
+  }
+  const sx = x / largest;
+  const sy = y / largest;
+  const sz = z / largest;
+  const length = Math.hypot(sx, sy, sz);
+  out.x = sx / length;
+  out.y = sy / length;
+  out.z = sz / length;
 }
 
-export function billboardBasis(_sunFromEye: Vec3, _out: BillboardBasis): void {
-  // Not ported yet.
+/** Write the unit vector of `a x b` (`cross_product`, `OOVector.h:294-297`). */
+function writeUnitCross(out: MutableVec3, a: Vec3, b: Vec3): void {
+  writeUnit(
+    out,
+    a.y * b.z - a.z * b.y,
+    a.z * b.x - a.x * b.z,
+    a.x * b.y - a.y * b.x,
+  );
 }
 
-export function coronaBoundingRadius(
-  _sunRadius: number,
-  _coronaFlare: number,
-  _cameraDistance: number,
-): number {
-  return 0;
+const X_AXIS: Vec3 = { x: 1, y: 0, z: 0 };
+const Z_AXIS: Vec3 = { x: 0, y: 0, z: 1 };
+
+/**
+ * The axes of the billboard that faces the eye, by the rule of
+ * `OOMatrixForBillboard` (`OOMatrix.m:186-205`): `v0` runs from the eye to the
+ * sun, `v1 = v0 x arbv` and `v2 = v0 x v1`, where the arbitrary axis `arbv` is
+ * Z, or X when `v0` lies exactly on the Z axis. (v1, v2, v0) is orthonormal and
+ * right-handed for every finite input, and local -z, where the rings are
+ * pulled, points at the eye.
+ *
+ * The rule is applied to Wegolite's own axes, which are Oolite's with z
+ * negated. The disc, the ring sizes, the colours and every mean are the same,
+ * but the noise runs around the sun the other way: vertex `i` sits where
+ * Oolite draws its angle `180 - i` degrees (`-i` when the sun lies on the Z
+ * axis). The one feature with a place of its own is the seam, where vertices
+ * 358 and 359 read across the two noise sets; off the Z axis it sits half a
+ * turn from Oolite's.
+ *
+ * A faithful form with determinant +1 exists: `arbv` = -Z (X on the axis),
+ * every vertex's x negated and the index winding reversed. It is not used,
+ * because only the order of random noise would change and the winding would
+ * reverse. The divergence belongs to the billboard-basis row of FIDELITY.md,
+ * which lands with the mesh that draws these arrays (plan 28-03).
+ */
+export function billboardBasis(sunFromEye: Vec3, out: BillboardBasis): void {
+  const { v1, v2, v0 } = out;
+  writeUnit(v0, sunFromEye.x, sunFromEye.y, sunFromEye.z);
+  writeUnitCross(v1, v0, v0.x === 0 && v0.y === 0 ? X_AXIS : Z_AXIS);
+  writeUnitCross(v2, v0, v1);
 }
