@@ -6200,3 +6200,360 @@ Fable, Opus and Codex all state that the comparison rule is complete: nothing mu
    - the CI checks-job `replay-hook` lines are reported beside the remote ones when a CI run exists.
 6. **28-06.** Each shimmer variant keeps its own two budgets. While the candidate sits beside the baseline, the file's summed loaded total stays under 400 s.
 7. **Evidence correction (Codex, verified).** At the floors E8 drops 32 bins over the 13 band poses (`six3-floors.json`), against 7 at the defaults (`six3.json`), not 25. The T7 amplitude gate keeps 58 of 60 bins (`isence-2R-off25a` red and green).
+
+## Claude Opus Review (round 9)
+
+(Claude Opus, claude-opus-5-5. Report as returned to the orchestrator.)
+
+### Phase 28 round 9 review: the replay-budget amendment (f2b551c3)
+
+I read `git diff 5ba353cf f2b551c3`, the consensus section of 28-REVIEWS.md, the 28-07 plan and the branch at 76e83147. I modified no repository file. The scratch directory `/tmp/r9rev` was deleted afterwards.
+
+### Checks run
+
+**Q1. Consensus items 1 to 7: applied faithfully.**
+- The diff covers all seven items: trace form and its pin, floors and S = 16, 100 s and 180 s with their reading conditions, the replay staying in the default suite, hang-detector timeouts, the 400 s file total, and the 32-bin correction.
+- The additions only make the items concrete: the `docker ps` listings, the coverage-threshold clause, "first, middle and last frame", `out` returning the hit indices, 28-06's first timeouts, and a stop when the 400 s file total is reached. None goes against the consensus.
+- Nothing is dropped.
+
+**Q2. The new acceptance lines work.**
+- **Constant count:** prints 9 on `git show 76e83147:…/reading.ts` and 10 on a copy with the resume change, as the annotation says. Once the rule is pinned, the 21 names in the pattern give 21. `REPLAY_BUDGET_SECONDS` does not false-match the longer `REPLAY_BUDGET_LOADED_SECONDS`.
+- **Decided-values line:** exits 1 on 76e83147 (because the budget is still `REPLAY_BUDGET_SECONDS: 60`) and 0 on the copy with the resume change.
+- **Commit-order check:** tried in a scratch repo with a merge of main between the lever commits and the resume commit. The right order exits 0. With `PLAN_BASE` set after the resume commit it exits 2.
+- **28-05 title line:** sound.
+
+**Q3. No live stale text remains**, apart from F3 below.
+- The old 60 s budget remains only in step 2 (marked done), in the SUMMARY history and in old review rows.
+- The 60 % rule remains only for 28-05 Task 2's 7 R fit and Lave cases (correct) and in old review rows.
+- "At least 16" survives only in an old review row.
+- 28-07 has nothing that contradicts the amendment.
+
+**Q5. Threat rows:** T-28-46 and T-28-47 are sound. All ids are unique (01–47, 34 unused, no duplicates).
+
+### Findings
+
+**F1. HIGH: 28-01's resume note (line 335) does not give `PLAN_BASE`.**
+- Evidence:
+  - Brief line 112 says to run `PLAN_BASE=$(git rev-parse HEAD)` before the first task and record it in the SUMMARY.
+  - The branch has no 28-01-SUMMARY.md and no tracked record of the base: `git diff --name-only 39907fbf 76e83147` lists no SUMMARY.
+  - A fresh executor resuming at Task 3 would set the base to the post-merge HEAD. The helper-order check (line 358) would then exit 2.
+  - The media, src, package and tripwire guards (lines 272, 275, 318, 363, 364) would cover only the tail of the plan.
+  - 28-07 takes the phase base from the recorded value, so a wrong base would carry into the phase gate.
+- Fix: the resume note states `PLAN_BASE=39907fbffcfd714f4aa845691f66ad4879d3474a`, says not to recompute it, and says to record it in the SUMMARY. That sha is the parent of 1907efd2 (the plan's first commit) and the merge-base of main and 76e83147.
+
+**F2. MEDIUM: the resume note does not say where step 2's recorded readings are.**
+- Evidence:
+  - Line 338 says step 2's recording in the README and the SUMMARY "still apply". The SUMMARY line (368) needs each lever step's total, its shares and each system's memory tripwire sum.
+  - The branch README has none of this.
+  - The shares and totals exist only in the untracked `.review-diagnostics/20261215-budget-vote/brief.md`, which gives memory only as "well under 1 MB".
+  - The per-system byte sums are only in the orchestrator's temporary scratchpad logs `/tmp/claude-1027/s/891903168587/scratchpad/out/bench-*.log` (at the floors: Lave 301728, Oresri 184800, Isence 143760 bytes). A reboot can clear them.
+- Fix: copy the per-snapshot table (totals, shares, per-system tripwire bytes, the 55.49 s precomputed split) into a tracked place, such as the consensus section or the resume note. Then point the resume note at it.
+
+**F3. MEDIUM: 28-06 gives two different routes for a candidate over its budget.**
+- Evidence:
+  - Line 115 lists "the candidate's replay budgets" as a stop for model consensus, which ends the plan.
+  - Line 140, step 5, says "A candidate whose cases exceed either of their budgets is treated as a failing case below": it is recorded and shown at the checkpoint, and the plan continues.
+  - This contradiction existed before the amendment, but the diff edited both lines and carried it to "either budget".
+  - 28-01 T2's "an overrun of either budget … stops for model consensus" makes it worse.
+- Fix: pick one route. I recommend the failing-case route for the candidate, since the candidate is what is being tested, not the rule. Drop "the candidate's replay budgets" from line 115 and keep only T6 and the 400 s file total there. In T2, say the overrun stop applies to the production variant (28-05). Or adopt the stop route in step 5 instead.
+
+**F4. LOW: T2's timeout rule is wider than what 28-05 applies.**
+- Evidence:
+  - 28-01 line 218 says every in-scope hook and per-case timeout is at least 5 times its loaded reading and at least `REPLAY_BUDGET_SECONDS`. The scope covers the T2, T3, T7 and pooled-fit cases.
+  - 28-05 step 3 (line 203) gives explicit timeouts only to the hooks and the per-pose T2 cases.
+  - The pooled-fit case, the K_PER_SYSTEM and amplitudeGate-count cases and the never-skipped case would keep the 15 s `testTimeout` (vitest.config.ts:103).
+- Fix: narrow T2 to "hook and per-pose case timeouts", or have 28-05 and 28-06 give every in-scope case an explicit timeout of at least `REPLAY_BUDGET_SECONDS`.
+
+**F5. LOW: the shared-artifact list misses the two new helpers.**
+- Evidence: 28-05 artifacts (line 42) now provides `coronaTriangleTerms` and `plainTraceCoronaRay`. The shared list repeated in all eight plans (for example 28-01:424 and 28-05:277) names only `traceCoronaRay`.
+- Fix: add both names to the shared list.
+
+**F6. LOW: "no other test container" is not defined.**
+- Evidence: 28-05 line 202 and 28-06 line 140 rely on `ssh … docker ps`. The vote's measurements note an unrelated idle container on the remote, which `docker ps` would also list.
+- Fix: define it, for example as any container of the wegolite compose project, filtered by `--filter label=com.docker.compose.project=…`.
+
+**F7. LOW: wording.**
+- The resume note (line 335) justifies not rerunning step 2 with "55.49 s … already lies under 100 s". Under rule T2 a tsx time is not a budget reading, so drop that comparison.
+- The branch's type doc comment for `REPLAY_BUDGET_SECONDS` ("the seconds one shimmer variant's replay may take on the remote") should say "alone" once the resume commit adds the loaded budget.
+
+### Q4. The resume path
+
+Complete except for F1 and F2:
+- The order is clear: merge main, then the single pre-pin commit before `RULE_BASE`, then step 3.
+- What is not rerun (step 2, its lever ladder spent) and the decided values are unambiguous.
+- Main has gained only `.planning` commits since the branch base, and the branch touched no `.planning` files, so the merge has no conflicts and leaves the `PLAN_BASE..HEAD` src, package and media guards unaffected.
+
+VERDICT: BLOCKING
+END-OF-REVIEW
+
+## Claude Fable Review (round 9)
+
+(Claude Fable, claude-fable-5-2. Report as returned to the orchestrator.)
+
+### Review, Phase 28 round 9: replay-budget amendment (f2b551c3)
+
+Reviewed `git diff 5ba353cf f2b551c3` against the consensus section of `28-REVIEWS.md`, the branch state at `76e83147`, and the unchanged text of 28-01, 28-05, 28-06 and 28-07. No HIGH finding. Three MEDIUM findings (two on the 28-01 resume path, one in 28-06) and three LOW.
+
+### Answers to the five questions
+
+1. **Faithfulness to items 1 to 7: yes.** Every item is applied and none is dropped.
+   - Item 1: 28-01 rule T2 and 28-05 step 1, with the case title and T-28-46.
+   - Item 2: E8 "20 at these values", T2 "S = `MIN_SEEDS` = 16", step 3's list, and the "lever ladder is spent" marker on step 2.
+   - Item 3: the T2 budget sentence, the resume commit, and `--coverage` on every timing command. `npm test` is `vitest run --coverage` and the `test` service runs `npm test`, so the commands match.
+   - Item 4: T2 "no other route is fixed in advance".
+   - Item 5: the T2 timeout sentence, 28-05 steps 2 and 3, and 28-06 step 5.
+   - Item 6: T2 and 28-06 (400 s, T-28-47).
+   - Item 7: the SUMMARY line at 28-01 L368.
+   - Additions beyond the consensus are implementations of it, not new requirements: the `docker ps` listings, first/middle/last frame as "several frames", `out` carrying hit indices, and 28-06's first hook timeout of `REPLAY_BUDGET_LOADED_SECONDS`.
+
+2. **Acceptance lines: all work as written.** I tried them on `git show 76e83147:tools/oolite-reference/sun-close/reading.ts` and on scratch copies.
+   - Constant count (L352): 9 at `76e83147`, 10 with the resume change, as the plan states; 21 is reachable once step 3 adds the remaining names.
+   - Decided-values line (L353): fails on the branch file (`REPLAY_BUDGET_SECONDS: 60`), passes on a copy with 100 and 180, fails on `100.5`.
+   - Commit order (L354): in a scratch repository with a `--no-ff` merge of main between the helper commit and the resume commit it exits 0 (b=4, p=5). The merge subject and main's `docs(28): …` subjects cannot match `-x`.
+   - 28-05 title line (L215): sound. It is satisfied by an empty case with that title, which the plan already says and leaves to the run.
+
+3. **Contradictions in unchanged text:** none found for the old budget 60, the 60 % replay rule, "at least 16", or the lever ladder as a live instruction.
+   - Remaining 60 s / 60 % mentions are either historical (step 1's defaults, step 2's record, old review-table rows) or intended (28-05 Task 2's 7 R fit and Lave pin, now cited to the todo).
+   - 28-07 and 28-VALIDATION.md do not mention the replay budget or its timeouts.
+   - Two contradictions do exist: findings 3 and 4 below.
+
+4. **Resume path:** merge main, the pre-pin commit, "benchmark not rerun" and "continue from step 3" are clear. The fixture's `rule` block exists at `76e83147` and the lever commits edited it by hand in the same way, so the resume commit's instruction is workable. Two gaps: findings 1 and 2.
+
+5. **Threat rows:** T-28-46 and T-28-47 are sound. Ids are unique: no duplicate `| T-28-NN` row across the eight plans, and 46 and 47 each appear once as a row. One gap on T-28-46: finding 5.
+
+### Findings
+
+**1. MEDIUM — 28-01 L335 (resume note) with L112: `PLAN_BASE` is not given to the resuming executor.**
+- Evidence: the branch has no SUMMARY (`git ls-tree 76e83147 .planning/phases/28-close-range-sun/` shows none), so the value recorded "before the first task" exists nowhere tracked.
+- L112 tells an executor to run `PLAN_BASE=$(git rev-parse HEAD)` before the first task. A fresh executor arriving on the branch would get `76e83147` or the merge commit.
+- After the merge of main, `git merge-base HEAD main` no longer returns the original base either.
+- Effect: L358 (helper commit before the pin) exits 2; the `src`, `package.json` and media guards cover only Task 3; a wrong `PLAN_BASE` goes into the SUMMARY, from which 28-07 derives the phase base.
+- Fix: add to the resume note: "`PLAN_BASE` is `39907fbffcfd714f4aa845691f66ad4879d3474a` (the parent of Task 1's first commit `1907efd2`); set it, do not re-derive it from HEAD or from `git merge-base`."
+
+**2. MEDIUM — 28-01 L368 with L335/L338: the SUMMARY must record readings that are not in any tracked file.**
+- L368 asks for the benchmark total at each lever step with its four shares and "the memory tripwire's sum per system". L343 asks the README for "the benchmark's timing".
+- The resume note says the benchmark is not rerun and cites only `28-REVIEWS.md`, which holds the four totals (466.43, 238.78, 160.53, 81.47) and 55.49.
+- The per-step shares exist only in the untracked `.review-diagnostics/20261215-budget-vote/brief.md` L19-27, which is not in the worktree. Memory is there only as "well under 1 MB retained per system", with no per-system sums.
+- `/tmp/sun-close-bench` is already gone locally.
+- Effect: a fresh executor cannot meet L368 without rerunning or inventing numbers.
+- Fix: copy the four-row share table and the precomputed variant's shares (7.65 + 7.58 s traces, 29.02 + 10.95 s medians) into the "Trigger" block of the consensus section or into the resume note. Then either add the per-system tripwire sums from the stop report, or reword L368 to "the memory tripwire reading as the stop report gave it (under 1 MB per system)".
+
+**3. MEDIUM — 28-06 L140 against L115 and amended 28-01 T2: two routes for a candidate over budget.**
+- L115 (brief): "A stop for model consensus on the rule (T6, the candidate's replay budgets, …) … ends the plan there".
+- L140: "A candidate whose cases exceed either of their budgets is treated as a failing case below (numbers in the SUMMARY and at the checkpoint; it cannot ship as it is)", which is the `it.skip` and owner-checkpoint route.
+- The pair predates this diff, but the diff touched both sentences, and amended T2 now says budgets are per variant and "an overrun of either budget on the real corona stops for model consensus with the numbers, and no other route is fixed in advance".
+- The row for Item 3 in 28-06 confirms "a failing case as before".
+- Fix, one of:
+  - L140: "A candidate over either budget stops the plan with the numbers for model consensus (the executor brief's route)"; or
+  - keep the failing-case route, drop "the candidate's replay budgets" from L115's stop list, and add to T2 "except 28-06's temporary candidate, whose overrun is reported at its checkpoint".
+
+**4. LOW — 28-01 L218 (T2 timeout sentence) against 28-05 L201.**
+- T2: "Hook and per-case timeouts … each is at least 5 times its remote loaded reading … and at least `REPLAY_BUDGET_SECONDS`".
+- 28-05 L201 keeps the never-skipped `memberDraws` case "well inside Vitest's default 15 s test timeout" (`vitest.config.ts` `testTimeout: 15_000`).
+- Only hooks and per-pose cases get explicit timeouts; the pooled-fit case and the new trace-form case have none stated.
+- Fix: in T2 write "the replay's hook timeouts and the per-pose case timeouts"; cases that trace nothing keep the project default.
+
+**5. LOW — 28-05 L215 / T-28-46: nothing checks that the replay path does not call the plain form.**
+- Item 1 says the replay "must use" the precomputed form and a fallback is a rule change.
+- The equivalence case pins the two functions to each other, not which one `predictBandProfile` calls. A fallback would pass every case and only cost time.
+- Fix: add an acceptance line such as `rg -c 'plainTraceCoronaRay\(' tests/helpers/sun-close.ts` prints 1 (its definition only), or have the hook assert a `coronaTriangleTerms` call count.
+
+**6. LOW — names ledger ("Executors keep these names") in 28-01 L424, 28-05 L277, 28-06 L271, 28-07 L245 and the same line in 28-02, 28-03, 28-04, 28-08.**
+- It lists `traceCoronaRay` but not the new `coronaTriangleTerms` and `plainTraceCoronaRay`.
+- `traceCoronaRay`'s signature changed to `(terms, rayInBillboardFrame, out)`. No other plan calls it directly; 28-06 goes through `predictBandProfile`.
+- Fix: add the two names where the ledger lists `traceCoronaRay`.
+
+### Outside this diff's scope (not counted)
+
+28-01 step 3's constant list omits keys `SUN_CLOSE_RULE` already holds at `76e83147`: `FOV_VALUE_DEGREES`, `WINDOW_WIDTH_PX`, `WINDOW_HEIGHT_PX`, `BACKGROUND_MARGIN_DEGREES`, `EDGE_DISC_WINDOW_DEGREES`, `EDGE_OUTSIDE_WINDOW_DEGREES`, `EDGE_SEARCH_DEGREES` and `EDGE_SAMPLE_STEP_DEGREES`. Step 6 has the shape test assert the key set "equals that list", which fails if read literally. This predates the amendment.
+
+### Verdict
+
+No finding makes a correctly working executor fail on the amended text itself. Findings 1 and 2 should be fixed in the plan or the dispatch brief before a fresh executor resumes Task 3; they do not bite if the stopped agent is resumed with its context. Finding 3 should be fixed before 28-06 runs.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (deepseek, round 9)
+
+### Findings
+
+1. **MEDIUM — 28-06 contradicts itself on a candidate replay-budget overrun.**  
+   **Plan/lines:** `.planning/phases/28-close-range-sun/28-06-PLAN.md:115`, `:140`, `:440` (and `28-01-PLAN.md:218`).  
+   **Evidence:** The amended brief (`:115`) says a stop for consensus on “the candidate's replay budgets” ends the plan, matching T2 (`28-01:218`, overrun of either budget stops for consensus). But Task 1 step 5 (`:140`) still says “A candidate whose cases exceed either of their budgets is treated as a failing case below … cannot ship as it is,” and the new consensus ledger row (`:440`) explicitly repeats “a candidate over either budget is a failing case as before.” An executor can either stop and end the plan or keep it alive with `it.skip`, depending on which text it follows.  
+   **Fix:** Make the T2/brief route consistent everywhere: change `:140` and `:440` so a candidate overrun of `REPLAY_BUDGET_SECONDS` or `REPLAY_BUDGET_LOADED_SECONDS` stops the plan, reports the numbers for model consensus and ends it; reserve the failing-case/`it.skip` route for T2/T3/7 R failures. If the candidate exception is intended, state it explicitly in T2 and the brief instead.
+
+2. **MEDIUM — the resume note does not preserve the original `PLAN_BASE`.**  
+   **Plan/lines:** `.planning/phases/28-close-range-sun/28-01-PLAN.md:112`, `:335`, `:354`, `:368`.  
+   **Evidence:** The executor brief says to run `PLAN_BASE=$(git rev-parse HEAD)` “before the first task” and record it. A fresh executor resuming Task 3 cannot do that: Tasks 1 and 2 are already committed. The resume note names the branch and commit shas but not `PLAN_BASE`. After merging `main`, `git merge-base HEAD main` is `f2b551c3`, not the original base `39907fbffcfd714f4aa845691f66ad4879d3474a`; using the wrong value breaks the new commit-order acceptance line and the later 28-07 phase base.  
+   **Fix:** State the original full `PLAN_BASE` sha (`39907fbf…`) in the resume note, and explicitly require recording it in the SUMMARY alongside `RULE_BASE`.
+
+3. **MEDIUM — the resume path requires step-2 measurements that are not preserved, while forbidding the rerun that could reproduce them.**  
+   **Plan/lines:** `.planning/phases/28-close-range-sun/28-01-PLAN.md:335`, `:338`, `:368`; `28-REVIEWS.md:6165-6174`.  
+   **Evidence:** The resume note says step 2 is done and “not rerun,” but acceptance line `:368` requires the SUMMARY to record each lever step’s full-product total “against the 60 s budget then in force (pass-1 trace, node medians, pass 2 and the fits each on its own share)” and “the memory tripwire's sum per system.” The committed branch has no 28-01-SUMMARY and the README has no benchmark section; the consensus records only the four totals (`466.43, 238.78, 160.53, 81.47`) and the one informational `55.49 s`, not the per-share breakdown or per-system memory sums. An executor arriving on the branch cannot fill this acceptance line without information not in the repository, and rerunning is forbidden by the same note.  
+   **Fix:** Record the missing step-2 breakdown and memory readings in the resume note/amendment, or narrow the acceptance line to the figures that actually survived (the lever-step totals and `55.49 s`) and say the per-share/memory detail is unavailable, or explicitly permit a rerun if those records are required.
+
+4. **MEDIUM — the new trace-form checks do not verify that the replay actually uses the precomputed form.**  
+   **Plan/lines:** `.planning/phases/28-close-range-sun/28-05-PLAN.md:201`, `:210`, `:215`, `:253`.  
+   **Evidence:** Consensus item 1 requires both replay passes to use the per-frame precomputed form and makes a plain-form fallback a rule change. The plan says so in prose (`:201`), but the only new acceptance check (`:215`) greps the test title, and the equivalence test compares `traceCoronaRay` with `plainTraceCoronaRay`; it would still pass if `predictBandProfile` called `plainTraceCoronaRay` in both passes, and the plain tsx reading (`81.47 s`) is below the new 100 s alone budget, so a fallback could also escape the budget stop. T-28-46 (`:253`) describes the equivalence pin but does not catch that fallback.  
+   **Fix:** Add an executable usage check or test that `predictBandProfile` (both passes) calls `coronaTriangleTerms` plus `traceCoronaRay` and does not call the plain reference (for example, move `plainTraceCoronaRay` into the test file, or inject/count the trace call), and state that check in T-28-46 and `fails_when`.
+
+### Checks that found no additional problem
+
+- The new `rg` patterns for the trace title, the 21-name constant count, and the five decided values match on the resumed branch as intended; the constant count is 9 on `76e83147`, 10 after the pre-pin commit and 21 after the pin commit.
+- The commit-order check works with a merge of `main` in the range once `PLAN_BASE` is known correctly.
+- Apart from finding 1, the unchanged active text does not contradict the amendment: the old `60 s` and 60 % replay text is either historical ledger material or explicitly marked “done/not rerun/ladder spent”; “at least 16” survives only in historical review text; the remaining 60 % rule is explicitly limited to the 7 R fit and Lave pin.
+- T-28-46 and T-28-47 are otherwise sound in scope and severity, and the new ids are unique (`T-28-46` only in 28-05, `T-28-47` only in 28-06).
+
+VERDICT: NON-BLOCKING  
+END-OF-REVIEW
+
+## OpenCode Review (step5, round 9)
+
+### Cross-AI review — Phase 28 round 9: the replay-budget amendment (f2b551c3)
+
+Read-only review of `git diff 5ba353cf f2b551c3 -- .planning/phases/28-close-range-sun/`, the consensus in `28-REVIEWS.md` ("Budget Consensus (2026-12-15, 28-01 Task 3 pre-pin stop)"), the state of `worktree-agent-aec7e342892b27b94` at `76e83147`, and the unchanged text the diff now touches. No files were modified.
+
+### 1. Faithfulness of items 1–7
+
+All seven items are applied, and none is dropped. Mapping against the consensus items:
+
+| Item | Applied in |
+| --- | --- |
+| 1 precomputed trace form + equivalence pin | 28-01 `rule T2` (218), D-09 truth (32); 28-05 step 1 (201), fails_when, T-28-46 (253), artifacts (42); SUMMARY item-7 evidence correction (368) |
+| 2 floors pinned, S = 16, no lever relaxed | 28-01 `E8` (210), `T2` (218), resume note (335), step 3 list (339), acceptance value check (353), ledger (657); no step elsewhere lowers a lever ("do not lower a count here", 28-05 step 2) |
+| 3 100 / 180, read under Vitest with coverage, lock, recorded-with-stop, tsx sizes only first timeouts | 28-01 `T2` (218), step 3 (339); 28-05 must_haves (37), step 2 (202, incl. `docker ps`), acceptance/SUMMARY (227); 28-06 step 5 (140), SUMMARY (159) |
+| 4 stays in the default suite, overrun stops, no route pre-decided | 28-01 `T2`; 28-05 step 2 ("end the plan there … do not lower a count here"); 28-06 step 5 |
+| 5 hang detectors 5× loaded and ≥ alone budget, CI lines beside remote ones | 28-01 `T2`, D-09 truth; 28-05 step 3 (203), SUMMARY (227); 28-06 step 5, SUMMARY (159), T-28-47 (247) |
+| 6 per-variant budgets, summed loaded total < 400 s | 28-01 `T2`; 28-06 step 5 (140, "400 s or more stops"), T-28-47, brief stop list (115) |
+| 7 evidence correction 32 bins / 58 of 60 | 28-01 SUMMARY line (368); also recorded in 28-01 and 28-06 ledgers |
+
+Two additions go beyond the consensus's literal wording and are consistent with it: 28-05's SUMMARY now records "the trace-form case's result" (evidence of item 1's pin), and 28-06's step 5 fixes the candidate's first hook timeout at `REPLAY_BUDGET_LOADED_SECONDS` and a case's at `REPLAY_BUDGET_SECONDS` (both satisfy item 5's "at least the alone budget"). Neither adds a gate the consensus does not state.
+
+### 2. New and changed acceptance lines
+
+- **Commit-order check** (28-01:354). Built scratch repositories under `/tmp/opencode` and ran the exact pipeline: passes with a genuine merge of main inside `PLAN_BASE..HEAD` (resume line 6 < pin line 7; the merge's own subject cannot collide); exits 2 when `PLAN_BASE` is at `HEAD` or unset; fails when the resume commit is absent; fails when the pin precedes the resume; the `wc -l = 1` test rejects a duplicated resume commit. Sound for the resumed branch.
+- **Constant count** (352). The pattern's 21 names are exactly the 21 in step 3's list (339); verified with `git show 76e83147:…` that it prints 9 on the stopped branch, and on a copy with `REPLAY_BUDGET_SECONDS: 100` + `REPLAY_BUDGET_LOADED_SECONDS: 180` added it prints 10 → 21 once step 3 completes. Interface lines (`readonly X: number`) cannot match the pattern. The README rule doc in the amendment (155-159) matches the count.
+- **Decided-values line** (353). Tested on a copy of `76e83147`'s `reading.ts`: passes with the two decided budgets added, fails on the unmodified file (`REPLAY_BUDGET_SECONDS: 60`). The natural edit leaves a trailing comma after `180` (K_NODES follows), so the comma-anchored match holds.
+- **28-05's title-count line** (215). The exact case title is fixed in 28-05 step 1 as one `it`, so `rg -c` prints 1; the phrase occurs nowhere else in the plan's live text.
+- Baselines are accurate: `reading.ts`, the fixture and `sun-close.oolite.test.ts` are all absent on main at `5ba353cf`/`f2b551c3`, so `HEAD=error:2`, `HEAD=2` (the piped count prints 0) and `HEAD=2 EXPECT==0` are right; 28-07's `RULE_BASE` check (one commit with the pin subject, the guard as committed there) is untouched by the pre-pin commit.
+
+### 3. Unchanged text that now contradicts
+
+No live contradiction found. Every surviving "60" is ledger history with a commit reference (28-01:442/475/490/493/599/601, 28-05:292/343/368/451, 28-06:333/353/424) or the deliberate retention of 28-05 Task 2's 60 % margin for the 7 R fit and Lave pin, which now says the replay's hooks and cases follow rule T2 instead. Task 2's lever ladder (28-01:338) keeps its original instructions but is headed "(done before the budget consensus and not rerun … its lever ladder is spent … none is lowered further or relaxed)". The scratch total is no longer a stop in 28-05 step 2, and 28-06's brief stop list carries only the three oracle routes. 28-07 mentions no budget, 60 s or per-variant timeout. One residual inconsistency, below.
+
+### 4. Resume path of 28-01 Task 3
+
+Complete and unambiguous: the note (335) names the branch, the four commits actually on it, the floors they left, the measured stop (81.47 s vs the then-current 60 s), the merge of main "which carries this amended text", the pre-pin commit with its exact subject and its three edit points (`SUN_CLOSE_RULE`, its type, the fixture's `rule` block — all present and well defined, verified against `76e83147`), what is not rerun with the reason (a tsx time only sizes first timeouts; 55.49 s < 100 s), and what continues (step 3 onward). The brief's bullet (112) and the acceptance line both derive the commit from `git log`, so an executor who splits or reorders the commit fails loudly.
+
+### 5. Threat rows T-28-46 and T-28-47
+
+Sound. T-28-46 (28-05:253) pins the tamper surface by an equivalence case on real arrays with the same |det| < 1e-12 guard and an explicit "a fallback is a rule change, never this plan's choice"; T-28-47 (28-06:247) binds each variant to its own two budgets, the 400 s ceiling and the hang-detector timeouts to the SUMMARY. Ids remain unique: `T-28-46` appears only in 28-05 (row + ledger mention), `T-28-47` only in 28-06; the previous maximum was `T-28-45`, and 28-07/28-08 use disjoint sets.
+
+### Findings
+
+**F-1 — LOW — 28-05-PLAN.md:42 against 28-01-PLAN.md:424 (and the same row in 28-02, 28-03, 28-04, 28-06, 28-07, 28-08).** The diff amended only 28-05's copy of the shared "Artifacts this phase produces" row to `traceCoronaRay (rule T2's per-frame precomputed trace form, with coronaTriangleTerms filling each frame's terms and plainTraceCoronaRay, the plain per-ray reference of the equivalence case)`, while the other seven plans keep the older row listing `traceCoronaRay`, `advanceShimmer`, … with no mention of the new form, the terms helper or the plain reference. 28-01's own ledger states that section is "identical in all eight plans" (28-01:532), which the amendment made false, and an executor of 28-07 reading its plan sees a stale description of a helper whose signature changed. Fix: apply the same wording to the 28-05 row in the other seven plans, or note in 28-01's budget-consensus ledger that the shared section is no longer identical (28-05's row is authoritative for the trace helper).
+
+**Observations, no change needed.** (a) The three numbers are mutually satisfiable only in practice: both variants at their loaded ceilings would sum to 360 s before any case duration, so the 400 s file total is the binding constraint when a variant sits near 180 s — the existing stop route ("a file total of 400 s or more stops the plan with the numbers") already handles it. (b) 28-05 step 1's phrase "Vitest's default 15 s test timeout" describes the repo's configured limit (`vitest.config.ts:103`), not Vitest's built-in 5 s default; the wording predates this diff (present at `5ba353cf`) and is unchanged text, so no action is required.
+
+**VERDICT: NON-BLOCKING**
+
+**END-OF-REVIEW**
+
+## Codex Review (gpt-6.2-sol, round 9)
+
+- **HIGH** [28-06, lines 115 and 140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140). A candidate budget overrun has two incompatible outcomes. The executor brief and consensus item 4 require a stop for model consensus. Task 1 treats the overrun as a failing candidate case and points to the adjustment, skip and owner-checkpoint flow. Make either runtime overrun an immediate stop with the measured numbers. Keep the existing adjustment and checkpoint flow for T2, T3 and 7 R comparison failures.
+
+- **HIGH** [28-01, lines 339, 342 and 352](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:339). The amended constant list has 42 keys. The stopped branch already has eight more that the reader uses: `FOV_VALUE_DEGREES`, both `WINDOW_*_PX` keys, `BACKGROUND_MARGIN_DEGREES`, and `EDGE_DISC_WINDOW_DEGREES`, `EDGE_OUTSIDE_WINDOW_DEGREES`, `EDGE_SEARCH_DEGREES` and `EDGE_SAMPLE_STEP_DEGREES`. Preserving them makes step 6’s exact key-set assertion fail. Include all eight with their existing values in step 3 and the shape test’s expected key set.
+
+- **MEDIUM** [28-06, lines 140, 159 and 247](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:159). The plan checks the candidate’s loaded budget and the combined ceiling, but it never checks the baseline’s loaded budget in the two-variant run. A 190 s baseline and 150 s candidate could pass those checks while exceeding the baseline’s 180 s limit. Require all six hook readings and check each variant’s loaded total separately in the same full run. Also require the candidate-only report to contain every in-scope case. As written, it can omit the standalone T7 report-only case and still qualify, a gap already identified at line 432.
+
+- **MEDIUM** [28-05, lines 202–203 and 227](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:203). T2’s timeout rule covers the pooled-fit case. The baseline instructions size and check hooks and per-pose cases only, so the pooled fit can retain Vitest’s 15 s default and still satisfy the acceptance text. Give every in-scope replay case, including the pooled fit, an explicit timeout of at least `max(REPLAY_BUDGET_SECONDS, 5 × its loaded duration)` and record it.
+
+- **MEDIUM** [28-05, line 202](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202) and [28-06, line 140](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140). `docker ps` before and after the full run can miss a competing test container that starts and exits during it. Take the preflight under the wrapper lock and establish that all remote test launches use that lock for the measurement window, or capture container lifecycle evidence for the window. Reject an overlapping run.
+
+- **MEDIUM** [28-01, lines 112, 335 and 354](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:354). The expected merge is compatible with the subject scan, but `git log --reverse` only reverses the listing. It can put a budget commit from a sibling branch before the pin even when the pin never inherited it. The resume note also leaves a fresh executor to recover `PLAN_BASE`. Name `39907fbffcfd714f4aa845691f66ad4879d3474a`, the first task commit’s parent. Resolve the unique budget and pin subjects to SHAs, then require the floor tip and amendment to be ancestors of the budget commit, and the budget commit to be a strict ancestor of the pin.
+
+- **MEDIUM** [28-01, lines 352–353](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:352) and [28-05, lines 215 and 253](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:215). The regexes are valid. The sampled count is 9 on `76e83147`, 10 after the simulated budget update, and the pattern names 21 keys. The five-value check passed after that update and failed when `MIN_SEEDS` changed to 32, but passed again when a stray object supplied `MIN_SEEDS: 16`. The title count likewise returned 1 for a comment alone. Assert the five values on the imported `SUN_CLOSE_RULE` and require the Vitest report to show the exact equivalence case passing. That makes T-28-46’s stated mitigation verifiable.
+
+- **LOW** [28-01, lines 113, 335–338 and 658](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:335). The resume note clearly says to skip steps 1 and 2, but the retained steps still give live-sounding 60 s ladder and stop instructions. The note also cites 55.49 s being below 100 s as a reason to skip rerunning, although the stand-in time cannot satisfy the new Vitest budget. Put the old ladder and stop in a past-tense record. Point the executor to the existing benchmark logs for the README and SUMMARY, retain cleanup, and state that 28-05 supplies the first budget readings.
+
+The amendment carries forward the fixed floors, the real-array trace comparison, the default-suite placement and the corrected 32/7 dropped-bin and 58/60 amplitude evidence. I found no active old budget or timeout instruction in 28-07. The 60% rule in 28-05 applies to the separate 7 R fit and Lave pin. T-28-46 and T-28-47 each occur once, and all numbered Phase 28 threat IDs are unique. I checked Git history and shell patterns read-only. No Docker tests were run.
+
+VERDICT: BLOCKING  
+END-OF-REVIEW
+## Round 9 Consensus Summary
+
+Round 9 reviewed the budget amendment `5ba353cf..f2b551c3`. Five reviewers took part: Claude Opus, Claude Fable, DeepSeek, Step-5 and Codex `gpt-6.2-sol` at high effort.
+
+**Verdicts.** Opus and Codex returned BLOCKING. Fable, DeepSeek and Step-5 returned NON-BLOCKING. Every reviewer found that the diff applies consensus items 1 to 7 faithfully and that threat ids stay unique. A fix pass is needed, followed by a narrow round 10 on the fix commit.
+
+### Benchmark record (copied from the 28-01 stop report and the executor's logs)
+
+The 28-01 executor's remote benchmark logs are scratch files. This table is the tracked copy, and 28-01's README section and SUMMARY cite it instead of rerunning. Full product: 13 band poses, 24307 counted cells, both passes, the three per-system fits and the pooled fit. Times are in seconds, read with tsx on the remote at the committed snapshot, using the stand-in corona.
+
+| Snapshot | Radial / az step / seeds | Rays | Pass-1 trace | Node medians | Pass-2 trace | Pass-2 median | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8c90b39b | 4 / 1 / 32 | 1292704 | 124.92 | 161.00 | 121.20 | 58.57 | 466.43 |
+| 62084cc0 | 2 / 1 / 32 | 646326 | 61.39 | 85.33 | 60.07 | 31.46 | 238.78 |
+| 387a8219 | 2 / 1.5 / 32 | 430989 | 40.42 | 57.98 | 40.08 | 21.58 | 160.53 |
+| 76e83147 | 2 / 1.5 / 16 | 430989 | 20.77 | 29.65 | 19.94 | 10.82 | 81.47 |
+| 76e83147, precomputed trace form (informational, one run) | 2 / 1.5 / 16 | 430989 | 7.65 | 29.02 | 7.58 | 10.95 | 55.49 |
+
+- Ray set-up, E4 and the fits took under 0.3 s together.
+- The memory tripwire gave the same retained bytes at every snapshot: Lave 301728, Oresri 184800, Isence 143760, against a limit of 268435456 (256 MB).
+- The budget at the time was 60 s. These tsx times only size the first timeouts. 28-05 takes the first budget readings under Vitest.
+
+### Decisions for the fix pass
+
+1. **`PLAN_BASE` (Opus HIGH, Fable, DeepSeek, Codex).** The 28-01 resume note gives `PLAN_BASE=39907fbffcfd714f4aa845691f66ad4879d3474a`, the parent of Task 1's first commit `1907efd2`. The executor sets it and does not re-derive it from HEAD or `git merge-base`. The SUMMARY records it beside `RULE_BASE`.
+2. **Commit order by ancestry (Codex).** The pre-pin check resolves the budget commit and the pin commit to unique SHAs by subject. It then requires:
+   - `76e83147` and `f2b551c3` are ancestors of the budget commit;
+   - the budget commit is a strict ancestor of the pin.
+
+   This replaces the line-order check on `git log --reverse`.
+3. **Benchmark readings (Opus, Fable, DeepSeek, Codex LOW).**
+   - The resume note cites the table above for the README benchmark section and the SUMMARY.
+   - The SUMMARY's per-lever line takes its totals and shares from that table, and the tripwire bytes per system as given there.
+   - Step 2's ladder and its stop are reworded as a past-tense record.
+   - The "55.49 s under 100 s" reason for not rerunning is dropped. The benchmark is not rerun because its ladder is spent and a tsx time only sizes first timeouts. 28-05 supplies the first budget readings.
+4. **Constant list (Codex HIGH, Opus and Fable outside scope).** Step 3's list and the shape test's expected key set gain the eight keys the branch already holds, at their current values:
+   - `FOV_VALUE_DEGREES` 57.2
+   - `WINDOW_WIDTH_PX` 1280
+   - `WINDOW_HEIGHT_PX` 720
+   - `BACKGROUND_MARGIN_DEGREES` 1
+   - `EDGE_DISC_WINDOW_DEGREES` [-2, -1]
+   - `EDGE_OUTSIDE_WINDOW_DEGREES` [1, 1.5]
+   - `EDGE_SEARCH_DEGREES` 1
+   - `EDGE_SAMPLE_STEP_DEGREES` 0.01
+
+   The constant-count acceptance line grows to match.
+5. **A candidate over budget in 28-06 (all five).** The candidate's run-time budget is consensus item 4's route: an overrun of either budget by either variant stops the plan with the numbers for model consensus. Codex and DeepSeek chose this route; Opus and Fable offered it as one of two. The failing-case, `it.skip` and owner-checkpoint route stays for T2, T3 and 7 R comparison failures only.
+6. **28-06 per-variant checks (Codex).**
+   - The two-variant run records all six hook readings and checks each variant's loaded total against `REPLAY_BUDGET_LOADED_SECONDS` separately, as well as the 400 s file ceiling.
+   - The candidate-only report must contain every in-scope case.
+7. **Timeouts (Codex MEDIUM, Opus and Fable LOW).** T2's hang-detector rule applies to every hook and case that runs replay work or reads its output, the pooled-fit case included; each sets an explicit timeout. Cases that do neither keep the project's 15 s default, for example `memberDraws`. Wording: "Vitest's default 15 s" becomes "the project's 15 s `testTimeout`".
+8. **Loaded-reading contention (Codex, Opus LOW).** A loaded reading counts only if no other container of the run's Compose project ran during the run. Evidence:
+   - `docker ps --filter label=com.docker.compose.project=<project>` before and after the run;
+   - `docker events --since <start> --until <end> --filter type=container --filter event=start --filter label=com.docker.compose.project=<project>`, which shows no start except the run's own.
+
+   An overlapping run is rejected and repeated.
+9. **The trace form in use (Codex, DeepSeek, Opus, Fable).**
+   - `plainTraceCoronaRay` lives only in the equivalence test file, so the replay helpers cannot call it. `rg 'plainTraceCoronaRay' tests/helpers/` finds nothing.
+   - The replay helper calls `coronaTriangleTerms` and `traceCoronaRay`.
+   - The 28-05 SUMMARY quotes the Vitest report line showing that the equivalence case passed. A title count alone does not prove that.
+   - T-28-46 names both checks.
+10. **Decided values on the imported rule (Codex).** 28-01's shape test asserts the five decided values on the imported `SUN_CLOSE_RULE`:
+    - `WEGOLITE_RADIAL_SAMPLES` 2
+    - `WEGOLITE_AZIMUTH_STEP_DEGREES` 1.5
+    - `MIN_SEEDS` 16
+    - `REPLAY_BUDGET_SECONDS` 100
+    - `REPLAY_BUDGET_LOADED_SECONDS` 180
+
+    The `rg` value line stays as a quick check.
+11. **Shared sections (Step-5, Opus, Fable LOW).** All eight plans get the same changes:
+    - the "Artifacts this phase produces" row for the trace helper takes 28-05's wording;
+    - the names ledger adds `coronaTriangleTerms` and `plainTraceCoronaRay`, the latter test-local.
+12. **Wording (Opus LOW).** The rule's doc comment for `REPLAY_BUDGET_SECONDS` says "alone".
+
+Rejected or not needed: none. Every finding is taken in some form.
