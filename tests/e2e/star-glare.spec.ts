@@ -15,7 +15,8 @@
  * It also measures the overlay's one conditional draw call (D-10), between
  * 1.4 R and 1.5 R. Both eyes lie inside the sun mesh's bound (about 1.63 R and
  * 1.59 R), so the mesh is drawn at both, and the spec first shows that nothing
- * else changes its culling between them.
+ * else changes its culling between them. The pose at 1.1 R is held to the frame
+ * budgets.
  *
  * The eye ray runs from the sun's centre straight away from the planet, so the
  * sun lies between the eye and the rest of the system, all of it behind the
@@ -43,6 +44,11 @@ import {
 import type { Vec3 } from "../../src/sim/math.js";
 import { viewTangents } from "../../src/render/viewport.js";
 import { ATMOSPHERE_DEPTH } from "../../src/sim/world/atmosphere.js";
+import {
+  DRAW_CALL_BUDGET,
+  TRIANGLE_BUDGET,
+  withinBudget,
+} from "./helpers/budgets.js";
 import { watchConsole } from "./helpers/guards.js";
 import { getProbe, waitForReady } from "./helpers/probe.js";
 import { startNewGame } from "./helpers/title.js";
@@ -355,6 +361,16 @@ test("the star glare falls with the eye's distance, costs one draw call, and is 
     near140.calls - above150.calls,
     `the star glare's one call: ${String(near140.calls)} at 1.4 R, ${String(above150.calls)} at 1.5 R`,
   ).toBe(1);
+
+  // The closest pose keeps the frame budgets, the sun's own draws included.
+  expect(
+    withinBudget(near110.calls, DRAW_CALL_BUDGET),
+    `1.1 R: ${String(near110.calls)} calls within the ${String(DRAW_CALL_BUDGET)}-call budget`,
+  ).toBe(true);
+  expect(
+    withinBudget(near110.triangles, TRIANGLE_BUDGET),
+    `1.1 R: ${String(near110.triangles)} triangles within the ${String(TRIANGLE_BUDGET)}-triangle budget`,
+  ).toBe(true);
 
   test.info().annotations.push({
     type: "star-glare-waits",
