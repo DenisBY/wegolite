@@ -168,6 +168,10 @@ Shipped files:
   a probe OXP that is not in the repository.
 - `steps/law-probe.steps`: the Phase 25 law measurement (see "Law measurement
   (Phase 25)" below). It needs a probe OXP that is not in the repository.
+- `steps/sun-close-lave.steps`, `steps/sun-close-oresri.steps`,
+  `steps/sun-close-isence.steps`: the Phase 28 close-range sun measurement (see
+  "Close-range sun measurement (Phase 28)" below). They need a probe OXP that is
+  not in the repository.
 
 ## Writing a measurement OXP
 
@@ -831,6 +835,247 @@ the end of a frame, so a lifetime is the continuous one rounded up to a frame.
 Fed these frame times, `wreckHeatDrain` gives every logged energy within 0.01
 (for example 50 - 0.25 x 997.5 = -199.375, logged as `-199.375`) and the same
 dying frame: SAME, no code changed.
+
+## Close-range sun measurement (Phase 28)
+
+**What and why.** Phase 28 draws the sun the way Oolite does from inside seven sun radii, where the
+corona fills the window and the sun's billboard reaches the eye plane (WORLD-29). Plan 28-01
+captured what real Oolite draws there, in this container, before any Wegolite prediction existed:
+three systems (Lave, Oresri, Isence), eighteen poses, two sessions per system, each a fresh Oolite
+start. The numbers are committed as `tests/fixtures/oolite-reference/sun-close.json` (numbers only),
+read from the shots by `tools/oolite-reference/sun-close/read-captures.ts` with the estimator of
+`tools/oolite-reference/sun-close/reading.ts`, and `tests/render/sun-close.oolite.test.ts` checks
+the fixture's shape and the reader against Oolite alone: every measured disc edge lies within 2 px
+of Oolite's analytic angle.
+
+A pose holds the camera still for 60 s of game time while the steps file takes 16 shots, about 2.5 s
+apart, so the corona's shimmer is sampled over the hold. Three kinds of pose, told apart by name:
+
+- **Band poses** (thirteen: `lave-2R-off25a`, `lave-2R-off25b`, `lave-3R-axis`, `lave-3R-off20a`,
+  `lave-3R-off25b`, `lave-4R-axis`, `lave-4R-off20a`, `lave-4R-off25b`, `oresri-1p5R-side80`,
+  `oresri-2p1R-off40a`, `oresri-3R-off20a`, `isence-2R-off25a`, `isence-3R-off20a`): the name gives
+  the eye distance in sun radii (`2p1R` is 2.1), the angle between the view axis and the sun-centre
+  ray, and its direction ("a": the sun displaced toward the window's +x; "b": toward the upper left,
+  135 degrees from +x). `oresri-1p5R-side80` looks 80 degrees past the sun from 1.5 radii, where
+  the outer rings lie behind the eye.
+- **Star-glare poses** (`lave-glare-110` to `lave-glare-140`, the eye 1.1 to 1.4 radii out): the
+  view turned 150 degrees away from the sun, so the window holds only Oolite's full-screen star
+  glare.
+- **The glare background** (`lave-away-200`): the same eye ray, forward and up at 2.0 radii, outside
+  the glare altitude.
+
+### The probe (not committed)
+
+`wegolite-sun-close` 0.1.0 lives under
+`/home/opencode/oolite-probes/sun-close-<session>/sun-close.oxp/`, one directory per session
+(`lave-1`, `lave-2`, `oresri-1`, `oresri-2`, `isence-1`, `isence-2`), each with its own `CONFIG`
+line in `Config/script.js` (the session name, the expected system and the pose list as name, eye
+distance, off-axis angle and displacement azimuth) and the same `Config/planetinfo.plist`. The
+Oresri and Isence directories also carry the scenario save and `Config/scenarios.plist` of the Phase
+22.3 scene-colour probes. Its output is CC BY-NC-SA Oolite output and stays outside the repository,
+with the run directories, the shots and the logs.
+
+- At start it logs `SETUP` (session, system, detail level, tone mapper, `fovValue`, the system's
+  `corona_flare`, `corona_shimmer`, `corona_hues` and `sun_color`, the sun's radius, bloom at start,
+  `nebula_count_multiplier`) and stops with an `ERROR` line on a wrong system, a nebula multiplier
+  other than `0` or bloom not on at start.
+- It launches after 3 s, stops the ship, waits 2 s and logs `BLOOM-CHECK`: 25 s on the sun's axis at
+  40 radii, where the steps file takes one shot, presses F9 and takes a second (the script API
+  exposes no bloom state; see "Settings recorded with the numbers").
+- Then every pose: the eye is placed on the line from the sun's centre toward the planet, the pose's
+  eye distance out, and the ship is turned to the pose's off-axis angle and azimuth. For 60 s of
+  game time a frame callback puts the ship back at that position and orientation with zero velocity,
+  keeps the cabin temperature at 0 and the energy full (the ship would burn up otherwise), keeps
+  `sunGlareFilter` at 1 and the HUD hidden. Ships within 60 km other than the player and the main
+  station are removed.
+- Per pose it logs `POSE` (serial, name, eye distance, the game clock, the frame count, and in
+  Oolite world axes the eye, the ship, the sun, the ship's right, up and forward vectors, the view
+  offset, the planet's and the main station's position and radius), `ORIENT` (the requested angles
+  and the fit of the quaternion it set, 2 when forward and up both match) and, when the hold ends,
+  `POSE-END` (the game seconds held, the clock, the frame count and the largest frame delta); the
+  last line is `SUN-CLOSE-DONE`.
+
+### Repeat the runs
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-lave-1 \
+  --out /tmp/oolite-sun-close-lave-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-lave-2 \
+  --out /tmp/oolite-sun-close-lave-2-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-oresri-1 \
+  --out /tmp/oolite-sun-close-oresri-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-oresri-2 \
+  --out /tmp/oolite-sun-close-oresri-2-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-isence.steps \
+  --addons /home/opencode/oolite-probes/sun-close-isence-1 \
+  --out /tmp/oolite-sun-close-isence-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-isence.steps \
+  --addons /home/opencode/oolite-probes/sun-close-isence-2 \
+  --out /tmp/oolite-sun-close-isence-2-try<k> --timeout 1500 --no-build
+```
+
+Each run starts Oolite afresh and takes about 14 minutes for Lave (837 s both times), about 4
+minutes for Oresri (253 s) and about 3 minutes for Isence (192 s and 193 s). The first run after the
+Phase 28 change to `entrypoint.sh` (the `at=` field of the shot line) omits `--no-build` once, so
+the image is rebuilt.
+
+Then read all six run directories into the fixture. Mount each run directory at its own path, so
+the fixture records the directory names:
+
+```sh
+D=/tmp/oolite-sun-close
+docker compose run --rm -T \
+  -v $D-lave-1-try<k>:$D-lave-1-try<k>:ro -v $D-lave-2-try<k>:$D-lave-2-try<k>:ro \
+  -v $D-oresri-1-try<k>:$D-oresri-1-try<k>:ro -v $D-oresri-2-try<k>:$D-oresri-2-try<k>:ro \
+  -v $D-isence-1-try<k>:$D-isence-1-try<k>:ro -v $D-isence-2-try<k>:$D-isence-2-try<k>:ro \
+  test npx tsx tools/oolite-reference/sun-close/read-captures.ts \
+  $D-lave-1-try<k>,$D-lave-2-try<k>,$D-oresri-1-try<k>,$D-oresri-2-try<k>,$D-isence-1-try<k>,$D-isence-2-try<k> \
+  > tests/fixtures/oolite-reference/sun-close.json
+docker compose run --rm -T lint npx prettier --write tests/fixtures/oolite-reference/sun-close.json
+```
+
+The reader refuses a session rather than letting a test fail later: a log that crosses 00:00 UTC, a
+`SETUP` line whose nebula multiplier is not the text `0`, an `ERROR` line, a bloom check that does
+not show bloom going off, a pose without its `POSE-END` line or with fewer than 12 counted frames, a
+hold whose game clock ran below 0.98 or above 1.02 of the wall clock (rerun that session), and two
+sessions of one pose whose geometry differs: each session's eye must lie its `eyeRadii` from the sun
+within 1e-6, and its eye in sun radii and its forward and up vectors must equal the other session's
+within 1e-6 per component.
+
+### Settings recorded with the numbers
+
+- **Oolite.** 1.93.1-255 on llvmpipe, a 1280 x 720 window, `fovValue` 57.2, detail level
+  `DETAIL_LEVEL_EXTRAS`, the ACES tone mapper, the HUD hidden. The fixture's `source` block records
+  them with each session's run directory, image id and the wrapper's `git_sha` and `tool_tree`.
+- **Bloom off, checked.** Bloom is on at start at this detail level (`Universe.m:471`) and the
+  script API cannot read or set it, so the steps file presses F9 once during `BLOOM-CHECK` and the
+  reader compares a 9 x 9 patch at the centre of the disc before and after: the sun's disc at 40
+  radii reads lave-1 (93, 93.2, 92.6) with bloom and (4.2, 5.6, 3.1) without; lave-2 (93.3, 93.5,
+  92.9) with bloom and (5.1, 6.6, 3.7) without; oresri-1 (61.1, 56.5, 46.5) with bloom and (6, 4.5,
+  1.2) without; oresri-2 (61.5, 56.7, 46.6) with bloom and (7, 5.7, 1.4) without; isence-1 (80.5,
+  75.3, 61.9) with bloom and (6, 3.5, 1.6) without; isence-2 (80.4, 75.3, 61.9) with bloom and (6,
+  3.4, 1.5) without. The reader fails a session whose drop is below 3 levels on every channel.
+- **Nebulae off.** The probe's `Config/planetinfo.plist` sets `nebula_count_multiplier = 0` for "0
+  7", "0 43" and "0 35" (Lave, Oresri, Isence). Oolite's sky draws nebula blobs as additive quads
+  (`SkyEntity.m:96-106`, `OOSkyDrawable.m:330-400`); Phase 22.3 measured a Lave patch at levels
+  (24.32, 48.86, 42.95). A patch under one band and not under the background beyond ring 4 would
+  bias the band comparison by far more than its 1.5-level floor, and a faint one would read as black
+  sky, so neither the background estimate nor its checks could see it. With the override the sky
+  holds only stars and dust specks, which the cell medians reject. The override changes no sun draw:
+  `Universe.m` reseeds its generator before the sun is built (`:1444`, before `:1522`). The
+  guarantee is the logged value: the probe and the reader both stop unless `SETUP` says
+  `nebulaMultiplier=0`.
+- **Oresri's near band pose is at 2.1 radii, not 2.** Oolite's star glare (`OOSunEntity.m:584-605`,
+  `:669-675`) is a full-screen overlay of alpha x disc colour, alpha = 0.005 x (1 - altitude /
+  corona)^2 while the eye's altitude above the surface is below corona = 16 x `corona_flare` radii.
+  Oresri's glare reaches 1.0795 radii above the surface, so at 2 radii it would add an HDR of about
+  (0.0022, 0.0020, 0.0014) under every band pixel: below the tone map's dead zone, it reads as
+  black, and the background model would lose it. At 2.1 radii the alpha is exactly 0. Ring 4 is
+  then 57.8 degrees from the sun's centre, so the pose looks 40 degrees off the sun to bring the
+  background beyond it into the window. `starGlareCheck` in `reading.ts` repeats this check for
+  every band pose, on the pose table and on the captured `POSE` lines.
+- **Lit background at 1.5 radii.** `oresri-1p5R-side80` lies inside the glare altitude on purpose:
+  its glare is lit on every channel (undithered levels (66.09, 61.16, 50.42) from Oolite's formula;
+  the captured background reads (66.991, 62, 51)), so the measured background carries it.
+- **The glare poses look away at azimuth 90.** The four `lave-glare-*` poses and `lave-away-200`
+  share one eye ray, one forward and one up vector. Their view axis makes 150 degrees with the
+  eye-to-sun line, so the window starts about 118 degrees from the sun's centre, beyond ring 4
+  (about 102 degrees at 1.1 radii). The eye lies on the sun-to-planet line, so the planet is 30
+  degrees off the view axis; the displacement azimuth 90 puts it below the window (half-height 17
+  degrees), outside every shot.
+
+### Projection and the reader
+
+- **Projection (E1).** As in Phase 22.3: `fovValue` is the horizontal field of view, so f = 640 /
+  tan(28.6 deg) = 1173.8 px, the principal point the window's centre, pixel centres at +0.5. The eye
+  is the `POSE` line's `eye=` (the ship's position plus the forward view offset (0, 7.25, 31) m in
+  the ship's basis); the reader uses it directly. For every pixel theta is the angle between its ray
+  and the sun-centre ray and phi the azimuth about that ray from the camera's up vector. Pixels
+  within the planet's angular radius plus 0.5 degrees, or within 1 degree of the station, are
+  dropped.
+- **Cells, bins and statistics (E2 to E4).** Bins of 0.25 degrees in theta and 24 sectors of 15
+  degrees in phi. A cell's frame value is the per-channel median of its pixels (it rejects star
+  specks) and counts with at least 20 pixels; a bin's frame value is the mean over its counted
+  sectors, and a bin needs 2 of them. Per session the reader keeps the mean, the standard deviation
+  and the lag-1 autocorrelation of the frame values, and the standard error they give; the two
+  sessions combine by frame count. The fixture keeps every counted cell (bin, sector, mean, standard
+  error, within-session spread) and every bin with its per-session numbers.
+- **Background (E5).** Per channel the median of the bin means beyond the analytic ring-4 angle plus
+  1 degree; the glare poses take the window median of `lave-away-200`.
+- **Disc edge (E6).** Per sector, along its centre line, the first crossing of the midpoint between
+  the disc level and the level outside, near Oolite's analytic ring-0 angle atan(R d / (d^2 - R^2));
+  the pose's edge is the mean over its sectors.
+- **Glare (E7).** The window's per-channel median beyond ring 4 plus 1 degree.
+- **Shot times.** Since Phase 28 the shot line of `session.txt` carries `at=HH:MM:SS.mmm`, stamped
+  just before the grab. A shot counts for a pose when its time lies more than 2 s after the `POSE`
+  line's log time and before the `POSE-END` line's; the others are counted as rejected. The game
+  time of a counted frame is its wall time since the pose's first counted frame times the hold's
+  measured game rate (the game clock ran at 0.99999 to 1.00004 of the wall clock in every hold).
+  Oolite clamps a frame's delta at 0.25 s (`GameController.m:336-354`); the largest delta a hold
+  logged was 0.175 s.
+- **Coverage.** `poseCoverage` in `reading.ts` computes, from the projection alone, the counted
+  sectors of every band (ring j to ring j + 1, from the analytic mean ring radii 1, (1 + w/15)(1 +
+  0.02 b), (1 + w/3)(1 + 0.01 b), (1 + w/1.5)(1 + 0.02 b/3), 1 + w with w = 8 x `corona_flare` and
+  b = `corona_hues`) and of the background. `reading.test.ts` runs it on the pose table before a
+  capture, and the shape test on every captured `POSE` line with the masks: each band pose holds at
+  least 2 sectors in every band and in the background. No pose had to be renamed.
+
+### Result
+
+Oolite 1.93.1-255, measured 2026-12-15; two sessions per pose, 14 to 16 counted frames per session
+(572 frames in all), 4 rejected shots: `oresri-1p5R-side80` in oresri-1 (2), `oresri-1p5R-side80` in
+oresri-2 (2). The shots of `oresri-1p5R-side80` came 4.2 s apart (2.5 to 3.1 s at the other poses;
+its glare-lit window makes a PNG of about 530 kB against 180 to 350 kB), so the last two of its
+sixteen fell after the 60 s hold ended and the shot-time check dropped them.
+
+Band poses (angles in degrees from the sun's centre; frames per session as session 1 + session 2):
+
+| Pose                 | Frames (rejected shots) | Disc edge, analytic | Disc edge, measured | Difference / 2 px tolerance | Sectors | Background B          | Counted cells, bins |
+| -------------------- | ----------------------- | ------------------- | ------------------- | --------------------------- | ------- | --------------------- | ------------------- |
+| `lave-2R-off25a`     | 16 (0) + 16 (0)         | 33.6901             | 33.6897             | -0.0004 / 0.0932            | 4       | (0.543, 0.543, 0.547) | 1974, 218           |
+| `lave-2R-off25b`     | 16 (0) + 16 (0)         | 33.6901             | 33.6954             | +0.0054 / 0.0902            | 5       | (0.523, 0.514, 0.516) | 1637, 216           |
+| `lave-3R-axis`       | 16 (0) + 16 (0)         | 20.5560             | 20.5641             | +0.0081 / 0.0856            | 12      | (0.53, 0.509, 0.52)   | 2376, 125           |
+| `lave-3R-off20a`     | 16 (0) + 16 (0)         | 20.5560             | 20.5612             | +0.0052 / 0.0949            | 6       | (0.576, 0.568, 0.572) | 2160, 199           |
+| `lave-3R-off25b`     | 16 (0) + 16 (0)         | 20.5560             | 20.5679             | +0.0118 / 0.0859            | 8       | (0.553, 0.545, 0.554) | 1637, 216           |
+| `lave-4R-axis`       | 16 (0) + 16 (0)         | 14.9314             | 14.9306             | -0.0008 / 0.0911            | 24      | (0.553, 0.546, 0.549) | 2376, 125           |
+| `lave-4R-off20a`     | 16 (0) + 16 (0)         | 14.9314             | 14.9454             | +0.0140 / 0.0786            | 16      | (0.62, 0.608, 0.614)  | 2160, 199           |
+| `lave-4R-off25b`     | 16 (0) + 16 (0)         | 14.9314             | 14.9469             | +0.0155 / 0.0842            | 9       | (0.531, 0.519, 0.525) | 1637, 216           |
+| `oresri-1p5R-side80` | 14 (2) + 14 (2)         | off screen          | none                | none                        | none    | (66.991, 62, 51)      | 906, 230            |
+| `oresri-2p1R-off40a` | 16 (0) + 16 (0)         | 31.6262             | 31.6295             | +0.0033 / 0.0935            | 4       | (0.537, 0.531, 0.535) | 1150, 233           |
+| `oresri-3R-off20a`   | 16 (0) + 16 (0)         | 20.5560             | 20.5548             | -0.0013 / 0.0949            | 6       | (0.531, 0.516, 0.516) | 2160, 199           |
+| `isence-2R-off25a`   | 16 (0) + 16 (0)         | 33.6901             | 33.7073             | +0.0172 / 0.0932            | 4       | (0.527, 0.523, 0.531) | 1974, 218           |
+| `isence-3R-off20a`   | 16 (0) + 16 (0)         | 20.5560             | 20.5573             | +0.0012 / 0.0949            | 6       | (0.531, 0.52, 0.526)  | 2160, 199           |
+
+- **Disc edge.** Every measured edge lies within its 2 px tolerance angle of atan(R d / (d^2 -
+  R^2)); the largest difference is 0.37 px. `oresri-1p5R-side80` has no edge on screen (the disc's
+  rim is 50.2 degrees from the sun's centre and the window begins 51.25 degrees from it): its
+  `discEdge` is `null`.
+- **Background.** A black sky reads 0 or 1 after Oolite's dither, so B of a black channel lies
+  between 0 and 1; `oresri-1p5R-side80` reads the star glare.
+
+Star-glare poses and their background (Lave, the view 150 degrees from the sun):
+
+| Pose             | Eye distance | Frames (rejected shots) | Window median M      | SE                    |
+| ---------------- | ------------ | ----------------------- | -------------------- | --------------------- |
+| `lave-glare-110` | 1.1          | 16 (0) + 16 (0)         | (112, 112, 112)      | (0, 0, 0)             |
+| `lave-glare-120` | 1.2          | 16 (0) + 16 (0)         | (72, 72, 72)         | (0, 0, 0)             |
+| `lave-glare-130` | 1.3          | 16 (0) + 16 (0)         | (35, 35, 35)         | (0, 0, 0)             |
+| `lave-glare-140` | 1.4          | 16 (0) + 16 (0)         | (8, 8, 8)            | (0, 0, 0)             |
+| `lave-away-200`  | 2            | 16 (0) + 16 (0)         | (0.781, 0.688, 0.75) | (0.075, 0.089, 0.083) |
+
+The glare is grey because Lave's disc colour is white; the frames of a hold agree to the level, so
+the standard error is 0. `lave-away-200` is black: its window median flips between 0 and 1 from
+frame to frame with the dither.
 
 ## Slow-bump jam against a turned ship (Phase 23)
 
