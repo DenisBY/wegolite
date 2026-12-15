@@ -52,8 +52,9 @@
  *   slope and leaves T2. One shimmer variant's replay takes at most
  *   `REPLAY_BUDGET_SECONDS` alone on the remote test machine and at most
  *   `REPLAY_BUDGET_LOADED_SECONDS` within the remote full test run; both are
- *   recorded readings under Vitest with coverage on, never asserted in a
- *   test, and an overrun stops for model consensus.
+ *   recorded readings under Vitest without coverage, as the second stage of
+ *   `npm test` runs it, never asserted in a test, and an overrun stops for
+ *   model consensus.
  * - T3, behind the eye (`oresri-1p5R-side80`): T2 over every bin to the
  *   window edge, and no confirmed artefact.
  * - T4, star glare: per channel |M_O - L_W| is at most
