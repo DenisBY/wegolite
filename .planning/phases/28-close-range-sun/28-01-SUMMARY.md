@@ -74,8 +74,8 @@ coverage:
         ref: "tests/render/sun-close.oolite.test.ts#SUN_CLOSE_RULE holds the budget consensus values"
         status: pass
       - kind: other
-        ref: "the plan's Phase-gate rule check with RULE_BASE=1cbe46ecfb3eb722f95c83ded83585afbe456d09 (run after this file is committed; result in the completion report)"
-        status: unknown
+        ref: "the plan's Phase-gate rule check with RULE_BASE=1cbe46ecfb3eb722f95c83ded83585afbe456d09, run at 0ceef61e after this file was committed: exit 0"
+        status: pass
     human_judgment: false
   - id: D3
     description: "Every band pose carries an artefact verdict (D-04); none is an artefact"
@@ -395,3 +395,14 @@ This heading was added on the orchestrator's instruction. One entry.
 - **Where it landed:** on 28-01's unmerged branch, on top of a merge of main (`dc2c1c00`), not directly on main as the executor brief says for rule changes. Reason: with the fix on main after the merge, main's suite would be red on the commits between the merge and the fix. The guard and the phase-gate check read the history and accept either place (the plan's "Guard licence header" note).
 - **Cases:** the orchestrator reran the 28 guard cases on the headered text: 28 of 28 as listed.
 - `RULE_BASE` stays `1cbe46ecfb3eb722f95c83ded83585afbe456d09`.
+
+## Self-Check: PASSED
+
+Run at `0ceef61e`, the commit that added this file:
+
+- All 11 plan files and this SUMMARY exist.
+- Every commit named above is an ancestor of HEAD; `git rev-list --count 39907fbf..cf6a3427` is 25.
+- The plan's "Phase-gate rule check" with `RULE_BASE=1cbe46ecfb3eb722f95c83ded83585afbe456d09`: exit 0.
+- The acceptance line that diffs the guard file against the plan's "Rule guard script" block (with `bash -n` and mode 100755): exit 0.
+- `tools/oolite-reference/sun-close/rule-guard.sh "$RULE_BASE"`: exit 0.
+- No change under `src/`, to `package.json`, `package-lock.json`, STATE.md or ROADMAP.md since `PLAN_BASE`; no deletion.
