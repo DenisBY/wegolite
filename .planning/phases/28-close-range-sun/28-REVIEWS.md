@@ -6885,3 +6885,322 @@ Round 10 reviewed the round 9 fix pass `4b8cdcda..aef87e04`. The same five revie
    - 28-06 L333 and L424 (the failing-case route for a candidate overrun).
 
 **Not adopted.** The five-value case keeps its exact title, one `expect` per value and the quoted report line. DeepSeek and Codex called it an addition (LOW). It is a small, cheap tightening of decision 10 that stops a pass on a comment alone. The three other reviewers accepted it.
+
+## Claude Opus Review (round 11)
+
+(Claude Opus, claude-opus-5-5. Report as returned to the orchestrator.)
+
+### Phase 28 round 11 review: the round 10 fix pass (411c051e..555aae16)
+
+The fix pass is sound: nothing blocks. I found three LOW wording items and no HIGH or MEDIUM findings.
+
+### Q1. Does the diff apply the seven decisions?
+
+Yes. Each decision maps to the text as follows:
+
+- **D1 (timeout as overrun):**
+  - 28-01 T2 (L218) and 28-05 steps 2 and 3 (L202-203) apply the rule.
+  - In 28-06 step 5 (L140) the first timeouts are 5 x `REPLAY_BUDGET_LOADED_SECONDS` for a hook and 5 x `REPLAY_BUDGET_SECONDS` for a case.
+  - A timeout during a budget measurement leads to the consensus stop.
+  - The missing-line rerun is limited to a run with no timeout and no other sign of an overrun. That limit appears in T2, in 28-05 step 2, and in all three places in 28-06 step 5.
+- **D2 (what replay output means):**
+  - The definition and the case list appear in T2, in the 28-05 truth (L37), steps 2 and 3, the SUMMARY line (L229) and T-28-24, and in the 28-06 step 5, SUMMARY line (L159) and T-28-47.
+  - Timeouts are compared only for cases that ran, and skipped cases are listed as unmeasured.
+  - The doubled "pooled-fit" in T2 is gone.
+- **D3 (exact subject):** the 28-01 L355 check uses the same `%H%x09%s` plus `awk` form as 28-07 (L99/L201). The quoting ban is gone; the one-sha and ancestry tests stay.
+- **D4 (trace-form checks):** exit 1 versus exit 2, the unexported reference, comment lines ignored, step 1's "not even in a comment", and the SUMMARY call sites are all present (28-05 L201, L216, L217, L229, T-28-46).
+- **D5 (container evidence):** the outward-rounded bounds, `docker events` run right after the run, and "exactly one start" appear in 28-01 T2, 28-05 step 2 and L229, and 28-06 step 5 and L159.
+- **D6 (resume note):** all five items are in 28-01 L335.
+- **D7 (old ledger rows):** every listed row has its "(superseded …)" tail: 28-01 L495 and L659, 28-05 L368 and L473, 28-06 L333, L424 and L440.
+- **Not adopted:** the five-value case lines are unchanged.
+
+Nothing was dropped and nothing was added beyond the decisions.
+
+### Q2. Can the new and changed acceptance lines pass and fail correctly?
+
+Yes. What I checked:
+
+- **28-01 L355 (pre-pin ancestry check):**
+  - The worktree and branch exist at `76e83147` and the worktree is clean.
+  - `git merge-tree` of main into `76e83147` merges with no conflict.
+  - `git diff --name-only 39907fbf main -- . ':(exclude).planning'` prints nothing at `555aae16`.
+  - `f2b551c3` is an ancestor of main.
+  - No commit on main since `PLAN_BASE` carries either exact subject. So after the merge, B and P come only from the executor's two commits.
+  - The HEAD marker (exit 1 on main) is right.
+- **28-05 L216 (export check):** I ran it on scratch layouts.
+  - These pass: the plain form in the test file only, comment lines that mention "export", and unrelated `export type` or `export const` lines.
+  - These fail: an export list over several lines, an aliased export, `export default`, and an indented (not module-level) function.
+  - A missing `tests/helpers/` gives exit 2, so the line fails.
+- **28-05 L217 (call check):** a missing file gives exit 2 and fails. A call named only in a comment line fails.
+- **Container evidence:**
+  - The `test` service has no `depends_on`.
+  - The wrapper's only other container is an unlabelled `busybox` clean-up, which happens before `<start>` and outside the label filter.
+  - `--until <now+1>` makes `docker events` wait at most about 1 s.
+  - So "exactly one start" is something a clean run can actually meet.
+
+### Q3. Does unchanged text now contradict the amended text?
+
+Not in any action, truth, acceptance or threat text. Only older ledger rows remain stale (L1 below).
+
+### Q4. Is the resume path complete for a fresh executor?
+
+Yes. The note covers, in order:
+
+1. the worktree and branch;
+2. `PLAN_BASE`, with the instruction never to re-derive it;
+3. merge only, never rebase or cherry-pick, and why;
+4. the guard assumption about main, with a stop if it fails;
+5. the resume commit, its subject and contents;
+6. the bench clean-up as its own item, which acceptance L366 checks;
+7. continuing from step 3;
+8. where step 5 finds its PNGs, with a stop if any is missing.
+
+All six fixture `runDirectory` entries exist under `/tmp` with their PNGs, in `screenshots/`. A stale `/tmp/oolite-sun-close-lave-1-try1` also exists; the note rightly points at the fixture's `try2`.
+
+### Findings
+
+**L1 (LOW): some older ledger rows still state rules that round 10 replaced, and have no "(superseded …)" tail.**
+- Rows:
+  - 28-06 L441 still says "a hook's first timeout is `REPLAY_BUDGET_LOADED_SECONDS`".
+  - 28-06 L425 and 28-05 L454 say "a missing line is a failed measurement to rerun", without the new limit.
+  - 28-01 L674 still describes the `--grep` method.
+  - 28-01 L678-679, 28-05 L485 and 28-06 L454 describe the round 9 timeout scope ("runs replay work or reads its output", "reads the hooks' output") and the round 9 "no start but the run's own" evidence.
+- Why it is only LOW: decision 7 named a fixed list of rows, and the round 10 rows further down each ledger replace these. Leaving them untouched is faithful to the decision.
+- Fix: add the same kind of "(superseded by the round 10 fix pass: …)" tail to each, starting with 28-06 L441, which sits right after L440.
+
+**L2 (LOW): 28-06 step 5 (L140) lists the candidate's cases that need explicit timeouts with "here", which reads as a complete list.**
+- The list is: the per-pose T2/T3 cases, "candidate T7 verdicts are report-only" and the pooled-fit case. The round 9 text said "included".
+- Rule T2's list also has `K_PER_SYSTEM`, and the step says "The same rule and constants apply". If a candidate block asserts `K_PER_SYSTEM` as its own case, the "here" list leaves it on the 15 s default and out of the SUMMARY comparison.
+- That case reads stored k values, so it cannot actually time out. This is a consistency gap, not a failure.
+- Fix: write "here, among them, the per-pose T2/T3 cases, the candidate's `K_PER_SYSTEM` case where its block asserts one, …", or state that the candidate blocks carry no separate `K_PER_SYSTEM` case.
+
+**L3 (LOW): 28-05 L229 and the L217 note ask for the call sites "in both replay passes".**
+- Pass 1 and pass 2 both go through `predictBandProfile` (with and without `k`), so one call site may serve both passes.
+- An executor might look for two separate call sites per function.
+- Fix: write "the call sites (file and line) of `coronaTriangleTerms` and `traceCoronaRay` that both replay passes reach (one site may serve both)".
+
+Scratch work was done under /tmp/r11-opus and has been deleted. No tracked file was changed.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## Claude Fable Review (round 11)
+
+(Claude Fable, claude-fable-5-2. Report as returned to the orchestrator.)
+
+### Phase 28 round 11 review: the round 10 fix pass (411c051e..555aae16)
+
+Reviewer: Claude Fable 5.2, read-only. No tracked file was changed, the scratch directory is deleted, and no Docker run was needed.
+
+**Result: nothing in the diff needs a change before execution.** All seven decisions are applied faithfully, the "Not adopted" item is untouched, and every new acceptance line behaved as the plan claims when I tried it. I have six LOW wording findings, listed below.
+
+### What I checked
+
+- **Diff against the consensus.** I read the word-level diff of all three plans against 28-REVIEWS.md "Round 10 Consensus Summary" (L6845 onward).
+- **28-01 pre-pin ancestry check (L355).** I ran it on a scratch bare repository that borrows this repository's objects through `alternates` (no clone, no checkout).
+  - History built: `76e83147`, a real merge of current main (555aae16), the resume commit, a commit whose body quotes both subjects, then the pin.
+  - Result: exit 0 with `PLAN_BASE=39907fbf…`; exit 1 with the pin commit missing.
+  - main carries no `feat(28-01)` subject in `39907fbf..main`, so the merge cannot add a second match.
+- **Resume-note facts (L335).**
+  - `git worktree list` shows `.claude/worktrees/agent-aec7e342892b27b94` at `76e83147` on `worktree-agent-aec7e342892b27b94`, with a clean status.
+  - `1907efd2^` is `39907fbffcfd714f4aa845691f66ad4879d3474a`.
+  - `git diff --name-only "$PLAN_BASE" main -- . ':(exclude).planning'` prints nothing at 555aae16.
+  - `git merge-tree --write-tree 76e83147 main` (scratch object directory) merges cleanly.
+  - All six `source.sessions[].runDirectory` values of the fixture at `76e83147` exist as `/tmp/<runDirectory>` on this machine, holding 610 PNGs in total.
+  - `/tmp/sun-close-bench` is already absent locally; I did not check the remote.
+  - The 29-name constant line prints 17 on `76e83147`'s reading.ts, as L352 says.
+- **28-05 trace-form lines (L216, L217).** I ran both on scratch layouts.
+  - The correct layout passes both lines.
+  - L216 fails for a copy or a comment in `tests/helpers/`, and for a trailing-comment or string mention of "export" next to the name.
+  - L217 fails for definitions without calls, including arrow-function definitions.
+  - On main both lines exit 2, as their `[HEAD=2]` annotations say.
+- **Container evidence.**
+  - `compose.yaml` has `name: wegolite`, so the label filter matches.
+  - The `test` service has no `depends_on`, so one run gives exactly one start.
+  - The wrapper's busybox clean-up container is a plain `docker run` without the Compose label, so it is not counted.
+  - An `--until` one second in the future only makes `docker events` wait about a second.
+- **Leftover wording.** I searched 28-01 to 28-07 for the superseded phrases; the hits are in findings 1 to 3.
+
+### Answers to the review questions
+
+1. **Faithful application: yes.** Decisions 1 to 7 are all present, nothing is dropped, and no requirement is added beyond them.
+   - The extras are explanations or tightenings inside a decision's scope: `\b` and `\(` in the call check, comment stripping in the export check, and the "failed `git log` leaves B or P empty" sentence.
+   - The five-value case (L354 and step 6) is unchanged.
+2. **Acceptance lines: sound.** Each can pass on correct work and fails on the wrong histories or layouts I tried. Two narrow imperfections are findings 4 and 5.
+3. **Contradictions with unchanged text: none that would mislead an executor.** Three stale or looser sentences remain (findings 1 to 3).
+4. **28-01 resume path: complete and unambiguous.** It gives the worktree, branch and sha, the literal `PLAN_BASE`, the merge-only rule with its check command and stop, the resume commit's subject and content, the clean-up item, the step 5 PNG source with its stop, and "continue from step 3". Every fact I could check locally holds.
+
+### Findings (all LOW)
+
+1. **28-06 L441, stale ledger row.**
+   - Evidence: the budget-consensus row "Task 1 step 5 replaces the 60 % rule…" still says "a hook's first timeout is `REPLAY_BUDGET_LOADED_SECONDS` … and a case's `REPLAY_BUDGET_SECONDS`" with no superseded tail. Step 5 (L140) now says 5 x each. Decision 7 named L333, L424 and L440 only, so this is not a missed decision.
+   - Fix: append "(superseded by the round 10 fix pass: the first timeouts are 5 x `REPLAY_BUDGET_LOADED_SECONDS` for a hook and 5 x `REPLAY_BUDGET_SECONDS` for a case)".
+
+2. **28-01 L674, L678, L679, round 9 ledger rows.**
+   - Evidence: they still describe `git log --format=%H -F --grep`, "runs replay work or reads its output" and "no start but the run's own", all replaced in round 10. The Round 10 section follows directly, so the risk is small.
+   - Fix: optional one-line tails "(superseded by the round 10 fix pass: …)".
+
+3. **28-01 L114 and L143, "merges or rebases onto main".**
+   - Evidence: the executor brief (L114) and the guard's failure message (L143) allow a rebase, while the resume note (L335) forbids one on the Task 3 branch. The resume note is specific and sits beside the task, so it wins. A rebase after the pin would rewrite `76e83147` and fail L355.
+   - Fix: add to L114 "(28-01's own Task 3 branch: merge only, see the resume note)". Leave the guard block alone, because L358 diffs it byte for byte.
+
+4. **28-05 L216, the export search.**
+   - False fail: a trailing comment or a string that holds the word `export` before the name, with no `;` or `{` between (for example `const y = 1; // do not export plainTraceCoronaRay`), exits 1 although nothing is exported. Only lines that start with a comment marker are stripped. The executor can reword, and "exported" or "unexported" do not match `\bexport\b`.
+   - False pass: an indirect export through an object literal, `export const ref = { plain: plainTraceCoronaRay };`, passes because `[^;{]*` stops at `{`. This needs deliberate evasion, and the helpers cannot sensibly import from a test file.
+   - Fix: add a clause to the parenthesis: "the word `export` must not precede the name on a code line, trailing comments and strings included; reword such a line". Optionally widen the second alternative to `\bexport\b[^;]*\bplainTraceCoronaRay\b`.
+
+5. **28-05 L217, the call check.**
+   - Evidence: a name inside a string, or inside a trailing `/* … */` after code, still counts as a call. The plan already rests the behaviour on the SUMMARY's call sites and the quoted Vitest line, so this is acceptable.
+   - Fix: none needed. At most say "a line-leading comment" in place of "comment lines".
+
+6. **28-05 L203, first hook timeout.**
+   - Evidence: in 28-05 the first hook timeout stays "at least 5 times the scratch time and at least `REPLAY_BUDGET_SECONDS`", about 100 s for a system of about 18 s. A hook over that is killed before it prints its `replay-hook oolite` line. The round 10 stop rule then applies correctly, but the stop report holds only a lower bound for that hook. Decision 1's first bullet is headed "In 28-06 step 5", so the diff's reading is defensible, and a hook at 5 times its scratch time is in any case a clear overrun.
+   - Fix: optional. Either add "and at least `REPLAY_BUDGET_LOADED_SECONDS`" to the first hook timeout, or say in step 2 that the stop report gives the timeout value as that hook's lower bound.
+
+One further note, not a finding: 28-06 L140 lists "here the per-pose T2/T3 cases, the case 'candidate T7 verdicts are report-only' and the pooled-fit case", while rule T2 also names `K_PER_SYSTEM` and the `amplitudeGate` count case. 28-06 defines no separate candidate case for those two, and the general clause "each case that reads replay output" covers one if the executor adds it.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (deepseek, round 11)
+
+### Review findings
+
+### 1. MEDIUM — 28-01-PLAN.md L114 contradicts the resume note's merge-only rule
+- **Plan/line:** `.planning/phases/28-close-range-sun/28-01-PLAN.md`, L114 (executor brief).
+- **Evidence:** L114 still says "a resumed plan running in a worktree first merges or rebases onto main." The amended resume note at L335 says to merge `main` "as a merge, never a rebase or a cherry-pick, because the pre-pin ancestry check needs `76e83147` itself as an ancestor." The new acceptance check at L355 requires `git merge-base --is-ancestor 76e831471f0fd377e6ab9f41b5b2500e31edda45 "$B"`. Rebasing the branch onto `main` rewrites `76e83147`, so the ancestry check fails.
+- **Concrete fix:** Change L114 to require a merge for resumed plans whose acceptance checks require branch commits as ancestors, or defer explicitly: "a resumed plan running in a worktree first merges onto main (28-01 Task 3: never rebase or cherry-pick; its pre-pin ancestry check needs `76e83147` itself)."
+
+### 2. LOW — 28-06-PLAN.md L441 still states the old first timeouts
+- **Plan/line:** `.planning/phases/28-close-range-sun/28-06-PLAN.md`, L441 (Budget consensus — 5ba353cf, Item 5 row).
+- **Evidence:** The row still says "a hook's first timeout is `REPLAY_BUDGET_LOADED_SECONDS` ... and a case's `REPLAY_BUDGET_SECONDS`." Amended step 5 at L140 now sets "a hook's first timeout is 5 x `REPLAY_BUDGET_LOADED_SECONDS` and a case's 5 x `REPLAY_BUDGET_SECONDS`", and the round 10 row at L466 repeats that. Unlike L424, L441 has no "(superseded by ...)" tail and reads as current.
+- **Concrete fix:** Append to L441: "(superseded by the round 10 fix pass: a hook's first timeout is 5 x `REPLAY_BUDGET_LOADED_SECONDS` and a case's 5 x `REPLAY_BUDGET_SECONDS`)".
+
+### 3. LOW — Two old ledger rows still make the missing-line rerun unconditional
+- **Plan/lines:** `.planning/phases/28-close-range-sun/28-05-PLAN.md`, L454; `.planning/phases/28-close-range-sun/28-06-PLAN.md`, L425.
+- **Evidence:** L454 says "a missing line is a failed measurement, rerun, never 0 s" and L425 says "a missing line is a failed measurement to rerun" without the new condition. Rule T2 (28-01 L218), 28-05 step 2 (L202) and 28-06 step 5 (L140) now say a missing line is rerun "only in a run with no timeout and no other sign of an overrun"; a timeout during a budget measurement is a consensus stop, never a silent rerun.
+- **Concrete fix:** Add the same qualifier to both rows, or append a superseded tail citing the round 10 timeout-as-overrun and conditional-rerun rule.
+
+### 4. LOW — Two old round 9 rows still use the superseded "hooks' output" wording
+- **Plan/lines:** `.planning/phases/28-close-range-sun/28-05-PLAN.md`, L485; `.planning/phases/28-close-range-sun/28-06-PLAN.md`, L454.
+- **Evidence:** Both rows say explicit timeouts cover "every case that reads the hooks' output", while rule T2 now defines **replay output** as the predicted band values, k fits and verdicts, and says member draws are not replay output. Both rows do immediately except `memberDraws` (keeping the 15 s `testTimeout`), so the operative case list is right, but the stated scope contradicts the new definition.
+- **Concrete fix:** Replace "hooks' output" with "replay output" in both rows or add a round 10 superseded tail pointing to rule T2's definition.
+
+### Verification of the requested checks
+- Round 10 decisions 1–7 are otherwise applied, and the "Not adopted" five-value case wording is unchanged.
+- The new exact-subject ancestry check (28-01 L355) handles the merge of `main`, uniqueness, ancestry, and quoted-body/suffix negatives as claimed; I verified the `awk -F'\t'` and shell mechanics.
+- Both 28-05 trace-form lines work on scratch layouts: export lists over several lines, `export function`/`export default`/aliased exports, comments, missing paths, and exit-1 versus exit-2 behavior all behave as described.
+- The container-evidence wording in rule T2, 28-05 step 2 and 28-06 step 5 matches decision 5.
+- The resume path is otherwise complete (worktree/branch/HEAD verified with `git worktree list`; `PLAN_BASE` is the parent of `1907efd2`; fixture `runDirectory` entries all exist under `/tmp`; cleanup acceptance and PNG instructions are present); only finding 1 above introduces ambiguity.
+
+VERDICT: BLOCKING
+END-OF-REVIEW
+
+## OpenCode Review (step5, round 11)
+
+### What I read
+
+`git diff 411c051e 555aae16` (all 21 hunks), the round 10 decisions in `28-REVIEWS.md`, the full amended text of rule T2 (28-01:218), the resume note (28-01:335), 28-05 steps 1–3 and its SUMMARY line, 28-06 step 5, its SUMMARY line and T-28-47, plus the untouched text around each of them.
+
+---
+
+### Answers to the four questions
+
+**1. Faithfulness — yes, decisions 1–7 are applied, nothing added or dropped.** Verified item by item: decision 1 (timeout-as-overrun + conditional rerun) in rule T2, 28-05:202/203, 28-06:140; decision 2 (replay-output definition, case list, `memberDraws` keeps 15 s, doubled "pooled-fit" gone) in rule T2, the 28-05 truth (37), steps 2 and 3, the SUMMARY line, T-28-24, and 28-06 step 5, SUMMARY line and T-28-47; decision 3 (exact-subject `git log --format='%H%x09%s'` + `awk -F'\t'`, ban on quoting dropped) in 28-01:355; decision 4 in 28-05:216/217, step 1, the SUMMARY line and T-28-46; decision 5 in rule T2, 28-05:202 and its SUMMARY line, 28-06:140 and its SUMMARY line; decision 6 in the resume note (all five bullets); decision 7's seven rows each carry a tail and the line numbers it names (28-01 659/495, 28-05 368/473, 28-06 333/424/440) are the ones actually amended. The "Not adopted" five-value case (28-01:342, 354, 680) is untouched. I found no requirement added that the decisions do not state.
+
+**2. Can the new/changed lines pass and fail correctly — yes, with the caveats below.**
+- The ancestry check: tested the pipeline against this repository's real `git log` output — an exact subject resolves to one sha, a substring resolves to none, `PLAN_BASE` unset exits 128, `B = P` exits 1. The six commits that main carries since `PLAN_BASE` all have distinct subjects (`docs(28): …`), so the merge contributes no colliding sha; with merge → resume commit → pin every `--is-ancestor` test holds, and a resume commit made before the merge (or on a sibling branch) correctly fails. `76e831471f0f…` and `f2b551c3ead2…` are the right full shas, and the "28-07 phase gate's form" claim is accurate (28-07:201).
+- The two trace-form lines: built scratch layouts and ran them. The right layout passes; an `export { … }` list on one line or over several lines, `export function`, `export default`, an aliased export, the name in `tests/helpers/` even in a comment, a missing `tests/helpers/` (exit 2), helper definitions with no calls, calls named only in `//`/`/* */` comments and a missing helper file (exit 2) all fail. Exit 1 is required, not exit 0.
+- Container bounds: `<start>`/`<end>`/`docker events` appear exactly where the runs are described (28-01:218, 28-05:202, 28-06:140) and consistently in both SUMMARY lines. I checked the wrapper (`~/.claude/scripts/wegolite-remote-run.sh`) and `compose.yaml`: the only other container the wrapper starts is the throwaway `docker run --rm … busybox` cleanup, which carries no `com.docker.compose.project` label, and there is no `depends_on`, so a clean full run shows exactly one labelled start.
+
+**3. Contradictions with unchanged text — none in any step, truth, acceptance line, threat row or SUMMARY line.** I grepped all three plans for `replay output`, `reads the hooks' output`, `first timeout`, `missing line`, `date +%s`, `REPLAY_BUDGET*`, `plainTraceCoronaRay` and `memberDraws`: every body location now carries the round 10 wording; the only stragglers are history rows (findings below). The 28-05 artifacts row (44, "defined here only, never in tests/helpers/") agrees with decision 4, `vitest.config.ts:103` really is `testTimeout: 15_000`, and no other plan in the phase mentions the budgets.
+
+**4. The 28-01 resume path is complete and unambiguous.** Every fact it asserts checks out: the worktree `/home/opencode/git/wegolite/.claude/worktrees/agent-aec7e342892b27b94` exists, is clean, and sits on `worktree-agent-aec7e342892b27b94` at `76e83147` with exactly the four commits named; `39907fbf…` is the parent of `1907efd2`; all six `source.sessions[].runDirectory` values of the fixture at `76e83147` exist as `/tmp/<runDirectory>` on this machine holding the PNGs; `git diff --name-only "$PLAN_BASE" main -- . ':(exclude).planning'` prints nothing both at `411c051e` and at HEAD; the clean-up acceptance line at 366 checks both machines; the merge-then-commit order is stated explicitly.
+
+---
+
+### Findings
+
+**LOW — 28-05-PLAN.md:454** (ledger row, round 5/6 "Item 5"). Evidence: "a missing line is a failed measurement, rerun, never 0 s", with no condition. Rule T2 (28-01:218) and step 2 now allow the rerun only "in a run with no timeout and no other sign of an overrun". Fix: append "(superseded by the round 10 fix pass: the rerun applies only to a run with no timeout and no other sign of an overrun; a timeout stops for model consensus)".
+
+**LOW — 28-06-PLAN.md:425** (ledger row "Item 5"). Evidence: "(a missing line is a failed measurement to rerun)". Same fix as above.
+
+**LOW — 28-06-PLAN.md:441** (ledger row "Item 5" @5ba353cf). Evidence: "a hook's first timeout is `REPLAY_BUDGET_LOADED_SECONDS` … and a case's `REPLAY_BUDGET_SECONDS`", superseded by the 5× rule at 28-06:140. Note that the round 10 ledger row (469) claims the "round 8 hook-timeout row" ends with a tail naming the candidate's first timeouts — that tail went to 424, not to this row, so the row that still states the old first timeout is the unmarked one. Fix: append "(superseded by the round 10 fix pass: a hook's first timeout is 5 x `REPLAY_BUDGET_LOADED_SECONDS` and a case's 5 x `REPLAY_BUDGET_SECONDS`)".
+
+**LOW — 28-05-PLAN.md:203** (step 3). Evidence: a hook's first timeout is "at least 5 times [the scratch time] and at least `REPLAY_BUDGET_SECONDS`" (100 s) and a case's is `REPLAY_BUDGET_SECONDS`, i.e. sized against the *alone* budget, while the loaded budget is 180 s; the full run runs before any re-sizing, so a hook whose loaded reading lies between its first timeout and 180 s is killed and now stops the plan for consensus although the budget holds. Round 10's decision 1 sized the first timeouts off the *loaded* budget for 28-06 only. The stop-with-numbers route is the consensus one, so this is conservative, not wrong. Fix (a tightening beyond the consensus, needs a decision): size the first hook timeout at 5 x `REPLAY_BUDGET_LOADED_SECONDS` in 28-05 as well.
+
+**LOW — 28-06-PLAN.md:140** (step 5). Evidence: "a report of 0 tests, or one without the candidate's per-pose cases, is a failed measurement to rerun, never a total of 0 s" keeps no condition, while the two `replay-hook`-line sentences beside it gained "in a run with no timeout and no other sign of an overrun". A 0-test report from a killed run rather than a filter miss would be rerun. Fix: prefix the same condition to this clause.
+
+**LOW — 28-05-PLAN.md:216** (the export check). Evidence: the comment filter `rg -v '^\s*(//|/\*|\*)'` is line-based, so an export statement sharing a line with a leading block comment (`/* … */ export { plainTraceCoronaRay };`) is filtered out and the check passes with the name exported; conversely a multi-line block comment whose continuation lines do not start with `*` makes a legitimate layout fail. Fix: strip comment interiors with a small `awk` state machine instead of the line filter, or state in step 1 that no comment may name an export on a line that also carries one.
+
+**LOW — 28-01-PLAN.md:678, 28-05-PLAN.md:485, 28-06-PLAN.md:454** (the round 9 "Decision 7" rows). Evidence: all three still say "every … case that reads the hooks' output … sets an explicit timeout" beside "the never-skipped `memberDraws` case keeps … 15 s `testTimeout`", which rule T2 now resolves by defining replay output; the round 10 fix pass left them untailed. Fix: append "(superseded by the round 10 fix pass: rule T2 defines replay output as the predicted band values, the k fits and the verdicts; the member draws are not replay output)".
+
+None of these blocks or misroutes an executor; each is wording or history.
+
+VERDICT: NON-BLOCKING
+END-OF-REVIEW
+
+## Codex Review (gpt-6.2-sol, round 11)
+
+Commit `555aae16` applies the candidate’s new first timeouts of 900 s per hook and 500 s per case, preserves the five-value test, and gives 28-01 a usable resume sequence. I verified the clean worktree at `76e83147`, the recorded `PLAN_BASE`, main’s `.planning/`-only diff, and the presence of all six capture directories with PNGs. Verification used Git reads and shell checks.
+
+1. **HIGH — [28-06, step 5](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140).** The candidate’s explicit-timeout list and its required alone-report list omit `K_PER_SYSTEM` and the `amplitudeGate` count case. Round 10 decision 2 names both. An executor can satisfy the written checklist while omitting the per-system k assertion, allowing a candidate with an out-of-range system fit to pass the pooled-fit check. Add both cases to step 5, require their names in the candidate-only report, and carry them through the SUMMARY criterion and T-28-47.
+
+2. **MEDIUM — [28-06, step 5](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140).** A missing hook line now triggers a rerun only when there is no timeout or other sign of overrun. The same step still unconditionally calls an incomplete candidate-only report a failed measurement to rerun. A timeout and an incomplete report can trigger both instructions. Put the timeout and overrun stop ahead of all measurement-rerun conditions, and make the incomplete-report clause use that same precedence.
+
+3. **MEDIUM — [28-05, trace-form acceptance](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:216).** The status check correctly distinguishes `rg` exit 1 from exit 2 in a normal Bash run. The export search accepts `export /* note */ { plainTraceCoronaRay as ref };` and rejects a harmless trailing comment containing `export { plainTraceCoronaRay };`. The next line accepts calls that appear only in trailing comments or in a block comment whose interior lines lack leading `*`. I reproduced all four results. Use TypeScript syntax nodes to check exports and actual call expressions, and keep the separate `rg` status check for the name’s absence anywhere in `tests/helpers/`.
+
+4. **MEDIUM — [28-01, rule T2](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:218), [28-05, step 2](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:202), and [28-06, step 5](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:140).** The outward bounds implement decision 5. Seeing the run’s own start in the bounded event history proves that event was retained. An earlier competing start can age out while the run’s start remains, and both `docker ps` snapshots can still be empty. Capture a live filtered event stream from before the first snapshot through the second to establish coverage of the full interval.
+
+5. **LOW — [28-01, pre-pin ancestry acceptance](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-01-PLAN.md:355).** The merged main history and quoted commit bodies pose no problem for the new lookup. The `awk` comparison reads only `$2`, so a subject followed by a tab and a suffix still matches. Compare the entire remainder after the first tab, keeping the uniqueness and ancestry checks.
+
+6. **LOW — [28-05, prior rerun row](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-05-PLAN.md:454), [28-06, prior rerun row](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:425), and [28-06, prior timeout row](/home/opencode/git/wegolite/.planning/phases/28-close-range-sun/28-06-PLAN.md:441).** The rows expressly named by decision 7 received supersession notes. These adjacent rows still state the unconditional missing-line rerun and the old 180 s and 100 s candidate first timeouts. Add supersession notes pointing to the round 10 rules.
+
+VERDICT: BLOCKING  
+END-OF-REVIEW
+## Round 11 Consensus Summary
+
+Round 11 reviewed the round 10 fix pass, `411c051e..555aae16`, with the same five reviewers:
+
+| Reviewer | Verdict | Findings |
+| --- | --- | --- |
+| Opus | NON-BLOCKING | LOW only |
+| Fable | NON-BLOCKING | LOW only |
+| Step-5 | NON-BLOCKING | LOW only |
+| DeepSeek | BLOCKING | one MEDIUM: 28-01 L114 allows a rebase that the resume note forbids |
+| Codex | BLOCKING | one HIGH: the candidate's `K_PER_SYSTEM` case; three MEDIUM |
+
+All five found round 10's decisions applied faithfully.
+
+**Stop rule (owner, 2026-12-15).** A round counts as non-blocking when the majority of reviewers find nothing blocking. A lone reviewer's hardening or evasion finding is fixed if cheap, or rejected with a reason. The real items below are cheap and are fixed. After this pass, a narrow round 12 runs on the fix commit under that rule.
+
+### Decisions for the fix pass
+
+1. **Candidate `K_PER_SYSTEM` (Codex HIGH, rated MEDIUM here; Opus and Fable noted the same gap as LOW).**
+   - Each candidate system block asserts `K_PER_SYSTEM` on the candidate's own k fit, as 28-05's baseline does.
+   - That case sets an explicit timeout, appears by name in the candidate-only report, and is carried through the SUMMARY line and T-28-47.
+   - The `amplitudeGate` count case is not repeated for the candidate. Its bin set comes from the Oolite data alone and does not depend on the variant, so the baseline's case covers it. The step says so.
+2. **Precedence (Codex MEDIUM; Step-5 LOW).** In 28-06 step 5, 28-05 step 2 and rule T2, the timeout or overrun stop comes ahead of every measurement-rerun clause. That includes the incomplete candidate-only report and the 0-test report. A rerun applies only to a run with no timeout and no other sign of an overrun.
+3. **Live event stream (Codex MEDIUM).** This replaces the bounded `--since`/`--until` query.
+   - A live `docker events --filter type=container --filter event=start --filter label=com.docker.compose.project=wegolite` stream on the remote starts before the first `docker ps` and stops after the second. Its output is saved and quoted in the SUMMARY.
+   - It must hold exactly one start: the run's own `test` container.
+   - This applies to rule T2, 28-05 step 2 and the SUMMARY line, and 28-06 step 5 and the SUMMARY line.
+4. **Whole-subject match (Codex LOW).** 28-01 L355 compares the whole remainder after the first tab with the subject, instead of `$2`. The uniqueness and ancestry tests stay. 28-07 is unchanged.
+5. **Merge only (DeepSeek MEDIUM; Fable LOW).** 28-01 L114 says that 28-01's own resumed Task 3 merges main and never rebases or cherry-picks (see the resume note). The guard block at L143 stays byte-identical.
+6. **First baseline timeouts (Step-5 LOW; Fable LOW).** 28-05 step 3 sizes the first timeouts as 28-06 now does, so a hook within the loaded budget is never killed before the full run's reading:
+   - a hook's first timeout is at least 5 × its scratch time and at least 5 × `REPLAY_BUDGET_LOADED_SECONDS`;
+   - a case's first timeout is 5 × `REPLAY_BUDGET_SECONDS`.
+
+   The final timeouts are then set from the loaded readings as before.
+7. **Call sites (Opus LOW).** The 28-05 SUMMARY gives the call sites of `coronaTriangleTerms` and `traceCoronaRay` that both replay passes reach; one site may serve both passes.
+8. **Ledger tails (all five, LOW).** Each of these rows gets a "(superseded by the round 10 fix pass: …)" tail:
+   - 28-06 L441 (old first timeouts) and L425 (unconditional rerun);
+   - 28-05 L454 (unconditional rerun);
+   - 28-01 L674 (`--grep`) and L678–679 (round 9 timeout scope and evidence);
+   - 28-05 L485 and 28-06 L454 ("hooks' output").
+
+**Not adopted.** Codex (MEDIUM) and Step-5 (LOW) asked for the export and call checks in 28-05 L216 and L217 to parse TypeScript, or to strip block comments with a state machine. Both checks can be dodged only on purpose, for example with `export /* x */ { … }` or a call hidden inside a block comment. Executors are not adversaries, and the decisive evidence lies elsewhere:
+- the name never appears in `tests/helpers/` (`rg` exit 1);
+- the quoted Vitest line of the equivalence case;
+- the SUMMARY's call sites;
+- the budget readings.
