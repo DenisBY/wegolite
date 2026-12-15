@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 Wegolite contributors
+#
 # rule-guard.sh <base>: fail unless every change to the Phase 28 comparison
 # rule (reading.ts), its fixture or this script since <base> is an orchestrator-applied,
 # recorded rule change (28-01-PLAN.md, executor brief).
