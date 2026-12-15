@@ -278,11 +278,12 @@ function frozenRule(rule: SunCloseRule): SunCloseRule {
  * variant's replay takes at most `REPLAY_BUDGET_SECONDS` alone on the remote
  * test machine and at most `REPLAY_BUDGET_LOADED_SECONDS` within the remote
  * full `test` run. Both are per variant, both are read from the test file
- * under Vitest with coverage on, and neither is asserted in a test: an
- * overrun stops for model consensus with the numbers. The replay's hooks and
- * every case that reads replay output set an explicit timeout as a hang
- * detector, at least 5 times its remote loaded reading and at least
- * `REPLAY_BUDGET_SECONDS`.
+ * under Vitest without coverage, as the second stage of `npm test` runs it
+ * after the covered suite has ended (V8 coverage slows the replay about six
+ * times), and neither is asserted in a test: an overrun stops for model
+ * consensus with the numbers. The replay's hooks and every case that reads
+ * replay output set an explicit timeout as a hang detector, at least 5 times
+ * its remote loaded reading and at least `REPLAY_BUDGET_SECONDS`.
  *
  * T3, behind the eye (`oresri-1p5R-side80`): T2 over every bin to the window
  * edge, through 90 degrees and beyond, and no confirmed artefact.
