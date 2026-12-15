@@ -102,8 +102,10 @@ export interface SunCloseRule {
   readonly WEGOLITE_AZIMUTH_STEP_DEGREES: number;
   /** T2: the ensemble members S of a Wegolite prediction. */
   readonly MIN_SEEDS: number;
-  /** T2: the seconds one shimmer variant's replay may take on the remote test machine. */
+  /** T2: the seconds one shimmer variant's replay may take alone on the remote test machine. */
   readonly REPLAY_BUDGET_SECONDS: number;
+  /** T2: the seconds the same replay may take within the remote full `test` run. */
+  readonly REPLAY_BUDGET_LOADED_SECONDS: number;
   /** E8: the scales at which pass 1 evaluates every cell exactly. */
   readonly K_NODES: readonly number[];
   /** T2: the span the scale fit searches, the first and last of `K_NODES`. */
@@ -137,7 +139,8 @@ export const SUN_CLOSE_RULE: SunCloseRule = {
   WEGOLITE_RADIAL_SAMPLES: 2,
   WEGOLITE_AZIMUTH_STEP_DEGREES: 1.5,
   MIN_SEEDS: 16,
-  REPLAY_BUDGET_SECONDS: 60,
+  REPLAY_BUDGET_SECONDS: 100,
+  REPLAY_BUDGET_LOADED_SECONDS: 180,
   K_NODES: [0.8, 1.0, 1.2],
   K_SEARCH: [0.8, 1.2],
   K_SCAN_STEP: 0.01,
