@@ -318,7 +318,6 @@ function fakeSun(): {
       sun: disc,
       glare,
       starGlare,
-      coronaRadius: 1,
       coronaFlare: 0.028528,
       get glareAlpha() {
         return glareAlpha;

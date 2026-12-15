@@ -94,8 +94,6 @@ export interface SunBody {
    * triangle in the disc colour, hidden at alpha 0.
    */
   readonly starGlare: THREE.Mesh;
-  /** The corona's outer radius in metres (`R * (1 + coronaWidth(corona_flare))`). */
-  readonly coronaRadius: number;
   /** The system's `corona_flare`, which sets the star glare's altitude. */
   readonly coronaFlare: number;
   /**
@@ -380,7 +378,6 @@ export function createSun(
   const sun = new THREE.Mesh(geometry, [discMaterial, bandMaterial]);
   sun.name = "sun";
 
-  const coronaRadius = sunRadius * (1 + coronaWidth(system.corona_flare));
   const shimmer = createCoronaShimmer({
     random: createRanrot(coronaRanrotSeed(system.random_seed)),
     coronaShimmer: system.corona_shimmer,
@@ -416,7 +413,6 @@ export function createSun(
     sun,
     glare: glare.mesh,
     starGlare: starGlare.mesh,
-    coronaRadius,
     coronaFlare: system.corona_flare,
     setGlare(alpha: number): void {
       glare.set(alpha);

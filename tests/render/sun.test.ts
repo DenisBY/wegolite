@@ -799,12 +799,12 @@ describe("coronaProfile: Oolite's ring table at its time means", () => {
     for (const r of [1, 1.02, 1.05, 1.079]) expect(tiny(r)).toEqual(floor(r));
     expect(tiny(1.05)[0]).toBeGreaterThan(0);
     expect(tiny(1.0801)).toEqual([0, 0, 0]);
-    const body = createSun(
-      { ...lave, corona_flare: 0.0001 },
-      SUN_RADIUS,
-      lave.sun_color,
+    const { geometry } = sunSeenFrom({ ...lave, corona_flare: 0.0001 }, 2).sun;
+    // Six digits: the drawn radius is stored in single precision.
+    expect(drawnCoronaRings(geometry, SUN_RADIUS)[4]?.radius).toBeCloseTo(
+      1.08,
+      6,
     );
-    expect(body.coronaRadius).toBeCloseTo(1080, 9);
   });
 
   it("is 0 inside the disc and beyond the corona's outer radius", () => {
