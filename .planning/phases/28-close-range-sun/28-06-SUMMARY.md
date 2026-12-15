@@ -19,10 +19,10 @@ affects: [28-07, phase-28-verification]
 
 actuals:
   tokens: 19612 # chars/4 of the plan's diff before this file (78449 chars)
-  tasks: 2
-  commits: 3 # git rev-list --count, before the commit of this file
+  tasks: 3
+  commits: 4 # git rev-list --count, before the commit that closes the plan
 plan_head_before: ab1fa60fe1f9f3c4946993d19a4f5c39720020ad
-plan_head_after: 91ec208237aca8a1d5be94742e62581982a736b2
+plan_head_after: bfccbbfb865bbdcbf764efb5eb5a49da10839d1b
 
 tech-stack:
   added: ["ffmpeg 7:5.1.9-0+deb12u1 (Debian package, reference image only)"]
@@ -50,9 +50,9 @@ key-files:
 
 key-decisions:
   - "The candidate is 4 to 6 waves with 7 to 12 crests around the ring, values drawn from the sun's own seeded generator"
-  - "D-03 is not decided: the owner's choice is open"
+  - "D-03, owner, 2026-12-15, after the four side-by-side videos: oolite. Oolite's shimmer ships and 28-07 removes the candidate"
 
-requirements-completed: []
+requirements-completed: [WORLD-29]
 
 coverage:
   - id: D1
@@ -90,22 +90,31 @@ coverage:
   - id: D5
     description: "The owner picks the shimmer that ships from side-by-side video with Oolite"
     requirement: WORLD-29
-    verification: []
+    verification:
+      - kind: manual_procedural
+        ref: "Task 3 checkpoint: the owner chose oolite on 2026-12-15"
+        status: pass
     human_judgment: true
-    rationale: "D-03 is a visual choice reserved for the owner; the checkpoint is open"
+    rationale: "D-03 is a visual choice reserved for the owner, who has made it"
 
 duration: 90min
 completed: 2026-12-15
-status: halted # a designed stop: tasks 1 and 2 are done, task 3 waits for the owner's answer
+status: complete
 ---
 
 # Phase 28 Plan 06: Candidate corona shimmer, footage and cost Summary
 
-**A drifting-wave candidate for the corona's shimmer passes the gated capture checks and costs the same as Oolite's; four side-by-side videos are ready, and the owner's choice is open.**
+**A drifting-wave candidate for the corona's shimmer passes the gated capture checks and costs the same as Oolite's; after four side-by-side videos the owner kept Oolite's shimmer.**
 
-Tasks 1 and 2 are done. Task 3 is the owner's decision. No answer is assumed here, and this file holds no reviewer agreement.
+All three tasks are done.
 
-## The open checkpoint (Task 3, D-03)
+## Decision (Task 3, D-03)
+
+**Choice: `oolite`.** The owner chose it on 2026-12-15, after the four side-by-side videos: keep Oolite's shimmer.
+
+Oolite's shimmer ships, so there is no divergence and no reviewer-agreement round. The candidate does not ship; its removal list is under "For 28-07".
+
+## The checkpoint as put to the owner
 
 **Decision:** Which corona shimmer ships: Oolite's own, or the Wegolite candidate?
 
@@ -319,9 +328,33 @@ Task 2 changes no code that `verify` runs, so `verify` was not repeated at `91ec
 
 None. The selector, the `shimmer` flag and the losing variant are temporary by plan; 28-07 removes them.
 
-## Next Phase Readiness
+## For 28-07
 
-28-07 must not start before the owner's answer is recorded here and, on "candidate", before the reviewer agreement is.
+**Oolite's shimmer (`createCoronaShimmer`) ships.** 28-07 is free to start and takes its `oolite` branch. Nothing is removed yet; all of this is in the tree at `bfccbbfb`:
+
+| File | To remove |
+| --- | --- |
+| `src/render/bodies/sun-corona.ts` | `CoronaShimmerVariant`, `CANDIDATE_WAVES`, `CandidateShimmer`, `createCandidateShimmer` |
+| `src/render/bodies/sun.ts` | `selectedShimmerVariant`, `selectCoronaShimmerVariant`, `selectedCoronaShimmerVariant`, the two imports they need, and the choice in `createSun`, which then calls `createCoronaShimmer` directly |
+| `src/app/session/test-flags.ts` | the `shimmer` field, its parsing and its paragraph in the module comment |
+| `src/app/session/start-session.ts` | the import and the call of `selectCoronaShimmerVariant` |
+| `tests/app/session/test-flags.test.ts` | the three `shimmer` tests and the sentence in the header comment |
+| `tests/render/sun-corona.test.ts` | `describe("createCandidateShimmer (temporary, D-03)")`, the helpers `candidateOf` and `expectClosedField`, the imports, the sentence in the header comment |
+| `tests/render/sun.test.ts` | `describe("with the candidate shimmer selected (temporary, D-03)")` with its `afterEach`; `describe("candidate shimmer (temporary, D-03): the corona band fit of decision D2")`; the `variant` parameters of the fit helpers; the imports |
+| `tests/render/sun-close.oolite.test.ts` | the two `describe` blocks titled "candidate shimmer (temporary, D-03)" (band replay per system, pooled fit); the `variant` parameters of the shared replay helpers |
+| `tests/helpers/sun-close.ts` | `createSunWith`, the `variant` parameters and option, the candidate branch of `sessionShimmer`, the candidate's clause in the comment of `startReplaySession`, the imports |
+
+Points to watch:
+
+- **T7 must stay gated.** `amplitudeOf` in `sun-close.oolite.test.ts` passes `reportOnly: variant === "candidate"`. Without variants Oolite's shimmer must still get the gated form.
+- **The baseline's cases stay.** The bodies that both variants share (`runReplay`, `expectBandProfile` and the others) now carry Oolite's own cases.
+- **`drawHueOffsetAndSpeed` and `tickSeconds`** in `sun-corona.ts` were split out of `createCoronaShimmer` for the candidate. Oolite's shimmer uses them, so they work as they are or inlined.
+- **Not the candidate:** several tests use `candidate` as a lambda parameter in a `find`, and `reading.ts` has artefact candidates. `reading.ts` also documents T7's `reportOnly`; it is a pinned rule file and stays.
+- **`docs/PERFORMANCE.md`**, "Close-range sun shimmer cost (Phase 28, D-03)", says the two shimmers are compared "behind the test-only flag `shimmer`". The measurement stays; after the removal the sentence needs the past tense and the outcome.
+
+The steps verb `record`, ffmpeg in the reference image and the two footage steps files stay.
+
+WORLD-29 is not ticked in REQUIREMENTS.md: 28-07 declares it too and is not done.
 
 ## Self-Check: PASSED
 
