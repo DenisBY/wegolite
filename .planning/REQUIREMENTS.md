@@ -14,7 +14,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Close-range sun
 
-- [ ] **WORLD-29**: Close to the sun the player sees Oolite's sun: corona rings pulled toward the eye, the disc drawn as a flat opaque fan, and the star glare inside its altitude, matched against headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude; the sun-proximity tripwire is retired in the change that ports the geometry (todo `2026-11-30-sun-close-range-corona-geometry`).
+- [x] **WORLD-29**: Close to the sun the player sees Oolite's sun: corona rings pulled toward the eye, the disc drawn as a flat opaque fan, and the star glare inside its altitude, matched against headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude; the sun-proximity tripwire is retired in the change that ports the geometry (todo `2026-11-30-sun-close-range-corona-geometry`).
 
 ### Stellar hazards
 
@@ -88,7 +88,7 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 |-------------|-------|--------|
 | FOUND-21 | Phase 27 | Complete |
 | DATA-10 | Phase 27 | Complete |
-| WORLD-29 | Phase 28 | Pending |
+| WORLD-29 | Phase 28 | Complete |
 | DEATH-03 | Phase 29 | Pending |
 | QUAL-14 | Phase 29 | Pending |
 | WORLD-30 | Phase 29 | Pending |
