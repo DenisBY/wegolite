@@ -15,6 +15,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -379,6 +380,199 @@ describe("the sun faces the eye, as Oolite's billboard does (OOMatrixForBillboar
     // focal length.
     expect(Math.max(...angles) - Math.min(...angles)).toBeLessThan(1e-6);
     body.dispose();
+  });
+});
+
+describe("the sun mesh's distance, basis, bound and uploads (Phase 28 plan 03, D-05, D-08, D-10)", () => {
+  const DEGREE = Math.PI / 180;
+  const X = new THREE.Vector3(1, 0, 0);
+  const Z = new THREE.Vector3(0, 0, 1);
+
+  /** Place the sun `distance` metres from the eye (at the origin) toward `direction`. */
+  function aim(
+    body: SunBody,
+    direction: THREE.Vector3,
+    distance: number,
+  ): void {
+    body.sun.position.copy(direction).normalize().multiplyScalar(distance);
+    body.update(0, cameraAtOrigin());
+  }
+
+  /** The mesh's world axes: local +X is Oolite's v1, local +Z its v0. */
+  function worldAxes(body: SunBody): { v1: THREE.Vector3; v0: THREE.Vector3 } {
+    return {
+      v1: X.clone().applyQuaternion(body.sun.quaternion),
+      v0: Z.clone().applyQuaternion(body.sun.quaternion),
+    };
+  }
+
+  /** The attribute versions: three uploads an attribute when its own rises. */
+  function versions(body: SunBody): number[] {
+    const attributes = body.sun.geometry.attributes;
+    return ["position", "aColour", "aAlpha"].map((name) => {
+      const attribute = attributes[name];
+      if (!(attribute instanceof THREE.BufferAttribute)) {
+        throw new Error(`the sun mesh has no ${name} attribute`);
+      }
+      return attribute.version;
+    });
+  }
+
+  it("takes the distance from the camera's world position and leaves the mesh where it was placed", () => {
+    // A camera off the origin, inside a moved parent: its own position alone
+    // would give another distance.
+    const rig = new THREE.Group();
+    rig.position.set(5_000, -2_000, 700);
+    const camera = cameraAtOrigin();
+    camera.position.set(-300, 400, 1_200);
+    rig.add(camera);
+    rig.updateMatrixWorld(true);
+    const eye = new THREE.Vector3(4_700, -1_600, 1_900);
+    const toSun = new THREE.Vector3(2, -1, 2).normalize();
+    const placed = eye.clone().addScaledVector(toSun, 2.5 * SUN_RADIUS);
+    const body = sunOf(MEASURED.lave);
+    body.sun.position.copy(placed);
+
+    body.update(0, camera);
+
+    expect(body.sun.position.toArray()).toEqual(placed.toArray());
+    expect(worldAxes(body).v0.angleTo(toSun)).toBeLessThan(1e-6);
+    // The fan's rim is pulled by R^2 / d, so its stored z gives d back.
+    const rimZ = body.sun.geometry.getAttribute("position").getZ(1);
+    expect(-(SUN_RADIUS ** 2) / rimZ).toBeCloseTo(2.5 * SUN_RADIUS, 2);
+  });
+
+  it.each([
+    ["+Y in the XY plane", 1, new THREE.Vector3(1, 0, 0)],
+    ["+Y in the YZ plane", 1, new THREE.Vector3(0, 0, 1)],
+    ["-Y in the XY plane", -1, new THREE.Vector3(1, 0, 0)],
+    ["-Y in the YZ plane", -1, new THREE.Vector3(0, 0, 1)],
+  ] as const)(
+    "does not turn over when the eye-to-sun line sweeps through world %s",
+    (_where, pole, side) => {
+      const body = sunOf(MEASURED.lave);
+      let previous: THREE.Vector3 | undefined;
+      let largestStep = 0;
+      for (let step = -50; step <= 50; step += 1) {
+        const angle = step * 0.1 * DEGREE;
+        const direction = new THREE.Vector3(0, pole * Math.cos(angle), 0);
+        direction.addScaledVector(side, Math.sin(angle));
+        aim(body, direction, 3 * SUN_RADIUS);
+        const { v1, v0 } = worldAxes(body);
+        expect(v0.angleTo(direction)).toBeLessThan(1e-6);
+        if (previous !== undefined) {
+          largestStep = Math.max(largestStep, v1.angleTo(previous));
+        }
+        previous = v1;
+      }
+      expect(largestStep / DEGREE).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it.each([1, -1])(
+    "turns half a turn where the line crosses world Z (sign %i), as Oolite's does",
+    (pole) => {
+      const body = sunOf(MEASURED.lave);
+      const v1At = (degrees: number): THREE.Vector3 => {
+        const angle = degrees * DEGREE;
+        // Exactly (0, 0, +-1) at 0 degrees: the rule's special case.
+        const direction = new THREE.Vector3(Math.sin(angle), 0, pole);
+        aim(body, direction, 3 * SUN_RADIUS);
+        const { v1 } = worldAxes(body);
+        const arbitrary = degrees === 0 ? X : Z;
+        const rule = direction.clone().normalize().cross(arbitrary).normalize();
+        expect(v1.angleTo(rule)).toBeLessThan(1e-6);
+        return v1;
+      };
+      const before = v1At(-0.1);
+      v1At(0);
+      const after = v1At(0.1);
+      expect(before.angleTo(after) / DEGREE).toBeCloseTo(180, 3);
+    },
+  );
+
+  it("is a pure rotation that faces the eye from every direction", () => {
+    const body = sunOf(MEASURED.lave);
+    const component = fc.double({ min: -1, max: 1, noNaN: true });
+    fc.assert(
+      fc.property(component, component, component, (x, y, z) => {
+        const direction = new THREE.Vector3(x, y, z);
+        fc.pre(direction.length() > 1e-3);
+        aim(body, direction, 2 * SUN_RADIUS);
+        body.sun.updateMatrixWorld();
+        expect(body.sun.matrixWorld.determinant()).toBeCloseTo(1, 9);
+        expect(worldAxes(body).v0.angleTo(direction)).toBeLessThan(1e-6);
+      }),
+    );
+  });
+
+  it("turns every fan triangle to the eye and holds every vertex in its bound at 2 sun radii", () => {
+    const body = sunOf(MEASURED.lave);
+    aim(body, new THREE.Vector3(1, 2, -3), 2 * SUN_RADIUS);
+    body.sun.updateMatrixWorld();
+    const { geometry, matrixWorld } = body.sun;
+    const position = geometry.getAttribute("position");
+    const index = geometry.getIndex();
+    const fan = geometry.groups[0];
+    if (index === null || fan === undefined) throw new Error("no fan group");
+    const corner = (i: number): THREE.Vector3 =>
+      new THREE.Vector3()
+        .fromBufferAttribute(position, index.getX(i))
+        .applyMatrix4(matrixWorld);
+
+    let leastFacing = Infinity;
+    const normal = new THREE.Vector3();
+    for (let i = fan.start; i < fan.start + fan.count; i += 3) {
+      const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+      new THREE.Triangle(a, b, c).getNormal(normal);
+      // The eye is at the origin, so minus the corner points at it.
+      leastFacing = Math.min(leastFacing, -normal.dot(a) / a.length());
+    }
+    expect(leastFacing).toBeGreaterThan(0);
+
+    const bound = geometry.boundingSphere;
+    if (bound === null) throw new Error("no bounding sphere");
+    let farthest = 0;
+    for (let i = 0; i < position.count; i += 1) {
+      const vertex = new THREE.Vector3().fromBufferAttribute(position, i);
+      farthest = Math.max(farthest, vertex.distanceTo(bound.center));
+    }
+    expect(farthest).toBeGreaterThan(SUN_RADIUS);
+    // Float32 rounding of the stored vertices is a few 1e-5 m here.
+    expect(farthest).toBeLessThanOrEqual(bound.radius + 1e-3);
+  });
+
+  it.each([0, 0.5, 1, 50])(
+    "stays finite with the eye %d sun radii from the sun's centre",
+    (radii) => {
+      const body = sunSeenFrom(MEASURED.biramabi, radii);
+      for (const name of ["position", "aColour", "aAlpha"]) {
+        const values = Array.from(body.sun.geometry.getAttribute(name).array);
+        expect(
+          values.every((value) => Number.isFinite(value)),
+          name,
+        ).toBe(true);
+      }
+      expect(
+        body.sun.quaternion.toArray().every((value) => Number.isFinite(value)),
+      ).toBe(true);
+      expect(body.sun.geometry.boundingSphere?.radius).toBeGreaterThan(
+        SUN_RADIUS,
+      );
+      expect(body.sun.geometry.boundingSphere?.radius).toBeLessThan(Infinity);
+    },
+  );
+
+  it("uploads the arrays once for a new distance and not again for the same one", () => {
+    const body = sunOf(MEASURED.lave);
+    aim(body, new THREE.Vector3(0, 0, -1), 3 * SUN_RADIUS);
+    const first = versions(body);
+
+    aim(body, new THREE.Vector3(0, 0, -1), 3 * SUN_RADIUS);
+    expect(versions(body)).toEqual(first);
+
+    aim(body, new THREE.Vector3(0, 0, -1), 2.9 * SUN_RADIUS);
+    expect(versions(body)).toEqual(first.map((version) => version + 1));
   });
 });
 

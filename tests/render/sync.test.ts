@@ -255,3 +255,49 @@ describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
     expect(buoyCalls).toEqual([[12.5, 20]]);
   });
 });
+
+describe("applyFrame and the sun: place, then update (Phase 28, D-08)", () => {
+  it("hands the sun's update the position placed in the same frame", () => {
+    const seen: THREE.Vector3[] = [];
+    const sun = new THREE.Object3D();
+    const scene = {
+      camera: new THREE.PerspectiveCamera(),
+      planet: { mesh: new THREE.Object3D(), update: () => undefined },
+      sun: {
+        sun,
+        update: () => {
+          seen.push(sun.position.clone());
+        },
+      },
+      station: {
+        root: new THREE.Object3D(),
+        update: () => undefined,
+        flasherCount: 0,
+        updateFlashers: () => undefined,
+      },
+      ship: new THREE.Object3D(),
+      navBuoy: new THREE.Object3D(),
+      witchpoint: new THREE.Object3D(),
+      buoys: [],
+      starfield: new THREE.Object3D(),
+    } as unknown as SystemScene;
+    const orientation = { w: 1, x: 0, y: 0, z: 0 };
+    // Two poses 1000 m apart: a frame late, the second update would see the first.
+    const cameras = [vec(3_000, 0, 0), vec(3_000, 1_000, 0)].map((offset) => ({
+      position: add(layout.sun.position, offset),
+      quaternion: orientation,
+    }));
+
+    for (const camera of cameras) {
+      const pose = { position: camera.position, orientation };
+      applyFrame(scene, pose, pose, 1, layout, camera, 0);
+    }
+
+    expect(seen.map((position) => position.toArray())).toEqual(
+      cameras.map((camera) => {
+        const placed = sub(layout.sun.position, camera.position);
+        return [placed.x, placed.y, placed.z];
+      }),
+    );
+  });
+});
