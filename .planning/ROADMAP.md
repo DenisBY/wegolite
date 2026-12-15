@@ -265,7 +265,7 @@ Plans:
 **Research flag**: Medium; a measurement rather than design research: no close-range reference capture exists, so headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude (the behind-the-eye ring case included) come first; the geometry design is already specified in the todo.
 **Pitfalls to address**: 11 (sun heat shipped without the geometry), 12 (wrong billboard basis, culled rings or wrong depth), 13 (placement order and the output contract; a new test pins placement before update in `src/render/sync.ts`)
 **Todos**: `2026-11-30-sun-close-range-corona-geometry.md` (closed here)
-**Plans**: 4/8 plans executed in 7 waves
+**Plans**: 6/8 plans executed in 7 waves
 
 Plans:
 **Wave 1**
@@ -281,8 +281,8 @@ Plans:
 - [x] 28-04-PLAN.md — Oolite's star glare inside its altitude, drawn after the direct-vision glare, matched against the glare captures (D-07, D-09)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 28-05-PLAN.md — Oolite's shimmer and per-sun hue offset on a render-only seeded generator, the band replay against the captures, the 7 R fit unchanged (D-01, D-02, D-09, D-10)
-- [ ] 28-08-PLAN.md — the star glare in the browser: `world.starGlare` on the probe, the probe-only spec by distance and docked, its one conditional draw call measured and the budget text updated (D-07, D-10)
+- [x] 28-05-PLAN.md — Oolite's shimmer and per-sun hue offset on a render-only seeded generator, the band replay against the captures, the 7 R fit unchanged (D-01, D-02, D-09, D-10)
+- [x] 28-08-PLAN.md — the star glare in the browser: `world.starGlare` on the probe, the probe-only spec by distance and docked, its one conditional draw call measured and the budget text updated (D-07, D-10)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 28-06-PLAN.md — the Wegolite candidate shimmer, its measured GPU cost, side-by-side video with Oolite, and the owner's pick (D-03; owner checkpoint)
@@ -445,7 +445,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
-| 28. Close-Range Sun | v2.5 | 4/8 | In Progress | - |
+| 28. Close-Range Sun | v2.5 | 6/8 | In Progress | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
