@@ -74,6 +74,13 @@ export interface WegoliteWorldProbe {
    */
   sunGlare: number;
   /**
+   * The star-glare overlay's current alpha (`SunBody.starGlareAlpha`, Phase 28;
+   * FIDELITY E-407): Oolite's close-range wash in the sun's colour as the next
+   * drawn frame uses it, 0 docked and at or above the glare altitude. The
+   * render's own fact, like `sunGlare`.
+   */
+  starGlare: number;
+  /**
    * The station's live orientation `[w, x, y, z]`: `layout.stationBaseQuat`
    * rolled about local +Z by the sim's station angle, the pose the render draws
    * (`portQuaternion`). A launch proof reads the slot's axes from it.
