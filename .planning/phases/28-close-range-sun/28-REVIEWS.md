@@ -7624,3 +7624,16 @@ Opus and DeepSeek ran both guard checks in scratch repositories with the planned
 | 28-01's own `package.json` acceptance would fail if rerun at HEAD (DeepSeek) | MEDIUM | Not changed: it was met at the pin and is not rerun; 28-01's new section says so |
 
 **Budgets.** All three keep 100 s and 180 s.
+
+### Confirmation of the amendment (2026-12-15)
+
+Opus NON-BLOCKING, DeepSeek NON-BLOCKING, Codex BLOCKING on one point: 2 of 3 non-blocking, so the amendment stands. Codex's point was cheap and is fixed.
+
+| Finding | Severity | Resolution |
+| --- | --- | --- |
+| 28-07's `package.json` check accepts `scripts.test` with a trailing newline and drops `jq`'s exit status (Codex) | MEDIUM | Fixed: one `jq -e` comparison of the whole parsed manifest. Tried on six cases: only the approved edit passes. Opus reviewed this version |
+| 28-05 Task 3's `<files>` list lacks the four step 0 files (Codex) | LOW | Fixed |
+| 28-07 step 4 counts "four" invariants (DeepSeek) | LOW | Fixed |
+| Old ledger rows in 28-05 and 28-06 still say "with coverage on" (DeepSeek) | LOW | Not changed: history; 28-01's "Replay without coverage" supersedes them |
+| 28-05 Task 3's verify command does not run the contract test (Opus) | LOW | Fixed |
+| 28-07 step 3 says every phase commit fails on its subject (Opus) | LOW | Fixed: the exception for `package.json` is named |
