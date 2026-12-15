@@ -265,7 +265,7 @@ Plans:
 **Research flag**: Medium; a measurement rather than design research: no close-range reference capture exists, so headless-Oolite captures at 2, 3 and 4 sun radii and inside the glare altitude (the behind-the-eye ring case included) come first; the geometry design is already specified in the todo.
 **Pitfalls to address**: 11 (sun heat shipped without the geometry), 12 (wrong billboard basis, culled rings or wrong depth), 13 (placement order and the output contract; a new test pins placement before update in `src/render/sync.ts`)
 **Todos**: `2026-11-30-sun-close-range-corona-geometry.md` (closed here)
-**Plans**: 7/8 plans executed in 7 waves
+**Plans**: 8/8 plans executed in 7 waves
 
 Plans:
 **Wave 1**
@@ -288,7 +288,7 @@ Plans:
 - [x] 28-06-PLAN.md — the Wegolite candidate shimmer, its measured GPU cost, side-by-side video with Oolite, and the owner's pick (D-03; owner checkpoint)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 28-07-PLAN.md — one shimmer path, E-230 final, the todo closed, verify-full and test:oolite-src at the phase gate (D-03, D-11, D-12, D-13)
+- [x] 28-07-PLAN.md — one shimmer path, E-230 final, the todo closed, verify-full and test:oolite-src at the phase gate (D-03, D-11, D-12, D-13)
 
 ### Phase 29: Planet and Sun Contact
 
@@ -445,7 +445,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
-| 28. Close-Range Sun | v2.5 | 7/8 | In Progress | - |
+| 28. Close-Range Sun | v2.5 | 8/8 | In Progress | - |
 | 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
