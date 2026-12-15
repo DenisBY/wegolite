@@ -1177,9 +1177,10 @@ pre-pin stop)"). Its decision is part of the rule:
   is relaxed;
 - one shimmer variant's replay may take 100 s alone on the remote test machine
   (`REPLAY_BUDGET_SECONDS`) and 180 s within the remote full `test` run
-  (`REPLAY_BUDGET_LOADED_SECONDS`). Both are read from the test file under Vitest with coverage on
-  and recorded; neither is asserted in a test, and an overrun stops for model consensus with the
-  numbers. The tsx times above only size the first timeouts;
+  (`REPLAY_BUDGET_LOADED_SECONDS`). Both are read from the test file under Vitest without coverage,
+  as the second stage of `npm test` runs it after the covered suite has ended, and recorded; neither
+  is asserted in a test, and an overrun stops for model consensus with the numbers. The tsx times
+  above only size the first timeouts;
 - the replay stays in the default suite, and its hooks and cases set timeouts as hang detectors: at
   least 5 times their remote loaded reading and at least `REPLAY_BUDGET_SECONDS`.
 

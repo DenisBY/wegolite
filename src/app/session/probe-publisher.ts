@@ -669,6 +669,8 @@ export function createProbePublisher(
         npcFlashers: currentScene.npcFlashers.count,
         // The overlay's current alpha (plan 22.3-16): the render's own fact.
         sunGlare: currentScene.sun.glareAlpha,
+        // The star-glare overlay's current alpha (plan 28-08), likewise.
+        starGlare: currentScene.sun.starGlareAlpha,
         stationOrientation: [
           stationQuat.w,
           stationQuat.x,
