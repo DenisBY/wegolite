@@ -9,8 +9,14 @@
  * median, mask or statistic in `reading.ts` shows before any capture is read.
  */
 
+import { readFileSync } from "node:fs";
+
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { SystemSchema } from "../../../src/content/schemas/system.js";
+import { sunDiscColour } from "../../../src/render/bodies/sun.js";
 
 import {
   azimuthDegrees,
@@ -18,8 +24,11 @@ import {
   frameProfile,
   parsePoseLine,
   poseCells,
+  poseCoverage,
   poseProfile,
   rayAngleDegrees,
+  ringAngleDegrees,
+  starGlareCheck,
   SUN_CLOSE_RULE,
   SUN_CLOSE_VIEW,
   windowMedian,
@@ -43,6 +52,48 @@ const FOCAL_PX = 640 / Math.tan(28.6 * DEGREE);
  */
 const REAL_POSE_LINE =
   "06:24:13.631 [wegolite-sun-close]: POSE serial=1 name=lave-3R-axis eyeRadii=3 hold=60 clock=33.20994710922241 frames=475 eye=-564256.0737675807,-245271.9932172731,670634.5915809355 ship=-564226.7327282509,-245267.06258705113,670623.2622065551 sun=-783274.8086357117,-340475.50834178925,755203.6722278595 right=0.36020737886428833,0,0.9328722357749939 up=-0.35055720806121826,0.9267078042030334,0.13535967469215393 forward=-0.8644999861717224,-0.37578263878822327,0.33380699157714844 viewOffset=0,7.25,31 planet=0,0,452760 planetRadius=41160 station=-49474.3203125,60752.15625,427652.3984375 stationRadius=779.3702392578125";
+
+const galaxy0 = z
+  .array(SystemSchema)
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../src/content/generated/systems/g0.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ),
+  );
+
+/** The three captured systems, from the compiled galaxy-0 records. */
+const SYSTEMS = {
+  lave: systemById(7),
+  oresri: systemById(43),
+  isence: systemById(35),
+} as const;
+
+/**
+ * The capture table (28-01-PLAN.md Task 2): name, system, eye distance in sun
+ * radii, the sun's off-axis angle and the direction it is displaced to in the
+ * window ("a" is +x, 0 degrees; "b" the upper left, 135 degrees).
+ */
+const BAND_POSES = [
+  ["lave-2R-off25a", "lave", 2, 25, 0],
+  ["lave-2R-off25b", "lave", 2, 25, 135],
+  ["lave-3R-axis", "lave", 3, 0, 0],
+  ["lave-3R-off20a", "lave", 3, 20, 0],
+  ["lave-3R-off25b", "lave", 3, 25, 135],
+  ["lave-4R-axis", "lave", 4, 0, 0],
+  ["lave-4R-off20a", "lave", 4, 20, 0],
+  ["lave-4R-off25b", "lave", 4, 25, 135],
+  ["oresri-1p5R-side80", "oresri", 1.5, 80, 0],
+  ["oresri-2p1R-off40a", "oresri", 2.1, 40, 0],
+  ["oresri-3R-off20a", "oresri", 3, 20, 0],
+  ["isence-2R-off25a", "isence", 2, 25, 0],
+  ["isence-3R-off20a", "isence", 3, 20, 0],
+] as const;
 
 describe("SUN_CLOSE_VIEW", () => {
   it("should derive the focal length from the horizontal field of view", () => {
@@ -521,7 +572,171 @@ describe("poseProfile", () => {
   });
 });
 
+describe("ringAngleDegrees", () => {
+  it("should give Oolite's billboard angle atan(r d / (d^2 - r^2))", () => {
+    // 28-RESEARCH.md "Ring angles": ring 0 at 2, 3 and 4 radii.
+    expect(ringAngleDegrees(2, 1)).toBeCloseTo(33.69, 2);
+    expect(ringAngleDegrees(3, 1)).toBeCloseTo(20.56, 2);
+    expect(ringAngleDegrees(4, 1)).toBeCloseTo(14.93, 2);
+  });
+
+  it("should put a ring wider than the eye's distance behind the eye", () => {
+    // Oresri's ring 4 (1 + 8 x 0.067471 radii) seen from 1.5 radii: 93.00 degrees.
+    expect(ringAngleDegrees(1.5, 1 + 8 * 0.067471)).toBeCloseTo(93.0, 1);
+  });
+});
+
+describe("poseCoverage", () => {
+  it.each(BAND_POSES)(
+    "should find 2 sectors in every band and in the background of %s",
+    (_name, system, eyeRadii, offAxisDegrees, displacementAzimuthDegrees) => {
+      const coverage = poseCoverage({
+        eyeRadii,
+        offAxisDegrees,
+        displacementAzimuthDegrees,
+        coronaFlare: SYSTEMS[system].corona_flare,
+        coronaHues: SYSTEMS[system].corona_hues,
+      });
+
+      expect(coverage.bands).toHaveLength(4);
+      coverage.bands.forEach((band, ring) => {
+        expect(band.sectors, `band ${String(ring)}`).toBeGreaterThanOrEqual(2);
+      });
+      expect(coverage.background.sectors).toBeGreaterThanOrEqual(2);
+    },
+  );
+
+  it("should place the bands between the analytic mean ring angles", () => {
+    // Lave at 3 radii: rings at 20.56, 21.22, 22.54, 24.37 and 26.19 degrees (28-RESEARCH.md).
+    const coverage = poseCoverage({
+      eyeRadii: 3,
+      offAxisDegrees: 0,
+      displacementAzimuthDegrees: 0,
+      coronaFlare: SYSTEMS.lave.corona_flare,
+      coronaHues: SYSTEMS.lave.corona_hues,
+    });
+
+    [20.56, 21.22, 22.54, 24.37, 26.19].forEach((angle, ring) => {
+      expect(coverage.ringAnglesDegrees[ring]).toBeCloseTo(angle, 2);
+    });
+    // Band 0 holds the bins whose lower edge lies in [20.56, 21.22): bins 83 and 84.
+    expect(coverage.bands[0]?.bins.map((bin) => bin.bin)).toEqual([83, 84]);
+    // The background starts at the first bin edge at or beyond 27.19 degrees: bin 109.
+    expect(coverage.background.bins[0]?.bin).toBe(109);
+  });
+
+  it("should miss the background of Oresri at 2.1 radii when the sun is only 25 degrees off axis", () => {
+    // The planning check: ring 4 lies at 57.8 degrees there and the farthest pixel at about 55.
+    const coverage = poseCoverage({
+      eyeRadii: 2.1,
+      offAxisDegrees: 25,
+      displacementAzimuthDegrees: 0,
+      coronaFlare: SYSTEMS.oresri.corona_flare,
+      coronaHues: SYSTEMS.oresri.corona_hues,
+    });
+
+    expect(coverage.ringAnglesDegrees[4]).toBeCloseTo(57.8, 1);
+    expect(coverage.background.sectors).toBe(0);
+  });
+
+  it("should read a captured pose with its masks", () => {
+    // Arrange: the on-axis pose with a planet whose mask swallows the window's right half and more.
+    const pose = onAxisPose(3);
+    const masked: CapturedPose = {
+      ...pose,
+      planet: [pose.eye[0] + 0.3e6, pose.eye[1], pose.eye[2] + 1e6],
+      planetRadius: 0.5e6,
+    };
+    const corona = { coronaFlare: 0.028528, coronaHues: 0.621948 };
+
+    // Act
+    const open = poseCoverage({ pose, ...corona });
+    const covered = poseCoverage({ pose: masked, ...corona });
+
+    // Assert
+    expect(open.background.sectors).toBeGreaterThan(covered.background.sectors);
+  });
+});
+
+describe("starGlareCheck", () => {
+  const oresri = {
+    coronaFlare: SYSTEMS.oresri.corona_flare,
+    discColour: sunDiscColour(SYSTEMS.oresri.sun_color),
+  };
+
+  it("should stop at Oresri 2.0 radii, where the glare is too faint to read", () => {
+    const glare = starGlareCheck({ eyeRadii: 2, ...oresri });
+
+    expect(glare.verdict).toBe("stop");
+    expect(Math.abs(glare.alpha - 2.7141e-5)).toBeLessThan(1e-9);
+  });
+
+  it.each([2.1, 3])("should find no glare at Oresri %s radii", (eyeRadii) => {
+    const glare = starGlareCheck({ eyeRadii, ...oresri });
+
+    expect(glare.verdict).toBe("none");
+    expect(glare.alpha).toBe(0);
+  });
+
+  it("should call Oresri's glare at 1.5 radii lit on every channel", () => {
+    const glare = starGlareCheck({ eyeRadii: 1.5, ...oresri });
+
+    expect(glare.verdict).toBe("lit");
+    expect(glare.alpha).toBeCloseTo(1.441e-3, 7);
+    expectLevels(glare.undithered, [66.09, 61.16, 50.42]);
+  });
+
+  it("should call the glare lit at 1.95 radii and stop at 1.96, where blue falls below 2 levels", () => {
+    const lit = starGlareCheck({ eyeRadii: 1.95, ...oresri });
+    const faint = starGlareCheck({ eyeRadii: 1.96, ...oresri });
+
+    expect(lit.verdict).toBe("lit");
+    expectLevels(lit.undithered, [6.67, 5.84, 3.57]);
+    expect(faint.verdict).toBe("stop");
+    expectLevels(faint.undithered, [5.42, 4.52, 1.17]);
+  });
+
+  it("should find no glare at Lave 2 radii", () => {
+    const glare = starGlareCheck({
+      eyeRadii: 2,
+      coronaFlare: SYSTEMS.lave.corona_flare,
+      discColour: sunDiscColour(SYSTEMS.lave.sun_color),
+    });
+
+    expect(glare.verdict).toBe("none");
+  });
+
+  it.each(BAND_POSES)(
+    "should never stop a band pose of the table: %s",
+    (_name, system, eyeRadii) => {
+      const glare = starGlareCheck({
+        eyeRadii,
+        coronaFlare: SYSTEMS[system].corona_flare,
+        discColour: sunDiscColour(SYSTEMS[system].sun_color),
+      });
+
+      expect(["none", "lit"]).toContain(glare.verdict);
+    },
+  );
+});
+
 // Helpers
+
+function systemById(index: number) {
+  const id = `g0-s${String(index)}`;
+  const system = galaxy0.find((candidate) => candidate.id === id);
+  if (system === undefined) throw new Error(`no system ${id} in galaxy 0`);
+  return system;
+}
+
+function expectLevels(
+  levels: readonly number[],
+  expected: readonly number[],
+): void {
+  expected.forEach((level, channel) => {
+    expect(Math.abs((levels[channel] ?? NaN) - level)).toBeLessThan(0.01);
+  });
+}
 
 /** A pose 1000 m sun radius, the eye `eyeRadii` radii out, the sun on the view axis, nothing else in view. */
 function onAxisPose(eyeRadii: number): CapturedPose {

@@ -35,9 +35,15 @@
  *   the midpoint between the disc level and the outside level near Oolite's
  *   analytic ring-0 angle atan(R d / (d^2 - R^2)).
  * - E7 glare: the window's per-channel median beyond ring 4.
+ *
+ * `poseCoverage` checks, before and after a capture, that a pose's window
+ * holds every band and a background; `starGlareCheck` computes Oolite's star
+ * glare at a pose's eye distance and says whether the background can carry it.
  */
 
 import { z } from "zod";
+
+import { ooliteLevelOfHdr } from "../../../src/render/oolite-output.js";
 
 export type Vec3 = readonly [number, number, number];
 export type Rgb = readonly [number, number, number];
@@ -85,6 +91,11 @@ export interface SunCloseRule {
   readonly MIN_EDGE_SECTORS: number;
   /** E6, T1: the edge tolerance in pixels along the radial screen direction. */
   readonly EDGE_TOLERANCE_PX: number;
+  /**
+   * T2: a background channel at or below this level is black. A black pixel
+   * reads 0 or 1 after Oolite's dither, so a black channel's B lies in [0, 1].
+   */
+  readonly BLACK_BACKGROUND_MAX_LEVEL: number;
 }
 
 /** The rule as far as Task 1 builds it; Task 3 of plan 28-01 completes and pins it. */
@@ -106,6 +117,7 @@ export const SUN_CLOSE_RULE: SunCloseRule = {
   EDGE_SAMPLE_STEP_DEGREES: 0.01,
   MIN_EDGE_SECTORS: 2,
   EDGE_TOLERANCE_PX: 2,
+  BLACK_BACKGROUND_MAX_LEVEL: 1,
 };
 
 const RADIANS_PER_DEGREE = Math.PI / 180;
@@ -1082,4 +1094,171 @@ export function backgroundOfBins(input: {
     se: [values[0]?.se ?? NaN, values[1]?.se ?? NaN, values[2]?.se ?? NaN],
     bins: beyond.length,
   };
+}
+
+/** A pose of the capture table: what the probe is told. */
+export interface TablePose {
+  /** The eye's distance from the sun's centre in sun radii. */
+  readonly eyeRadii: number;
+  /** The angle between the view axis and the eye-to-sun line. */
+  readonly offAxisDegrees: number;
+  /** Where the sun is displaced to in the window: 0 is +x, 90 up, 135 the upper left. */
+  readonly displacementAzimuthDegrees: number;
+}
+
+/**
+ * The geometry a table pose fixes: the sun's place in the window and the
+ * roll about the view axis, in a frame whose axes are the camera's and whose
+ * unit is the sun radius. The planet and the station are not known before a
+ * run, so this geometry carries no mask.
+ */
+export function tablePoseGeometry(pose: TablePose): PoseGeometry {
+  const offAxis = pose.offAxisDegrees * RADIANS_PER_DEGREE;
+  const azimuth = pose.displacementAzimuthDegrees * RADIANS_PER_DEGREE;
+  const across = Math.sin(offAxis) * pose.eyeRadii;
+  return {
+    eye: [0, 0, 0],
+    sun: [
+      across * Math.cos(azimuth),
+      across * Math.sin(azimuth),
+      Math.cos(offAxis) * pose.eyeRadii,
+    ],
+    right: [1, 0, 0],
+    up: [0, 1, 0],
+    forward: [0, 0, 1],
+  };
+}
+
+/** The kept bins of one region of a pose's window. */
+export interface CoverageRegion {
+  /** The region holds the bins whose lower edge is at least this angle. */
+  readonly fromDegrees: number;
+  /** ...and below this one; null for the background, which has no outer limit. */
+  readonly toDegrees: number | null;
+  /** The kept bins of the region, each with its counted sectors. */
+  readonly bins: readonly { readonly bin: number; readonly sectors: number }[];
+  /** The distinct sectors counted in those bins. */
+  readonly sectors: number;
+}
+
+/** What a pose's window holds of the corona: per band (ring j to ring j + 1) and beyond ring 4. */
+export interface PoseCoverage {
+  /** The analytic mean ring angles of rings 0 to 4. */
+  readonly ringAnglesDegrees: readonly number[];
+  /** Bands 0 to 3: band j runs from ring j to ring j + 1. */
+  readonly bands: readonly CoverageRegion[];
+  /** Beyond ring 4 plus `BACKGROUND_MARGIN_DEGREES`. */
+  readonly background: CoverageRegion;
+}
+
+/**
+ * The coverage of a pose from E1 to E3 alone: the kept bins and counted
+ * sectors of every band and of the background. A table pose (before a run)
+ * is read without masks; a captured pose (`pose`: a parsed POSE line) with
+ * E1's planet and station masks. A cut at an angle reads a bin's lower edge
+ * (E2).
+ */
+export function poseCoverage(
+  input: (TablePose | { readonly pose: CapturedPose }) & {
+    readonly coronaFlare: number;
+    readonly coronaHues: number;
+    readonly rule?: SunCloseRule;
+  },
+): PoseCoverage {
+  const rule = input.rule ?? SUN_CLOSE_RULE;
+  const eyeRadii = "pose" in input ? input.pose.eyeRadii : input.eyeRadii;
+  const cells =
+    "pose" in input
+      ? poseCells(input.pose, rule)
+      : cellsOfView({ geometry: tablePoseGeometry(input), masks: [] }, rule);
+  const ringAnglesDegrees = meanRingRadii(input).map((radius) =>
+    ringAngleDegrees(eyeRadii, radius),
+  );
+  const region = (
+    fromDegrees: number,
+    toDegrees: number | null,
+  ): CoverageRegion => {
+    const bins = cells.bins.filter((bin) => {
+      const edge = bin.bin * rule.ANGLE_BIN_DEGREES;
+      return edge >= fromDegrees && (toDegrees === null || edge < toDegrees);
+    });
+    const sectors = new Set(
+      bins.flatMap((bin) =>
+        bin.cells.map((index) => cells.cells[index]?.sector ?? -1),
+      ),
+    );
+    return {
+      fromDegrees,
+      toDegrees,
+      bins: bins.map((bin) => ({ bin: bin.bin, sectors: bin.cells.length })),
+      sectors: sectors.size,
+    };
+  };
+  return {
+    ringAnglesDegrees,
+    bands: [0, 1, 2, 3].map((ring) =>
+      region(
+        ringAnglesDegrees[ring] ?? NaN,
+        ringAnglesDegrees[ring + 1] ?? NaN,
+      ),
+    ),
+    background: region(
+      (ringAnglesDegrees[4] ?? NaN) + rule.BACKGROUND_MARGIN_DEGREES,
+      null,
+    ),
+  };
+}
+
+/** Oolite's star glare at an eye distance, and whether a measured background can carry it. */
+export interface StarGlare {
+  /** Oolite's star-glare alpha. */
+  readonly alpha: number;
+  /** The glare's HDR over a black sky: alpha x the disc colour. */
+  readonly hdr: Rgb;
+  /** Its displayed levels without the dither mean. */
+  readonly undithered: Rgb;
+  /**
+   * `none`: no glare. `lit`: every channel's undithered level is at least
+   * `BLACK_BACKGROUND_MAX_LEVEL` + 1, so the background B reads at least 2,
+   * clear of the black branch. `stop`: a glare above 0 that could read black
+   * or sit at the discontinuity at B = 1 on some channel.
+   */
+  readonly verdict: "none" | "lit" | "stop";
+}
+
+/**
+ * Oolite's star glare for an eye `eyeRadii` sun radii from the sun's centre
+ * (`OOSunEntity.m:584-605`, `:669-675`): the altitude is eyeRadii - 1 sun
+ * radii, the corona 16 x max(corona_flare, 0.01), and the alpha
+ * 0.005 x (1 - altitude / corona)^2 while 0 <= altitude < corona, else 0. The
+ * disc colour is Oolite's (`sunDiscColour` of the system's `sun_color`).
+ */
+export function starGlareCheck(
+  input: {
+    readonly eyeRadii: number;
+    readonly coronaFlare: number;
+    readonly discColour: Rgb;
+  },
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): StarGlare {
+  const altitude = input.eyeRadii - 1;
+  const corona = 16 * Math.max(input.coronaFlare, 0.01);
+  const alpha =
+    altitude >= 0 && altitude < corona
+      ? 0.005 * (1 - altitude / corona) ** 2
+      : 0;
+  const hdr: Rgb = [
+    alpha * input.discColour[0],
+    alpha * input.discColour[1],
+    alpha * input.discColour[2],
+  ];
+  const undithered = ooliteLevelOfHdr(hdr);
+  const margin = rule.BLACK_BACKGROUND_MAX_LEVEL + 1;
+  const verdict =
+    alpha === 0
+      ? "none"
+      : undithered.every((level) => level >= margin)
+        ? "lit"
+        : "stop";
+  return { alpha, hdr, undithered, verdict };
 }

@@ -18,8 +18,13 @@
  * crosses 00:00 UTC, a `SETUP` line whose `nebulaMultiplier` is not the text
  * `0`, an `ERROR` line of the probe, a bloom check that does not show bloom
  * going off, a pose without its `POSE-END` line or with fewer than 12 counted
- * frames, and a session whose game clock ran below 0.98 or above 1.02 of the
- * wall clock during a hold.
+ * frames, a session whose game clock ran below 0.98 or above 1.02 of the
+ * wall clock during a hold, and a session whose pose geometry differs from the
+ * other session's (the two are then not one pose and are not merged).
+ *
+ * Pose kinds, by name: `<system>-glare-<nnn>` is a star-glare pose and
+ * `<system>-away-<nnn>` or `<pose>-bg` a background pose, both read by E7 (the
+ * window median); every other pose is a band pose, read by E2 to E6.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -27,9 +32,13 @@ import { basename, join } from "node:path";
 
 import { z } from "zod";
 
-import { decodeColourPng } from "../../oolite-ingest/convert/textures.js";
+import {
+  decodeColourPng,
+  decodeGreyscalePng,
+} from "../../oolite-ingest/convert/textures.js";
 import {
   backgroundOfBins,
+  colourStatistics,
   discEdge,
   frameProfile,
   meanRingRadii,
@@ -44,6 +53,8 @@ import {
   type ChannelStatistics,
   type FrameProfile,
   type Rgb,
+  windowMedian,
+  windowPixelsBeyond,
 } from "./reading.js";
 
 /** The counted frames a pose needs in every session. */
@@ -137,6 +148,13 @@ const PoseEnd = z.object({
   maxDelta: NumberText,
 });
 
+const Orient = z.object({
+  name: z.string().min(1),
+  offAxis: NumberText,
+  azimuth: NumberText,
+  fit: NumberText,
+});
+
 interface ProbeLine {
   readonly millis: number;
   readonly text: string;
@@ -174,9 +192,24 @@ function parseWith<T>(schema: z.ZodType<T>, value: unknown, where: string): T {
   return parsed.data;
 }
 
+/** PNG header bytes 24 and 25: the bit depth and the colour type. */
+function decodeShot(bytes: Uint8Array, file: string): CaptureImage {
+  // ImageMagick writes a shot whose pixels are all grey as an 8-bit greyscale PNG.
+  if (bytes[24] === 8 && bytes[25] === 0) {
+    const grey = decodeGreyscalePng(bytes, file);
+    const data = new Uint8Array(grey.width * grey.height * 4);
+    grey.data.forEach((level, pixel) => {
+      data.fill(level, pixel * 4, pixel * 4 + 3);
+      data[pixel * 4 + 3] = 255;
+    });
+    return { width: grey.width, height: grey.height, data };
+  }
+  return decodeColourPng(bytes, file);
+}
+
 function readImage(directory: string, file: string): CaptureImage {
   const path = join(directory, "screenshots", file);
-  const image = decodeColourPng(readFileSync(path), file);
+  const image = decodeShot(readFileSync(path), file);
   if (
     image.width !== SUN_CLOSE_VIEW.width ||
     image.height !== SUN_CLOSE_VIEW.height
@@ -369,6 +402,8 @@ function readRun(directory: string): Run {
 interface SessionPose {
   readonly run: Run;
   readonly pose: CapturedPose;
+  readonly offAxisDegrees: number;
+  readonly displacementAzimuthDegrees: number;
   readonly frames: readonly CaptureImage[];
   readonly rejectedShots: number;
   readonly gameRate: number;
@@ -390,6 +425,19 @@ function readSessionPose(run: Run, name: string): SessionPose {
   );
   if (endLine === undefined) fail(`${where}: no POSE-END line`);
   const end = parseWith(PoseEnd, keyValues(endLine.text), `${where} POSE-END`);
+  const orientLine = run.lines.find((line) =>
+    line.text.startsWith(`ORIENT serial=${String(pose.serial)} `),
+  );
+  if (orientLine === undefined) fail(`${where}: no ORIENT line`);
+  const orient = parseWith(
+    Orient,
+    keyValues(orientLine.text),
+    `${where} ORIENT`,
+  );
+  // 2 is a perfect fit of the placed forward and up vectors to the ones asked for.
+  if (orient.name !== name || orient.fit < 2 - 1e-6) {
+    fail(`${where}: the probe did not reach the orientation it was told`);
+  }
 
   const wallSeconds = (endLine.millis - start.millis) / 1000;
   const gameRate = (end.clock - pose.clock) / wallSeconds;
@@ -416,6 +464,8 @@ function readSessionPose(run: Run, name: string): SessionPose {
   return {
     run,
     pose,
+    offAxisDegrees: orient.offAxis,
+    displacementAzimuthDegrees: orient.azimuth,
     frames: counted.map((shot) => readImage(run.directory, shot.file)),
     rejectedShots: shots.length - counted.length,
     gameRate,
@@ -492,25 +542,140 @@ function discEdgeRecord(sessions: readonly SessionPose[]): unknown {
   };
 }
 
-function poseRecord(name: string, sessions: readonly SessionPose[]): unknown {
+type PoseKind = "band" | "glare" | "background";
+
+function kindOf(name: string): PoseKind {
+  if (/-glare-\d+$/.test(name)) return "glare";
+  if (/-away-\d+$/.test(name) || /-bg$/.test(name)) return "background";
+  return "band";
+}
+
+/** The largest difference per component two sessions of one pose may show (relative for the distance). */
+const SESSION_GEOMETRY_TOLERANCE = 1e-6;
+
+/**
+ * Checks one session's pose on its own and against the first session's: the
+ * eye lies `eyeRadii` sun radii from the sun, and the eye's place in sun radii
+ * and the forward and up vectors equal the first session's. Two sessions that
+ * differ are not one pose, so they are not merged.
+ */
+function requireOneGeometry(
+  name: string,
+  first: SessionPose,
+  session: SessionPose,
+): void {
+  const where = `${session.run.directory} ${name}`;
+  const inRadii = (entry: SessionPose): number[] =>
+    entry.pose.eye.map(
+      (value, axis) =>
+        (value - (entry.pose.sun[axis] ?? NaN)) / entry.run.setup.sunRadius,
+    );
+  const radii = Math.hypot(...inRadii(session));
+  if (
+    Math.abs(radii / session.pose.eyeRadii - 1) > SESSION_GEOMETRY_TOLERANCE
+  ) {
+    fail(
+      `${where}: the eye is ${String(radii)} sun radii out, not ${String(session.pose.eyeRadii)}`,
+    );
+  }
+  const same = (a: readonly number[], b: readonly number[]): boolean =>
+    a.every(
+      (value, axis) =>
+        Math.abs(value - (b[axis] ?? NaN)) <= SESSION_GEOMETRY_TOLERANCE,
+    );
+  if (
+    session.pose.eyeRadii !== first.pose.eyeRadii ||
+    session.run.setup.system !== first.run.setup.system ||
+    session.run.setup.sunRadius !== first.run.setup.sunRadius ||
+    session.run.setup.coronaFlare !== first.run.setup.coronaFlare ||
+    session.run.setup.coronaHues !== first.run.setup.coronaHues ||
+    session.offAxisDegrees !== first.offAxisDegrees ||
+    session.displacementAzimuthDegrees !== first.displacementAzimuthDegrees ||
+    !same(inRadii(session), inRadii(first)) ||
+    !same(session.pose.forward, first.pose.forward) ||
+    !same(session.pose.up, first.pose.up)
+  ) {
+    fail(
+      `${where}: its geometry differs from ${first.run.directory}; rerun the session`,
+    );
+  }
+}
+
+interface WindowRecord {
+  readonly pixels: number;
+  readonly mean: number[];
+  readonly se: number[];
+  readonly sessions: unknown[];
+}
+
+/** E7 for a pose: per frame the window median beyond the cut, then E4 over the sessions. */
+function windowRecord(
+  sessions: readonly SessionPose[],
+  cutDegrees: number,
+): WindowRecord {
+  const first = sessions[0];
+  if (first === undefined) fail("no session");
+  const pixels = windowPixelsBeyond({
+    pose: first.pose,
+    minAngleDegrees: cutDegrees,
+  });
+  if (pixels.length === 0) {
+    fail(
+      `${first.pose.name}: no unmasked pixel lies beyond ring 4 plus the margin`,
+    );
+  }
+  const statistics = colourStatistics(
+    sessions.map((session) =>
+      session.frames.map((image) => windowMedian({ image, pixels })),
+    ),
+  );
+  return {
+    pixels: pixels.length,
+    mean: roundedRgb(
+      statistics.map((channel) => channel.mean),
+      BIN_DIGITS,
+    ),
+    se: roundedRgb(
+      statistics.map((channel) => channel.se),
+      BIN_DIGITS,
+    ),
+    sessions: sessionRecords(statistics),
+  };
+}
+
+interface PoseRecord {
+  readonly name: string;
+  readonly kind: PoseKind;
+  readonly system: string;
+  background: number[] | null;
+  backgroundSe: number[] | null;
+  backgroundSource: string | null;
+  readonly window?: WindowRecord;
+  readonly [field: string]: unknown;
+}
+
+function poseRecord(
+  name: string,
+  sessions: readonly SessionPose[],
+): PoseRecord {
   const firstSession = sessions[0];
   if (firstSession === undefined) fail(`${name}: no session`);
+  for (const session of sessions) {
+    requireOneGeometry(name, firstSession, session);
+  }
   const { pose, run } = firstSession;
   const { setup } = run;
-  const cells = poseCells(pose);
-  const profiles: FrameProfile[][] = sessions.map((session) =>
-    session.frames.map((image) => frameProfile({ image, cells })),
-  );
-  const profile = poseProfile({ cells, sessions: profiles });
+  const kind = kindOf(name);
   const cutDegrees =
     ringAngleDegrees(pose.eyeRadii, meanRingRadii(setup)[4]) +
     SUN_CLOSE_RULE.BACKGROUND_MARGIN_DEGREES;
-  const background = backgroundOfBins({ profile, cutDegrees });
-
-  return {
+  const common = {
     name,
+    kind,
     system: setup.system,
     eyeRadii: pose.eyeRadii,
+    offAxisDegrees: firstSession.offAxisDegrees,
+    displacementAzimuthDegrees: firstSession.displacementAzimuthDegrees,
     sunRadius: setup.sunRadius,
     coronaFlare: setup.coronaFlare,
     coronaHues: setup.coronaHues,
@@ -539,6 +704,29 @@ function poseRecord(name: string, sessions: readonly SessionPose[]): unknown {
         rounded(seconds, 3),
       ),
     })),
+    backgroundCutDegrees: rounded(cutDegrees, BIN_DIGITS),
+  };
+
+  if (kind !== "band") {
+    const window = windowRecord(sessions, cutDegrees);
+    // A background pose is its own background; a glare pose takes the system's away pose (E5), set by the caller.
+    return {
+      ...common,
+      window,
+      background: kind === "background" ? window.mean : null,
+      backgroundSe: kind === "background" ? window.se : null,
+      backgroundSource: kind === "background" ? "window" : null,
+    };
+  }
+
+  const cells = poseCells(pose);
+  const profiles: FrameProfile[][] = sessions.map((session) =>
+    session.frames.map((image) => frameProfile({ image, cells })),
+  );
+  const profile = poseProfile({ cells, sessions: profiles });
+  const background = backgroundOfBins({ profile, cutDegrees });
+  return {
+    ...common,
     // Each counted cell: bin, sector, then M_c, SE_c and sd_c per channel (r, g, b).
     cells: profile.cells.map((cell) => [
       cell.bin,
@@ -570,13 +758,38 @@ function poseRecord(name: string, sessions: readonly SessionPose[]): unknown {
       sessions: sessionRecords(bin.statistics),
     })),
     discEdge: discEdgeRecord(sessions),
-    backgroundCutDegrees: rounded(cutDegrees, BIN_DIGITS),
     background:
       background === null ? null : roundedRgb(background.level, BIN_DIGITS),
     backgroundSe:
       background === null ? null : roundedRgb(background.se, BIN_DIGITS),
+    backgroundSource: background === null ? null : "bins",
     backgroundBins: background === null ? 0 : background.bins,
   };
+}
+
+/**
+ * E5 for the poses that do not carry their own background: a glare pose takes
+ * the window median of its system's one away pose, and a band pose with no
+ * bin beyond the cut takes its `<pose>-bg` pose's.
+ */
+function resolveBackgrounds(poses: readonly PoseRecord[]): void {
+  for (const pose of poses) {
+    if (pose.background !== null) continue;
+    const sources =
+      pose.kind === "glare"
+        ? poses.filter(
+            (other) =>
+              other.system === pose.system && /-away-\d+$/.test(other.name),
+          )
+        : poses.filter((other) => other.name === `${pose.name}-bg`);
+    const source = sources[0];
+    if (sources.length !== 1 || source?.window === undefined) {
+      fail(`${pose.name}: no background pose to take B from`);
+    }
+    pose.background = source.window.mean;
+    pose.backgroundSe = source.window.se;
+    pose.backgroundSource = source.name;
+  }
 }
 
 function sourceRecord(runs: readonly Run[]): unknown {
@@ -664,6 +877,7 @@ function main(argv: readonly string[]): void {
       fail(`${name}: no run directory logged this pose`);
     return poseRecord(name, sessions);
   });
+  resolveBackgrounds(poses);
   process.stdout.write(
     `${JSON.stringify({ source: sourceRecord(runs), rule: SUN_CLOSE_RULE, poses, artefactAudit: [] }, null, 2)}\n`,
   );
