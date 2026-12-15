@@ -1,0 +1,63 @@
+# Phase 28 plan 01, Lave session: the close-range sun capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory, one per session <n>:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/sun-close-lave.steps \
+#     --addons /home/opencode/oolite-probes/sun-close-lave-<n> \
+#     --out /tmp/oolite-sun-close-lave-<n>-try<k> --timeout 700 --no-build
+# The probe is a world script (sun-close.oxp/Config/script.js, wegolite-sun-close 0.1.0, CONFIG
+# session "lave-<n>", system "Lave", holdSeconds 60, bloomCheckSeconds 25 and the poses below in this
+# order); Normal Start docks the player at Lave. Its Config/planetinfo.plist turns the nebulae off. The script
+# logs SETUP (and stops on a wrong system, on a nebulaMultiplier other than 0 or on bloom not on at
+# the start), launches after 3 s, holds a bloom check at 40 sun radii for 25 s (BLOOM-CHECK: one shot,
+# F9 turns bloom off, a second shot) and then holds each pose for 60 s of game time, logging POSE at
+# its start and POSE-END at its end. Each pose's first shot is taken 3 s after its waitlog match
+# (Oolite flushes Latest.log every 2 s), then 15 more, 2 s apart; session.txt records each shot's
+# time (at=). The file ends on the last POSE-END wait: the runner stops Oolite 3 s after the last
+# step, and a file that ended on a shot would lose the last pose's POSE-END line. Shot names drop
+# the dot of a distance (1.5 R is 1p5R).
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 240 BLOOM-CHECK name=bloom-check
+sleep 3
+shot bloom-on
+key F9
+sleep 3
+shot bloom-off
+waitlog 120 POSE serial=1 name=lave-3R-axis
+sleep 3
+shot lave-3R-axis-01
+sleep 2
+shot lave-3R-axis-02
+sleep 2
+shot lave-3R-axis-03
+sleep 2
+shot lave-3R-axis-04
+sleep 2
+shot lave-3R-axis-05
+sleep 2
+shot lave-3R-axis-06
+sleep 2
+shot lave-3R-axis-07
+sleep 2
+shot lave-3R-axis-08
+sleep 2
+shot lave-3R-axis-09
+sleep 2
+shot lave-3R-axis-10
+sleep 2
+shot lave-3R-axis-11
+sleep 2
+shot lave-3R-axis-12
+sleep 2
+shot lave-3R-axis-13
+sleep 2
+shot lave-3R-axis-14
+sleep 2
+shot lave-3R-axis-15
+sleep 2
+shot lave-3R-axis-16
+waitlog 90 POSE-END serial=1

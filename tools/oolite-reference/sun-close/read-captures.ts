@@ -1,0 +1,678 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Reads close-range sun capture runs (Phase 28 plan 01) into the numbers of
+ * `tests/fixtures/oolite-reference/sun-close.json`.
+ *
+ *   npx tsx tools/oolite-reference/sun-close/read-captures.ts <run dir>[,<run dir>...] [<pose name>...]
+ *
+ * A run directory is what `run-remote.sh --out` wrote for one session of the
+ * probe `wegolite-sun-close`: `wrapper.txt`, `session.txt`, `logs/Latest.log`
+ * and `screenshots/`. The sessions of every system go into one comma-separated
+ * list; with no pose name every pose the first session of a system logged is
+ * read. The JSON goes to stdout; nothing is written elsewhere, and no shot,
+ * log or script enters the repository (they are CC BY-NC-SA Oolite output).
+ *
+ * The checks that fail a run rather than a test later: a log or report that
+ * crosses 00:00 UTC, a `SETUP` line whose `nebulaMultiplier` is not the text
+ * `0`, an `ERROR` line of the probe, a bloom check that does not show bloom
+ * going off, a pose without its `POSE-END` line or with fewer than 12 counted
+ * frames, and a session whose game clock ran below 0.98 or above 1.02 of the
+ * wall clock during a hold.
+ */
+
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+
+import { z } from "zod";
+
+import { decodeColourPng } from "../../oolite-ingest/convert/textures.js";
+import {
+  backgroundOfBins,
+  discEdge,
+  frameProfile,
+  meanRingRadii,
+  parsePoseLine,
+  poseCells,
+  poseProfile,
+  ringAngleDegrees,
+  SUN_CLOSE_RULE,
+  SUN_CLOSE_VIEW,
+  type CapturedPose,
+  type CaptureImage,
+  type ChannelStatistics,
+  type FrameProfile,
+  type Rgb,
+} from "./reading.js";
+
+/** The counted frames a pose needs in every session. */
+const MIN_FRAMES_PER_SESSION = 12;
+/** A shot counts only after the POSE line's time plus this (Oolite draws the new pose within a frame). */
+const SHOT_SETTLE_MS = 2000;
+/** The game seconds per wall second a hold must keep. */
+const GAME_RATE_RANGE = [0.98, 1.02] as const;
+/** The bloom check: the patch side in pixels and the levels the bloom-on shot must read above the bloom-off shot. */
+const BLOOM_PATCH_PX = 9;
+const BLOOM_MIN_DROP_LEVELS = 3;
+const PROBE_TAG = "[wegolite-sun-close]:";
+
+class CaptureError extends Error {}
+
+function fail(message: string): never {
+  throw new CaptureError(message);
+}
+
+const TimeOfDay = /^(\d\d):(\d\d):(\d\d)\.(\d\d\d)$/;
+
+/** Milliseconds since 00:00 of a `hh:mm:ss.mmm` time. */
+function millisOfDay(text: string, where: string): number {
+  const match = TimeOfDay.exec(text);
+  if (match === null) fail(`${where}: not a hh:mm:ss.mmm time: ${text}`);
+  const [hours, minutes, seconds, millis] = match.slice(1).map(Number);
+  return (
+    (((hours ?? 0) * 60 + (minutes ?? 0)) * 60 + (seconds ?? 0)) * 1000 +
+    (millis ?? 0)
+  );
+}
+
+function keyValues(text: string): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const token of text.split(/\s+/)) {
+    const at = token.indexOf("=");
+    if (at > 0) record[token.slice(0, at)] = token.slice(at + 1);
+  }
+  return record;
+}
+
+const NumberText = z
+  .string()
+  .regex(/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i)
+  .transform(Number);
+
+const Wrapper = z.object({
+  git_sha: z.string().min(1),
+  tool_tree: z.enum(["clean", "dirty"]),
+  image: z.string().min(1),
+  image_id: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  container_exit: z.literal("0"),
+  fetch: z.literal("ok"),
+});
+
+const SessionHeader = z.object({
+  oolite_version: z.string().min(1),
+  appimage_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  start_utc: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+  end_utc: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+  exit: z.literal("0"),
+});
+
+const Setup = z.object({
+  session: z.string().regex(/^[a-z]+-\d+$/),
+  system: z.string().min(1),
+  id: z.string().regex(/^g\d+-s\d+$/),
+  detailLevel: z.literal("DETAIL_LEVEL_EXTRAS"),
+  sdrToneMapper: z.literal("OOSDR_TONEMAPPER_ACES"),
+  fov: NumberText,
+  coronaFlare: NumberText,
+  coronaShimmer: NumberText,
+  coronaHues: NumberText,
+  sunColor: z.string().min(1),
+  sunRadius: NumberText,
+  bloomAtStart: z.literal("on"),
+  // Compared as text, as the probe prints it: an override that did not load prints `undefined`.
+  nebulaMultiplier: z.literal("0"),
+  holdSeconds: NumberText,
+  oolite: z.string().min(1),
+});
+
+const PoseEnd = z.object({
+  serial: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number),
+  held: NumberText,
+  clock: NumberText,
+  frames: z.string().regex(/^\d+$/).transform(Number),
+  maxDelta: NumberText,
+});
+
+interface ProbeLine {
+  readonly millis: number;
+  readonly text: string;
+}
+
+interface Shot {
+  readonly name: string;
+  readonly millis: number;
+  readonly file: string;
+}
+
+interface Run {
+  readonly directory: string;
+  readonly wrapper: z.infer<typeof Wrapper>;
+  readonly header: z.infer<typeof SessionHeader>;
+  readonly setup: z.infer<typeof Setup>;
+  readonly probeVersion: string;
+  readonly renderer: string;
+  readonly lines: readonly ProbeLine[];
+  readonly shots: readonly Shot[];
+  readonly bloomCheck: { readonly on: Rgb; readonly off: Rgb };
+}
+
+function readText(directory: string, name: string): string {
+  try {
+    return readFileSync(join(directory, name), "utf8");
+  } catch {
+    return fail(`${directory}: cannot read ${name}`);
+  }
+}
+
+function parseWith<T>(schema: z.ZodType<T>, value: unknown, where: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) fail(`${where}: ${parsed.error.message}`);
+  return parsed.data;
+}
+
+function readImage(directory: string, file: string): CaptureImage {
+  const path = join(directory, "screenshots", file);
+  const image = decodeColourPng(readFileSync(path), file);
+  if (
+    image.width !== SUN_CLOSE_VIEW.width ||
+    image.height !== SUN_CLOSE_VIEW.height
+  ) {
+    fail(
+      `${path}: ${String(image.width)} x ${String(image.height)} is not the window`,
+    );
+  }
+  return image;
+}
+
+function requireAscending(times: readonly number[], where: string): void {
+  times.forEach((time, index) => {
+    const before = times[index - 1];
+    if (before !== undefined && time < before) {
+      fail(
+        `${where}: the times cross 00:00 UTC or run backwards; rerun the session`,
+      );
+    }
+  });
+}
+
+/** The mean level per channel of the bloom patch at the window's centre. */
+function centrePatch(image: CaptureImage): Rgb {
+  const half = (BLOOM_PATCH_PX - 1) / 2;
+  const sum = [0, 0, 0];
+  for (let dy = -half; dy <= half; dy += 1) {
+    for (let dx = -half; dx <= half; dx += 1) {
+      const at =
+        ((image.height / 2 + dy) * image.width + image.width / 2 + dx) * 4;
+      sum[0] = (sum[0] ?? 0) + (image.data[at] ?? 0);
+      sum[1] = (sum[1] ?? 0) + (image.data[at + 1] ?? 0);
+      sum[2] = (sum[2] ?? 0) + (image.data[at + 2] ?? 0);
+    }
+  }
+  const n = BLOOM_PATCH_PX * BLOOM_PATCH_PX;
+  return [(sum[0] ?? 0) / n, (sum[1] ?? 0) / n, (sum[2] ?? 0) / n];
+}
+
+function readRun(directory: string): Run {
+  const wrapper = parseWith(
+    Wrapper,
+    Object.fromEntries(
+      readText(directory, "wrapper.txt")
+        .split("\n")
+        .filter((line) => line.includes("="))
+        .map((line) => [
+          line.slice(0, line.indexOf("=")),
+          line.slice(line.indexOf("=") + 1),
+        ]),
+    ),
+    `${directory}/wrapper.txt`,
+  );
+
+  const sessionLines = readText(directory, "session.txt").split("\n");
+  const header = parseWith(
+    SessionHeader,
+    Object.fromEntries(
+      sessionLines
+        .filter((line) => /^[a-z0-9_]+=/.test(line))
+        .map((line) => [
+          line.slice(0, line.indexOf("=")),
+          line.slice(line.indexOf("=") + 1),
+        ]),
+    ),
+    `${directory}/session.txt`,
+  );
+  if (header.start_utc.slice(0, 10) !== header.end_utc.slice(0, 10)) {
+    fail(`${directory}: the session crosses 00:00 UTC; rerun it`);
+  }
+
+  const files = readdirSync(join(directory, "screenshots"));
+  const shots: Shot[] = [];
+  for (const line of sessionLines) {
+    const match = /^step \d+: shot (\S+) ok \d+ bytes at=(\S+)$/.exec(line);
+    if (match === null) {
+      if (/^step \d+: shot /.test(line)) {
+        fail(
+          `${directory}/session.txt: a shot line without its at= time: ${line}`,
+        );
+      }
+      continue;
+    }
+    const name = match[1] ?? "";
+    const file = files.find((candidate) =>
+      new RegExp(`^\\d+-${name}\\.png$`).test(candidate),
+    );
+    if (file === undefined)
+      fail(`${directory}: no screenshot for shot ${name}`);
+    shots.push({
+      name,
+      millis: millisOfDay(match[2] ?? "", `${directory}/session.txt`),
+      file,
+    });
+  }
+  requireAscending(
+    shots.map((shot) => shot.millis),
+    `${directory}/session.txt`,
+  );
+
+  const log = readText(directory, "logs/Latest.log").split("\n");
+  const lines: ProbeLine[] = [];
+  for (const line of log) {
+    const at = line.indexOf(PROBE_TAG);
+    if (at < 0) continue;
+    lines.push({
+      millis: millisOfDay(
+        line.slice(0, at).trim(),
+        `${directory}/logs/Latest.log`,
+      ),
+      text: line.slice(at + PROBE_TAG.length).trim(),
+    });
+  }
+  requireAscending(
+    lines.map((line) => line.millis),
+    `${directory}/logs/Latest.log`,
+  );
+  const error = lines.find((line) => line.text.startsWith("ERROR"));
+  if (error !== undefined) fail(`${directory}: the probe logged ${error.text}`);
+
+  const setupLine = lines.find((line) => line.text.startsWith("SETUP "));
+  if (setupLine === undefined) fail(`${directory}: no SETUP line`);
+  const setup = parseWith(
+    Setup,
+    keyValues(setupLine.text),
+    `${directory} SETUP`,
+  );
+  if (Math.abs(setup.fov - SUN_CLOSE_RULE.FOV_VALUE_DEGREES) > 1e-4) {
+    fail(`${directory}: fovValue ${String(setup.fov)} is not the rule's`);
+  }
+
+  const probeVersion = /^\s+wegolite-sun-close (\S+)$/m.exec(
+    log.join("\n"),
+  )?.[1];
+  if (probeVersion === undefined)
+    fail(`${directory}: the log lists no probe version`);
+  const renderer = /Renderer: "([^"]+)"/.exec(log.join("\n"))?.[1];
+  if (renderer === undefined) fail(`${directory}: the log names no renderer`);
+
+  // Bloom: on as launched (Universe.m:471), off after the one F9 the steps
+  // file presses during BLOOM-CHECK; the script API exposes no bloom state,
+  // so the two shots around the key press are the check (README "Settings
+  // recorded with the numbers", Phase 22.3: the centre of the 40-radii disc).
+  const check = lines.find((line) => line.text.startsWith("BLOOM-CHECK "));
+  const firstPose = lines.find((line) => line.text.startsWith("POSE "));
+  const on = shots.find((shot) => shot.name === "bloom-on");
+  const off = shots.find((shot) => shot.name === "bloom-off");
+  if (
+    check === undefined ||
+    firstPose === undefined ||
+    on === undefined ||
+    off === undefined
+  ) {
+    fail(`${directory}: no bloom check (BLOOM-CHECK, bloom-on, bloom-off)`);
+  }
+  if (!(
+    check.millis + SHOT_SETTLE_MS < on.millis &&
+    on.millis < off.millis &&
+    off.millis < firstPose.millis
+  )) {
+    fail(`${directory}: the bloom shots fall outside the bloom check's hold`);
+  }
+  const bloomCheck = {
+    on: centrePatch(readImage(directory, on.file)),
+    off: centrePatch(readImage(directory, off.file)),
+  };
+  if (
+    !bloomCheck.on.some(
+      (level, c) => level - (bloomCheck.off[c] ?? 0) >= BLOOM_MIN_DROP_LEVELS,
+    )
+  ) {
+    fail(
+      `${directory}: bloom did not go off (centre patch ${bloomCheck.on.join(", ")} before F9, ${bloomCheck.off.join(", ")} after)`,
+    );
+  }
+
+  return {
+    directory,
+    wrapper,
+    header,
+    setup,
+    probeVersion,
+    renderer,
+    lines,
+    shots,
+    bloomCheck,
+  };
+}
+
+interface SessionPose {
+  readonly run: Run;
+  readonly pose: CapturedPose;
+  readonly frames: readonly CaptureImage[];
+  readonly rejectedShots: number;
+  readonly gameRate: number;
+  readonly meanFrameSeconds: number;
+  readonly maxFrameGameSeconds: number;
+  readonly frameGameSeconds: readonly number[];
+}
+
+function readSessionPose(run: Run, name: string): SessionPose {
+  const where = `${run.directory} ${name}`;
+  const start = run.lines.find(
+    (line) =>
+      line.text.startsWith("POSE ") && line.text.includes(` name=${name} `),
+  );
+  if (start === undefined) fail(`${where}: no POSE line`);
+  const pose = parsePoseLine(start.text);
+  const endLine = run.lines.find((line) =>
+    line.text.startsWith(`POSE-END serial=${String(pose.serial)} `),
+  );
+  if (endLine === undefined) fail(`${where}: no POSE-END line`);
+  const end = parseWith(PoseEnd, keyValues(endLine.text), `${where} POSE-END`);
+
+  const wallSeconds = (endLine.millis - start.millis) / 1000;
+  const gameRate = (end.clock - pose.clock) / wallSeconds;
+  if (!(gameRate >= GAME_RATE_RANGE[0] && gameRate <= GAME_RATE_RANGE[1])) {
+    fail(
+      `${where}: gameRate ${String(gameRate)} is outside [${GAME_RATE_RANGE.join(", ")}]; rerun the session`,
+    );
+  }
+
+  const shots = run.shots.filter((shot) =>
+    new RegExp(`^${name}-\\d\\d$`).test(shot.name),
+  );
+  const counted = shots.filter(
+    (shot) =>
+      shot.millis > start.millis + SHOT_SETTLE_MS &&
+      shot.millis < endLine.millis,
+  );
+  if (counted.length < MIN_FRAMES_PER_SESSION) {
+    fail(
+      `${where}: ${String(counted.length)} counted frames of ${String(shots.length)} shots, fewer than ${String(MIN_FRAMES_PER_SESSION)}`,
+    );
+  }
+  const first = counted[0]?.millis ?? 0;
+  return {
+    run,
+    pose,
+    frames: counted.map((shot) => readImage(run.directory, shot.file)),
+    rejectedShots: shots.length - counted.length,
+    gameRate,
+    meanFrameSeconds: wallSeconds / (end.frames - pose.frames),
+    maxFrameGameSeconds: end.maxDelta,
+    frameGameSeconds: counted.map(
+      (shot) => ((shot.millis - first) / 1000) * gameRate,
+    ),
+  };
+}
+
+function rounded(value: number, digits: number): number {
+  const scale = 10 ** digits;
+  return Math.round(value * scale) / scale;
+}
+
+function roundedRgb(values: readonly number[], digits: number): number[] {
+  return values.map((value) => rounded(value, digits));
+}
+
+const BIN_DIGITS = 6;
+const CELL_DIGITS = 4;
+
+function sessionRecords(statistics: ChannelStatistics): unknown[] {
+  return statistics[0].sessions.map((session, s) => ({
+    n: session.n,
+    mean: roundedRgb(
+      statistics.map((channel) => channel.sessions[s]?.mean ?? NaN),
+      BIN_DIGITS,
+    ),
+    sd: roundedRgb(
+      statistics.map((channel) => channel.sessions[s]?.sd ?? NaN),
+      BIN_DIGITS,
+    ),
+    rho1: roundedRgb(
+      statistics.map((channel) => channel.sessions[s]?.rho1 ?? NaN),
+      BIN_DIGITS,
+    ),
+  }));
+}
+
+/** The pose's disc edge over all counted frames: E6 per frame, the mean over the frames. */
+function discEdgeRecord(sessions: readonly SessionPose[]): unknown {
+  const pose = sessions[0]?.pose;
+  if (pose === undefined) return null;
+  const edges = sessions.flatMap((session) =>
+    session.frames.map((image) => discEdge({ image, pose: session.pose })),
+  );
+  const measured = edges.flatMap((edge) =>
+    edge.edgeDegrees === null || edge.toleranceDegrees === null
+      ? []
+      : [
+          {
+            edge: edge.edgeDegrees,
+            tolerance: edge.toleranceDegrees,
+            sectors: edge.sectors.length,
+          },
+        ],
+  );
+  if (measured.length === 0) return null;
+  return {
+    analyticDegrees: rounded(ringAngleDegrees(pose.eyeRadii, 1), BIN_DIGITS),
+    measuredDegrees: rounded(
+      measured.reduce((sum, entry) => sum + entry.edge, 0) / measured.length,
+      BIN_DIGITS,
+    ),
+    toleranceDegrees: rounded(
+      Math.min(...measured.map((entry) => entry.tolerance)),
+      BIN_DIGITS,
+    ),
+    sectors: Math.min(...measured.map((entry) => entry.sectors)),
+    frames: measured.length,
+    framesWithoutEdge: edges.length - measured.length,
+  };
+}
+
+function poseRecord(name: string, sessions: readonly SessionPose[]): unknown {
+  const firstSession = sessions[0];
+  if (firstSession === undefined) fail(`${name}: no session`);
+  const { pose, run } = firstSession;
+  const { setup } = run;
+  const cells = poseCells(pose);
+  const profiles: FrameProfile[][] = sessions.map((session) =>
+    session.frames.map((image) => frameProfile({ image, cells })),
+  );
+  const profile = poseProfile({ cells, sessions: profiles });
+  const cutDegrees =
+    ringAngleDegrees(pose.eyeRadii, meanRingRadii(setup)[4]) +
+    SUN_CLOSE_RULE.BACKGROUND_MARGIN_DEGREES;
+  const background = backgroundOfBins({ profile, cutDegrees });
+
+  return {
+    name,
+    system: setup.system,
+    eyeRadii: pose.eyeRadii,
+    sunRadius: setup.sunRadius,
+    coronaFlare: setup.coronaFlare,
+    coronaHues: setup.coronaHues,
+    coronaShimmer: setup.coronaShimmer,
+    pose: {
+      eye: pose.eye,
+      ship: pose.ship,
+      sun: pose.sun,
+      right: pose.right,
+      up: pose.up,
+      forward: pose.forward,
+      viewOffset: pose.viewOffset,
+      planet: pose.planet,
+      planetRadius: pose.planetRadius,
+      station: pose.station,
+      stationRadius: pose.stationRadius,
+    },
+    sessions: sessions.map((session) => ({
+      session: session.run.setup.session,
+      frames: session.frames.length,
+      rejectedShots: session.rejectedShots,
+      gameRate: rounded(session.gameRate, BIN_DIGITS),
+      meanFrameSeconds: rounded(session.meanFrameSeconds, BIN_DIGITS),
+      maxFrameGameSeconds: rounded(session.maxFrameGameSeconds, BIN_DIGITS),
+      frameGameSeconds: session.frameGameSeconds.map((seconds) =>
+        rounded(seconds, 3),
+      ),
+    })),
+    // Each counted cell: bin, sector, then M_c, SE_c and sd_c per channel (r, g, b).
+    cells: profile.cells.map((cell) => [
+      cell.bin,
+      cell.sector,
+      ...roundedRgb(
+        cell.statistics.map((channel) => channel.mean),
+        CELL_DIGITS,
+      ),
+      ...roundedRgb(
+        cell.statistics.map((channel) => channel.se),
+        CELL_DIGITS,
+      ),
+      ...roundedRgb(
+        cell.statistics.map((channel) => channel.sd),
+        CELL_DIGITS,
+      ),
+    ]),
+    bins: profile.bins.map((bin) => ({
+      bin: bin.bin,
+      sectors: bin.sectors,
+      mean: roundedRgb(
+        bin.statistics.map((channel) => channel.mean),
+        BIN_DIGITS,
+      ),
+      se: roundedRgb(
+        bin.statistics.map((channel) => channel.se),
+        BIN_DIGITS,
+      ),
+      sessions: sessionRecords(bin.statistics),
+    })),
+    discEdge: discEdgeRecord(sessions),
+    backgroundCutDegrees: rounded(cutDegrees, BIN_DIGITS),
+    background:
+      background === null ? null : roundedRgb(background.level, BIN_DIGITS),
+    backgroundSe:
+      background === null ? null : roundedRgb(background.se, BIN_DIGITS),
+    backgroundBins: background === null ? 0 : background.bins,
+  };
+}
+
+function sourceRecord(runs: readonly Run[]): unknown {
+  const first = runs[0];
+  if (first === undefined) fail("no run directory");
+  for (const run of runs) {
+    if (
+      run.header.oolite_version !== first.header.oolite_version ||
+      run.header.appimage_sha256 !== first.header.appimage_sha256 ||
+      run.probeVersion !== first.probeVersion ||
+      run.renderer !== first.renderer ||
+      run.setup.holdSeconds !== first.setup.holdSeconds
+    ) {
+      fail(
+        `${run.directory}: its Oolite build, probe, renderer or hold differs from ${first.directory}`,
+      );
+    }
+  }
+  return {
+    oolite: first.header.oolite_version,
+    appimageSha256: first.header.appimage_sha256,
+    renderer: first.renderer,
+    measured: first.header.start_utc.slice(0, 10),
+    probe: `wegolite-sun-close ${first.probeVersion}`,
+    window: [SUN_CLOSE_VIEW.width, SUN_CLOSE_VIEW.height],
+    fovValue: SUN_CLOSE_RULE.FOV_VALUE_DEGREES,
+    detailLevel: first.setup.detailLevel,
+    sdrToneMapper: first.setup.sdrToneMapper,
+    bloom: "off after one F9 in flight, checked per session (bloomCheck)",
+    sunGlareFilter: 1,
+    nebulaMultiplier: Number(first.setup.nebulaMultiplier),
+    holdSeconds: first.setup.holdSeconds,
+    frameSpacing:
+      "16 shots per pose and session, about 2.5 s apart (sleep 2 plus one grab); the first 3 s after the POSE line's log match",
+    notCommitted:
+      "The probe OXP, the run directories, the shots and the Oolite logs are CC BY-NC-SA Oolite output and stay outside the repository; only these numbers are committed.",
+    sessions: runs.map((run) => ({
+      session: run.setup.session,
+      system: run.setup.system,
+      systemId: run.setup.id,
+      runDirectory: basename(run.directory),
+      probeDirectory: `sun-close-${run.setup.session}`,
+      start_utc: run.header.start_utc,
+      image: run.wrapper.image,
+      imageId: run.wrapper.image_id,
+      wrapperGitSha: run.wrapper.git_sha,
+      wrapperToolTree: run.wrapper.tool_tree,
+      sunColor: run.setup.sunColor.split("_").map(Number),
+      bloomCheck: {
+        on: roundedRgb(run.bloomCheck.on, 3),
+        off: roundedRgb(run.bloomCheck.off, 3),
+      },
+    })),
+  };
+}
+
+function main(argv: readonly string[]): void {
+  const [directories, ...names] = argv;
+  if (directories === undefined) {
+    fail("usage: read-captures.ts <run dir>[,<run dir>...] [<pose name>...]");
+  }
+  const runs = directories.split(",").map(readRun);
+  const poseNames =
+    names.length > 0
+      ? names
+      : runs.flatMap((run, index) =>
+          runs.findIndex((other) => other.setup.system === run.setup.system) ===
+          index
+            ? run.lines
+                .filter((line) => line.text.startsWith("POSE "))
+                .map((line) => parsePoseLine(line.text).name)
+            : [],
+        );
+  const poses = poseNames.map((name) => {
+    const sessions = runs
+      .filter((run) =>
+        run.lines.some(
+          (line) =>
+            line.text.includes(` name=${name} `) &&
+            line.text.startsWith("POSE "),
+        ),
+      )
+      .map((run) => readSessionPose(run, name));
+    if (sessions.length === 0)
+      fail(`${name}: no run directory logged this pose`);
+    return poseRecord(name, sessions);
+  });
+  process.stdout.write(
+    `${JSON.stringify({ source: sourceRecord(runs), rule: SUN_CLOSE_RULE, poses, artefactAudit: [] }, null, 2)}\n`,
+  );
+}
+
+try {
+  main(process.argv.slice(2));
+} catch (error) {
+  if (!(error instanceof CaptureError)) throw error;
+  process.stderr.write(`read-captures: ${error.message}\n`);
+  process.exitCode = 1;
+}

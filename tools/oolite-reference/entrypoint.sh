@@ -270,8 +270,11 @@ while [ "$idx" -lt "$total" ]; do
       SHOT_SEQ=$((SHOT_SEQ + 1))
       file=$(printf '%s/screenshots/%02d-%s.png' "$OUT" "$SHOT_SEQ" "$arg")
       target="${WIN_ID:-root}"
+      # The capture time, UTC, on the clock Oolite's log uses: stamped just
+      # before the grab, so every shot carries the same offset of one grab.
+      shot_at=$(date -u +%H:%M:%S.%3N)
       if import -display :99 -window "$target" "$file" 2>"$OUT/import.log"; then
-        STEP_REPORT+="step $idx: shot $arg ok $(stat -c %s "$file") bytes"$'\n'
+        STEP_REPORT+="step $idx: shot $arg ok $(stat -c %s "$file") bytes at=$shot_at"$'\n'
       else
         STEP_REPORT+="step $idx: shot $arg FAILED"$'\n'
         fail 1 "screenshot $arg failed (see import.log)"

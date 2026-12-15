@@ -132,7 +132,11 @@ validated before anything starts.
   fails the step. A miss fails the session with exit 1. `session.txt` records
   the matched line number.
 - `shot NAME`: capture the window to `screenshots/NN-NAME.png`. NAME matches
-  `[A-Za-z0-9_-]+`.
+  `[A-Za-z0-9_-]+`. `session.txt` records the capture time with the step
+  (`step <n>: shot <name> ok <bytes> bytes at=<hh:mm:ss.mmm>`): UTC, the clock
+  of the Oolite log in the container, stamped just before the grab, so every
+  shot's time carries the same small offset of one grab's duration, which
+  leaves the spacing between shots unchanged.
 
 Shipped files:
 
@@ -718,8 +722,9 @@ radii out at 40 radii), which stays at the dither floor in both passes, so they 
   card outline lands within 2 px of its measured edges.
 - **Timing.** Each pose is held 12 s (the flasher poses 20 s, the dust poses 45 s); a shot is taken
   3 s after its `waitlog` match, because Oolite flushes `Latest.log` every 2 s; `sleep` takes integers
-  only. `session.txt` records no time per step and the screenshots carry no timestamp chunk, so the
-  spacing of back-to-back shots is not recorded; a flasher row names its shot (`shot-0` to `shot-7`).
+  only. In the Phase 22.3 runs `session.txt` recorded no time per step and the screenshots carry no
+  timestamp chunk, so the spacing of their back-to-back shots is not recorded (since Phase 28 the shot
+  line carries `at=`, see "Steps file grammar"); a flasher row names its shot (`shot-0` to `shot-7`).
 - **Rectangle rule (card).** Inside each tile's projected outline (shrunk by 6 px) the reader takes
   the largest 4-connected region within 6 levels of the outline's median on every channel and the
   25 x 25 rectangle at its centroid; a rectangle with a channel's standard deviation above 3 levels,
