@@ -333,7 +333,8 @@ describe("createSun: the sun body owns the glare overlay", () => {
 
 describe("the two glares' draw order in a built system scene", () => {
   it("draws the star glare after the direct-vision glare, and that after every other object", () => {
-    const { scene, dispose } = builtLaveScene();
+    const built = builtLaveScene();
+    const { scene } = built;
     const glares = new Set(["sun-glare", "star-glare"]);
     const orderOf = (name: string): number => {
       const object = scene.getObjectByName(name);
@@ -364,7 +365,7 @@ describe("the two glares' draw order in a built system scene", () => {
     for (const name of glares) {
       expect(scene.getObjectByName(name)?.parent, name).toBe(scene);
     }
-    dispose();
+    built.dispose();
   });
 });
 
