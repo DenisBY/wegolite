@@ -26,7 +26,6 @@ import {
   CORONA_BAND_FRAGMENT_SHADER,
   CORONA_BAND_VERTEX_SHADER,
   SUN_BRIGHTNESS_FACTOR,
-  coronaProfile,
   createSun,
   sunDiscColour,
   sunOuterCoronaColour,
@@ -42,7 +41,6 @@ import {
   coronaWidth,
   createCoronaArrays,
   createCoronaShimmer,
-  greenClamp,
   writeCoronaArrays,
 } from "../../src/render/bodies/sun-corona.js";
 import type {
@@ -58,6 +56,7 @@ import {
 } from "../../src/render/oolite-output.js";
 import type { Rgb } from "../../src/render/lighting.js";
 import { createRanrot } from "../../src/sim/economy/ranrot.js";
+import { coronaProfile, greenClamp } from "../helpers/corona-profile.js";
 import {
   TIME_MEAN_FRAMES,
   coronaArraysProfile,

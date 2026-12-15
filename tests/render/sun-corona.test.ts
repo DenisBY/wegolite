@@ -25,7 +25,6 @@ import { z } from "zod";
 import { SystemSchema } from "../../src/content/schemas/system.js";
 import {
   SUN_BRIGHTNESS_FACTOR,
-  coronaProfile,
   sunDiscColour,
   sunOuterCoronaColour,
 } from "../../src/render/bodies/sun.js";
@@ -51,6 +50,7 @@ import type {
 import { createRanrot } from "../../src/sim/economy/ranrot.js";
 import type { Ranrot } from "../../src/sim/economy/ranrot.js";
 import type { Vec3 } from "../../src/sim/math.js";
+import { coronaProfile } from "../helpers/corona-profile.js";
 
 const R = 84_449;
 const RINGS = [0, 1, 2, 3, 4] as const;
