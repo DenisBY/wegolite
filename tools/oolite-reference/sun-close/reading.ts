@@ -96,6 +96,22 @@ export interface SunCloseRule {
    * reads 0 or 1 after Oolite's dither, so a black channel's B lies in [0, 1].
    */
   readonly BLACK_BACKGROUND_MAX_LEVEL: number;
+  /** E8: the rays cast across a bin's width, per cell. */
+  readonly WEGOLITE_RADIAL_SAMPLES: number;
+  /** E8: the azimuth step between a cell's rays; it must divide the sector. */
+  readonly WEGOLITE_AZIMUTH_STEP_DEGREES: number;
+  /** T2: the ensemble members S of a Wegolite prediction. */
+  readonly MIN_SEEDS: number;
+  /** T2: the seconds one shimmer variant's replay may take on the remote test machine. */
+  readonly REPLAY_BUDGET_SECONDS: number;
+  /** E8: the scales at which pass 1 evaluates every cell exactly. */
+  readonly K_NODES: readonly number[];
+  /** T2: the span the scale fit searches, the first and last of `K_NODES`. */
+  readonly K_SEARCH: readonly [number, number];
+  /** T2: the step of the scale fit's scan. */
+  readonly K_SCAN_STEP: number;
+  /** T2: the bracket width at which the scale fit's refinement stops. */
+  readonly K_FIT_TOLERANCE: number;
 }
 
 /** The rule as far as Task 1 builds it; Task 3 of plan 28-01 completes and pins it. */
@@ -118,6 +134,14 @@ export const SUN_CLOSE_RULE: SunCloseRule = {
   MIN_EDGE_SECTORS: 2,
   EDGE_TOLERANCE_PX: 2,
   BLACK_BACKGROUND_MAX_LEVEL: 1,
+  WEGOLITE_RADIAL_SAMPLES: 4,
+  WEGOLITE_AZIMUTH_STEP_DEGREES: 1,
+  MIN_SEEDS: 32,
+  REPLAY_BUDGET_SECONDS: 60,
+  K_NODES: [0.8, 1.0, 1.2],
+  K_SEARCH: [0.8, 1.2],
+  K_SCAN_STEP: 0.01,
+  K_FIT_TOLERANCE: 1e-4,
 };
 
 const RADIANS_PER_DEGREE = Math.PI / 180;
@@ -1261,4 +1285,157 @@ export function starGlareCheck(
         ? "lit"
         : "stop";
   return { alpha, hdr, undithered, verdict };
+}
+
+/** One E8 ray of a cell: where it leaves the eye and where it meets the window. */
+export interface E8Ray {
+  /** The unit direction from the eye, in the pose's Oolite world axes. */
+  readonly direction: Vec3;
+  /** The window position [x, y] of E1's projection. */
+  readonly pixel: WindowPoint;
+}
+
+/** A cell of the fixture's cell list: its bin and sector come first. */
+export type CellEntry = readonly [
+  bin: number,
+  sector: number,
+  ...rest: number[],
+];
+
+/** The azimuth steps E8 casts across one sector; the step must divide the sector. */
+function e8AzimuthSteps(rule: SunCloseRule): number {
+  const steps = 360 / rule.AZIMUTH_SECTORS / rule.WEGOLITE_AZIMUTH_STEP_DEGREES;
+  if (Math.abs(steps - Math.round(steps)) > 1e-9 || steps < 1) {
+    throw new Error(
+      "WEGOLITE_AZIMUTH_STEP_DEGREES must divide the azimuth sector",
+    );
+  }
+  return Math.round(steps);
+}
+
+/**
+ * E8's sample set of one cell: the fixed sub-grid of rays, radially
+ * `WEGOLITE_RADIAL_SAMPLES` at the bin's start plus (k + 0.5) x
+ * `ANGLE_BIN_DEGREES` / `WEGOLITE_RADIAL_SAMPLES`, in azimuth one per
+ * `WEGOLITE_AZIMUTH_STEP_DEGREES` at the sector's start plus (m + 0.5) x the
+ * step. A ray whose window position falls outside the window or inside an E1
+ * mask is dropped, so both sides read the same on-screen, unmasked part of
+ * the cell. The rays come radial position by radial position, each in
+ * ascending azimuth.
+ */
+export function e8CellRays(
+  pose: CapturedPose,
+  bin: number,
+  sector: number,
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): E8Ray[] {
+  const axes = sunAxes(pose);
+  const masks = masksOf(pose, rule);
+  const azimuthSteps = e8AzimuthSteps(rule);
+  const sectorStart = (sector * 360) / rule.AZIMUTH_SECTORS;
+  const binStart = bin * rule.ANGLE_BIN_DEGREES;
+  const rays: E8Ray[] = [];
+  for (let k = 0; k < rule.WEGOLITE_RADIAL_SAMPLES; k += 1) {
+    const theta =
+      binStart +
+      ((k + 0.5) * rule.ANGLE_BIN_DEGREES) / rule.WEGOLITE_RADIAL_SAMPLES;
+    for (let m = 0; m < azimuthSteps; m += 1) {
+      const phi = sectorStart + (m + 0.5) * rule.WEGOLITE_AZIMUTH_STEP_DEGREES;
+      const direction = directionFromAxes(axes, theta, phi);
+      if (isMasked(masks, direction)) continue;
+      const pixel = windowPointOfDirection(pose, direction);
+      if (
+        pixel === null ||
+        pixel[0] < 0 ||
+        pixel[0] >= SUN_CLOSE_VIEW.width ||
+        pixel[1] < 0 ||
+        pixel[1] >= SUN_CLOSE_VIEW.height
+      ) {
+        continue;
+      }
+      rays.push({ direction, pixel });
+    }
+  }
+  return rays;
+}
+
+/**
+ * E8's dropped bins: the bins with at least one counted cell (of the cell
+ * list given) that keeps no ray, ascending. Such a bin leaves T2 and T7 on
+ * both sides even when its other counted cells keep rays, because the fixture
+ * keeps the per-session statistics per bin only.
+ */
+export function e8DroppedBins(
+  pose: CapturedPose,
+  cells: readonly CellEntry[],
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): number[] {
+  const dropped = new Set<number>();
+  for (const [bin, sector] of cells) {
+    if (dropped.has(bin)) continue;
+    if (e8CellRays(pose, bin, sector, rule).length === 0) dropped.add(bin);
+  }
+  return [...dropped].sort((a, b) => a - b);
+}
+
+/**
+ * E8's Lagrange weights: the value at `k` of the polynomial through values
+ * given at `nodes` is the sum of weight i x value i. Only the k fit reads the
+ * interpolant; every verdict comes from the exact second pass.
+ */
+export function kNodeWeights(k: number, nodes: readonly number[]): number[] {
+  return nodes.map((node, i) =>
+    nodes.reduce(
+      (weight, other, j) =>
+        i === j ? weight : (weight * (k - other)) / (node - other),
+      1,
+    ),
+  );
+}
+
+const GOLDEN_RATIO = (1 + Math.sqrt(5)) / 2;
+
+/**
+ * T2's minimiser of one scale k over `K_SEARCH`: a scan of the objective at
+ * k_i = K_SEARCH[0] + i x `K_SCAN_STEP`, then a golden-section search on
+ * [k_i - `K_SCAN_STEP`, k_i + `K_SCAN_STEP`] (cut to the span) for every local
+ * minimum of the scan (a k_i whose value is at most each existing
+ * neighbour's), until the bracket is narrower than `K_FIT_TOLERANCE`; a tie
+ * keeps the lower-k interval. The fit is the refined k with the lowest
+ * objective; a tie keeps the lower k.
+ */
+export function fitScale(
+  objective: (k: number) => number,
+  rule: SunCloseRule = SUN_CLOSE_RULE,
+): number {
+  const [low, high] = rule.K_SEARCH;
+  const steps = Math.round((high - low) / rule.K_SCAN_STEP);
+  const grid = Array.from({ length: steps + 1 }, (_, i) =>
+    Math.min(high, low + i * rule.K_SCAN_STEP),
+  );
+  const values = grid.map(objective);
+  let best: { k: number; value: number } | null = null;
+  grid.forEach((k, i) => {
+    const value = values[i] ?? NaN;
+    const before = values[i - 1];
+    const after = values[i + 1];
+    if (before !== undefined && value > before) return;
+    if (after !== undefined && value > after) return;
+    let a = Math.max(low, k - rule.K_SCAN_STEP);
+    let b = Math.min(high, k + rule.K_SCAN_STEP);
+    while (b - a >= rule.K_FIT_TOLERANCE) {
+      const c = b - (b - a) / GOLDEN_RATIO;
+      const d = a + (b - a) / GOLDEN_RATIO;
+      if (objective(c) <= objective(d)) b = d;
+      else a = c;
+    }
+    const refined = (a + b) / 2;
+    const refinedValue = objective(refined);
+    if (best === null || refinedValue < best.value) {
+      best = { k: refined, value: refinedValue };
+    }
+  });
+  if (best === null)
+    throw new Error("the objective has no minimum on the scan");
+  return (best as { k: number }).k;
 }

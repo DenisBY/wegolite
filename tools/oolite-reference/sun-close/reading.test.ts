@@ -20,8 +20,13 @@ import { sunDiscColour } from "../../../src/render/bodies/sun.js";
 
 import {
   azimuthDegrees,
+  directionAtAngles,
   discEdge,
+  e8CellRays,
+  e8DroppedBins,
+  fitScale,
   frameProfile,
+  kNodeWeights,
   parsePoseLine,
   poseCells,
   poseCoverage,
@@ -720,6 +725,294 @@ describe("starGlareCheck", () => {
   );
 });
 
+describe("e8CellRays", () => {
+  /** The rays E8 casts into one cell, from the rule's constants (60 at the defaults). */
+  const RAYS_PER_CELL =
+    (SUN_CLOSE_RULE.WEGOLITE_RADIAL_SAMPLES *
+      (360 / SUN_CLOSE_RULE.AZIMUTH_SECTORS)) /
+    SUN_CLOSE_RULE.WEGOLITE_AZIMUTH_STEP_DEGREES;
+
+  it("should keep every ray of a cell well inside the window", () => {
+    // Arrange
+    const pose = onAxisPose(3);
+
+    // Act
+    const rays = e8CellRays(pose, 40, 3);
+
+    // Assert
+    expect(rays).toHaveLength(RAYS_PER_CELL);
+  });
+
+  it("should place each ray on E8's sub-grid of its bin and sector", () => {
+    // Arrange
+    const pose = asymmetricPose();
+    const [bin, sector] = [20, 7];
+    const radial = SUN_CLOSE_RULE.WEGOLITE_RADIAL_SAMPLES;
+    const perRadial = RAYS_PER_CELL / radial;
+
+    // Act
+    const rays = e8CellRays(pose, bin, sector);
+
+    // Assert
+    expect(rays).toHaveLength(RAYS_PER_CELL);
+    rays.forEach((ray, index) => {
+      const k = Math.floor(index / perRadial);
+      const m = index % perRadial;
+      const theta =
+        (bin + (k + 0.5) / radial) * SUN_CLOSE_RULE.ANGLE_BIN_DEGREES;
+      const phi =
+        sector * (360 / SUN_CLOSE_RULE.AZIMUTH_SECTORS) +
+        (m + 0.5) * SUN_CLOSE_RULE.WEGOLITE_AZIMUTH_STEP_DEGREES;
+      expect(Math.abs(rayAngleDegrees(pose, ray.pixel) - theta)).toBeLessThan(
+        1e-9,
+      );
+      expect(Math.abs(azimuthDegrees(pose, ray.pixel) - phi)).toBeLessThan(
+        1e-9,
+      );
+    });
+  });
+
+  it("should give each ray the world direction of its pixel position", () => {
+    // Arrange
+    const pose = asymmetricPose();
+
+    // Act
+    const rays = e8CellRays(pose, 20, 7);
+
+    // Assert: E1's projection read backwards, written out here.
+    for (const ray of rays) {
+      const x = (ray.pixel[0] - 640) / FOCAL_PX;
+      const y = (ray.pixel[1] - 360) / FOCAL_PX;
+      const along = [0, 1, 2].map(
+        (axis) =>
+          (pose.right[axis] ?? NaN) * x -
+          (pose.up[axis] ?? NaN) * y +
+          (pose.forward[axis] ?? NaN),
+      );
+      const size = Math.hypot(...along);
+      along.forEach((component, axis) => {
+        expect(
+          Math.abs((ray.direction[axis] ?? NaN) - component / size),
+        ).toBeLessThan(1e-9);
+      });
+    }
+  });
+
+  it("should keep no ray of a cell wholly outside the window", () => {
+    // Arrange
+    const pose = onAxisPose(3);
+
+    // Act
+    const rays = e8CellRays(pose, 200, 3);
+
+    // Assert
+    expect(rays).toHaveLength(0);
+  });
+
+  it("should keep only the unmasked rays of a cell half under the planet mask", () => {
+    // Arrange: a planet whose mask of 1.3 degrees is centred on the cell's first corner.
+    const open = onAxisPose(3);
+    const [bin, sector] = [40, 6];
+    const toPlanet = directionAtAngles(open, 10.125, 90);
+    const maskDegrees = 1.3;
+    const distance =
+      1000 /
+      Math.sin((maskDegrees - SUN_CLOSE_RULE.MASK_MARGIN_DEGREES) * DEGREE);
+    const pose: CapturedPose = {
+      ...open,
+      planet: [
+        open.eye[0] + toPlanet[0] * distance,
+        open.eye[1] + toPlanet[1] * distance,
+        open.eye[2] + toPlanet[2] * distance,
+      ],
+      planetRadius: 1000,
+    };
+    const angleToPlanet = (direction: Vec3): number =>
+      Math.acos(
+        direction[0] * toPlanet[0] +
+          direction[1] * toPlanet[1] +
+          direction[2] * toPlanet[2],
+      ) / DEGREE;
+
+    // Act
+    const rays = e8CellRays(pose, bin, sector);
+
+    // Assert
+    const unmasked = e8CellRays(open, bin, sector).filter(
+      (ray) => angleToPlanet(ray.direction) > maskDegrees,
+    );
+    expect(unmasked.length).toBeGreaterThan(0);
+    expect(unmasked.length).toBeLessThan(RAYS_PER_CELL);
+    expect(rays).toEqual(unmasked);
+  });
+});
+
+describe("e8DroppedBins", () => {
+  it("should drop a bin with one counted cell wholly outside the window", () => {
+    // Arrange: 25 degrees from an on-axis sun lies inside the window to the right, outside it upward.
+    const pose = onAxisPose(3);
+    const cells = [
+      [100, 0],
+      [100, 6],
+    ] as const;
+
+    // Act
+    const dropped = e8DroppedBins(pose, cells);
+
+    // Assert
+    expect(dropped).toEqual([100]);
+  });
+
+  it("should keep a bin whose counted cells all keep rays", () => {
+    // Arrange
+    const pose = onAxisPose(3);
+    const cells = [
+      [100, 5],
+      [100, 6],
+      [40, 0],
+    ] as const;
+
+    // Act
+    const dropped = e8DroppedBins(pose, cells);
+
+    // Assert
+    expect(dropped).toEqual([]);
+  });
+
+  it("should list each dropped bin once, ascending", () => {
+    // Arrange
+    const pose = onAxisPose(3);
+    const cells = [
+      [200, 3],
+      [100, 0],
+      [100, 12],
+      [40, 0],
+    ] as const;
+
+    // Act
+    const dropped = e8DroppedBins(pose, cells);
+
+    // Assert
+    expect(dropped).toEqual([100, 200]);
+  });
+});
+
+describe("kNodeWeights", () => {
+  const NODES = SUN_CLOSE_RULE.K_NODES;
+
+  it("should be the unit vector at each node", () => {
+    NODES.forEach((node, index) => {
+      // Act
+      const weights = kNodeWeights(node, NODES);
+
+      // Assert
+      weights.forEach((weight, other) => {
+        expect(weight).toBeCloseTo(other === index ? 1 : 0, 12);
+      });
+    });
+  });
+
+  it("should always sum to 1", () => {
+    fc.assert(
+      fc.property(scaleInSearchSpan(), (k) => {
+        // Act
+        const weights = kNodeWeights(k, NODES);
+
+        // Assert
+        const sum = weights.reduce((total, weight) => total + weight, 0);
+        expect(Math.abs(sum - 1)).toBeLessThan(1e-12);
+      }),
+    );
+  });
+
+  it("should always reproduce a polynomial of degree below the node count", () => {
+    fc.assert(
+      fc.property(
+        scaleInSearchSpan(),
+        fc.array(fc.double({ min: -1, max: 1, noNaN: true }), {
+          minLength: NODES.length,
+          maxLength: NODES.length,
+        }),
+        (k, coefficients) => {
+          // Arrange
+          const polynomial = (x: number): number =>
+            coefficients.reduce(
+              (total, coefficient, power) => total + coefficient * x ** power,
+              0,
+            );
+
+          // Act
+          const weights = kNodeWeights(k, NODES);
+
+          // Assert
+          const interpolated = weights.reduce(
+            (total, weight, index) =>
+              total + weight * polynomial(NODES[index] ?? NaN),
+            0,
+          );
+          expect(Math.abs(interpolated - polynomial(k))).toBeLessThan(1e-12);
+        },
+      ),
+    );
+  });
+});
+
+describe("fitScale", () => {
+  const TOLERANCE = SUN_CLOSE_RULE.K_FIT_TOLERANCE;
+  const [LOWER_END, UPPER_END] = SUN_CLOSE_RULE.K_SEARCH;
+
+  it("should find the minimum of a parabola", () => {
+    // Act
+    const k = fitScale((x) => (x - 1.03) ** 2);
+
+    // Assert
+    expect(Math.abs(k - 1.03)).toBeLessThan(TOLERANCE);
+  });
+
+  it("should find the lower of two basins, where a plain golden-section search returns 0.9605", () => {
+    // Act
+    const k = fitScale(
+      (x) => ((x - 0.96) * (x - 1.16)) ** 2 + (0.01 * (x - 1.16)) ** 2,
+    );
+
+    // Assert
+    expect(Math.abs(k - 1.16)).toBeLessThan(TOLERANCE);
+  });
+
+  it("should find a global minimum between grid points, where refining only the lowest grid point returns 0.83", () => {
+    // Act
+    const k = fitScale(
+      (x) => ((x - 0.83) * (x - 1.147)) ** 2 + (0.001 * (x - 1.147)) ** 2,
+    );
+
+    // Assert
+    expect(Math.abs(k - 1.147)).toBeLessThan(TOLERANCE);
+  });
+
+  it("should return the lower end of the span for a constant objective", () => {
+    // Act
+    const k = fitScale(() => 7);
+
+    // Assert
+    expect(Math.abs(k - LOWER_END)).toBeLessThan(TOLERANCE);
+  });
+
+  it("should return the upper end of the span for an objective decreasing over it", () => {
+    // Act
+    const k = fitScale((x) => -x);
+
+    // Assert
+    expect(Math.abs(k - UPPER_END)).toBeLessThan(TOLERANCE);
+  });
+
+  it("should have K_SEARCH span the scale nodes", () => {
+    expect(SUN_CLOSE_RULE.K_SEARCH).toEqual([
+      SUN_CLOSE_RULE.K_NODES[0],
+      SUN_CLOSE_RULE.K_NODES.at(-1),
+    ]);
+  });
+});
+
 // Helpers
 
 function systemById(index: number) {
@@ -845,4 +1138,46 @@ function binStatistics(sessions: readonly (readonly number[])[]) {
   const statistics = profile.bins[0]?.statistics[1];
   if (statistics === undefined) throw new Error("the bin has no statistics");
   return statistics;
+}
+
+/**
+ * A pose with no basis vector on a world axis, a roll, and the sun 10 degrees
+ * off the view axis toward neither screen axis, the eye 3 radii out.
+ */
+function asymmetricPose(): CapturedPose {
+  const [right, up, forward] = rotatedBasis(20, 35, 50);
+  const tilt = Math.tan(10 * DEGREE);
+  const toSun = [0, 1, 2].map(
+    (axis) =>
+      (forward[axis] ?? NaN) +
+      tilt * (0.6 * (right[axis] ?? NaN) + 0.8 * (up[axis] ?? NaN)),
+  );
+  const size = Math.hypot(...toSun);
+  const eye: Vec3 = [1200, -3400, 5600];
+  return {
+    ...onAxisPose(3),
+    eye,
+    ship: [
+      eye[0] - 7.25 * up[0] - 31 * forward[0],
+      eye[1] - 7.25 * up[1] - 31 * forward[1],
+      eye[2] - 7.25 * up[2] - 31 * forward[2],
+    ],
+    sun: [
+      eye[0] + (3000 * (toSun[0] ?? NaN)) / size,
+      eye[1] + (3000 * (toSun[1] ?? NaN)) / size,
+      eye[2] + (3000 * (toSun[2] ?? NaN)) / size,
+    ],
+    right,
+    up,
+    forward,
+  };
+}
+
+/** A scale k inside the rule's search span. */
+function scaleInSearchSpan(): fc.Arbitrary<number> {
+  return fc.double({
+    min: SUN_CLOSE_RULE.K_SEARCH[0],
+    max: SUN_CLOSE_RULE.K_SEARCH[1],
+    noNaN: true,
+  });
 }
