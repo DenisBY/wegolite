@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Oolite's star glare: very close to the sun, the whole view washes over in the
+  sun's colour, whichever way you look.
+
 ### Changed
 
 - Close to the sun the disc and its corona are drawn as in Oolite: the corona

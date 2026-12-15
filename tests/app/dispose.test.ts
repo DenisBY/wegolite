@@ -303,19 +303,34 @@ function fakeSun(): {
     new THREE.MeshBasicMaterial(),
   );
   glare.name = "sun-glare";
+  // The star glare overlay (plan 28-04), owned by the body too.
+  const starGlare = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial(),
+  );
+  starGlare.name = "star-glare";
   let disposals = 0;
   let glareAlpha = 0;
+  let starGlareAlpha = 0;
   const discGeometryDisposals = countDisposals(discGeometry);
   return {
     body: {
       sun: disc,
       glare,
+      starGlare,
       coronaRadius: 1,
+      coronaFlare: 0.028528,
       get glareAlpha() {
         return glareAlpha;
       },
       setGlare: (alpha: number) => {
         glareAlpha = alpha;
+      },
+      get starGlareAlpha() {
+        return starGlareAlpha;
+      },
+      setStarGlare: (alpha: number) => {
+        starGlareAlpha = alpha;
       },
       update: () => undefined,
       dispose: () => {

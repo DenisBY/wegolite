@@ -14,7 +14,7 @@
  * only while no GUI screen is up (`Universe.m:4655-4664`).
  *
  * `sunGlareAlpha` is the alpha as a pure function. `createSunGlareOverlay` is
- * the wash: one full-screen triangle in the scene, drawn last into the HDR
+ * the wash: one full-screen triangle in the scene, drawn late into the HDR
  * scene target, so Oolite's tone map applies to it once in Three's output
  * pass, as Oolite's final pass maps its HDR frame (rule P,
  * `src/render/exposure.ts`).
@@ -65,10 +65,10 @@ export const PLAYER_SUN_GLARE_FILTER = 0.97;
 /**
  * The overlay's render order. Three draws the transparent objects after the
  * opaque ones, in `renderOrder` order, so the overlay is drawn after every
- * other object of the scene, as Oolite draws it after the scene. With an
+ * other scene object and before the star glare, as Oolite draws it. With an
  * alpha of at most 0.0085 the order would change a later layer by under 1 %.
  */
-export const SUN_GLARE_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
+export const SUN_GLARE_RENDER_ORDER = Number.MAX_SAFE_INTEGER - 1;
 
 /** What the glare reads on one frame (one object, built once per frame). */
 export interface SunGlareInput {
@@ -324,9 +324,19 @@ void main() {
 }
 `;
 
+/** What tells one glare overlay from another; the direct-vision glare's by default. */
+export interface SunGlareOverlayOptions {
+  /** The mesh's name, `sun-glare` by default. */
+  readonly name?: string;
+  /** The mesh's render order, `SUN_GLARE_RENDER_ORDER` by default. */
+  readonly renderOrder?: number;
+}
+
 /**
- * Build the glare overlay in `discColour` (linear working-space HDR, the
- * sun's `sunDiscColour`, Lave's (80, 80, 80)).
+ * Build a glare overlay in `discColour` (linear working-space HDR, the
+ * sun's `sunDiscColour`, Lave's (80, 80, 80)): the direct-vision glare, or
+ * the star glare of `src/render/bodies/star-glare.ts`, which Oolite draws in
+ * the same state and shape (`OOSunEntity.m:557-614`).
  *
  * One triangle, (-1, -1), (3, -1), (-1, 3), covers clip space with one draw
  * call and one triangle (a quad would be two). The material is Oolite's
@@ -342,7 +352,10 @@ void main() {
  * faces (`WebGLRenderer.js:2178-2192`), two calls and two triangles a frame.
  * The mesh is hidden at alpha 0, so a frame without glare draws nothing.
  */
-export function createSunGlareOverlay(discColour: Rgb): SunGlareOverlay {
+export function createSunGlareOverlay(
+  discColour: Rgb,
+  options: SunGlareOverlayOptions = {},
+): SunGlareOverlay {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
@@ -366,9 +379,9 @@ export function createSunGlareOverlay(discColour: Rgb): SunGlareOverlay {
     depthWrite: false,
   });
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = "sun-glare";
+  mesh.name = options.name ?? "sun-glare";
   mesh.frustumCulled = false;
-  mesh.renderOrder = SUN_GLARE_RENDER_ORDER;
+  mesh.renderOrder = options.renderOrder ?? SUN_GLARE_RENDER_ORDER;
   mesh.visible = false;
 
   const alphaUniform = material.uniforms["uAlpha"];
