@@ -7596,3 +7596,31 @@ END-OF-REVIEW
 Opus and DeepSeek ran both guard checks in scratch repositories with the planned history (pin, merge of main, fix, SUMMARY, merge to main), and Codex traced them by reading. Both checks pass. The orchestrator reran the plan's 28 guard cases on the new text: 28 of 28 as listed.
 
 **Decision: approved.** All three voters noted at LOW that the executor brief still said "directly on the main branch"; the brief now points at the exception. The SUMMARY entry carries the full sha, the reason and this section as its consensus reference. The final merge keeps the shas: no squash, rebase or cherry-pick.
+
+## Replay Coverage Vote (2026-12-15, 28-05 budget stop)
+
+**Trigger.** 28-05's alone reading with V8 coverage on passed `REPLAY_BUDGET_SECONDS` (100 s): the run was cut at 166 s of container time with Lave's hook still running. Every comparison case of the replay passes.
+
+**Measured by the orchestrator before the vote** (remote, alone, `956cd926`, no coverage): hooks 26.44, 8.36 and 6.70 s, 41.50 s in all.
+
+**Options.** A: a second Vitest stage without coverage, in `npm test`, budgets unchanged. B: keep coverage and raise the budgets. C: make the helper cheaper under coverage. D: take the replay out of the gates.
+
+| Voter | Option | Verdict on A as written | Required |
+| --- | --- | --- | --- |
+| Claude Opus | A | APPROVE, with F1 and F2 in the same commit | 28-07's `package.json` guard; the measuring commands |
+| Codex gpt-6.2-sol | A | REJECT until 28-07 is amended | the same, and exact pins of the script and the project |
+| DeepSeek v4.1 flash | A | REJECT until 28-07 is amended | the same |
+
+**Decision: A, amended** (`dfaeafabf38ce3502beb50f2aa7ad4bbc4b29f33`). Both rejections name one defect, which Opus also marks blocking: 28-07 failed on any phase commit that touches `package.json`.
+
+| Finding | Severity | Resolution |
+| --- | --- | --- |
+| 28-07's phase gate forbids the `scripts.test` edit (all three) | HIGH | 28-07 checks `package.json` by content: equal to `PHASE_BASE` apart from `scripts.test`, which must be the approved string; tried in a scratch repository (unchanged, an extra dependency and a dropped stage fail, the approved edit passes). `package-lock.json` stays guarded by commit |
+| The measuring commands of 28-05 and 28-06 would put the replay back under coverage (all three) | MEDIUM | Rewritten with project filters; the full run names both stages explicitly, because `npm test -- --reporter=verbose` reaches only the second (Opus) |
+| The loaded reading is no longer read under load (Opus) | MEDIUM | Said so in rule T2 and in 28-01's new section; the reading stays as proof that the stage runs in the real chain |
+| Pin the script, the project and discovery (Codex, Opus) | MEDIUM | 28-05 Task 3 step 0: exact `toBe`, the project's `include`, `unit`'s `exclude`, no `passWithNoTests` |
+| README, the test header and `files_modified` (all three) | LOW | The reference README and `files_modified` are changed here; the test header and the root README are in step 0 |
+| Measured coverage may move (Codex) | LOW | Step 0: the covered stage must pass every threshold unchanged, else stop |
+| 28-01's own `package.json` acceptance would fail if rerun at HEAD (DeepSeek) | MEDIUM | Not changed: it was met at the pin and is not rerun; 28-01's new section says so |
+
+**Budgets.** All three keep 100 s and 180 s.
