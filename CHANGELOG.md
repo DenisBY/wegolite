@@ -20,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   corona of a coloured sun carries Oolite's small shift of hue, a different one
   for each sun.
 
+### Fixed
+
+- Stars no longer show through the sun's disc in systems where the sun is very
+  far away.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
