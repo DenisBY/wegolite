@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-14)
+See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 28 — Close-Range Sun
+**Current focus:** Phase 29 — Planet and Sun Contact
 
 ## Current Position
 
@@ -260,6 +260,7 @@ Progress: [███░░░░░░░] 29%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Phase 28, 2026-12-16]: Close to the sun the player sees Oolite's sun: one mesh with a flat disc and corona rings pulled toward the eye, Oolite's shimmer (owner, D-03) and the star glare; the comparison rule was pinned before the port, the sun-proximity tripwire went with the geometry, and the capture replay runs as a second, uncovered stage of `npm test`. Render-only: no `src/sim/` change. All review findings closed but IN-06 (todo 2026-12-16-paused-frame-draws-the-previous-tick); `verify-full` exit 0 at f8c45b51.
 - [Phase 27, 2026-12-14]: World snapshot v6 holds every v2.5 hashed field (pristine-omit, so a world that sets none hashes as v5); every golden, pin, twin hash and the three acceptance runs stayed byte-identical (baseline, round 1, round 2); the NPC catalogue compiles `has_escape_pod` and `heat_insulation`, and the escape capsule and `cobra3-player` records, models and wreckage explosion exist; nothing plays differently (no production path sets a v6 field; F3 sells neither new key). Code review WR-01/WR-02 fixed after execution; IN-01 deferred to Phase 30.
 - [v2.5 Roadmap, 2026-12-13]: Seven phases, 27 to 33 (no reset), the research's cut kept; 19 of 19 requirements mapped, each to the phase that completes it. Phase 27 Snapshot v6 and Content (FOUND-21, DATA-10); Phase 28 Close-Range Sun (WORLD-29), render-only and beside 27; Phase 29 Planet and Sun Contact (DEATH-03, QUAL-14, WORLD-30); Phase 30 Cabin Heat, Heat Shielding and Sun Skimming (DEATH-07, DEATH-08, CBT-13, DEATH-05, AI-16, QUAL-15); Phase 31 Player Escape Pod (DEATH-02, DEATH-09, FOUND-22); Phase 32 NPC Escape Capsules and Rescue (AI-10, AI-17, LAW-05), may be split at planning (32a content, crew, hulk, scoop, payout; 32b shuttle AI and police response; ejection stays off in ordinary play until the shuttle tree lands); Phase 33 Milestone Acceptance (QUAL-16). Order: 27 and 28 side by side, then 29, 30, 31, 32, 33.
 - [v2.5 Roadmap, 2026-12-13]: Changes from the research: AI-16 (NPC heat and NPC sun skimming, owner S7) joins Phase 30, its fields (NPC cabin temperature, the NPC fuel accumulator out of `InjectorState`) land in Phase 27's v6 bump, Phase 30 moves the combat goldens once with a measured cause and reruns the traffic run too; the F3 sale of Heat Shielding and the Escape Pod moves from Phase 27 to Phases 30 and 31 (no build sells an item that does nothing; Phase 27 adds both keys to the single-instance, damageable and save sets only); Phase 27 reruns all three acceptance runs (FOUND-21 names them), each required unchanged.
@@ -638,7 +639,6 @@ Recent decisions affecting current work:
 
 v2.5 roadmap (2026-12-13): the pending todos the phases consume (61 files in `.planning/todos/pending/`; each phase sorts the rest at its own triage, AGENTS.md).
 
-- [2026-11-30] [render] Close-range sun geometry (rings toward the eye, disc fan, star glare; retires the sun-proximity tripwire) — Phase 28 (WORLD-29) — [todo file](.planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md)
 - [2026-11-10] [flight] Stop the player flying through the planet and the sun — Phase 29 (DEATH-03) — [todo file](.planning/todos/pending/2026-11-10-add-planet-and-sun-collision.md)
 - [2026-12-02] [render] A burnt-out wreck's explosion on screen — Phase 29 (QUAL-14) — [todo file](.planning/todos/pending/2026-12-02-burnt-out-wreck-visible-explosion.md)
 - [2026-11-20] [flight] Torus nearest surface reads the live buoys — Phase 29 (WORLD-30) — [todo file](.planning/todos/pending/2026-11-20-torus-nearest-surface-live-buoys.md)
@@ -917,9 +917,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14T07:25:49.553Z
+Last session: 2026-12-16T00:00:00.000Z
 Stopped at: Phase 28 complete, ready to plan Phase 29
-Resume file: .planning/phases/28-close-range-sun/28-CONTEXT.md
+Resume file: None
 
 ## Operator Next Steps
 
