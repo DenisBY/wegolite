@@ -19,9 +19,10 @@
  * instances per explosion, the flash with one. That is two draw calls while
  * any explosion is live (one once every flash has expired), none otherwise,
  * however many ships die, and no per-particle or per-frame allocation in `add`
- * or `update`. A seventeenth simultaneous explosion overwrites the oldest. The
- * pool of 16 holds the player's eight bursts beside the ordinary explosions of
- * the same moments (Phase 20, D-09).
+ * or `update`. An add takes a slot that no longer draws; only when all 16 still
+ * draw does it replace the explosion that started first. The pool of 16 holds
+ * the player's eight bursts beside the ordinary explosions of the same moments
+ * (Phase 20, D-09).
  *
  * **Per-add options** (`ExplosionAddOptions`, Phase 20): a seed `variant`, so
  * several explosions at one position and radius draw different particles, a
@@ -443,6 +444,7 @@ export function createExplosionLayer(
   // cloud; Oolite's start size for a burst kind).
   const startSize = new Float64Array(CLOUD_CAPACITY);
   const color = new Float64Array(CLOUD_CAPACITY * 3);
+  // Where the next add starts to look for a slot: after the last one taken.
   let head = 0;
   let disposed = false;
 
@@ -527,6 +529,33 @@ export function createExplosionLayer(
     flash.visible = false;
   }
 
+  /** Whether the slot's cloud draws `t` seconds after its start. */
+  function cloudDraws(slot: number, t: number): boolean {
+    return t >= 0 && t < (duration[slot] ?? 0);
+  }
+
+  /** Whether the slot's flash draws `t` seconds after its start. */
+  function flashDraws(slot: number, t: number): boolean {
+    return t >= 0 && t <= FLASH_DURATION && flashEnabled[slot] === 1;
+  }
+
+  /**
+   * The first slot from `head` on that draws nothing at `flightTime` (empty,
+   * expired or started in the future); with none, the slot with the earliest
+   * start, of equal starts the first from `head` on.
+   */
+  function takeSlot(flightTime: number): number {
+    let earliest = head;
+    for (let i = 0; i < EXPLOSION_POOL; i += 1) {
+      const slot = (head + i) % EXPLOSION_POOL;
+      const start = startTime[slot] ?? Number.NaN;
+      const t = flightTime - start;
+      if (!cloudDraws(slot, t) && !flashDraws(slot, t)) return slot;
+      if (start < (startTime[earliest] ?? Number.NaN)) earliest = slot;
+    }
+    return earliest;
+  }
+
   return {
     root,
     add(position, radius, settings, flightTime, options): void {
@@ -556,8 +585,8 @@ export function createExplosionLayer(
         flashMaterial.needsUpdate = true;
       }
 
-      const slot = head;
-      head = (head + 1) % EXPLOSION_POOL;
+      const slot = takeSlot(flightTime);
+      head = (slot + 1) % EXPLOSION_POOL;
       const count = Math.min(
         Math.max(Math.trunc(settings.count), 0),
         EXPLOSION_MAX_PARTICLES,
@@ -693,9 +722,8 @@ export function createExplosionLayer(
         if (Number.isNaN(start)) continue;
         const t = flightTime - start;
         const life = duration[slot] ?? 0;
-        const cloudOn = t >= 0 && t < life;
-        const flashOn =
-          t >= 0 && t <= FLASH_DURATION && flashEnabled[slot] === 1;
+        const cloudOn = cloudDraws(slot, t);
+        const flashOn = flashDraws(slot, t);
         // Expired, or started in the future (a Load rewound the clock): the
         // slot is freed and never comes back.
         if (!cloudOn && !flashOn) {
