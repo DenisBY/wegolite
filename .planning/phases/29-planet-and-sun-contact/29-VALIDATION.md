@@ -44,7 +44,7 @@ The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test 
 |------|------|------|-------------|------------|-----------|-----------|-------|--------|--------|
 | 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | Strictly inside `(r1 + r2)^2` kills, exactly at it does not, for the planet and the sun | unit | `tests/sim/combat/stellar.test.ts` | Wave 0 | pending |
 | 29-01-01 | 01 | 1 | DEATH-03 | T-29-02, T-29-03 | Full shields and full energy still die on that tick; one death event; no bounce; tally, credits and legal status unchanged | unit | same | Wave 0 | pending |
-| 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | The player dies with no world, on an unstepped world, and with collisions off | unit | same | Wave 0 | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | The player dies with no world and with collisions off; a jump that completes on that tick wins (D-17); a push by a collision does not undo a contact (D-18) | unit | same | Wave 0 | pending |
 | 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | The ledger collects a ship and a pod once with no credit, and skips a wreck, a missing id and an unstepped world | unit | `tests/sim/combat/ledger.test.ts` | extend | pending |
 | 29-01-01 | 01 | 1 | DEATH-03 | T-29-04 | Both cause lines (D-03), from the sim step to the overlay; every damage kind has a text | unit and types | `tests/ui/game-over.test.ts`, `tests/app/session/death-flow.test.ts` | extend | pending |
 | 29-01-01 | 01 | 1 | DEATH-03 | T-29-02 | One death producer; the tripwire still guards heat (D-14) | guard | `tests/guards/player-death-producer.test.ts` (unchanged), `tests/guards/v25-seams-tripwire.test.ts` (narrowed) | exists | pending |
@@ -64,6 +64,7 @@ The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test 
 | 29-03-02 | 03 | 3 | WORLD-30 | T-29-12 | The dust effect reads the live buoys | unit | `tests/app/session/render-driver.test.ts` | extend | pending |
 | 29-03-03 | 03 | 3 | — | — | Comment-only corrections; no behaviour changes | lint, types, guards | `tests/guards`, `tests/contract/fidelity.test.ts` | unchanged | pending |
 | 29-03-04 | 03 | 3 | QUAL-16 | T-29-13 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
+| 29-03-04 | 03 | 3 | DEATH-03 | T-29-07 | Real pirates that go home are counted, landed against destroyed (a reading, not a gate) | by hand, remote | `tests/measure/soak.measure.ts`, unchanged | exists | pending |
 
 ---
 
@@ -79,7 +80,7 @@ The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test 
 
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
-| The game-over lines are readable from inside the planet and inside the sun | DEATH-03 | A judgement by eye on a real GPU | Fly into each body in the remote browser, look at the death screen, keep a screenshot |
+| The game-over lines are readable from inside the planet and inside the sun | DEATH-03 | A judgement by eye on a real GPU | Fly into each body in the remote browser, look at the death screen and record the result in text (PROJECT.md: no screenshot evidence) |
 | The wreck's cloud reads as a second, slower explosion without a flash | QUAL-14 | A judgement by eye on a real GPU | With NPC traffic on, destroy a ship in the remote browser and watch the place for about five seconds |
 
 ---

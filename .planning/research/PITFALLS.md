@@ -131,7 +131,7 @@ Wegolite's `creditOf` already returns `NO_ENTITY` for anything that is not the p
 
 **How to avoid:**
 
-- Queue every stellar and heat record with source `NO_ENTITY`.
+- Queue every heat record with source `NO_ENTITY`. A stellar record carries the body's own id (`PLANET_ID`, `SUN_ID`), because the game-over line must know the body; `creditedKiller` turns that id into `NO_ENTITY`, so nobody is credited (Phase 29, D-10).
 - Add tests at the settlement boundary:
   - the player's laser takes a pirate to 1 energy, the pirate then hits the planet: no bounty, no tally change, no legal change;
   - same with heat.
