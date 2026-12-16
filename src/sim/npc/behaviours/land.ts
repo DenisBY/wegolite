@@ -7,7 +7,8 @@
  * (`checkForAegis`, `ShipEntity.m:6659-6690`).
  *
  * The landing is Oolite's geometry, and contact with the planet spares a ship
- * in this behaviour (`../../combat/stellar.ts`, Phase 29, D-01): the ship wants
+ * in this behaviour, or one that dodges another ship with it saved
+ * (`../../combat/stellar.ts`, Phase 29, D-01, D-01a): the ship wants
  * speed 0, turns its tail to the planet (`trackDestination:retreat:YES` on the
  * planet's centre, the destination `performLandOnPlanet` set), and once the
  * squared retreat confidence reaches `MAX_COS2` (a ship nosed at the planet

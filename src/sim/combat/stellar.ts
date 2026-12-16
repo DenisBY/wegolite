@@ -33,6 +33,7 @@
 import type { FlightState } from "../flight/state.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
 import { canCollide } from "../world/entity.js";
+import type { Entity } from "../world/entity.js";
 import { PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
@@ -50,15 +51,15 @@ import type { HitRecord } from "./ledger.js";
  * `canCollide` is the one filter (D-11): a wreck and a pod in tow pass through.
  * The two buoys are no entities of the store and are not tested.
  *
- * Divergence (D-01): a ship whose current behaviour is LAND_ON_PLANET is never
- * tested against the planet, on any side of it. Oolite's planet spares such a
- * ship too (`OOPlanetEntity.m:700-712`), but the collision pass asks only the
- * first body of a pair (`CollisionRegion.m:324-343`), so there a lander dies
- * where the sorted list puts it before the planet. A landing that was
- * interrupted (AVOID_COLLISION, the landing only saved) is no landing, a ship
- * that follows a lander is none either (D-02), and the sun spares nobody. A
- * lander wholly inside the planet is no longer in the store here: `stepLandings`
- * (`../world/departure.ts`) retired it in the same tick's world step.
+ * Divergence (D-01, D-01a): a ship that is landing (`isLanding`) is never
+ * tested against the planet, on any side of it. Oolite's planet spares a ship
+ * in LAND_ON_PLANET too (`OOPlanetEntity.m:700-712`), but the collision pass
+ * asks only the first body of a pair (`CollisionRegion.m:324-343`), so there a
+ * lander dies where the sorted list puts it before the planet. A ship that
+ * follows a lander is not landing (D-02), and the sun spares nobody. A ship in
+ * LAND_ON_PLANET wholly inside the planet is no longer in the store here:
+ * `stepLandings` (`../world/departure.ts`) retired it in the same tick's world
+ * step.
  */
 export function stellarContacts(
   world: World | undefined,
@@ -91,9 +92,25 @@ export function stellarContacts(
   if (world === undefined || !worldStepped) return records;
   for (const entity of world.store.live) {
     if (!canCollide(entity)) continue;
-    test(entity.id, entity, entity.nav.behaviour === "LAND_ON_PLANET");
+    test(entity.id, entity, isLanding(entity));
   }
   return records;
+}
+
+/**
+ * Whether a ship is landing on the planet: it is in LAND_ON_PLANET, or it broke
+ * off only to dodge another body and resumes the landing afterwards (D-01a).
+ * Oolite's rule kills the second one, but its landers never fly into the planet
+ * that way, because their thrust stays cut (`ShipEntity.m:4991`). The saved
+ * behaviour counts only during the dodge: a ship whose pilot gave it something
+ * else to do may still hold one.
+ */
+function isLanding({ nav, steer }: Entity): boolean {
+  return (
+    nav.behaviour === "LAND_ON_PLANET" ||
+    (nav.behaviour === "AVOID_COLLISION" &&
+      steer.saved?.behaviour === "LAND_ON_PLANET")
+  );
 }
 
 /** Whether two spheres overlap, strictly. */

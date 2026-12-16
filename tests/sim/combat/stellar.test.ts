@@ -6,7 +6,8 @@
  * D-11, D-17, D-18): the player dies on the tick its sphere overlaps the body's,
  * whatever its shields and its energy, through the one ledger and the one
  * `killPlayer`. A ship, a pod or a plate dies in the same way with nobody
- * credited, and a ship that is landing on the planet does not.
+ * credited, and a ship that is landing on the planet does not, nor does one that
+ * broke off its landing to dodge another ship (D-01a).
  *
  * Every case runs `stepSim`, except those that need an unstepped world, a mode
  * the flight step would move, or a queued shot: they hand the pass's own
@@ -41,6 +42,7 @@ import {
 } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { avoidCollision } from "../../../src/sim/npc/avoid.js";
+import { enterBehaviour } from "../../../src/sim/npc/enter.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
 import { createRngState } from "../../../src/sim/rng.js";
 import { stepSim } from "../../../src/sim/sim.js";
@@ -48,7 +50,11 @@ import { DT } from "../../../src/sim/time.js";
 import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
 import type { DebrisModel } from "../../../src/sim/world/debris.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
-import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  BEHAVIOUR_IDS,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import { repositionForLaunch } from "../../../src/sim/world/population/repop-places.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -419,7 +425,7 @@ describe.each(BODIES)("another body touches the $body", ({ body }) => {
   });
 });
 
-describe("a ship landing on the planet (D-01, D-02)", () => {
+describe("a ship landing on the planet (D-01, D-01a, D-02)", () => {
   it("should live inside the planet's reach", () => {
     const world = createWorld(7);
     const lander = spawnAt(world, "planet", -1);
@@ -441,7 +447,7 @@ describe("a ship landing on the planet (D-01, D-02)", () => {
     expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
   });
 
-  it("should die at the planet once it avoids a collision, though its saved behaviour is the landing", () => {
+  it("should live at the planet while it dodges another ship, its landing saved (D-01a)", () => {
     const world = createWorld(7);
     const lander = spawnAt(world, "planet", -1);
     lander.nav.behaviour = "LAND_ON_PLANET";
@@ -449,7 +455,32 @@ describe("a ship landing on the planet (D-01, D-02)", () => {
 
     const events = resolve(farPlayer(), createPlayerCombatState(), { world });
 
+    expect(lander.nav.behaviour).toBe("AVOID_COLLISION");
+    expect(events).toEqual([]);
+    expect(world.store.get(lander.id)).toBe(lander);
+  });
+
+  it("should die at the sun while it dodges another ship, its landing saved (D-01a)", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "sun", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+    alertTo(lander, spawnAt(world, "sun", 500));
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
     expect(lander.steer.saved?.behaviour).toBe("LAND_ON_PLANET");
+    expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
+  });
+
+  it("should die at the planet once its pilot gives up the landing, though the saved one is still there", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "planet", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+    alertTo(lander, spawnAt(world, "planet", 500));
+    enterBehaviour(lander, "FLEE_TARGET");
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
     expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
   });
 
@@ -467,6 +498,34 @@ describe("a ship landing on the planet (D-01, D-02)", () => {
 
     expect(destroyedIn(events)).toEqual([[escort.id, NO_ENTITY]]);
     expect(world.store.get(lander.id)).toBe(lander);
+  });
+});
+
+describe("a ship that dodges another one at the planet and was not landing (D-01a)", () => {
+  it.each(BEHAVIOUR_IDS.filter((id) => id !== "LAND_ON_PLANET"))(
+    "should die with %s saved",
+    (behaviour) => {
+      const world = createWorld(7);
+      const ship = spawnAt(world, "planet", -1);
+      ship.nav.behaviour = behaviour;
+      alertTo(ship, spawnAt(world, "planet", 500));
+
+      const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+      expect(ship.steer.saved?.behaviour).toBe(behaviour);
+      expect(destroyedIn(events)).toEqual([[ship.id, NO_ENTITY]]);
+    },
+  );
+
+  it("should die with nothing saved", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, "planet", -1);
+    ship.nav.behaviour = "AVOID_COLLISION";
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(ship.steer.saved).toBeNull();
+    expect(destroyedIn(events)).toEqual([[ship.id, NO_ENTITY]]);
   });
 });
 

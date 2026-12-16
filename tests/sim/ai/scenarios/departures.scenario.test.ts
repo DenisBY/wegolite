@@ -36,8 +36,10 @@ import { createPriorityAi } from "../../../../src/sim/ai/priority.js";
 import { MAX_AI_TICK, TICKS_PER_SECOND } from "../../../../src/sim/ai/time.js";
 import {
   add,
+  cross,
   identity,
   normalizeVec,
+  quatFromUnitVectors,
   scale,
   sub,
   vec,
@@ -49,6 +51,7 @@ import {
   launchFromStation,
 } from "../../../../src/sim/world/departure.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../../src/sim/world/layout.js";
 import { isScanClass } from "../../../../src/sim/world/populate.js";
 import type { InertShipRecord } from "../../../../src/sim/world/populate.js";
@@ -82,6 +85,9 @@ const EXIT_BOUND_TICKS = 2 * 60 * TICKS_PER_SECOND;
 
 /** How high above the surface the lander starts, in metres (`land.test.ts`'s height). */
 const LANDER_HEIGHT = 400;
+
+/** How high above the surface a lander starts that must dive to dodge, in metres. */
+const DODGE_HEIGHT = 150;
 
 /** A scenario of this file runs many thousand world steps. */
 const SCENARIO_TIMEOUT_MS = 120_000;
@@ -167,9 +173,77 @@ describe("the WORLD-09 exits on a populated world with the AI on (D-03, D-04)", 
     },
     SCENARIO_TIMEOUT_MS,
   );
+
+  // D-01a: a ship close above the surface, its nose still at the planet, dodges
+  // another ship hanging above it and dives through the surface. One scene has
+  // one ship to dodge; in the other a second ship's alert comes during the
+  // dodge.
+  it.each<[scene: string, others: readonly Neighbour[]]>([
+    ["another ship", [{ height: 200, aside: 30 }]],
+    [
+      "two other ships",
+      [
+        { height: 200, aside: 30 },
+        { height: 100, aside: -80 },
+      ],
+    ],
+  ])(
+    "should land a ship that dives into the planet to dodge %s, with no kill, debris or credit",
+    (_scene, others) => {
+      // Arrange
+      const twin = aiWorldTwin();
+      parkPlayer(twin);
+      const planet = twin.layout.planet;
+      const debrisBefore = debrisCount(twin.world);
+      const killsBefore = twin.combat.standing.kills;
+      const lander = landingShip(twin, undefined, DODGE_HEIGHT);
+      lander.orientation = quatFromUnitVectors(
+        vec(0, 0, -1),
+        normalizeVec(sub(planet.position, lander.position)),
+      );
+      const hovering = others.map((other) => hoveringShip(twin, other));
+      const dodged = new Set<EntityId>();
+      let dodges = 0;
+      let dodging = false;
+      let dodgingInContact = 0;
+
+      // Act
+      const log = runTwin(twin, EXIT_BOUND_TICKS, (run) => {
+        if (run.removedAt.has(lander.id)) return true;
+        const touching =
+          distanceBetween(lander.position, planet.position) <
+          planet.radius + lander.radius;
+        const wasDodging = dodging;
+        dodging = lander.nav.behaviour === "AVOID_COLLISION";
+        if (dodging && !wasDodging) dodges += 1;
+        if (dodging) dodged.add(lander.steer.proximityAlert);
+        if (dodging && touching) dodgingInContact += 1;
+        return false;
+      });
+
+      // Assert: it touched the planet in one dodge of them all, and then left
+      // as landed.
+      expect(dodges).toBe(1);
+      expect([...dodged]).toEqual(expect.arrayContaining(hovering));
+      expect(dodgingInContact).toBeGreaterThan(0);
+      expect(log.removedAt.has(lander.id)).toBe(true);
+      const last = log.lastPosition.get(lander.id) ?? lander.position;
+      expect(distanceBetween(last, planet.position)).toBeLessThan(
+        planet.radius + lander.radius,
+      );
+      expectLeftWithoutDying(twin, [log], debrisBefore, killsBefore);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
 });
 
 // Helpers
+
+/** Where a hovering ship is: its height above the surface, and metres aside. */
+interface Neighbour {
+  readonly height: number;
+  readonly aside: number;
+}
 
 /** WORLD-09: no `shipDestroyed`, no debris beyond the start, no credit. */
 function expectLeftWithoutDying(
@@ -243,7 +317,44 @@ function launchTrader(twin: AiWorldTwin): Entity {
 }
 
 /**
- * A held ship `LANDER_HEIGHT` above the planet's surface in the direction
+ * A ship of the lander's hull at rest over the side of the planet that
+ * `landingShip` uses by default. It has no pilot, so it never moves.
+ */
+function hoveringShip(
+  twin: AiWorldTwin,
+  { height, aside }: Neighbour,
+): EntityId {
+  const { planet, station } = twin.layout;
+  const up = normalizeVec(sub(station.position, planet.position));
+  const sideways = normalizeVec(cross(up, vec(0, 1, 0)));
+  const record = recordOf(twin, LANDER_KEY);
+  const result = spawnEntity(
+    twin.world,
+    {
+      kind: "ship",
+      specKey: record.key,
+      scanClass: record.scanClass,
+      position: add(
+        add(planet.position, scale(up, planet.radius + height)),
+        scale(sideways, aside),
+      ),
+      orientation: identity(),
+      radius: record.radius,
+      speed: 0,
+      ai: null,
+      maxEnergy: record.maxEnergy,
+      energyRechargeRate: record.energyRechargeRate,
+    },
+    twin.state.tick,
+  );
+  if (!result.ok) {
+    throw new Error(`the hovering ship was refused: ${result.reason}`);
+  }
+  return result.entity.id;
+}
+
+/**
+ * A held ship `height` metres above the planet's surface in the direction
  * `toward` from its centre (by default the station's side), given the landing
  * order as `performLandOnPlanet` leaves it there: the LAND_ON_PLANET behaviour
  * toward the planet's centre at desired speed 0. Its pilot never thinks, so
@@ -252,6 +363,7 @@ function launchTrader(twin: AiWorldTwin): Entity {
 function landingShip(
   twin: AiWorldTwin,
   toward: Vec3 = sub(twin.layout.station.position, twin.layout.planet.position),
+  height = LANDER_HEIGHT,
 ): Entity {
   const planet = twin.layout.planet;
   const up = normalizeVec(toward);
@@ -263,7 +375,7 @@ function landingShip(
       kind: "ship",
       specKey: record.key,
       scanClass: record.scanClass,
-      position: add(planet.position, scale(up, planet.radius + LANDER_HEIGHT)),
+      position: add(planet.position, scale(up, planet.radius + height)),
       orientation: identity(),
       radius: record.radius,
       speed: 0,
