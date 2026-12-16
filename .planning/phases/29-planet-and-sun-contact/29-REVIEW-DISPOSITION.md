@@ -49,3 +49,11 @@ recorded: 2026-12-16T20:30:00.000Z
 | IN-06 | info | skipped | A constant number of small objects per frame, beside contact arrays the function already builds; two reviewers found it sound (29-REVIEW.md) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
+
+## The re-review of the D-01a fix (`0141c95d..78fa7308`, codex and deepseek)
+
+Round 2 found nothing blocking by majority. Three remarks stay without a change:
+
+- **A pod with a valid AI and a saved landing, restored from a hand-edited save, is spared for good** (codex medium, deepseek low). The game never makes one (IN-05), and the result is a pod that hangs inside the planet.
+- **The soak also counts a dodging lander whose AI faulted** (both, low). Such a run fails on `aiFaulted` anyway, so the second line changes no verdict.
+- **The fault test sets `ai = null` itself** (codex, low). The fault handler's own tests hold that it removes the AI.

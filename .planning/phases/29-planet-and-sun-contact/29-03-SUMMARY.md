@@ -260,6 +260,16 @@ None. The new event is render-only, carries no id and reaches no network, storag
 - **The class-5 kills: voted "faithful", 3:0** (codex gpt-6.2-sol, deepseek-v4.1-flash, subq-savant-1.4). All four were followers whose leader had landed; unmodified headless Oolite loses followers at the same rate (`29-SOAK-DIAGNOSIS.md`). The soak files such deaths in a class of its own now (`8a487327`, PROJECT.md "Soak class for contact with the planet or the sun (Phase 29)").
 - **The traffic seed `g0-s219 epoch 6`: cause found.** One drifting cargo barrel touches the planet at tick 21,521; with that one contact skipped the run gives Phase 27's values again.
 - **D-01a (owner).** The diagnosis found that a lander that dodges another ship could hit the planet; the planet spares it now (`fd9e0247`, `2b171712`). The three acceptance runs on `0141c95d`: each exit 0, 21 passed, and the 60 hashes equal those of this plan's runs.
+- **The phase gate on the final code.** `92a9694c` differs from `78fa7308` in documents only.
+
+  | Run | Snapshot | Result |
+  |-----|----------|--------|
+  | `verify-full` | `92a9694c` | exit 0 in 2,746 s; 18,019 passed, 175 skipped; the second Vitest run 348 passed; 224 + 2 + 2 browser tests passed |
+  | `test:acceptance:collisions` | `92a9694c` | exit 0, 21 passed |
+  | `test:oolite-src`, pinned tree | `78fa7308` | exit 0, 1,620 passed |
+  | soak | `78fa7308` | exit 1 in 2,773 s; 17 passed, 1 failed |
+
+- **The soak's one failure is the known one.** The listener run reads `d28OutsideShape` 1: trader 101 dies at docking stage 7, as in 25-19. Both reading runs pass. Class 5 is 0 in each run, class 6 holds the two followers of each, and `landersHitPlanet` is empty (the listener's was read from the report, because its check comes after the failed one). The final hashes `07a5056e` and `e233cb53` are those of the soak before D-01a, so no ship of these two hours met the D-01a case; the unit and scenario tests and the 139 groups of the diagnosis cover it.
 
 ## Self-Check: PASSED
 
