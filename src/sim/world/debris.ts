@@ -62,7 +62,7 @@
  * A wreck (D16-15) is kind `wreckage`, scan class `CLASS_NO_DRAW`
  * (`shipdata.plist:4243`), no AI, no recharge, with `energy = maxEnergy =
  * lifetime / 2 = 375 u + 125 i + 50` (`ShipEntity.m:8063-8064`, `Universe.m:
- * 5517`; Oolite's `max_energy` 20000 is irrelevant because nothing recharges a
+ * 5516`; Oolite's `max_energy` 20000 is irrelevant because nothing recharges a
  * wreck). Its position is the victim's position plus a random solid point of
  * the victim's octree (`randomOctreePoint`, the origin when the table does not
  * hold it) rotated by the victim's orientation; its model is rescaled
@@ -311,14 +311,14 @@ export const WRECK_LIFETIME_BASE = 100;
 
 /**
  * A wreck's mass as a fraction of its victim's: `expected_mass = 0.1f * [ship
- * mass] * (0.75 + 0.5 * randf())` (`Universe.m:5503`).
+ * mass] * (0.75 + 0.5 * randf())` (`Universe.m:5502`).
  */
 export const WRECK_MASS_FRACTION = 0.1;
 
-/** The low end of the wreck-mass spread, `0.75` (`Universe.m:5503`). */
+/** The low end of the wreck-mass spread, `0.75` (`Universe.m:5502`). */
 const WRECK_MASS_SPREAD_LOW = 0.75;
 
-/** The width of the wreck-mass spread, `0.5` (`Universe.m:5503`). */
+/** The width of the wreck-mass spread, `0.5` (`Universe.m:5502`). */
 const WRECK_MASS_SPREAD = 0.5;
 
 /**
@@ -329,14 +329,14 @@ const WRECK_MASS_SPREAD = 0.5;
  */
 export const OCTANT_DRAWS_PER_WRECK = MAX_OCTREE_DEPTH;
 
-/** A wreck starts at 1000 degrees (`Universe.m:5515`, `setTemperature:1000.0`). */
+/** A wreck starts at 1000 degrees (`Universe.m:5514`, `setTemperature:1000.0`). */
 export const WRECK_START_TEMPERATURE = 1000;
 
 /**
  * A wreck cools by 10 degrees per second: the cooling branch of
  * `ShipEntity.m:2254-2272` with no sun is `(0 - 100 * insulation - T) * dt *
  * SHIP_COOLING_FACTOR / insulation` with `SHIP_COOLING_FACTOR` 0.1
- * (`ShipEntity.h:63`) and the wreck's insulation 1e7 (`Universe.m:5516`), that
+ * (`ShipEntity.h:63`) and the wreck's insulation 1e7 (`Universe.m:5515`), that
  * is `-(10 + 1e-8 T) dt`. The `1e-8 T` term is dropped (below 1e-5 relative).
  */
 export const WRECK_COOLING_PER_SECOND = 10;

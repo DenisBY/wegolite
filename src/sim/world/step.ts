@@ -468,7 +468,7 @@ export function runStation(
  * - Drift: the piece moves by `velocity * dt`; a zero velocity writes nothing.
  *   Ships and buoys drift in `stepShipDrift` and `stepBuoyDrift` (`./drift.ts`).
  * - Burn-down (wreckage only, D16-11): a wreck's energy is its remaining
- *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5517`), not
+ *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5516`), not
  *   health. Each step it loses `wreckHeatDrain(ageSeconds, dt)` with
  *   `ageSeconds = (tick - spawnTick) * dt`: the temperature `1000 - 10 x age`
  *   times `dt` while above 256 (`ShipEntity.m:2254-2272`, the `1e-8 T` cooling

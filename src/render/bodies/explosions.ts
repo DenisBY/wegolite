@@ -18,10 +18,10 @@
  * `EXPLOSION_POOL` explosions: the cloud with `EXPLOSION_MAX_PARTICLES`
  * instances per explosion, the flash with one. That is two draw calls while
  * any explosion is live (one once every flash has expired), none otherwise,
- * however many ships die, and nothing is allocated by `add` or `update`. A
- * seventeenth simultaneous explosion overwrites the oldest. The pool of 16
- * holds the player's eight bursts beside the ordinary explosions of the same
- * moments (Phase 20, D-09).
+ * however many ships die, and no per-particle or per-frame allocation in `add`
+ * or `update`. A seventeenth simultaneous explosion overwrites the oldest. The
+ * pool of 16 holds the player's eight bursts beside the ordinary explosions of
+ * the same moments (Phase 20, D-09).
  *
  * **Per-add options** (`ExplosionAddOptions`, Phase 20): a seed `variant`, so
  * several explosions at one position and radius draw different particles, a
@@ -75,7 +75,9 @@
  * alpha stays 1), and the materials are tone-mapped. The colour keeps
  * Oolite's values above 1, which its `brightness` multiplier leaves unclamped
  * (`OOExplosionCloudEntity.m:151-153`); a non-finite or negative component
- * becomes 0.
+ * becomes 0. The product is exact for fully opaque mask texels; a partly
+ * transparent texel attenuates the colour in linear light, where Oolite
+ * attenuates it in display space.
  *
  * Camera-relative like every body (`sync.ts`, `npc-ships.ts`): the explosion's
  * world origin is kept in float64 and the camera is subtracted in float64

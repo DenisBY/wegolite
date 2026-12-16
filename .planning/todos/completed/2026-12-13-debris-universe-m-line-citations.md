@@ -29,3 +29,14 @@ Change the six citations to the actual lines above (comment-only edit). Run
 `docker compose run --rm lint` and `typecheck`. No hash, golden or test moves.
 
 Triage: can wait. Fold it into any later plan that edits `debris.ts`.
+
+## Closed (Phase 29, plan 29-03)
+
+Checked against `/home/opencode/git/oolite/src/Core/Universe.m` at the pin and
+corrected as comments only: `debris.ts` `5503` to `5502` (three places), `5515`
+to `5514` (the 1000 degrees), `5516` to `5515` (the insulation 1e7). The
+`rescaleBy:` citation at `debris.ts:928` (`5505`) was right as it stood: the
+table above named line 5504, which is the `scale_factor` line, not the
+`rescaleBy:` call. `setEnergy:lifetime` is line 5516, not 5517: corrected in the
+wreck paragraph of the `debris.ts` module doc and in the `stepDebris` paragraph
+of `step.ts`, which the todo did not list.
