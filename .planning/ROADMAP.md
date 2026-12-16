@@ -301,7 +301,7 @@ Plans:
   3. A burnt-out wreck that explodes shows Oolite's wreckage explosion on screen, and nobody is credited with the kill.
   4. A destroyed buoy no longer caps the torus factor, and a buoy that has moved counts where it is.
   5. The 20-seed, collisions and traffic runs, rerun on the remote, pass against their frozen thresholds.
-**Scope note**: the planet and the sun are not octree colliders: a sphere contact pass beside the collision stage queues lethal `"stellar"` ledger records (bypassing shields, source `NO_ENTITY`). The burnt-out wreck's explosion is a render-only signal and keeps FIDELITY E-84 (no fragment sprites).
+**Scope note**: the planet and the sun are not octree colliders: a sphere contact pass beside the collision stage queues lethal `"stellar"` ledger records (bypassing shields; the source is the body's own id, 29-CONTEXT.md D-10). The burnt-out wreck's explosion is a render-only signal and keeps FIDELITY E-84 (no fragment sprites).
 **Acceptance reruns**: all three (the contact pass is `src/sim/combat/**`; NPC deaths and the landing exemption touch `src/sim/npc/**` and `src/sim/world/**`).
 **Gate**: sim plans `test`, `lint`, `typecheck`; the game-over text and the wreck explosion signal `verify`; `verify-full` on the remote at the phase gate; `npm run test:oolite-src` at the close.
 **Research flag**: Medium; needs phase research: the collision-chain pair order and the landing exemption (one chain fixture and one headless-Oolite lander near the planet before the rule is chosen).
