@@ -5,11 +5,11 @@ milestone_name: Sun, Planet and Pod
 current_phase: 29
 current_phase_name: Planet and Sun Contact
 status: planning
-stopped_at: Phase 28 complete, ready to plan Phase 29
-last_updated: "2026-12-15T23:52:18.401Z"
+stopped_at: Phase 29 context gathered
+last_updated: "2026-12-16T08:28:33.161Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 28 complete, transitioned to Phase 29
-state_head: b5d05d2ba374ad555c010c97a77cee8d648d0701
+state_head: d08c0d0137bd982ae31c8e74819067a1540d5559
 progress:
   total_phases: 7
   completed_phases: 2
@@ -917,11 +917,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T00:00:00.000Z
-Stopped at: Phase 28 complete, ready to plan Phase 29
-Resume file: None
+Last session: 2026-12-16T08:28:32.331Z
+Stopped at: Phase 29 context gathered
+Resume file: .planning/phases/29-planet-and-sun-contact/29-CONTEXT.md
 
 ## Operator Next Steps
 
 
-- Ask the owner the four questions at the end of `.planning/phases/29-planet-and-sun-contact/29-RESEARCH.md` through `/gsd-discuss-phase 29` (the research, the headless-Oolite landing measurement and the todo triage are done), then `/gsd-plan-phase 29`
+- Plan Phase 29 (`/gsd-plan-phase 29`): the context is gathered (2026-12-16, owner answers D-01 to D-06)
