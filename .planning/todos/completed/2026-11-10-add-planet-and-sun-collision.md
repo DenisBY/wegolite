@@ -60,3 +60,11 @@ damages the ship, pushes the buoy and can destroy it. FIDELITY.md rows E-129 to 
 
 The planet and the sun stay open and unscheduled: the player still flies through both. They are chain bodies
 of the ported collision-chain prefilter (plan 18-21) but not colliders.
+
+## Closed by Phase 29 plan 29-02
+
+The planet and the sun are solid for the player (plan 29-01) and for NPC ships, free pods and free
+plates (plan 29-02): whoever touches one is destroyed at once, as in Oolite, and a ship that is
+landing on the planet still lands. The buoys became solid in Phase 18. PROJECT.md rows "Contact
+with the planet or the sun destroys a ship at once (Phase 29, D-07 to D-11)" and "A ship landing on
+the planet is never destroyed by it (Phase 29, D-01)".

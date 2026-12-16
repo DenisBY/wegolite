@@ -40,13 +40,16 @@ import {
   normalizeVec,
   scale,
   sub,
+  vec,
 } from "../../../../src/sim/math.js";
+import type { Vec3 } from "../../../../src/sim/math.js";
 import { npcStepFactsFor } from "../../../../src/sim/sim.js";
 import {
   dockingPortOf,
   launchFromStation,
 } from "../../../../src/sim/world/departure.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
+import type { SystemLayout } from "../../../../src/sim/world/layout.js";
 import { isScanClass } from "../../../../src/sim/world/populate.js";
 import type { InertShipRecord } from "../../../../src/sim/world/populate.js";
 import { spawnEntity } from "../../../../src/sim/world/world.js";
@@ -122,16 +125,32 @@ describe("the WORLD-09 exits on a populated world with the AI on (D-03, D-04)", 
     SCENARIO_TIMEOUT_MS,
   );
 
-  it(
-    "should land a ship near the planet onto it, leaving without a kill, debris or credit",
-    () => {
+  // The planet spares a landing ship on every side (Phase 29, D-01), where
+  // Oolite destroys one on the cap that faces the witchpoint. The side view is
+  // +y: on +x the planet lies exactly on the spawned ship's right axis, its roll
+  // never starts and it never turns, an old steering singularity of an exact
+  // pose that has nothing to do with the contact.
+  it.each<[side: string, up: ((layout: SystemLayout) => Vec3) | undefined]>([
+    ["near the planet", undefined],
+    [
+      "on the side that faces the witchpoint",
+      ({ witchpoint, planet }) => sub(witchpoint.position, planet.position),
+    ],
+    [
+      "on the far side from the witchpoint",
+      ({ witchpoint, planet }) => sub(planet.position, witchpoint.position),
+    ],
+    ["on the planet's +y side", () => vec(0, 1, 0)],
+  ])(
+    "should land a ship %s onto it, leaving without a kill, debris or credit",
+    (_side, up) => {
       // Arrange
       const twin = aiWorldTwin();
       parkPlayer(twin);
       const planet = twin.layout.planet;
       const debrisBefore = debrisCount(twin.world);
       const killsBefore = twin.combat.standing.kills;
-      const lander = landingShip(twin);
+      const lander = landingShip(twin, up?.(twin.layout));
 
       // Act
       const log = runTwin(twin, EXIT_BOUND_TICKS, (run) =>
@@ -224,14 +243,18 @@ function launchTrader(twin: AiWorldTwin): Entity {
 }
 
 /**
- * A held ship `LANDER_HEIGHT` above the planet's surface on the station's
- * side, given the landing order as `performLandOnPlanet` leaves it there: the
- * LAND_ON_PLANET behaviour toward the planet's centre at desired speed 0. Its
- * pilot never thinks, so nothing but the landing flies it.
+ * A held ship `LANDER_HEIGHT` above the planet's surface in the direction
+ * `toward` from its centre (by default the station's side), given the landing
+ * order as `performLandOnPlanet` leaves it there: the LAND_ON_PLANET behaviour
+ * toward the planet's centre at desired speed 0. Its pilot never thinks, so
+ * nothing but the landing flies it.
  */
-function landingShip(twin: AiWorldTwin): Entity {
+function landingShip(
+  twin: AiWorldTwin,
+  toward: Vec3 = sub(twin.layout.station.position, twin.layout.planet.position),
+): Entity {
   const planet = twin.layout.planet;
-  const up = normalizeVec(sub(twin.layout.station.position, planet.position));
+  const up = normalizeVec(toward);
   const record = recordOf(twin, LANDER_KEY);
   const ai = createFlightScriptAi(twin.state.tick, { script: "face" });
   const result = spawnEntity(

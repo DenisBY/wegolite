@@ -11,7 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Oolite's star glare: very close to the sun, the whole view washes over in the
   sun's colour, whichever way you look.
 - The planet and the sun are solid: flying into either destroys your ship, and
-  the game-over screen says which one you hit.
+  the game-over screen says which one you hit. Other ships, cargo pods and
+  alloy plates are destroyed there too, and nobody is paid or blamed for it.
+  Ships landing on the planet still land.
 
 ### Changed
 

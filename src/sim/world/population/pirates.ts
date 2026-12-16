@@ -498,8 +498,8 @@ export interface PiratePackOptions {
    * the planet's centre as she enters (`ShipEntity.m:1368-1379`), the script
    * moves her alone (`:2374-2382`), and the planet destroys every ship inside
    * it on the next collision pass (`OOPlanetEntity.m:700-712`,
-   * `Entity.m:825-828`). Wegolite's planet destroys no ship, so the escorts
-   * are never made (FIDELITY E-401).
+   * `Entity.m:825-828`). Wegolite's planet would destroy them on their first
+   * tick too, so the escorts are never made (FIDELITY E-401).
    */
   readonly fromPlanet?: boolean | undefined;
 }

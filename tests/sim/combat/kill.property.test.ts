@@ -22,6 +22,9 @@
  * before the second commit (the only in-step spawn source), and wrecks expire
  * through `killShip` in `stepWorld`. Its counters prove the branch ran; the
  * `releaseDebris` totality property sits with the other totality properties.
+ * Phase 29's contact with a body is a branch of its own (plan 29-02):
+ * `FIGHT_PLANET` puts a small planet's surface across the fight, so ships, pods
+ * and plates also die by the `"stellar"` records of `stepSim`.
  */
 
 import fc from "fast-check";
@@ -59,6 +62,7 @@ import { stepFlight } from "../../../src/sim/flight/step.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import {
   identity,
+  length,
   normalize,
   normalizeVec,
   quatFromUnitVectors,
@@ -70,6 +74,7 @@ import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import type { Body, SystemLayout } from "../../../src/sim/world/layout.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   parseWorldSnapshot,
@@ -773,6 +778,34 @@ function holdersBefore(world: World): { holder: number; target: number }[] {
   return holders;
 }
 
+/**
+ * The planet of a planet run (plan 29-02): its surface crosses the fight 1,800 m
+ * ahead of the player. The player stays 1.8 km and the duel pair more than 4 km
+ * from it.
+ */
+const FIGHT_PLANET: Body = {
+  position: vec(FAR.x, FAR.y, FAR.z - 2800),
+  radius: 1000,
+};
+
+/** Room for a blast or a collision that moves an entity on the contact's tick. */
+const PUSH_MARGIN_M = 10;
+
+/**
+ * The entities that the planet can take on the next step: those whose sphere is
+ * within one tick of travel and `PUSH_MARGIN_M` of its surface at this boundary.
+ */
+function inPlanetReach(world: World, planet: Body): ReadonlySet<number> {
+  const near = new Set<number>();
+  for (const entity of world.store.live) {
+    const travel = (length(entity.velocity) + Math.abs(entity.speed)) * DT;
+    const distance = length(sub(entity.position, planet.position));
+    const reach = planet.radius + entity.radius;
+    if (distance < reach + travel + PUSH_MARGIN_M) near.add(entity.id);
+  }
+  return near;
+}
+
 /** What a run recorded over its events, per ship id. */
 interface FightLog {
   readonly destroyed: Set<number>;
@@ -780,6 +813,8 @@ interface FightLog {
   /** Debris pieces seen live at a boundary, and those removed since. */
   readonly debris: Map<number, "pod" | "plate" | "wreck">;
   readonly debrisRemoved: Set<number>;
+  /** The pods and plates that the planet took, with no hit on that step. */
+  readonly piecesToPlanet: Set<number>;
 }
 
 /**
@@ -788,11 +823,16 @@ interface FightLog {
  * after it, no `aiFaulted`, and a killer that is nobody, the player, or a ship
  * that was alive when the step began: one destroyed in the same step keeps its
  * credit (D11), one destroyed in an earlier step never gets any.
+ *
+ * In a run with a planet `planetReach` holds the entities it could take on this
+ * step: only there may a pod or a plate be removed, when it is one of them or
+ * when a hit of this step may have destroyed it.
  */
 function recordEvents(
   log: FightLog,
   events: readonly SimEvent[],
   shipIds: ReadonlySet<number>,
+  planetReach?: ReadonlySet<number>,
 ): void {
   const destroyedEarlier = new Set(log.destroyed);
   for (const event of events) {
@@ -823,7 +863,16 @@ function recordEvents(
         // A debris piece leaves through killShip with no shipDestroyed: only
         // a wreck burns out (D16-11); a pod or plate never expires (D16-06).
         if (log.debris.get(event.id) !== "wreck") {
-          throw new Error(`debris ${String(event.id)} removed but not a wreck`);
+          const hit = ofKind(events, "shipHit").some(
+            ({ target }) => target === event.id,
+          );
+          const inReach = planetReach?.has(event.id) === true;
+          if (planetReach === undefined || (!inReach && !hit)) {
+            throw new Error(
+              `debris ${String(event.id)} removed but not a wreck`,
+            );
+          }
+          if (!hit) log.piecesToPlanet.add(event.id);
         }
         if (log.debrisRemoved.has(event.id)) {
           throw new Error(`debris ${String(event.id)} removed twice`);
@@ -846,9 +895,13 @@ function recordEvents(
  * The mutual kills of one step: ships A below B destroyed on this step where
  * A's killer is B and every `shipHit` on B has A as its source, so no third
  * ship's record can be B's credited killer. B's killer is then A (D11), which
- * is asserted here.
+ * is asserted here. In a run with a planet A may only have wounded B before the
+ * planet destroyed it, with nobody credited: that pair is no mutual kill.
  */
-function mutualKillsOf(events: readonly SimEvent[]): number {
+function mutualKillsOf(
+  events: readonly SimEvent[],
+  planetReach?: ReadonlySet<number>,
+): number {
   const destroyed = ofKind(events, "shipDestroyed");
   const hits = ofKind(events, "shipHit");
   let count = 0;
@@ -857,6 +910,7 @@ function mutualKillsOf(events: readonly SimEvent[]): number {
       if (a.id >= b.id || a.killer !== b.id) continue;
       const onB = hits.filter((hit) => hit.target === b.id);
       if (onB.length === 0 || onB.some((hit) => hit.source !== a.id)) continue;
+      if (b.killer === NO_ENTITY && planetReach?.has(b.id) === true) continue;
       if (b.killer !== a.id) {
         throw new Error(
           `mutual kill: ${String(b.id)} credited to ${String(b.killer)}, not to ${String(a.id)}`,
@@ -889,6 +943,9 @@ interface Tallies {
   scriptShots: number;
   npcKills: number;
   runsWithNpcKill: number;
+  /** What the planet of a planet run took (plan 29-02). */
+  shipsToPlanet: number;
+  piecesToPlanet: number;
 }
 
 function newTallies(): Tallies {
@@ -909,6 +966,8 @@ function newTallies(): Tallies {
     scriptShots: 0,
     npcKills: 0,
     runsWithNpcKill: 0,
+    shipsToPlanet: 0,
+    piecesToPlanet: 0,
   };
 }
 
@@ -1000,14 +1059,18 @@ function forkRun(
  * flight-script holder of a ship killed this tick has finished its script. Over
  * the run: the per-id event rules. A fork taken at a random tick is replayed with
  * the same actions and ends with the same hash and the same events. The counters
- * go to `tallies`.
+ * go to `tallies`. With a `planet` the layout's own is replaced by it, in the
+ * live steps and in the replay.
  */
 function runFight(
   plan: FightPlan,
   tallies: Tallies,
   debris?: DebrisPlan,
   strict = false,
+  planet?: Body,
 ): void {
+  const fightLayout: SystemLayout =
+    planet === undefined ? layout : { ...layout, planet };
   const player = flyingPlayer();
   const combat = createPlayerCombatState();
   const world = createWorld(plan.worldSeed);
@@ -1037,6 +1100,7 @@ function runFight(
     removed: new Set(),
     debris: new Map(),
     debrisRemoved: new Set(),
+    piecesToPlanet: new Set(),
   };
   let forkWithDebris = false;
   const actions: Action[] = [];
@@ -1069,10 +1133,12 @@ function runFight(
     }
     actions.push({ fire, spawn });
     const holders = holdersBefore(world);
+    const planetReach =
+      planet === undefined ? undefined : inPlanetReach(world, planet);
     const events = stepSim(
       player,
       world,
-      layout,
+      fightLayout,
       config,
       fire ? FIRE : ZERO_INTENT,
       [],
@@ -1081,7 +1147,7 @@ function runFight(
       combat,
     );
     stepEvents.push(events);
-    recordEvents(log, events, shipIds);
+    recordEvents(log, events, shipIds, planetReach);
     boundaryHolds(player, world, combat);
     if (strict) {
       // Opted-in fights keep every ship inside the sanitiser's domain: it never
@@ -1101,6 +1167,9 @@ function runFight(
         tallies.npcKills += 1;
         npcKill = true;
       }
+      if (event.killer === NO_ENTITY && planetReach?.has(event.id) === true) {
+        tallies.shipsToPlanet += 1;
+      }
     }
     const liveDebris = noteDebris(world, log, tallies);
 
@@ -1112,7 +1181,7 @@ function runFight(
         if (spawnNowIds.has(event.id)) spawnNowKill = true;
       }
     }
-    if (mutualKillsOf(events) > 0) mutual = true;
+    if (mutualKillsOf(events, planetReach) > 0) mutual = true;
     // D-13, as Oolite: a killer that held its victim is told at kill time;
     // any other holder is told by its own steering when it next tracks the
     // target, so it is told no later than the step that drops the dead id.
@@ -1167,7 +1236,7 @@ function runFight(
         stepSim(
           fork.player,
           fork.world,
-          layout,
+          fightLayout,
           config,
           action.fire ? FIRE : ZERO_INTENT,
           [],
@@ -1187,7 +1256,10 @@ function runFight(
 
   tallies.runs += 1;
   if (withDebris) tallies.withDebrisContent += 1;
-  tallies.wrecksExpired += log.debrisRemoved.size;
+  for (const id of log.debrisRemoved) {
+    if (log.debris.get(id) === "wreck") tallies.wrecksExpired += 1;
+  }
+  tallies.piecesToPlanet += log.piecesToPlanet.size;
   if (fork !== undefined && forkWithDebris) tallies.forkWithDebris += 1;
   if (log.destroyed.size > 0) tallies.withKill += 1;
   if (mutual) tallies.mutual += 1;
@@ -1237,6 +1309,22 @@ describe("random fights (FOUND-19, D-12)", () => {
     expect(tallies.plates).toBeGreaterThanOrEqual(1);
     expect(tallies.wrecksExpired).toBeGreaterThanOrEqual(1);
     expect(tallies.forkWithDebris).toBeGreaterThanOrEqual(1);
+  }, 240_000);
+});
+
+describe("random fights across a planet's surface (DEATH-03, Phase 29)", () => {
+  it("hold the boundary invariants, lose ships, pods and plates to the planet and replay a fork equal", () => {
+    const tallies = newTallies();
+    fc.assert(
+      fc.property(fightPlanArb, debrisPlanArb, (plan, debris) => {
+        runFight(plan, tallies, debris, false, FIGHT_PLANET);
+      }),
+      { seed: 20262903, numRuns: 50 },
+    );
+    // Not vacuous: without the pass's entity half both are 0.
+    expect(tallies.runs).toBe(50);
+    expect(tallies.shipsToPlanet).toBeGreaterThan(0);
+    expect(tallies.piecesToPlanet).toBeGreaterThan(0);
   }, 240_000);
 });
 
