@@ -1,18 +1,17 @@
 ---
 phase: 29
-reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
+reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, opencode-step5]
 reviewed_at: 2026-12-16T10:30:00Z
 plans_reviewed: [29-01-PLAN.md, 29-02-PLAN.md, 29-03-PLAN.md]
-reviewed_commit: dd82020a
-round: 1
+reviewed_commit: a2b68568
+round: 2
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
   codex: "gpt-6.2-sol (reasoning=high)"
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
-pending_reviewers:
-  opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high): no report within its first 90 minutes, continued"
+  opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high), round 1 only"
 failed_reviewers:
   opencode-muse: "opencode-go/muse-ember-1.1-free is no longer offered"
 trial_reviewers:
@@ -21,9 +20,10 @@ trial_reviewers:
 verdicts:
   claude-opus: NON-BLOCKING
   claude-fable: NON-BLOCKING
-  codex: BLOCKING
+  codex: "BLOCKING (its round-2 HIGH is refuted below)"
   opencode-subq: NON-BLOCKING
   opencode-deepseek: NON-BLOCKING
+  opencode-step5: "NON-BLOCKING (round 1)"
   opencode-beam: NON-BLOCKING
   opencode-iceman: "BLOCKING (its one HIGH is refuted below)"
 ---
@@ -71,3 +71,31 @@ D-01, D-03 and D-05: AGREE from all seven reports. D-11: AGREE from six, OBJECT 
 ### Trial of two reviewers
 
 Both read the same brief and were told not to open other reports. Beam answered in under 4 minutes with remarks of little weight and missed every confirmed finding. Iceman took 37 minutes, missed every confirmed HIGH and MEDIUM, and its one HIGH is false.
+
+### Step-5 (arrived after the round-1 fixes)
+
+NON-BLOCKING, 9 findings, no HIGH, AGREE on all four divergences. Most were already fixed (the fight runner's layout, the stale line of the contact row, the buoy timing). New and taken: the paragraph on `stationScrapes` in the doc of `resolveShots`, and the names and assertions of the tripwire's stellar half (29-01 steps 2 and 6). Not taken: `repop-places.test.ts` in the file list (the catalogue case goes into `stellar.test.ts`), and a doubt about the acceptance summary line (each run reports 21 tests, `27/round2/GATE.md`).
+
+## Round 2 (the diff `dd82020a..a2b68568`)
+
+Verdicts: Opus, Fable, SubQ and DeepSeek NON-BLOCKING; Codex BLOCKING. All five agree that E-401 is a divergence, and all five confirm D-17.
+
+### Confirmed and fixed
+
+| Severity | Finding | Raised by | Fix |
+|----------|---------|-----------|-----|
+| LOW | PROJECT.md row (h) still says that the player has already moved on the jump step | Opus, Fable, Codex, DeepSeek | 29-01 step 8 |
+| LOW | `29-CONTEXT.md` still placed the pass after the collision stage | Fable, SubQ | Integration Points reworded |
+| MEDIUM / LOW | A pod taken in tow between the reading and the ledger still dies, which is Oolite's order, but the plan did not say it | Codex, Fable, Opus | 29-02 step 1 says it; a ledger case in 29-01 |
+| MEDIUM / LOW | The relaxed rules of the fight runner are wider than their case, and a laser may remove a pod outside the reach | Codex, Fable, Opus | 29-02 Task 2 step 2; the credit of a lethal laser hit is pinned by a ledger case |
+| MEDIUM / LOW | The soak is a small sample, its "destroyed" has any cause, and it fails a frozen check since Phase 25 | all five | 29-03 Task 4 step 4 and its criterion |
+| LOW | The citation check rejects the right line 5505, and no check asks for the right numbers | Fable, Codex | 29-03 Task 3; the todo is wrong about that one citation |
+| LOW | E-401 is missing from the list of divergences in the next FIDELITY row | Fable | 29-02 step 5 |
+| LOW | The layout sweep tests the pose before the first movement | Codex | 1 km to spare in the sweep |
+
+### Rejected or moved
+
+- **Codex, HIGH: a contact that a collision push creates can vanish before the next reading.** True, and it is Oolite's behaviour. The player's update answers the contacts (`PlayerEntity.m:2402`), then moves the ship, and the next pairs are found only after all updates (`Universe.m:6609`), so a push that the ship's own movement undoes in the same update is never found there either. Reading the poses twice in a tick would be a new divergence. The plan's sentence "is found on the next tick" was too strong and is corrected.
+- **Codex, MEDIUM: after a failed arrival the frame's remaining steps still run.** Read in the code and true, but older than this phase. Filed as the todo `2026-12-16-steps-after-failed-arrival`.
+
+Result: no blocking finding by majority, and the one BLOCKING verdict rests on a refuted finding. The fixes of this round change wording, tests and checks, not the design. The plans are ready for execution.

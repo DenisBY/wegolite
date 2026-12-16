@@ -41,7 +41,7 @@ Out of scope: cabin heat, overheating and skimming (Phase 30), escape capsules (
 - **D-11:** `canCollide(entity)` is the one filter for who can touch a body: wrecks and pods in tow pass through, other pods and plates are destroyed. Buoys are left out of the pass, and the FIDELITY row says so.
 - **D-12:** The wreck's explosion is a render-only event with no id and no killer. `shipDestroyed` is not reused, and the token `explosionType` does not appear in `src/` (`tests/guards/capsule-explosion-tripwire.test.ts`).
 - **D-13:** The torus drive's nearest surface and the dust effect in `src/app/session/render-driver.ts` read the same live buoys: a destroyed buoy is skipped, and a moved one counts where it is.
-- **D-17 (review round 1, 2026-12-16):** A jump that completes on a tick wins over a contact on the same tick: the pass does not run when the tick's flight events hold `hyperspaceJumped`. The player is still at the departure pose on that tick, the app installs the arrival pose only afterwards and never moves a dead player, so the death would be shown in the wrong system. In Oolite the jump also takes the player out of the old system before a contact is answered.
+- **D-17 (review round 1, 2026-12-16):** A jump that completes on a tick wins over a contact on the same tick: the pass does not run when the tick's flight events hold `hyperspaceJumped`. The player is still at the departure pose on that tick, the app installs the arrival pose only afterwards and never moves a dead player, so the death would be shown in the wrong system. In Oolite too a contact that first exists on the jump's frame is never answered: the jump removes the old system before that frame's pairs are found (`PlayerEntity.m:2436`, `:6883`, `Universe.m:6609`).
 - **D-18 (review round 1, 2026-12-16):** The contact is read after the world step and before the collision stage, because the collision response moves ships at once and could push a ship out of a shallow contact. Oolite finds all pairs of a frame first and answers them afterwards.
 - **D-14:** The tripwire `tests/guards/v25-seams-tripwire.test.ts` is narrowed, not deleted: its "stellar" half retires with the contact pass, its "heat" half stays for Phase 30.
 
@@ -111,7 +111,7 @@ Out of scope: cabin heat, overheating and skimming (Phase 30), escape capsules (
 - A death goes through the damage ledger and one `killPlayer` call in `src/sim/combat/step.ts`.
 
 ### Integration Points
-- `src/sim/combat/step.ts`: the contact pass after the collision stage, outside its gates.
+- `src/sim/sim.ts`: the contact pass after the world step and before `resolveShots` (D-17, D-18); `src/sim/combat/step.ts` appends its records after the collision records, outside the collision stage's gates.
 - `src/sim/combat/ledger.ts`: the `"stellar"` branch before the shields and before the check for a finite amount.
 - `src/sim/combat/death.ts` and `src/ui/game-over.ts`: the culprit keys and the lines.
 - `src/sim/events.ts`, `src/sim/world/kill.ts`, `src/app/session/traffic.ts`, `src/app/session/event-router.ts`: the wreck signal.
