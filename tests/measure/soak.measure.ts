@@ -287,7 +287,7 @@
  * change), so the soak's own bookkeeping is outside the reading.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { SCANNER_RANGE } from "../../src/sim/ai/priority/helpers.js";
 import {
@@ -318,7 +318,9 @@ import {
   FIRST_DYNAMIC_ID,
   MAIN_STATION_ID,
   NO_ENTITY,
+  PLANET_ID,
   PLAYER_ID,
+  SUN_ID,
 } from "../../src/sim/world/ids.js";
 import type { EntityId } from "../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
@@ -385,13 +387,17 @@ const D28_OUTCOME = "keep-divergence";
 /** The docking stages 23.1-03's class-4 baseline victims held. */
 const D28_STAGES: ReadonlySet<number> = new Set([8, 9]);
 
-// The wrappers: `stepSim` timed, `retireShip` recorded. No behaviour change.
+// The wrappers: `stepSim` timed, `retireShip` and `stellarContacts` recorded.
+// No behaviour change.
 
 const timing = vi.hoisted(() => ({ lastMs: 0 }));
 
 const retirements = vi.hoisted(
   () => [] as { readonly id: number; readonly reason: string }[],
 );
+
+/** The contact pass's records on the store's entities, since the last step observed. */
+const contacts = vi.hoisted(() => [] as StellarContact[]);
 
 vi.mock("../../src/sim/sim.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/sim/sim.js")>();
@@ -417,6 +423,29 @@ vi.mock("../../src/sim/world/retire.js", async (importOriginal) => {
       const removed = actual.retireShip(...args);
       if (removed) retirements.push({ id: args[1], reason: args[2] });
       return removed;
+    },
+  };
+});
+
+vi.mock("../../src/sim/combat/stellar.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../src/sim/combat/stellar.js")>();
+  return {
+    ...actual,
+    stellarContacts: (...args: Parameters<typeof actual.stellarContacts>) => {
+      const records = actual.stellarContacts(...args);
+      for (const { target, source } of records) {
+        const entity = args[0]?.store.get(target);
+        // The player is no entity of the store and no `shipDestroyed`.
+        if (entity === undefined) continue;
+        contacts.push({
+          target,
+          source,
+          behaviour: entity.nav.behaviour,
+          savedBehaviour: entity.steer.saved?.behaviour ?? null,
+        });
+      }
+      return records;
     },
   };
 });
@@ -580,6 +609,246 @@ describe("the pending-wake check (header): its two exemptions", () => {
   });
 });
 
+// The destruction classes against the header's contact-class rule. The first two
+// cases drive the real contact pass; the others hand the monitor a step's
+// events and contact records, for kills the pass and the ledger cannot be made
+// to give on demand.
+describe("the destruction classes (header): contact with the planet or the sun", () => {
+  it("should put a follower the planet destroyed in class 6 and pass the run", () => {
+    // Arrange
+    const { twin, monitor, victim } = contactScene();
+    touch(victim, twin.layout.planet);
+    victim.nav.behaviour = "FLY_TO_DESTINATION";
+
+    // Act
+    monitor.step();
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "6": 1 });
+    expect(report.kills).toEqual([
+      expect.objectContaining({
+        victim: victim.id,
+        cls: "6",
+        lethalSource: PLANET_ID,
+        lethalSourceKind: "planet",
+      }),
+    ]);
+    expect(report.kills[0]?.detail).toMatchObject({
+      victimPose: { position: victim.position },
+      contact: { behaviour: "FLY_TO_DESTINATION", savedBehaviour: null },
+    });
+    expect(() => {
+      assertRun(report);
+    }).not.toThrow();
+  });
+
+  it("should put a lander the sun destroyed in class 6 and pass the run", () => {
+    // Arrange
+    const { twin, monitor, victim } = contactScene();
+    touch(victim, twin.layout.sun);
+    victim.nav.behaviour = "LAND_ON_PLANET";
+
+    // Act
+    monitor.step();
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "6": 1 });
+    expect(report.kills[0]).toMatchObject({
+      lethalSourceKind: "sun",
+      detail: { contact: { behaviour: "LAND_ON_PLANET" } },
+    });
+    expect(() => {
+      assertRun(report);
+    }).not.toThrow();
+  });
+
+  it("should fail the run when the planet destroyed a ship landing on it", () => {
+    // Arrange
+    const { monitor, victim } = contactScene();
+    monitor.step();
+
+    // Act
+    contacts.push(contactOf(victim, { behaviour: "LAND_ON_PLANET" }));
+    monitor.absorbUnmonitored([destroyed(victim)]);
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "6": 1 });
+    expect(report.landersHitPlanet).toHaveLength(1);
+    expect(() => {
+      assertRun(report);
+    }).toThrow();
+  });
+
+  it("should show the saved landing of a ship destroyed while avoiding a collision, and pass the run", () => {
+    // Arrange
+    const { monitor, victim } = contactScene();
+    monitor.step();
+
+    // Act
+    contacts.push(
+      contactOf(victim, {
+        behaviour: "AVOID_COLLISION",
+        savedBehaviour: "LAND_ON_PLANET",
+      }),
+    );
+    monitor.absorbUnmonitored([destroyed(victim)]);
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.kills[0]).toMatchObject({
+      cls: "6",
+      detail: {
+        contact: {
+          behaviour: "AVOID_COLLISION",
+          savedBehaviour: "LAND_ON_PLANET",
+        },
+      },
+    });
+    expect(() => {
+      assertRun(report);
+    }).not.toThrow();
+  });
+
+  it("should keep a kill with no contact record in class 5 right beside the planet, and fail the run", () => {
+    // Arrange
+    const { twin, monitor, victim } = contactScene();
+    monitor.step();
+    touch(victim, twin.layout.planet);
+
+    // Act: another ship's record does not count for this one
+    contacts.push(contactOf(victim, { target: victim.id + 1 }));
+    monitor.absorbUnmonitored([destroyed(victim)]);
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "5": 1 });
+    expect(() => {
+      assertRun(report);
+    }).toThrow();
+  });
+
+  it("should not carry a contact record into a later step", () => {
+    // Arrange
+    const { monitor, victim } = contactScene();
+    contacts.push(contactOf(victim));
+    monitor.absorbUnmonitored([]);
+
+    // Act
+    monitor.absorbUnmonitored([destroyed(victim)]);
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "5": 1 });
+  });
+
+  it("should keep the class of an earlier lethal hit in the step of the contact", () => {
+    // Arrange: credited to a ship; the station's lethal hit, which credits nobody
+    const credited = contactScene();
+    const byStation = contactScene();
+
+    // Act
+    contacts.push(contactOf(credited.victim));
+    credited.monitor.absorbUnmonitored([
+      hit(credited.victim, credited.other.id),
+      destroyed(credited.victim, credited.other.id),
+    ]);
+    const creditedReport = credited.monitor.finish();
+    contacts.push(contactOf(byStation.victim));
+    byStation.monitor.absorbUnmonitored([
+      hit(byStation.victim, MAIN_STATION_ID),
+      destroyed(byStation.victim),
+    ]);
+    const stationReport = byStation.monitor.finish();
+
+    // Assert
+    expect(creditedReport.classes).toEqual({ ...NO_KILLS, "1b": 1 });
+    expect(stationReport.classes).toEqual({ ...NO_KILLS, "4": 1 });
+  });
+
+  it("should put a ship in class 6 when a live ship's hit of that step was not lethal", () => {
+    // Arrange
+    const { monitor, victim, other } = contactScene();
+
+    // Act: the ledger credits a lethal hit of a live ship, and here it did not
+    contacts.push(contactOf(victim));
+    monitor.absorbUnmonitored([hit(victim, other.id), destroyed(victim)]);
+    const report = monitor.finish();
+
+    // Assert
+    expect(report.classes).toEqual({ ...NO_KILLS, "6": 1 });
+    expect(report.kills[0]?.lethalSourceKind).toBe("planet");
+  });
+});
+
+/** The class counts of a run with no kill. */
+const NO_KILLS: RunReport["classes"] = {
+  "1a": 0,
+  "1b": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0,
+  "5": 0,
+  "6": 0,
+};
+
+/** A monitor over a fresh populated world, and two of its live AI ships. */
+function contactScene(): {
+  readonly twin: AiWorldTwin;
+  readonly monitor: SoakMonitor;
+  readonly victim: Entity;
+  readonly other: Entity;
+} {
+  const twin = aiWorldTwin();
+  const [victim, other] = twin.world.store.live.filter(
+    (entity) => entity.kind === "ship" && entity.ai !== null,
+  );
+  assert(victim !== undefined && other !== undefined, "two live AI ships");
+  return {
+    twin,
+    monitor: new SoakMonitor(twin, "class self-test", false),
+    victim,
+    other,
+  };
+}
+
+/** Put a ship on a body's surface, its centre just outside: a contact. */
+function touch(ship: Entity, body: SystemLayout["planet"]): void {
+  ship.position = add(body.position, vec(0, body.radius + ship.radius / 2, 0));
+}
+
+/** A contact record of the planet on `ship`, unless `facts` say otherwise. */
+function contactOf(
+  ship: Entity,
+  facts: Partial<StellarContact> = {},
+): StellarContact {
+  return {
+    target: ship.id,
+    source: PLANET_ID,
+    behaviour: "FLY_TO_DESTINATION",
+    savedBehaviour: null,
+    ...facts,
+  };
+}
+
+function destroyed(ship: Entity, killer: EntityId = NO_ENTITY): SimEvent {
+  return {
+    kind: "shipDestroyed",
+    id: ship.id,
+    position: ship.position,
+    radius: ship.radius,
+    specKey: ship.specKey,
+    killer,
+    velocity: shipVelocity(ship),
+  };
+}
+
+function hit(ship: Entity, source: EntityId): SimEvent {
+  return { kind: "shipHit", target: ship.id, source, amount: 1, shield: false };
+}
+
 // Since plan 23.1-20 the header's fire stand-in is native: `createPriorityAi`
 // writes the priority `fire` param on every priority ship at its creation (the
 // same A3 rule), so the twin needs no `fire` option.
@@ -711,7 +980,18 @@ interface Seen {
   readonly hadAi: boolean;
 }
 
-type DestructionClass = "1a" | "1b" | "2" | "3" | "4" | "5";
+type DestructionClass = "1a" | "1b" | "2" | "3" | "4" | "5" | "6";
+
+type Behaviour = Entity["nav"]["behaviour"];
+
+/** One record of the contact pass, with the victim's behaviour as the pass saw it. */
+interface StellarContact {
+  readonly target: EntityId;
+  /** The body: `PLANET_ID` or `SUN_ID`. */
+  readonly source: EntityId;
+  readonly behaviour: Behaviour;
+  readonly savedBehaviour: Behaviour | null;
+}
 
 /** One kill's record, printed for the classes that need a judgement. */
 interface KillRecord {
@@ -772,6 +1052,8 @@ interface RunReport {
   readonly attackers: Readonly<Record<string, number>>;
   readonly kills: readonly KillRecord[];
   readonly d28OutsideShape: number;
+  /** Every ship the planet destroyed while it was landing there (D-01). */
+  readonly landersHitPlanet: readonly string[];
   readonly comms: CommsReport | undefined;
 }
 
@@ -897,9 +1179,11 @@ class SoakMonitor {
     "3": 0,
     "4": 0,
     "5": 0,
+    "6": 0,
   };
   private readonly attackers: Record<string, number> = {};
   private d28OutsideShape = 0;
+  private readonly landersHitPlanet: string[] = [];
   private playerDestroyed: RunReport["playerDestroyed"] = null;
   private readonly commsTicks: number[] = [];
   private readonly commsBySender: Record<string, number> = {};
@@ -913,6 +1197,7 @@ class SoakMonitor {
   ) {
     this.startTick = twin.state.tick;
     retirements.length = 0;
+    contacts.length = 0;
     this.note();
   }
 
@@ -961,6 +1246,9 @@ class SoakMonitor {
     const destroyedNow = new Set<EntityId>();
     const jumpedNow = new Set<EntityId>();
     const removedNow: EntityId[] = [];
+    const contactsNow = new Map(
+      contacts.splice(0).map((contact) => [contact.target, contact]),
+    );
     for (const event of events) {
       switch (event.kind) {
         case "laserFired":
@@ -983,7 +1271,12 @@ class SoakMonitor {
           if (landing !== undefined && landing.outcome === null) {
             landing.outcome = "destroyed";
           }
-          this.classify(event, lastHitInStep.get(event.id), tick);
+          this.classify(
+            event,
+            lastHitInStep.get(event.id),
+            contactsNow.get(event.id),
+            tick,
+          );
           break;
         }
         case "shipJumpedOut":
@@ -1206,6 +1499,7 @@ class SoakMonitor {
   private classify(
     event: Extract<SimEvent, { kind: "shipDestroyed" }>,
     lethalSource: EntityId | undefined,
+    contact: StellarContact | undefined,
     tick: number,
   ): void {
     const victimSeen = this.seen.get(event.id);
@@ -1243,6 +1537,14 @@ class SoakMonitor {
       attacker = fightHit.source;
     } else if (source === MAIN_STATION_ID && fightHit === undefined) {
       cls = "4";
+    } else if (
+      contact !== undefined &&
+      // A hit of another ship or the player that got no credit was not lethal.
+      (source === null ||
+        (source !== event.id &&
+          (sourceKind === "ship" || sourceKind === "player")))
+    ) {
+      cls = "6";
     } else {
       cls = "5";
     }
@@ -1252,7 +1554,7 @@ class SoakMonitor {
       this.attackers[attackerSpec] = (this.attackers[attackerSpec] ?? 0) + 1;
     }
     const detail: Record<string, unknown> = {};
-    if (cls === "1b" || cls === "4" || cls === "5") {
+    if (cls === "1b" || cls === "4" || cls === "5" || cls === "6") {
       const station = this.twin.layout.station.position;
       detail["victimPose"] =
         victim === undefined
@@ -1301,6 +1603,22 @@ class SoakMonitor {
       detail["d28"] = { outcome: D28_OUTCOME, inShape };
       if (!inShape) this.d28OutsideShape += 1;
     }
+    const struck = cls === "6" ? contact : undefined;
+    if (struck !== undefined) {
+      detail["contact"] = {
+        behaviour: struck.behaviour,
+        savedBehaviour:
+          struck.behaviour === "AVOID_COLLISION" ? struck.savedBehaviour : null,
+      };
+      if (
+        struck.source === PLANET_ID &&
+        struck.behaviour === "LAND_ON_PLANET"
+      ) {
+        this.landersHitPlanet.push(
+          `tick ${String(tick)}: ${String(event.id)} (${event.specKey})`,
+        );
+      }
+    }
     this.kills.push({
       tick,
       victim: event.id,
@@ -1309,8 +1627,9 @@ class SoakMonitor {
       cls,
       killer,
       killerSpec: killer === NO_ENTITY ? "" : this.describeSpec(killer),
-      lethalSource: source,
-      lethalSourceKind: sourceKind,
+      lethalSource: struck?.source ?? source,
+      lethalSourceKind:
+        struck === undefined ? sourceKind : this.sourceKind(struck.source),
       attackerSpec,
       detail,
     });
@@ -1324,10 +1643,12 @@ class SoakMonitor {
     return shot !== undefined && tick - shot <= EVIDENCE_TICKS;
   }
 
-  /** The kind of a lethal source: player, station, buoy, ship, cargo, wreckage or unknown. */
+  /** The kind of a lethal source: player, planet, sun, station, buoy, ship, cargo, wreckage or unknown. */
   private sourceKind(id: EntityId): string {
     if (id === NO_ENTITY) return "none";
     if (id === PLAYER_ID) return "player";
+    if (id === PLANET_ID) return "planet";
+    if (id === SUN_ID) return "sun";
     if (id === MAIN_STATION_ID) return "station";
     if (id < FIRST_DYNAMIC_ID) return "buoy";
     return this.seen.get(id)?.kind ?? "unknown";
@@ -1411,6 +1732,7 @@ class SoakMonitor {
       attackers: this.attackers,
       kills: this.kills,
       d28OutsideShape: this.d28OutsideShape,
+      landersHitPlanet: this.landersHitPlanet,
       comms: this.listener ? this.commsReport(ticksFlown) : undefined,
     };
     console.log(`SOAK-REPORT ${JSON.stringify(report)}`);
@@ -1465,6 +1787,7 @@ function assertRun(report: RunReport): void {
   expect(report.destroyed).toBeGreaterThanOrEqual(DESTRUCTION_FLOOR);
   expect(report.classes["5"]).toBe(0);
   expect(report.d28OutsideShape).toBe(0);
+  expect(report.landersHitPlanet).toEqual([]);
   if (report.listener) {
     expect(report.playerAlive || report.playerDestroyed !== null).toBe(true);
   } else {
