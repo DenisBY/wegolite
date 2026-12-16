@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { PlayerDeathCause } from "../../src/sim/events";
 import { formatDecicredits } from "../../src/sim/player/profile";
 import {
   GAME_OVER_PRESS_SPACE,
@@ -390,6 +391,31 @@ describe("buildGameOverLines", () => {
     expect(
       buildGameOverLines({ damage: "laser" }, "", 0, "Harmless", 0).cause,
     ).toBe("Destroyed");
+  });
+
+  it("names the body a stellar contact died on (DEATH-03)", () => {
+    const causeOf = (cause: PlayerDeathCause): string =>
+      buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause;
+
+    expect(causeOf({ damage: "stellar", culprit: "planet" })).toBe(
+      "Crashed into the planet",
+    );
+    expect(causeOf({ damage: "stellar", culprit: "sun" })).toBe(
+      "Flew into the sun",
+    );
+  });
+
+  it("reads Destroyed for a stellar contact with no body named and for heat, never the collision wording", () => {
+    for (const cause of [
+      { damage: "stellar" },
+      { damage: "stellar", culprit: "buoy" },
+      { damage: "heat" },
+    ] as const) {
+      expect(
+        buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause,
+        JSON.stringify(cause),
+      ).toBe("Destroyed");
+    }
   });
 
   it("writes a name verbatim, even one with replacement patterns", () => {

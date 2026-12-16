@@ -60,21 +60,22 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
  * - `"scrape"`: a collision's `takeScrapeDamage` (`PlayerEntity.m:5701-5753`);
  * - `"stellar"`: contact with the sun or the planet, Oolite's
  *   `kOODamageTypeHitASun` and `kOODamageTypeHitAPlanet` (`ShipEntity.m:11007`),
- *   produced from Phase 29, with the culprit naming the body;
+ *   produced since Phase 29 (`./combat/stellar.ts`), the culprit naming the
+ *   body;
  * - `"heat"`: the cabin over-temperature damage, Oolite's `kOODamageTypeHeat`
  *   (`ShipEntity.m:11693-11697`), produced from Phase 30.
  *
- * Nothing produces `"stellar"` or `"heat"` before those phases;
- * `tests/guards/v25-seams-tripwire.test.ts` fails on the first producer.
+ * Nothing produces `"heat"` before Phase 30;
+ * `tests/guards/v25-seams-tripwire.test.ts` fails on its first producer.
  */
 export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
 
 /**
  * What killed the player (D-04): the kind of the lethal damage record and its
- * culprit. `culprit` is the spec key of an NPC ship or the ident key of a
+ * culprit. `culprit` is the spec key of an NPC ship, the ident key of a
  * static source (a buoy, or the main station's kind: `coriolis-station`,
- * `dodecahedron-station` or `icosahedron-station`), omitted when unknown, and
- * never an entity id.
+ * `dodecahedron-station` or `icosahedron-station`), or `planet` or `sun` for a
+ * stellar body, omitted when unknown, and never an entity id.
  */
 export interface PlayerDeathCause {
   readonly damage: DamageKind;

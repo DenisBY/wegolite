@@ -32,8 +32,10 @@ import { createRngState, rngNext } from "../../../src/sim/rng.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
+  PLANET_ID,
   PLAYER_ID,
   STATION_NAV_BUOY_ID,
+  SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -550,6 +552,96 @@ describe("applyLedger", () => {
     const { lethal } = run(world, [record(victim, PLAYER_ID, 6)]);
     expect(lethal).toEqual([{ victim, killer: PLAYER_ID }]);
     expect(energyOf(world, victim)).toBe(0);
+  });
+});
+
+/**
+ * Contact with the planet or the sun (DEATH-03, Phase 29): the entity half of
+ * the branch, with hand-built records as the pass queues them, amount 0. The
+ * player's half runs through the pass in `stellar.test.ts`.
+ */
+describe("applyLedger stellar records", () => {
+  it("should collect a ship and a pod once each, with nobody credited and no hit event", () => {
+    const world = createWorld(1);
+    const trader = ship(world, 100);
+    const pod = ship(world, 1, "cargo");
+
+    const { lethal, events } = run(world, [
+      record(trader, PLANET_ID, 0, "stellar"),
+      record(pod, SUN_ID, 0, "stellar"),
+      record(trader, SUN_ID, 0, "stellar"),
+    ]);
+
+    expect(lethal).toEqual([
+      { victim: trader, killer: NO_ENTITY },
+      { victim: pod, killer: NO_ENTITY },
+    ]);
+    expect(events).toEqual([]);
+    expect([energyOf(world, trader), energyOf(world, pod)]).toEqual([0, 0]);
+    // The ledger marks nothing dead.
+    expect(world.store.get(trader)?.dead).toBe(false);
+  });
+
+  it("should keep the killer of an earlier lethal laser record of the same call", () => {
+    const world = createWorld(1);
+    const victim = ship(world, 10);
+
+    const { lethal } = run(world, [
+      record(victim, PLAYER_ID, 15),
+      record(victim, PLANET_ID, 0, "stellar"),
+    ]);
+
+    expect(lethal).toEqual([{ victim, killer: PLAYER_ID }]);
+  });
+
+  it("should kill a pod in tow: the pass decided who touched, the ledger asks for the kind only", () => {
+    const world = createWorld(1);
+    const pod = ship(world, 1, "cargo");
+    const entity = world.store.get(pod);
+    if (entity === undefined) throw new Error("no pod");
+    entity.nav.behaviour = "TRACTORED";
+
+    const { lethal } = run(world, [record(pod, PLANET_ID, 0, "stellar")]);
+
+    expect(lethal).toEqual([{ victim: pod, killer: NO_ENTITY }]);
+  });
+
+  it("should skip a wreck, a buoy, the station and a missing id", () => {
+    const world = createWorld(1);
+    const wreck = ship(world, 10, "wreckage");
+    const buoyHealth = { ...world.staticHealth };
+
+    const result = run(
+      world,
+      [wreck, STATION_NAV_BUOY_ID, MAIN_STATION_ID, 9999].map((target) =>
+        record(target, PLANET_ID, 0, "stellar"),
+      ),
+    );
+
+    expect(result).toEqual({ lethal: [], events: [] });
+    expect(energyOf(world, wreck)).toBe(10);
+    expect(world.staticHealth).toEqual(buoyHealth);
+  });
+
+  it("should do nothing to a ship on a tick that did not step the world, or with no world", () => {
+    const world = createWorld(1);
+    const trader = ship(world, 100);
+    const records = [record(trader, PLANET_ID, 0, "stellar")];
+
+    expect(run(world, records, { stepped: false })).toEqual({
+      lethal: [],
+      events: [],
+    });
+    expect(run(undefined, records)).toEqual({ lethal: [], events: [] });
+    expect(energyOf(world, trader)).toBe(100);
+  });
+
+  it("should skip the player when there is no combat state", () => {
+    expect(
+      run(undefined, [record(PLAYER_ID, SUN_ID, 0, "stellar")], {
+        combat: false,
+      }),
+    ).toEqual({ lethal: [], events: [] });
   });
 });
 

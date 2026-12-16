@@ -1136,6 +1136,9 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *    laser records (A5). With the blast push of step 3 it is one of the two
  *    places the world side writes the player's `FlightState` (the stage its
  *    `drift` and `position`, the blast its `drift`).
+ * 1b. The tick's contacts with the planet or the sun (`stellarRecords`, DEATH-03)
+ *    join after the collision records. `stepSim` read them before this call, so
+ *    the pushes of step 1a cannot undo one (D-18).
  * 2. `applyLedger` (`./ledger.ts`) applies every record in queue order (ascending
  *    shooter id) and returns the ships brought to 0 energy; every record applies
  *    before lethality is decided.
@@ -1190,10 +1193,15 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *
  * `stationScrapes` are the docking slot's band records of the tick
  * (`dockScrapeRecords`, DOCK-09): they are appended after the collision
- * records, whether or not the world was stepped and whether or not collisions
- * are on, because a record on the player applies without a world (it is skipped
- * only without a combat state). A lethal one names the main station in the
- * death cause.
+ * records and the stellar ones, whether or not the world was stepped and
+ * whether or not collisions are on, because a record on the player applies
+ * without a world (it is skipped only without a combat state). A lethal one
+ * names the main station in the death cause.
+ *
+ * `stellarRecords` are the tick's `"stellar"` records (`stellarContacts`,
+ * `./stellar.ts`), outside every gate as `stationScrapes` are: the player's
+ * applies without a world, on a tick that did not step it and with collisions
+ * off. The ledger skips the record of any other target on such a tick.
  *
  * `reactions`, when passed, receives the ledger's `HitReaction`s (one per
  * applied laser record, in ledger order, the lethal one included; Phase 21,
@@ -1219,6 +1227,7 @@ export function resolveShots(
   stationScrapes: readonly HitRecord[] = [],
   npc?: NpcStepFacts,
   stationRandom?: () => number,
+  stellarRecords: readonly HitRecord[] = [],
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1247,6 +1256,8 @@ export function resolveShots(
         .records,
     );
   }
+  // The contacts with the planet or the sun (DEATH-03), read before this call.
+  records.push(...stellarRecords);
   // The docking slot's band records join after the collision records, as
   // Oolite's dock check runs inside the collision pass (CollisionRegion.m,
   // lines 314-321). A record on the player needs no world and no hull table.

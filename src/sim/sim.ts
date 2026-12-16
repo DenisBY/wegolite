@@ -37,6 +37,7 @@ import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
 import { rotatePlayerCargo, stepPlayerJettison } from "./combat/jettison.js";
 import { cabinTempGauge } from "./combat/shields.js";
+import { stellarContacts } from "./combat/stellar.js";
 import {
   applyPlayerPush,
   resolveShots,
@@ -78,11 +79,13 @@ import type { World } from "./world/world.js";
  * events, the world events and the resolution events.
  *
  * Jump-step rule (PROJECT.md Key Decisions row (h)): on the step that emits
- * `hyperspaceJumped` the player has already moved to the destination while
- * `layout` is still the origin's, and the arrival replaces the world right
- * after the step, so the old world is not stepped on that tick. The rule is
- * deterministic and identical at every frame cadence, because it reads only
- * the step's own events.
+ * `hyperspaceJumped` the player is still at the departure pose and `layout` is
+ * still the origin's; the app installs the arrival pose and replaces the world
+ * right after the step, when it dispatches the event, so the old world is not
+ * stepped on that tick. The contact pass (`stellarContacts`) does not run on it
+ * either (D-17): the arrival never moves a dead player, so a death in the old
+ * system would be shown in the new one. The rule is deterministic and identical
+ * at every frame cadence, because it reads only the step's own events.
  *
  * `resolveShots` gets the layout too: the AI events the kills post are delivered
  * at once, before the tick's second commit (`drainAiEventsNow`, FOUND-19), and
@@ -97,6 +100,13 @@ import type { World } from "./world/world.js";
  * `"scrape"` record from the main station (`dockScrapeRecords`), passed to
  * `resolveShots`, which applies it after the collision records. It needs no
  * world and no hull table.
+ *
+ * Contact with the planet or the sun (DEATH-03, Phase 29): `stellarContacts`
+ * reads the poses once, after the world step and before `resolveShots`, whose
+ * collision stage moves ships at once, so a push out of a shallow contact on
+ * the same tick does not undo it (D-18; Oolite finds every pair of a frame
+ * before it answers one, `CollisionRegion.m:324-349`). The player's record
+ * needs no world and no hull table.
  *
  * Combat (CBT-04 to CBT-07, DOCK-10): the optional trailing `combat` state is
  * the player's views, lasers, shields and energy. A caller that passes none
@@ -201,6 +211,9 @@ export function stepSim(
     shots = stepped.shots;
   }
 
+  const jumped = flightEvents.some(
+    (event) => event.kind === "hyperspaceJumped",
+  );
   let worldStepped = false;
   let facts: NpcStepFacts | undefined;
   // The main station's random source of this tick (plan 25-13): one stream,
@@ -211,7 +224,7 @@ export function stepSim(
   if (
     world !== undefined &&
     (player.mode === "launching" || player.mode === "inFlight") &&
-    !flightEvents.some((event) => event.kind === "hyperspaceJumped")
+    !jumped
   ) {
     // The dump key, then the rotate key (D-03), work in flight only: Oolite polls
     // them there and in the witchspace countdown (`PlayerEntityControls.m:658-663`,
@@ -272,6 +285,9 @@ export function stepSim(
     }
     worldStepped = true;
   }
+  // Before the collision stage moves a ship (D-18), and never on the jump tick,
+  // where the player still stands in the system it has left (D-17).
+  const stellarRecords = jumped ? [] : stellarContacts(player, layout);
 
   events.push(
     ...resolveShots(
@@ -288,6 +304,7 @@ export function stepSim(
       stationScrapes,
       facts,
       stationRandom,
+      stellarRecords,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {
