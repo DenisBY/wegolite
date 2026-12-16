@@ -255,6 +255,12 @@ None. The new event is render-only, carries no id and reaches no network, storag
 - The class-5 kills of the soak, for the test-decision consensus (above).
 - REQUIREMENTS.md and the shared tracking are the orchestrator's: STATE.md and ROADMAP.md were not touched.
 
+## Addendum by the orchestrator (2026-12-16, after the merge)
+
+- **The class-5 kills: voted "faithful", 3:0** (codex gpt-6.2-sol, deepseek-v4.1-flash, subq-savant-1.4). All four were followers whose leader had landed; unmodified headless Oolite loses followers at the same rate (`29-SOAK-DIAGNOSIS.md`). The soak files such deaths in a class of its own now (`8a487327`, PROJECT.md "Soak class for contact with the planet or the sun (Phase 29)").
+- **The traffic seed `g0-s219 epoch 6`: cause found.** One drifting cargo barrel touches the planet at tick 21,521; with that one contact skipped the run gives Phase 27's values again.
+- **D-01a (owner).** The diagnosis found that a lander that dodges another ship could hit the planet; the planet spares it now (`fd9e0247`, `2b171712`). The three acceptance runs on `0141c95d`: each exit 0, 21 passed, and the 60 hashes equal those of this plan's runs.
+
 ## Self-Check: PASSED
 
 The created file `tests/app/session/event-router-wreck.test.ts` and the three moved todos exist; the four commits `166d6076`, `78841761`, `7d31ea47` and `81f540a8` are ancestors of HEAD; `/tmp/wegolite-29/{acceptance,collisions,traffic,soak}.log` exist and the Task 4 verify loop exits 0.

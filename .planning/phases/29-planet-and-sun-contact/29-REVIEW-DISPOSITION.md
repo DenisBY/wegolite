@@ -9,7 +9,7 @@ findings:
     title: "A live explosion cloud is cut off while the pool still has free slots"
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "The soak cannot tell a planet death from an unexplained one"
   - id: IN-02
     severity: info
@@ -31,4 +31,21 @@ findings:
     severity: info
     disposition: skipped
     title: "The dust factor builds a ship field per frame"
+open: 0
+total: 7
+recorded: 2026-12-16T20:30:00.000Z
 ---
+
+# Phase 29: Code Review Disposition
+
+| Finding | Severity | Disposition | Source |
+|---------|----------|-------------|--------|
+| WR-01 | warning | fixed | afeb56f3 |
+| IN-01 | info | fixed | 8a487327: the soak's class 6, by a 3:0 test-decision vote; widened to a dodging lander in 78fa7308. The same gap in the repopulation soak is the todo 2026-12-16-repop-soak-contact-class.md |
+| IN-02 | info | fixed | 2e5f6ffc |
+| IN-03 | info | fixed | 325f4a00 |
+| IN-04 | info | deferred | todo 2026-12-16-comms-from-a-ship-that-dies-this-tick.md |
+| IN-05 | info | skipped | No pod or plate is ever put into LAND_ON_PLANET; the exemption for a dodging lander (D-01a) asks for an AI, which no pod has (2b171712) |
+| IN-06 | info | skipped | A constant number of small objects per frame, beside contact arrays the function already builds; two reviewers found it sound (29-REVIEW.md) |
+
+Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
