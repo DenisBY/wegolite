@@ -58,6 +58,14 @@ const DEFAULT: ExplosionSettings = {
   texture: "oolite-particle-cloud2.png",
 };
 
+/** The compiled `oolite-wreckage-explosion` (explosions.json). */
+const WRECKAGE: ExplosionSettings = {
+  ...DEFAULT,
+  count: 10,
+  duration: 4.5,
+  growthRate: 0.6000000238418579,
+};
+
 const ORIGIN = vec(0, 0, 0);
 const FACING = new THREE.Quaternion();
 
@@ -737,6 +745,106 @@ describe("createExplosionLayer: the fixed pool", () => {
     for (let i = 2; i <= 17; i += 1) expect(xs.has(i)).toBe(true);
   });
 
+  /** Metres between two sites: no particle leaves the half way to the next. */
+  const SITE = 1e6;
+
+  function addAt(
+    layer: ExplosionLayer,
+    site: number,
+    settings: ExplosionSettings,
+    time: number,
+    options?: ExplosionAddOptions,
+  ): void {
+    layer.add(vec(site * SITE, 0, 0), 10, settings, time, options);
+  }
+
+  /** The sites that show a cloud at `time`, ascending. */
+  function sitesShown(layer: ExplosionLayer, time: number): number[] {
+    layer.update(ORIGIN, FACING, time);
+    const sites = particles(layer).map((p) => Math.round(p.position.x / SITE));
+    return [...new Set(sites)].sort((a, b) => a - b);
+  }
+
+  const range = (from: number, to: number): number[] =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+  it("keeps all 15 live explosions when five ships, their wrecks and the player die within 4.5 s", () => {
+    const { layer } = recorded();
+    for (let ship = 1; ship <= 5; ship += 1) {
+      const died = (ship - 1) * 0.75;
+      addAt(layer, ship, DEFAULT, died);
+      addAt(layer, 10 + ship, WRECKAGE, died + 0.2, { flash: false });
+    }
+    for (let burst = 1; burst <= 8; burst += 1) {
+      addAt(layer, 20 + burst, DEFAULT, 3.5, {
+        kind: burst <= 4 ? "small" : "big",
+        variant: burst,
+        flash: burst === 1,
+      });
+    }
+    // Ships 1 to 3 burned out after 1.5 s; everything else still draws.
+    expect(sitesShown(layer, 3.5)).toEqual([
+      4,
+      5,
+      ...range(11, 15),
+      ...range(21, 28),
+    ]);
+  });
+
+  it("keeps a long wreck cloud through fifteen short explosions that have expired", () => {
+    const { layer } = recorded();
+    addAt(layer, 1, WRECKAGE, 0, { flash: false });
+    for (let i = 2; i <= 16; i += 1) addAt(layer, i, DEFAULT, 0.1);
+    addAt(layer, 17, DEFAULT, 2);
+    expect(sitesShown(layer, 2)).toEqual([1, 17]);
+  });
+
+  it("fills the free slots first, then replaces the live explosion that started earliest", () => {
+    const { layer } = recorded();
+    addAt(layer, 1, DEFAULT, 0);
+    addAt(layer, 2, WRECKAGE, 0.1, { flash: false });
+    addAt(layer, 3, DEFAULT, 0.2);
+    for (let i = 4; i <= 16; i += 1) {
+      addAt(layer, i, WRECKAGE, 1 + i / 100, { flash: false });
+    }
+    // Explosions 1 and 3 have ended, so two adds take their slots.
+    addAt(layer, 17, DEFAULT, 1.8);
+    addAt(layer, 18, DEFAULT, 1.8);
+    expect(sitesShown(layer, 1.8)).toEqual([2, ...range(4, 18)]);
+    // All 16 draw: the wreck of 0.1 s goes, then the one of 1.04 s, although
+    // the short explosions of 1.8 s end before both.
+    addAt(layer, 19, DEFAULT, 1.9);
+    expect(sitesShown(layer, 1.9)).toEqual(range(4, 19));
+    addAt(layer, 20, DEFAULT, 1.9);
+    expect(sitesShown(layer, 1.9)).toEqual(range(5, 20));
+  });
+
+  it("keeps the last sixteen of twenty simultaneous explosions", () => {
+    const { layer } = recorded();
+    for (let i = 1; i <= 20; i += 1) addAt(layer, i, DEFAULT, 1);
+    expect(sitesShown(layer, 1)).toEqual(range(5, 20));
+  });
+
+  it("keeps a slot whose flash outlives its cloud", () => {
+    const { layer } = recorded();
+    for (let i = 1; i <= 15; i += 1) {
+      addAt(layer, i, WRECKAGE, 0, { flash: false });
+    }
+    addAt(layer, 16, { ...DEFAULT, duration: 0.1 }, 0.1);
+    addAt(layer, 17, WRECKAGE, 0.3, { flash: false });
+    expect(sitesShown(layer, 0.3)).toEqual([...range(2, 15), 17]);
+    expect(flashOf(layer).count).toBe(1);
+    expect(flashAt(layer, 0).position.x).toBe(16 * SITE);
+  });
+
+  it("takes a slot whose start lies in the future before a live one", () => {
+    const { layer } = recorded();
+    for (let i = 1; i <= 5; i += 1) addAt(layer, i, DEFAULT, 3);
+    addAt(layer, 6, DEFAULT, 500);
+    for (let i = 7; i <= 17; i += 1) addAt(layer, i, DEFAULT, 3);
+    expect(sitesShown(layer, 3)).toEqual([...range(1, 5), ...range(7, 17)]);
+  });
+
   it("frees a slot whose start lies in the future (a Load rewound the clock)", () => {
     const { layer } = recorded();
     layer.add(vec(0, 0, 0), 10, DEFAULT, 500);
@@ -744,6 +852,26 @@ describe("createExplosionLayer: the fixed pool", () => {
     expect(cloudOf(layer).visible).toBe(false);
     layer.update(ORIGIN, FACING, 500);
     expect(cloudOf(layer).visible).toBe(false);
+  });
+
+  it("shows nothing from the moment it is emptied, and draws the next add as before", () => {
+    const { layer, urls } = recorded();
+    addAt(layer, 1, DEFAULT, 1);
+    addAt(layer, 2, WRECKAGE, 1, { flash: false });
+    layer.update(ORIGIN, FACING, 1.1);
+    expect(drawObjects(layer)).toBe(2);
+
+    layer.clear();
+    // At once, without waiting for the next update, and not only until it.
+    expect(drawObjects(layer)).toBe(0);
+    expect(sitesShown(layer, 1.1)).toEqual([]);
+    expect(drawObjects(layer)).toBe(0);
+
+    addAt(layer, 3, DEFAULT, 1.1);
+    expect(sitesShown(layer, 1.1)).toEqual([3]);
+    expect(drawObjects(layer)).toBe(2);
+    // The two textures stay loaded.
+    expect(urls).toHaveLength(2);
   });
 
   it("never reallocates its buffers or geometry while explosions come and go", () => {

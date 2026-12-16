@@ -1295,6 +1295,10 @@ export interface EventRouter {
  * from the live market seed, `docked` ends it. It tests the kind with `if`, not
  * a `case` label, and reads the lifecycle and the seed from `ctx` at call time.
  *
+ * `docked` also empties the scene's explosion layer: the flight clock that
+ * retires its clouds stands still while docked, so a live one would show again
+ * at the next launch.
+ *
  * With traffic on, the player's launch then blocks the new world's slot for
  * 6 s from the launch step's tick (`notePlayerLaunch`, plan 25-14;
  * `PlayerEntity.m:6467`), so no NPC leaves the station right behind the
@@ -1323,6 +1327,7 @@ export function createWorldLifecycleFlow(ctx: SessionState): EventSubscriber {
       }
     } else if (event.kind === "docked") {
       ctx.core.worldLifecycle?.end();
+      ctx.core.scene?.explosions.clear();
     }
   };
 }

@@ -11,12 +11,13 @@
  * layer receives is what the player would see: one cloud drawn with the
  * compiled wreckage setting, no flash, where the wreck was and drifting with
  * it. Nothing is credited, and a pod or a plate that is destroyed draws
- * nothing.
+ * nothing. The docking cases use the real layer instead of the double.
  */
 
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
 
 import { createSessionState } from "../../../src/app/session/context.js";
 import type { SessionState } from "../../../src/app/session/context.js";
@@ -25,6 +26,7 @@ import {
   createEventRouter,
 } from "../../../src/app/session/event-router.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
+import { createExplosionLayer } from "../../../src/render/bodies/explosions.js";
 import type { SystemScene } from "../../../src/render/system-scene.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -276,19 +278,80 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
     expect(noTraffic.added).toEqual([]);
   });
 
-  it("uses the wreckage setting for every one of the five models, never a model's own", () => {
+  it("uses the same wreckage setting whatever the radius", () => {
     const { added, dispatch } = rig();
-    for (const model of FIXTURE_WRECKS) {
+    const radii = [5, 20, 80];
+    for (const radius of radii) {
       dispatch([
         {
           kind: "wreckExploded",
           position: vec(0, 0, 0),
-          radius: model.radius,
+          radius,
           velocity: vec(0, 0, 0),
         },
       ]);
     }
-    expect(added).toHaveLength(5);
+    expect(added.map((call) => call[1])).toEqual(radii);
     for (const call of added) expect(call[2]).toBe(WRECKAGE_SETTING);
+  });
+});
+
+describe("docking empties the explosion layer (Phase 29 review, IN-03)", () => {
+  const WRECK_EXPLODED: SimEvent = {
+    kind: "wreckExploded",
+    position: vec(1, 2, 3),
+    radius: 20,
+    velocity: vec(0, 0, 0),
+  };
+  const SHIP_DESTROYED: SimEvent = {
+    kind: "shipDestroyed",
+    id: 101,
+    position: vec(4, 5, 6),
+    radius: 20,
+    velocity: vec(0, 0, 0),
+    specKey: "viper",
+    killer: 0,
+  };
+  const DOCKED: SimEvent = { kind: "docked", via: "manual", clockDelta: 0 };
+
+  /** The rig over the real layer; `shown` draws one frame on the flight clock. */
+  function withRealLayer(): Rig & { readonly shown: () => number } {
+    const built = rig();
+    const explosions = createExplosionLayer(() => new THREE.Texture(), "/");
+    built.ctx.core.scene = { explosions } as unknown as SystemScene;
+    return {
+      ...built,
+      shown: () => {
+        explosions.update(
+          vec(0, 0, 0),
+          new THREE.Quaternion(),
+          built.ctx.core.state?.flightTime ?? Number.NaN,
+        );
+        return explosions.root.children.filter((mesh) => mesh.visible).length;
+      },
+    };
+  }
+
+  it("shows no cloud of the last flight at the next launch, and draws the next flight's", () => {
+    const { dispatch, shown } = withRealLayer();
+    dispatch([WRECK_EXPLODED, SHIP_DESTROYED]);
+    // The cloud mesh and the ship's flash.
+    expect(shown()).toBe(2);
+
+    // The flight clock stands still while docked, so nothing expires there.
+    dispatch([DOCKED]);
+    expect(shown()).toBe(0);
+    dispatch([{ kind: "launched" }]);
+    expect(shown()).toBe(0);
+
+    dispatch([WRECK_EXPLODED]);
+    expect(shown()).toBe(1);
+  });
+
+  it("does nothing, and does not throw, with no scene", () => {
+    const { dispatch } = rig({ scene: false });
+    expect(() => {
+      dispatch([DOCKED]);
+    }).not.toThrow();
   });
 });
