@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Oolite's star glare: very close to the sun, the whole view washes over in the
   sun's colour, whichever way you look.
+- The planet and the sun are solid: flying into either destroys your ship, and
+  the game-over screen says which one you hit.
 
 ### Changed
 

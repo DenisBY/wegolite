@@ -61,6 +61,7 @@ import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { generateMarket } from "../../../src/sim/economy/market.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -806,6 +807,36 @@ describe("the cause line reads the live tables (D-03)", () => {
       "Destroyed in a collision",
     ]);
   });
+});
+
+describe("a contact with a body, from the sim step to the screen (DEATH-03)", () => {
+  it.each([
+    { body: "planet", line: "Crashed into the planet" },
+    { body: "sun", line: "Flew into the sun" },
+  ] as const)(
+    "should read $line with traffic off, as the step returned it",
+    ({ body, line }) => {
+      const { ctx, router, shows } = flowSession({ overlay: true });
+      expect(ctx.core.npcTraffic).toBeUndefined();
+      const player = flyingPlayer();
+      player.position = layout[body].position;
+
+      const events = stepSim(
+        player,
+        undefined,
+        layout,
+        config,
+        ZERO_INTENT,
+        [],
+        DT,
+        undefined,
+        createPlayerCombatState(),
+      );
+      for (const event of events) router.dispatch(event);
+
+      expect(shows.map((lines) => lines.cause)).toEqual([line]);
+    },
+  );
 });
 
 describe("the game-over view does not depend on the save (D-13)", () => {

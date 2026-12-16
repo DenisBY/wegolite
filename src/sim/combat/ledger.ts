@@ -24,9 +24,10 @@
  * todo `2026-11-17-skip-shiphit-for-a-doomed-target.md`). Two hits in one tick
  * on a ship that the first kills give one `shipHit` and one `shipDestroyed`.
  *
- * The player is a target too: a hit on the player goes through `routeDamage`
- * (the facing shield first, then energy, heating the cabin), a collision's
- * scrape through `routeScrapeDamage` (the same shield rule, no heat, CBT-18).
+ * The player is a target too: a laser hit on the player goes through
+ * `routeDamage` (the facing shield first, then energy, heating the cabin), a
+ * collision's scrape through `routeScrapeDamage` (the same shield rule, no heat,
+ * CBT-18), and a contact with a body through neither (below).
  * The lethal decision is taken here, at the damage point and before the floor
  * (D-04): a record is lethal when the player is in flight, the damage past the
  * shield is above 0 and the bank before the record minus that damage is at or
@@ -35,6 +36,14 @@
  * is skipped, as is any record once the player is dead (`PlayerEntity.m:5607`,
  * `:5707`); `resolveShots` then calls `killPlayer` once. A shield that absorbs
  * the whole hit never kills. The bank still floors at 0 for display (D-13).
+ *
+ * Contact with the planet or the sun (kind `"stellar"`, DEATH-03, Phase 29,
+ * `./stellar.ts`) is no damage: Oolite destroys the ship at once
+ * (`getDestroyedBy:damageType:`, `ShipEntity.m:11003-11010`). Its record takes
+ * neither route and its amount is not read: it empties the bank of a player in
+ * flight, or the energy of a ship, pod or plate, and is lethal. It drains no
+ * shield, posts no `shipHit`, makes no reaction, rolls no internal damage and
+ * credits nobody.
  *
  * A hit that gets past the shield also rolls the player's internal damage
  * (CBT-08, Phase 19, `./internal-damage.ts`) when the app supplies the facts
@@ -84,10 +93,11 @@
  * dead silently (no `shipDestroyed`, no debris). Oolite draws a small
  * explosion for it; Wegolite draws none (a FIDELITY divergence).
  *
- * Total (D-15): a record with a non-finite or non-positive amount, a target
- * that is missing, dead or neither a ship nor cargo, a record on a non-player target
- * applied to a world that was not stepped, and a record on a target doomed
- * earlier in the call are skipped, never thrown on.
+ * Total (D-15): a record with a non-finite or non-positive amount (but for a
+ * `"stellar"` one, whose amount is not read), a target that is missing, dead or
+ * neither a ship nor cargo, a record on a non-player target applied to a world
+ * that was not stepped, and a record on a target doomed earlier in the call are
+ * skipped, never thrown on.
  */
 
 import type { DamageKind, PlayerDeathCause, SimEvent } from "../events.js";
@@ -124,18 +134,20 @@ import type { PlayerCombatState } from "./state.js";
  * `kind` says which half of Oolite's damage it is: `"laser"` is
  * `takeEnergyDamage` (`PlayerEntity.m:5599-5700`), `"scrape"` a collision's
  * `takeScrapeDamage` (`PlayerEntity.m:5701-5753`, `ShipEntity.m:11636-11676`,
- * queued by the collision stage, `./collide.ts`). Only the player tells them
- * apart (a scrape does not heat the cabin); every other target takes either
- * kind the same way, and only the settlement of its kill (`byOwner`) differs.
- * `"stellar"` (contact with the sun or the planet) and `"heat"` (the cabin
- * over-temperature damage) complete Oolite's damage types (`DamageKind`,
- * `../events.ts`), but nothing queues them before Phases 29 and 30, which add
- * their routing: until then a non-scrape kind takes `routeDamage`.
+ * queued by the collision stage, `./collide.ts`). Only the player tells these
+ * two apart (a scrape does not heat the cabin); every other target takes both
+ * the same way, and only the settlement of its kill (`byOwner`) differs.
+ * `"stellar"` is contact with the planet or the sun (`./stellar.ts`, Phase 29),
+ * its `source` the body's id: it destroys its target whatever the `amount`,
+ * which is 0. `"heat"` (the cabin over-temperature damage) completes Oolite's
+ * damage types (`DamageKind`, `../events.ts`), but nothing queues it before
+ * Phase 30, which adds its routing: until then it takes `routeDamage`.
  */
 export interface HitRecord {
   readonly kind: DamageKind;
   readonly target: EntityId;
   readonly source: EntityId;
+  /** The damage; not read for a `"stellar"` record, which carries 0. */
   readonly amount: number;
   /**
    * Where the source was when the record was queued (a copy, never a live
@@ -210,7 +222,14 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  * Apply `records` in order and return the victims that reached 0 energy, sorted
  * by victim id (an explicit numeric comparator).
  *
- * - A record whose amount is not finite or not above 0 is skipped.
+ * - A `"stellar"` record is handled first, whatever its amount. On the player
+ *   it is skipped without a combat state, once `outcome.playerDeath` is set and
+ *   unless the player is in flight; otherwise it sets the bank to 0 and
+ *   `outcome.playerDeath`. On any other target the gates below apply (a stepped
+ *   world, not doomed, a live ship, pod or plate); it sets the energy to 0 and
+ *   collects the victim once, credited to `NO_ENTITY`, as a body is no ship.
+ *   It posts no event and adds no reaction.
+ * - Any other record whose amount is not finite or not above 0 is skipped.
  * - A record on `PLAYER_ID` is applied exactly as in Phase 13 (skipped without a
  *   combat state, for a dead player and once `outcome.playerDeath` is set;
  *   `routeDamage` with the offset from the player to the shooter and the
@@ -288,6 +307,34 @@ export function applyLedger(
   let damageWork: InternalDamageWork | undefined;
   let damageRng: RngState | undefined;
   for (const record of records) {
+    // Contact with the planet or the sun destroys (`ShipEntity.m:11003-11010`):
+    // before the amount check, because the amount carries no meaning here.
+    if (record.kind === "stellar") {
+      if (record.target === PLAYER_ID) {
+        if (combat === undefined || outcome?.playerDeath !== undefined) {
+          continue;
+        }
+        if (player.mode === "inFlight") {
+          combat.energy = 0;
+          if (outcome !== undefined) {
+            outcome.playerDeath = playerDeathCause(world, record, layout);
+          }
+        }
+        continue;
+      }
+      if (world === undefined || !worldStepped) continue;
+      if (lethal.has(record.target)) continue;
+      const touching = world.store.get(record.target);
+      // This kind gate is the ledger's own, not the pass's filter: a later kind
+      // that can touch a body (a missile) must be added here too.
+      if (touching?.kind !== "ship" && touching?.kind !== "cargo") continue;
+      touching.energy = 0;
+      lethal.set(record.target, {
+        victim: record.target,
+        killer: creditedKiller(world, record),
+      });
+      continue;
+    }
     if (!Number.isFinite(record.amount) || !(record.amount > 0)) continue;
     if (record.target === PLAYER_ID) {
       if (combat === undefined) continue;

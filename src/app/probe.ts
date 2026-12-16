@@ -561,7 +561,8 @@ export interface WegoliteRecoveryProbe {
 /**
  * Phase 20, DEATH-01: the game-over latch as the probe shows it. Published only
  * while the session is latched game over (`updateProbe`), so the browser specs
- * can wait for it. The culprit is a spec or ident key, never an entity id.
+ * can wait for it. The culprit is a spec or ident key, or `planet` or `sun`,
+ * never an entity id.
  */
 export interface WegoliteDeathProbe {
   dead: true;
