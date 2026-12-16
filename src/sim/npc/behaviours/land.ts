@@ -6,11 +6,12 @@
  * `ShipEntity.m:4966-5000`) and the near-surface rule it starts from
  * (`checkForAegis`, `ShipEntity.m:6659-6690`).
  *
- * The landing is Oolite's geometry, with no planet collision system: the ship
- * wants speed 0, turns its tail to the planet (`trackDestination:retreat:YES`
- * on the planet's centre, the destination `performLandOnPlanet` set), and once
- * the squared retreat confidence reaches `MAX_COS2` (a ship nosed at the
- * planet passes it too) and the ship has stopped,
+ * The landing is Oolite's geometry, and contact with the planet spares a ship
+ * in this behaviour (`../../combat/stellar.ts`, Phase 29, D-01): the ship wants
+ * speed 0, turns its tail to the planet (`trackDestination:retreat:YES` on the
+ * planet's centre, the destination `performLandOnPlanet` set), and once the
+ * squared retreat confidence reaches `MAX_COS2` (a ship nosed at the planet
+ * passes it too) and the ship has stopped,
  * cuts its thrust and backs into the planet with `max_thrust x dt` of drift
  * velocity per update while that velocity is under `MAX_LANDING_SPEED`.
  * Wegolite also requires the nose to point away from the planet's centre

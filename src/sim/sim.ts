@@ -287,7 +287,9 @@ export function stepSim(
   }
   // Before the collision stage moves a ship (D-18), and never on the jump tick,
   // where the player still stands in the system it has left (D-17).
-  const stellarRecords = jumped ? [] : stellarContacts(player, layout);
+  const stellarRecords = jumped
+    ? []
+    : stellarContacts(world, worldStepped, player, layout);
 
   events.push(
     ...resolveShots(

@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Contact with the planet and the sun (DEATH-03, Phase 29, D-07 to D-11).
+ * Contact with the planet and the sun (DEATH-03, Phase 29, D-01, D-02, D-07 to
+ * D-11).
  *
  * Oolite's collision region finds a pair of entities whose centres are nearer
  * than the sum of their collision radii, strictly (`CollisionRegion.m:324-343`),
@@ -22,46 +23,84 @@
  * `stepSim` (`../sim.ts`) calls the pass after the world step and before
  * `resolveShots`, so the poses are read before the collision response moves a
  * ship (D-18), and never on the tick of a jump (D-17).
+ *
+ * Who can be touched is decided here, where the poses are read: a free pod that
+ * a scoop takes in tow in the same tick's collision stage is still destroyed,
+ * as in Oolite, where a ship answers the contact already in its list whatever
+ * its tow (`ShipEntity.m:10998-11010`).
  */
 
 import type { FlightState } from "../flight/state.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
+import { canCollide } from "../world/entity.js";
 import { PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
+import type { EntityId } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
+import type { World } from "../world/world.js";
 import type { HitRecord } from "./ledger.js";
 
 /**
- * The player's contact with the planet, else with the sun: at most one record,
- * its source the body's id and its source position a copy. The amount is 0 and
- * carries no meaning, because the ledger destroys a `"stellar"` target
- * whatever the amount. A NaN coordinate or a non-finite radius is no contact.
+ * The tick's contacts: the player's, then, only with a world that was stepped
+ * on this tick (D-09), those of the store's entities in ascending id. Each
+ * target has at most one record, for the planet, else for the sun, its source
+ * the body's id and its source position a copy. The amount is 0 and carries no
+ * meaning, because the ledger destroys a `"stellar"` target whatever the
+ * amount. A NaN coordinate or a non-finite radius is no contact.
+ *
+ * `canCollide` is the one filter (D-11): a wreck and a pod in tow pass through.
+ * The two buoys are no entities of the store and are not tested.
+ *
+ * Divergence (D-01): a ship whose current behaviour is LAND_ON_PLANET is never
+ * tested against the planet, on any side of it. Oolite's planet spares such a
+ * ship too (`OOPlanetEntity.m:700-712`), but the collision pass asks only the
+ * first body of a pair (`CollisionRegion.m:324-343`), so there a lander dies
+ * where the sorted list puts it before the planet. A landing that was
+ * interrupted (AVOID_COLLISION, the landing only saved) is no landing, a ship
+ * that follows a lander is none either (D-02), and the sun spares nobody. A
+ * lander wholly inside the planet is no longer in the store here: `stepLandings`
+ * (`../world/departure.ts`) retired it in the same tick's world step.
  */
 export function stellarContacts(
+  world: World | undefined,
+  worldStepped: boolean,
   player: FlightState,
   layout: SystemLayout,
 ): HitRecord[] {
-  const bodies = [
-    { id: PLANET_ID, body: layout.planet },
-    { id: SUN_ID, body: layout.sun },
-  ];
-  const touched = bodies.find(({ body }) => touches(player, body));
-  if (touched === undefined) return [];
-  return [
-    {
+  const records: HitRecord[] = [];
+  const test = (target: EntityId, sphere: Body, landing: boolean): void => {
+    const touched =
+      !landing && touches(sphere, layout.planet)
+        ? { id: PLANET_ID, body: layout.planet }
+        : touches(sphere, layout.sun)
+          ? { id: SUN_ID, body: layout.sun }
+          : undefined;
+    if (touched === undefined) return;
+    records.push({
       kind: "stellar",
-      target: PLAYER_ID,
+      target,
       source: touched.id,
       amount: 0,
       sourcePosition: { ...touched.body.position },
-    },
-  ];
+    });
+  };
+  test(
+    PLAYER_ID,
+    { position: player.position, radius: PLAYER_COLLISION_RADIUS_M },
+    false,
+  );
+  if (world === undefined || !worldStepped) return records;
+  for (const entity of world.store.live) {
+    if (!canCollide(entity)) continue;
+    test(entity.id, entity, entity.nav.behaviour === "LAND_ON_PLANET");
+  }
+  return records;
 }
 
-/** Whether the player's sphere overlaps the body's, strictly. */
-function touches(player: FlightState, body: Body): boolean {
-  const reach = body.radius + PLAYER_COLLISION_RADIUS_M;
-  const dx = player.position.x - body.position.x;
-  const dy = player.position.y - body.position.y;
-  const dz = player.position.z - body.position.z;
+/** Whether two spheres overlap, strictly. */
+function touches(a: Body, b: Body): boolean {
+  const reach = a.radius + b.radius;
+  const dx = a.position.x - b.position.x;
+  const dy = a.position.y - b.position.y;
+  const dz = a.position.z - b.position.z;
   return Number.isFinite(reach) && dx * dx + dy * dy + dz * dz < reach * reach;
 }

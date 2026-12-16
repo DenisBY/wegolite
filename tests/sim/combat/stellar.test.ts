@@ -2,18 +2,22 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Contact with the planet or the sun (DEATH-03, Phase 29, D-07 to D-10, D-17,
- * D-18): the player dies on the tick its sphere overlaps the body's, whatever
- * its shields and its energy, through the one ledger and the one `killPlayer`.
+ * Contact with the planet or the sun (DEATH-03, Phase 29, D-01, D-02, D-07 to
+ * D-11, D-17, D-18): the player dies on the tick its sphere overlaps the body's,
+ * whatever its shields and its energy, through the one ledger and the one
+ * `killPlayer`. A ship, a pod or a plate dies in the same way with nobody
+ * credited, and a ship that is landing on the planet does not.
  *
  * Every case runs `stepSim`, except those that need an unstepped world, a mode
  * the flight step would move, or a queued shot: they hand the pass's own
  * records to `resolveShots`, as `stepSim` does.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { npcLaserRay } from "../../../src/sim/combat/aim.js";
+import { npcLaserRay, playerLaserRay } from "../../../src/sim/combat/aim.js";
 import type { NpcWeapon, NpcWeapons } from "../../../src/sim/combat/aim.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -36,16 +40,28 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import { avoidCollision } from "../../../src/sim/npc/avoid.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
+import { createRngState } from "../../../src/sim/rng.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
-import { PLAYER_ID } from "../../../src/sim/world/ids.js";
+import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
+import type { DebrisModel } from "../../../src/sim/world/debris.js";
+import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
+import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../../src/sim/world/layout.js";
+import { repositionForLaunch } from "../../../src/sim/world/population/repop-places.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import {
+  FIXTURE_PLATE,
+  FIXTURE_POD,
+  FIXTURE_WRECKS,
+} from "../../helpers/debris-fixture.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
+import { createSyntheticView } from "../npc/oracle-runner.js";
 
 const { layout, config } = laveFixture();
 const HULLS = fullHullTable();
@@ -167,7 +183,7 @@ describe.each(BODIES)("the player touches the $body", ({ body, culprit }) => {
       const combat = createPlayerCombatState();
       const { energy } = combat;
       // The pass reports the contact; the ledger decides by the mode.
-      expect(stellarContacts(player, layout)).toHaveLength(1);
+      expect(stellarContacts(undefined, false, player, layout)).toHaveLength(1);
 
       const events = resolve(player, combat, { world: createWorld(7) });
 
@@ -188,22 +204,13 @@ describe.each(BODIES)("the player touches the $body", ({ body, culprit }) => {
     jumping.hyperspaceCountdown = 1;
     jumping.hyperspaceTarget = { id: "g0-s9", dist: 9, fuelCost: 36 };
     const staying = approach();
-    const jumpOptions: StepOptions = {
-      ...optionsWith({ collisions: true }),
-      hyperspace: {
-        fuel: 70,
-        origin: { id: "g0-s7", x: 20, y: 173 },
-        target: { id: "g0-s9", x: 28, y: 60 },
-      },
-    };
-
     const jumped = step(jumping, createPlayerCombatState(), {
       world: createWorld(7),
-      options: jumpOptions,
+      options: jumpOptions(),
     });
     const stayed = step(staying, createPlayerCombatState(), {
       world: createWorld(7),
-      options: jumpOptions,
+      options: jumpOptions(),
     });
 
     // Both ships end the tick at the same pose, inside the reach.
@@ -265,25 +272,256 @@ describe.each(BODIES)("the player touches the $body", ({ body, culprit }) => {
   });
 });
 
+describe.each(BODIES)("another body touches the $body", ({ body }) => {
+  it("should destroy a ship on that tick, with one shipDestroyed credited to nobody", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, -1, { bounty: 50 });
+
+    const events = step(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        kind: "shipDestroyed",
+        id: ship.id,
+        killer: NO_ENTITY,
+      }),
+      { kind: "entityRemoved", id: ship.id },
+    ]);
+    expect(world.store.get(ship.id)).toBeUndefined();
+  });
+
+  it("should not touch a ship 1 m outside its reach", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, 1);
+
+    const events = step(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(events).toEqual([]);
+    expect(world.store.get(ship.id)).toBe(ship);
+  });
+
+  it("should pay nothing for a ship that the player's laser left with 1 energy", () => {
+    // 1 m outside, drifting in at 350 m/s: the next world step takes it inside.
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, 1, {
+      bounty: 50,
+      maxEnergy: 16,
+      velocity: scale(OUTWARD, -350),
+    });
+    const player = flyingAt(outside(body, 1000));
+    player.orientation = FACING_PLUS_Z;
+    const combat = createPlayerCombatState();
+    combat.standing.kills = 12;
+    combat.standing.legalStatus = 7;
+
+    const shot = resolve(player, combat, { world, shots: [pulseOf(player)] });
+    const energyLeft = ship.energy;
+    const contact = step(player, combat, { world });
+
+    expect(shot).toContainEqual(
+      expect.objectContaining({ kind: "shipHit", target: ship.id }),
+    );
+    expect(energyLeft).toBe(1);
+    expect(destroyedIn(contact)).toEqual([[ship.id, NO_ENTITY]]);
+    expect(contact.map(({ kind }) => kind)).not.toContain("killRewarded");
+    expect(combat.standing).toEqual({ kills: 12, legalStatus: 7 });
+  });
+
+  it.each([
+    ["pod", FIXTURE_POD],
+    ["plate", FIXTURE_PLATE],
+  ])("should destroy a free %s with no shipDestroyed", (_name, model) => {
+    const world = createWorld(7);
+    const piece = spawnAt(world, body, -1, pieceOf(model));
+
+    const events = step(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(events).toEqual([{ kind: "entityRemoved", id: piece.id }]);
+  });
+
+  it("should let a pod in tow and a wreck pass through (D-11)", () => {
+    const world = createWorld(7);
+    const pod = spawnAt(world, body, -1, pieceOf(FIXTURE_POD));
+    pod.nav.behaviour = "TRACTORED";
+    const [model] = FIXTURE_WRECKS;
+    if (model === undefined) throw new Error("no wreck model");
+    const wreck = spawnAt(world, body, -1, {
+      ...pieceOf(model),
+      kind: "wreckage",
+    });
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(events).toEqual([]);
+    expect(world.store.live).toEqual([pod, wreck]);
+  });
+
+  it("should touch nothing on a tick that did not step the world (D-09)", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, -1);
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), {
+      world,
+      worldStepped: false,
+    });
+
+    expect(events).toEqual([]);
+    expect(ship.energy).toBe(ship.maxEnergy);
+  });
+
+  it("should not touch a ship on the tick of a jump (D-17)", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, -1);
+    const player = farPlayer();
+    player.hyperspaceCountdown = 1;
+    player.hyperspaceTarget = { id: "g0-s9", dist: 9, fuelCost: 36 };
+
+    const events = step(player, createPlayerCombatState(), {
+      world,
+      options: jumpOptions(),
+    });
+
+    expect(events.map(({ kind }) => kind)).toContain("hyperspaceJumped");
+    expect(destroyedIn(events)).toEqual([]);
+    expect(world.store.get(ship.id)).toBe(ship);
+  });
+
+  it("should still destroy a ship that a ship collision of the same tick pushes outside its reach (D-18)", () => {
+    // 1 m deep and moving out at 100 m/s: still inside when the contact is
+    // read, then nudged along the line to the Krait it rams.
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, -1, { speed: 100, maxEnergy: 1e6 });
+    spawnShip(world, "krait", add(ship.position, scale(OUTWARD, 45)));
+
+    const events = step(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(
+      events.filter(
+        (event) => event.kind === "shipHit" && event.target === ship.id,
+      ),
+    ).toHaveLength(1);
+    expect(distanceTo(body, ship.position)).toBeGreaterThan(
+      layout[body].radius + ship.radius,
+    );
+    expect(destroyedIn(events)).toEqual([[ship.id, NO_ENTITY]]);
+  });
+
+  it("should destroy a ship with ship collisions off (D-09)", () => {
+    const world = createWorld(7);
+    const ship = spawnAt(world, body, -1);
+
+    const events = step(farPlayer(), createPlayerCombatState(), {
+      world,
+      options: optionsWith({ collisions: false }),
+    });
+
+    expect(destroyedIn(events)).toEqual([[ship.id, NO_ENTITY]]);
+  });
+});
+
+describe("a ship landing on the planet (D-01, D-02)", () => {
+  it("should live inside the planet's reach", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "planet", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(events).toEqual([]);
+    expect(world.store.get(lander.id)).toBe(lander);
+  });
+
+  it("should die at the sun", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "sun", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
+  });
+
+  it("should die at the planet once it avoids a collision, though its saved behaviour is the landing", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "planet", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+    alertTo(lander, spawnAt(world, "planet", 500));
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(lander.steer.saved?.behaviour).toBe("LAND_ON_PLANET");
+    expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
+  });
+
+  it("should live while the escort that follows it dies", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "planet", -1);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+    const escort = spawnAt(world, "planet", -1, {
+      ownerId: lander.id,
+      escortSlot: 1,
+    });
+    escort.nav.behaviour = "FORMATION_FORM_UP";
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(destroyedIn(events)).toEqual([[escort.id, NO_ENTITY]]);
+    expect(world.store.get(lander.id)).toBe(lander);
+  });
+});
+
 describe("stellarContacts", () => {
+  it("should report nothing for an empty world and one record for its one touching ship", () => {
+    const empty = createWorld(7);
+    const one = createWorld(7);
+    const ship = spawnAt(one, "planet", -1);
+
+    expect(stellarContacts(empty, true, farPlayer(), layout)).toEqual([]);
+    expect(
+      stellarContacts(one, true, farPlayer(), layout).map((r) => r.target),
+    ).toEqual([ship.id]);
+  });
+
+  it("should leave every hull of the NPC catalogue alone where it launches from the planet", () => {
+    const records = npcRecords();
+    const world = createWorld(7);
+    const poses = repositionForLaunch(
+      layout,
+      records.map(({ maxFlightSpeed }) => maxFlightSpeed),
+      createRngState(29),
+    );
+    for (const [i, { key, radius }] of records.entries()) {
+      const pose = poses[i];
+      if (pose === undefined) throw new Error(`no launch pose for ${key}`);
+      spawn(world, { specKey: key, radius, ...pose });
+    }
+
+    expect(world.store.live).toHaveLength(31);
+    expect(stellarContacts(world, true, farPlayer(), layout)).toEqual([]);
+  });
+
   it("should report no contact for a NaN position or a non-finite radius", () => {
     const { planet, sun } = layout;
     const poisoned = flyingAt(vec(Number.NaN, 0, 0));
     const far = flyingAt(vec(1e7, 0, 0));
 
-    expect(stellarContacts(poisoned, layout)).toEqual([]);
+    expect(stellarContacts(undefined, false, poisoned, layout)).toEqual([]);
     for (const radius of [Number.NaN, Number.POSITIVE_INFINITY]) {
       const broken: SystemLayout = {
         ...layout,
         planet: { ...planet, radius },
         sun: { ...sun, radius },
       };
-      expect(stellarContacts(far, broken), String(radius)).toEqual([]);
+      expect(
+        stellarContacts(undefined, false, far, broken),
+        String(radius),
+      ).toEqual([]);
     }
   });
 
   it("should carry a copy of the body's position, never the layout's own", () => {
-    const [record] = stellarContacts(flyingAt(outside("sun", -1)), layout);
+    const player = flyingAt(outside("sun", -1));
+    const [record] = stellarContacts(undefined, false, player, layout);
 
     expect(record?.sourcePosition).toEqual(layout.sun.position);
     expect(record?.sourcePosition).not.toBe(layout.sun.position);
@@ -347,6 +585,18 @@ function optionsWith({ collisions }: { collisions: boolean }): StepOptions {
   };
 }
 
+/** The options of a step on which a countdown to `g0-s9` can complete. */
+function jumpOptions(): StepOptions {
+  return {
+    ...optionsWith({ collisions: true }),
+    hyperspace: {
+      fuel: 70,
+      origin: { id: "g0-s7", x: 20, y: 173 },
+      target: { id: "g0-s9", x: 28, y: 60 },
+    },
+  };
+}
+
 interface StepSetup {
   readonly world?: World;
   readonly on?: SystemLayout;
@@ -402,8 +652,31 @@ function resolve(
     [],
     undefined,
     undefined,
-    stellarContacts(player, layout),
+    stellarContacts(world, worldStepped, player, layout),
   );
+}
+
+/** Spawn one entity: by default an inert Viper of the real hull's radius. */
+function spawn(
+  world: World,
+  init: Partial<SpawnInit> & Pick<SpawnInit, "position">,
+): Entity {
+  const specKey = init.specKey ?? "viper";
+  const result = spawnEntity(
+    world,
+    {
+      kind: "ship",
+      specKey,
+      scanClass: "CLASS_NEUTRAL",
+      orientation: identity(),
+      radius: HULLS.get(specKey)?.collisionRadius ?? 30,
+      maxEnergy: 180,
+      ...init,
+    },
+    0,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
 }
 
 function spawnShip(
@@ -412,21 +685,93 @@ function spawnShip(
   position: Vec3,
   orientation: Quat = identity(),
 ): number {
-  const result = spawnEntity(
-    world,
-    {
-      kind: "ship",
-      specKey,
-      scanClass: "CLASS_NEUTRAL",
-      position,
-      orientation,
-      radius: HULLS.get(specKey)?.collisionRadius ?? 30,
-      maxEnergy: 180,
-    },
-    0,
+  return spawn(world, { specKey, position, orientation }).id;
+}
+
+/** Spawn an entity `metres` outside (negative: inside) its own reach of `body`. */
+function spawnAt(
+  world: World,
+  body: BodyKey,
+  metres: number,
+  init: Partial<SpawnInit> = {},
+): Entity {
+  const entity = spawn(world, { ...init, position: vec(0, 0, 0) });
+  entity.position = add(
+    layout[body].position,
+    scale(OUTWARD, layout[body].radius + entity.radius + metres),
   );
-  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
-  return result.entity.id;
+  return entity;
+}
+
+/** What `spawnAt` needs to make a pod, a plate or a wreck of a debris model. */
+function pieceOf({ key, radius }: DebrisModel): Partial<SpawnInit> {
+  return {
+    kind: "cargo",
+    specKey: key,
+    scanClass: "CLASS_CARGO",
+    radius,
+    maxEnergy: DEBRIS_MAX_ENERGY,
+  };
+}
+
+/** A player in flight far from every body and every ship of a test. */
+function farPlayer(): FlightState {
+  return flyingAt(vec(1e7, 0, 0));
+}
+
+/** Give `ship` a proximity alert on `other` and let it start avoiding it. */
+function alertTo(ship: Entity, other: Entity): void {
+  const stats = NPC_FLIGHT.find(({ specKey }) => specKey === ship.specKey);
+  if (stats === undefined) throw new Error(`no flight stats: ${ship.specKey}`);
+  ship.steer.proximityAlert = other.id;
+  avoidCollision(ship, {
+    view: createSyntheticView(
+      [
+        {
+          id: other.id,
+          kind: "ship",
+          scanClass: other.scanClass,
+          radius: other.radius,
+          mass: 0,
+          position: other.position,
+          orientation: other.orientation,
+          speed: 0,
+          behaviour: "IDLE",
+          targetId: NO_ENTITY,
+        },
+      ],
+      ship,
+      1,
+    ),
+    stats,
+    dt: DT,
+    draw: () => 0,
+    emit: () => undefined,
+  });
+}
+
+/** The committed NPC catalogue, as far as a launch needs it. */
+function npcRecords(): readonly {
+  readonly key: string;
+  readonly radius: number;
+  readonly maxFlightSpeed: number;
+}[] {
+  return JSON.parse(
+    readFileSync(
+      new URL("../../../src/content/generated/ships-npc.json", import.meta.url),
+      "utf8",
+    ),
+  ) as ReturnType<typeof npcRecords>;
+}
+
+/** The player's own pulse from its pose. */
+function pulseOf(player: FlightState): ShotRequest {
+  const laser = "EQ_WEAPON_PULSE_LASER";
+  return {
+    shooter: PLAYER_ID,
+    ray: playerLaserRay(player.position, player.orientation, "fore", laser),
+    laser,
+  };
 }
 
 function beamOf(world: World, id: number): ShotRequest {
@@ -440,5 +785,12 @@ function beamOf(world: World, id: number): ShotRequest {
 function deathsIn(events: readonly SimEvent[]) {
   return events.flatMap((event) =>
     event.kind === "playerDestroyed" ? [event.cause] : [],
+  );
+}
+
+/** Every `shipDestroyed` among `events`: the victim and its killer. */
+function destroyedIn(events: readonly SimEvent[]) {
+  return events.flatMap((event) =>
+    event.kind === "shipDestroyed" ? [[event.id, event.killer]] : [],
   );
 }
