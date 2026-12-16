@@ -13,7 +13,7 @@
  * budget, the destruction classes, their pass rules and the expected D-28
  * outcome) was committed before the first run and does not change after a
  * result (plan 23.1-18, R2-L4). `git log -p` of this file shows every later
- * edit. Four header edits are sanctioned, each in a header-only commit that
+ * edit. Five header edits are sanctioned, each in a header-only commit that
  * records its evidence in its message. The bias rule's: a biased reading run
  * raises `FAR_POINT_SCANNER_RANGES` by one, the commit recording the biased
  * run's numbers. The landing-wake rule's (quick task 261206-ft3, test-decision
@@ -30,7 +30,10 @@
  * Decisions "Soak class for contact with the planet or the sun (Phase 29)"):
  * the destruction classes below gain class 6, a ship that the contact with the
  * planet or the sun destroyed, as Oolite destroys it, and a ship destroyed by
- * the planet while it lands there fails the run.
+ * the planet while it lands there fails the run. The dodging-lander rule's
+ * (Phase 29 D-01a, test-decision consensus 3:0, 2026-12-16; the same PROJECT.md
+ * row): that failure also covers a ship that only broke off its landing to dodge
+ * another body, as the planet now spares it too.
  *
  * The world. The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2
  * (`g0-s166`, government 0, the census peak of 134 ships), the Node twin of a
@@ -266,8 +269,9 @@
  *   29-SOAK-DIAGNOSIS.md). Each kill is recorded with the body, the victim's
  *   pose and energy history as for class 5, its behaviour at the contact, and
  *   the saved behaviour when that is AVOID_COLLISION. A ship whose behaviour at
- *   the contact is LAND_ON_PLANET and which the planet destroyed is a failure:
- *   0 in every run (D-01). The sun may destroy a lander.
+ *   the contact is LAND_ON_PLANET, or AVOID_COLLISION with LAND_ON_PLANET
+ *   saved, and which the planet destroyed is a failure: 0 in every run (D-01,
+ *   D-01a). The sun may destroy a lander.
  * The soak reports the count of every class (1a, 1b, 2, 3, 4, 5, 6) and, for
  * classes 1 to 3, each attacker's spec key. Its own assertions cover what it
  * can judge alone (the checks, the floors, the bias, the equal hashes, class
