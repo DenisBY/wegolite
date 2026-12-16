@@ -22,7 +22,8 @@ Out of scope: cabin heat, overheating and skimming (Phase 30), escape capsules (
   - Oolite destroys a lander on a small cap that faces the witchpoint, because of the order of a sorted list. This was measured in headless Oolite: 354 landers, 96 destroyed inside the cap, 258 landed outside it, none against the written prediction.
   - The difference is a FIDELITY row that names the measurement and the reason: Oolite's authors wrote the exemption on purpose (`OOPlanetEntity.m:706`), and the list order defeats it.
   - The exemption is for the planet alone. A ship in the same behaviour that touches the sun is destroyed.
-  - Only the current behaviour counts. A lander that has switched to `AVOID_COLLISION` dies on contact, as in Oolite.
+  - ~~Only the current behaviour counts. A lander that has switched to `AVOID_COLLISION` dies on contact, as in Oolite.~~ Replaced by D-01a.
+- **D-01a (owner, 2026-12-16, after the soak):** The planet also spares a ship that broke off its landing only to dodge another ship: current behaviour `AVOID_COLLISION` with `LAND_ON_PLANET` saved to resume. The rule that such a ship dies is Oolite's, but the outcome is not: in the same staged scenario 0 of 139 leaders died at the planet in Oolite, because a lander there keeps its thrust at 0, and 29 of 139 in ours (`29-SOAK-DIAGNOSIS.md`). Nothing else is spared: no other behaviour, no other saved behaviour, and the sun still destroys every ship. A follower (D-02) still dies.
 - **D-02:** A ship that is not landing and touches the planet is destroyed, even when it only follows a leader that has just landed (seen once in 45 minutes of our traffic, `29-RESEARCH.md` section 1.4). The exemption is not widened to hide such crashes. The owner was told of this consequence before answering.
 
 ### The game-over line (owner, 2026-12-16)
