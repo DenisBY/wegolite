@@ -62,7 +62,8 @@ The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test 
 | 29-03-01 | 03 | 3 | QUAL-14 | T-29-09 | The router adds the wreckage cloud with no flash, from a wreck stepped to its burn-out | unit | `tests/app/session/event-router-wreck.test.ts` | Wave 0 | pending |
 | 29-03-02 | 03 | 3 | WORLD-30 | T-29-12 | A dead buoy is skipped, a moved one counts where it is, an untouched one gives the same number as before | unit | `tests/sim/torus.test.ts` | extend | pending |
 | 29-03-02 | 03 | 3 | WORLD-30 | T-29-12 | The dust effect reads the live buoys | unit | `tests/app/session/render-driver.test.ts` | extend | pending |
-| 29-03-03 | 03 | 3 | QUAL-16 | T-29-13 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
+| 29-03-03 | 03 | 3 | — | — | Comment-only corrections; no behaviour changes | lint, types, guards | `tests/guards`, `tests/contract/fidelity.test.ts` | unchanged | pending |
+| 29-03-04 | 03 | 3 | QUAL-16 | T-29-13 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
 
 ---
 
