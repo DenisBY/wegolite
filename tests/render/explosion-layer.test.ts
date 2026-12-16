@@ -854,6 +854,26 @@ describe("createExplosionLayer: the fixed pool", () => {
     expect(cloudOf(layer).visible).toBe(false);
   });
 
+  it("shows nothing from the moment it is emptied, and draws the next add as before", () => {
+    const { layer, urls } = recorded();
+    addAt(layer, 1, DEFAULT, 1);
+    addAt(layer, 2, WRECKAGE, 1, { flash: false });
+    layer.update(ORIGIN, FACING, 1.1);
+    expect(drawObjects(layer)).toBe(2);
+
+    layer.clear();
+    // At once, without waiting for the next update, and not only until it.
+    expect(drawObjects(layer)).toBe(0);
+    expect(sitesShown(layer, 1.1)).toEqual([]);
+    expect(drawObjects(layer)).toBe(0);
+
+    addAt(layer, 3, DEFAULT, 1.1);
+    expect(sitesShown(layer, 1.1)).toEqual([3]);
+    expect(drawObjects(layer)).toBe(2);
+    // The two textures stay loaded.
+    expect(urls).toHaveLength(2);
+  });
+
   it("never reallocates its buffers or geometry while explosions come and go", () => {
     const { layer } = recorded();
     const cloud = cloudOf(layer);

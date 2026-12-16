@@ -88,7 +88,8 @@
  * with `fnv1a32` of the event's position and radius, never from a sim stream,
  * so the world hash cannot depend on this layer. The layer stores positions,
  * times and colours only: no entity id, no killer. The system scene owns and
- * disposes it, so a jump or a Load clears it. Oolite's explosions drift with
+ * disposes it, so a jump or a Load clears it; docking keeps the scene, so the
+ * app empties the layer then (`clear`). Oolite's explosions drift with
  * the dead ship's velocity (D-02): the cloud at the whole velocity, cut to
  * 1000 m/s (`OOExplosionCloudEntity.m:62, 102-105`), a small burst at 1x
  * (`OOParticleSystem.m:274`) and a big burst at 0.85x (`:324`), each moving
@@ -313,6 +314,11 @@ export interface ExplosionLayer {
     cameraQuaternion: THREE.Quaternion,
     flightTime: number,
   ): void;
+  /**
+   * Drop every explosion and hide the layer at once. The buffers, materials
+   * and textures stay for the next `add`.
+   */
+  clear(): void;
   /**
    * Free both instanced meshes' instance buffers, the shared quad, both
    * materials and every loaded texture.
@@ -813,6 +819,10 @@ export function createExplosionLayer(
         (flash.instanceColor as THREE.InstancedBufferAttribute).needsUpdate =
           true;
       }
+    },
+    clear(): void {
+      startTime.fill(Number.NaN);
+      hide();
     },
     dispose(): void {
       if (disposed) return;
