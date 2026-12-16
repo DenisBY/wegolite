@@ -686,35 +686,45 @@ describe("the destruction classes (header): contact with the planet or the sun",
     }).toThrow();
   });
 
-  it("should show the saved landing of a ship destroyed while avoiding a collision, and pass the run", () => {
-    // Arrange
-    const { monitor, victim } = contactScene();
-    monitor.step();
+  it.each<[verdict: string, source: EntityId, hitPlanet: number]>([
+    ["fail the run at the planet", PLANET_ID, 1],
+    ["pass the run at the sun", SUN_ID, 0],
+  ])(
+    "should show the saved landing of a ship destroyed while avoiding a collision, and %s",
+    (_verdict, source, hitPlanet) => {
+      // Arrange
+      const { monitor, victim } = contactScene();
+      monitor.step();
 
-    // Act
-    contacts.push(
-      contactOf(victim, {
-        behaviour: "AVOID_COLLISION",
-        savedBehaviour: "LAND_ON_PLANET",
-      }),
-    );
-    monitor.absorbUnmonitored([destroyed(victim)]);
-    const report = monitor.finish();
-
-    // Assert
-    expect(report.kills[0]).toMatchObject({
-      cls: "6",
-      detail: {
-        contact: {
+      // Act
+      contacts.push(
+        contactOf(victim, {
+          source,
           behaviour: "AVOID_COLLISION",
           savedBehaviour: "LAND_ON_PLANET",
+        }),
+      );
+      monitor.absorbUnmonitored([destroyed(victim)]);
+      const report = monitor.finish();
+
+      // Assert
+      expect(report.kills[0]).toMatchObject({
+        cls: "6",
+        detail: {
+          contact: {
+            behaviour: "AVOID_COLLISION",
+            savedBehaviour: "LAND_ON_PLANET",
+          },
         },
-      },
-    });
-    expect(() => {
-      assertRun(report);
-    }).not.toThrow();
-  });
+      });
+      expect(report.landersHitPlanet).toHaveLength(hitPlanet);
+      const judge = expect(() => {
+        assertRun(report);
+      });
+      if (hitPlanet > 0) judge.toThrow();
+      else judge.not.toThrow();
+    },
+  );
 
   it("should keep a kill with no contact record in class 5 right beside the planet, and fail the run", () => {
     // Arrange
@@ -1056,7 +1066,7 @@ interface RunReport {
   readonly attackers: Readonly<Record<string, number>>;
   readonly kills: readonly KillRecord[];
   readonly d28OutsideShape: number;
-  /** Every ship the planet destroyed while it was landing there (D-01). */
+  /** Every ship the planet destroyed while it was landing there (D-01, D-01a). */
   readonly landersHitPlanet: readonly string[];
   readonly comms: CommsReport | undefined;
 }
@@ -1616,7 +1626,9 @@ class SoakMonitor {
       };
       if (
         struck.source === PLANET_ID &&
-        struck.behaviour === "LAND_ON_PLANET"
+        (struck.behaviour === "LAND_ON_PLANET" ||
+          (struck.behaviour === "AVOID_COLLISION" &&
+            struck.savedBehaviour === "LAND_ON_PLANET"))
       ) {
         this.landersHitPlanet.push(
           `tick ${String(tick)}: ${String(event.id)} (${event.specKey})`,
