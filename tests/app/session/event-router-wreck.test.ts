@@ -278,19 +278,20 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
     expect(noTraffic.added).toEqual([]);
   });
 
-  it("uses the wreckage setting for every one of the five models, never a model's own", () => {
+  it("uses the same wreckage setting whatever the radius", () => {
     const { added, dispatch } = rig();
-    for (const model of FIXTURE_WRECKS) {
+    const radii = [5, 20, 80];
+    for (const radius of radii) {
       dispatch([
         {
           kind: "wreckExploded",
           position: vec(0, 0, 0),
-          radius: model.radius,
+          radius,
           velocity: vec(0, 0, 0),
         },
       ]);
     }
-    expect(added).toHaveLength(5);
+    expect(added.map((call) => call[1])).toEqual(radii);
     for (const call of added) expect(call[2]).toBe(WRECKAGE_SETTING);
   });
 });
