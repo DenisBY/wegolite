@@ -308,11 +308,11 @@ Plans:
 **Pitfalls to address**: 3 (a second death path), 4 (kill credit or legal change for a stellar kill), 5 (landing ships destroyed by the new collider), 6 (the radius taken from the atmosphere or corona), 18 (the frozen acceptance runs)
 **Decisions to settle**: the landing rule, after the measurement; the game-over wording (Oolite's "hit a planet" and "hit a sun", or plainer newcomer wording with a FIDELITY row each)
 **Todos**: `2026-11-10-add-planet-and-sun-collision.md` (closed by DEATH-03), `2026-12-02-burnt-out-wreck-visible-explosion.md` (QUAL-14), `2026-11-20-torus-nearest-surface-live-buoys.md` (WORLD-30); candidate at triage: `2026-11-28-game-over-station-name-traffic-off.md` (the same game-over line)
-**Plans**: 3 plans
+**Plans**: 1/3 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 29-01-PLAN.md — the player's contact end to end: the contact pass, the ledger's stellar branch, the cause of death, "Crashed into the planet" and "Flew into the sun"; the station named on the same line with traffic off (D-03, D-04, D-07 to D-11, D-14)
+- [x] 29-01-PLAN.md — the player's contact end to end: the contact pass, the ledger's stellar branch, the cause of death, "Crashed into the planet" and "Flew into the sun"; the station named on the same line with traffic off (D-03, D-04, D-07 to D-11, D-14)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 29-02-PLAN.md — the NPC half of the pass: ships, pods and plates die with nobody credited, a landing ship still lands everywhere on the planet; properties, the arrival sweep and the cadence test (D-01, D-02, D-07, D-09 to D-11)
@@ -456,7 +456,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
-| 29. Planet and Sun Contact | v2.5 | 0/TBD | Not started | - |
+| 29. Planet and Sun Contact | v2.5 | 1/3 | In Progress | - |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
