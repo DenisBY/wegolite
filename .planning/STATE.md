@@ -924,5 +924,4 @@ Resume file: None
 ## Operator Next Steps
 
 
-- Triage the pending todos against Phase 27 (AGENTS.md "Todo triage before planning"), then `/gsd-discuss-phase 27` and `/gsd-plan-phase 27`
-- Phase 28 (Close-Range Sun, render-only) can be discussed and planned beside Phase 27; its first step is the headless-Oolite close-range capture
+- Ask the owner the four questions at the end of `.planning/phases/29-planet-and-sun-contact/29-RESEARCH.md` through `/gsd-discuss-phase 29` (the research, the headless-Oolite landing measurement and the todo triage are done), then `/gsd-plan-phase 29`
