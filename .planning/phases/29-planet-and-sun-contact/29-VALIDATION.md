@@ -12,7 +12,7 @@ created: "2026-12-16"
 # Phase 29 — Validation Strategy
 
 > Per-phase validation contract for feedback sampling during execution. The source is `29-RESEARCH.md`, "Validation
-> Architecture"; the per-task map is filled once the plans exist.
+> Architecture"; the per-task map follows the plans 29-01 to 29-03.
 
 ---
 
@@ -38,32 +38,39 @@ created: "2026-12-16"
 
 ## Per-Task Verification Map
 
-| Requirement | Behaviour | Test type | Where | Exists |
-|-------------|-----------|-----------|-------|--------|
-| DEATH-03 | Strictly inside `(r1 + r2)^2` kills, exactly at it does not, for the planet and the sun | unit | `tests/sim/combat/stellar.test.ts` | Wave 0 |
-| DEATH-03 | Full shields and full energy still die on that tick; one death event; no bounce | unit | same | Wave 0 |
-| DEATH-03 | The player dies with no world, on an unstepped world, and with collisions off | unit | same | Wave 0 |
-| DEATH-03 | An NPC ship and a pod die with nobody credited; tally, bounty and legal status unchanged | unit | same | Wave 0 |
-| DEATH-03 | A lander goes from 40 m to `"landed"` on the pole facing the witchpoint, the far side and the equator; in `AVOID_COLLISION` it dies; at the sun it dies (D-01) | unit | same | Wave 0 |
-| DEATH-03 | A wreck and a pod in tow pass through | unit | same | Wave 0 |
-| DEATH-03 | Every catalogue hull clears the 250 m launch | content | the repopulation places test | extend |
-| DEATH-03 | Total on malformed input, independent of order | property | `tests/sim/combat/stellar.property.test.ts` | Wave 0 |
-| DEATH-03, QUAL-16 | Equal hash at 30, 60 and 144 Hz with a contact death | cadence | the existing cadence test | extend |
-| DEATH-03 | Both cause lines (D-03); every damage kind has a text | unit and types | `tests/ui/game-over.test.ts`, `tests/app/session/death-flow.test.ts` | extend |
-| DEATH-03 | The station is named with traffic off, for all three kinds (D-04) | unit | `tests/ui/game-over.test.ts` or the station install test | extend |
-| DEATH-03 | One death producer | guard | `tests/guards/player-death-producer.test.ts` | unchanged |
-| QUAL-14 | A burnt-out wreck of each model emits one explosion signal and no `shipDestroyed`; a pod emits neither | unit | `tests/sim/world/kill.test.ts` | extend |
-| QUAL-14 | The router adds the wreckage cloud with no flash | unit | a router test beside `tests/app/session/event-router-*.test.ts` | Wave 0 |
-| WORLD-30 | A dead buoy is skipped, a moved one counts where it is, an untouched one gives the same number as before | unit | `tests/sim/torus.test.ts` | extend |
-| WORLD-30 | The dust effect reads the live buoys | unit | `tests/app/session/render-driver.test.ts` | extend |
-| QUAL-16 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists |
+The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test file before the code it tests.
+
+| Task | Plan | Wave | Requirement | Threat ref | Behaviour | Test type | Where | Exists | Status |
+|------|------|------|-------------|------------|-----------|-----------|-------|--------|--------|
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | Strictly inside `(r1 + r2)^2` kills, exactly at it does not, for the planet and the sun | unit | `tests/sim/combat/stellar.test.ts` | Wave 0 | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-02, T-29-03 | Full shields and full energy still die on that tick; one death event; no bounce; tally, credits and legal status unchanged | unit | same | Wave 0 | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | The player dies with no world, on an unstepped world, and with collisions off | unit | same | Wave 0 | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-01 | The ledger collects a ship and a pod once with no credit, and skips a wreck, a missing id and an unstepped world | unit | `tests/sim/combat/ledger.test.ts` | extend | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-04 | Both cause lines (D-03), from the sim step to the overlay; every damage kind has a text | unit and types | `tests/ui/game-over.test.ts`, `tests/app/session/death-flow.test.ts` | extend | pending |
+| 29-01-01 | 01 | 1 | DEATH-03 | T-29-02 | One death producer; the tripwire still guards heat (D-14) | guard | `tests/guards/player-death-producer.test.ts` (unchanged), `tests/guards/v25-seams-tripwire.test.ts` (narrowed) | exists | pending |
+| 29-01-02 | 01 | 1 | DEATH-03 | T-29-04 | The station is named with traffic off, for all three kinds (D-04) | unit | `tests/app/session/death-flow.test.ts` | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | T-29-06 | An NPC ship and a pod die with nobody credited; tally, bounty and legal status unchanged | unit | `tests/sim/combat/stellar.test.ts` | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | T-29-07 | A lander lands on the pole facing the witchpoint, the far side and the equator (D-01) | scenario | `tests/sim/ai/scenarios/departures.scenario.test.ts` | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | T-29-07 | In `AVOID_COLLISION` a ship dies at the planet; at the sun a lander dies; a follower dies (D-01, D-02) | unit | `tests/sim/combat/stellar.test.ts` | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | - | A wreck and a pod in tow pass through (D-11) | unit | same | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | T-29-08 | Every catalogue hull clears the 250 m launch | content | same | extend | pending |
+| 29-02-02 | 02 | 2 | DEATH-03 | T-29-05 | Total on malformed input, independent of order | property | `tests/sim/combat/stellar.property.test.ts` | Wave 0 | pending |
+| 29-02-02 | 02 | 2 | DEATH-03 | T-29-05 | The kill path's boundary invariant holds with the planet inside a random fight | property | `tests/sim/combat/kill.property.test.ts` | extend | pending |
+| 29-02-02 | 02 | 2 | DEATH-03 | T-29-08 | No arrival and no launch pose of any system is in reach of a body | sweep | `tests/sim/world/buoy-clearance.test.ts` | extend | pending |
+| 29-02-02 | 02 | 2 | DEATH-03, QUAL-16 | - | Equal hash and death steps at 30, 60 and 144 Hz with contact deaths | cadence | `tests/sim/world/stellar-cadence.test.ts` | Wave 0 | pending |
+| 29-03-01 | 03 | 3 | QUAL-14 | T-29-10, T-29-11 | A burnt-out wreck of each model emits one explosion signal and no `shipDestroyed`; a pod emits neither | unit | `tests/sim/world/kill.test.ts`, `tests/sim/world/heat-death-blast.test.ts` | extend | pending |
+| 29-03-01 | 03 | 3 | QUAL-14 | T-29-09 | The router adds the wreckage cloud with no flash, from a wreck stepped to its burn-out | unit | `tests/app/session/event-router-wreck.test.ts` | Wave 0 | pending |
+| 29-03-02 | 03 | 3 | WORLD-30 | T-29-12 | A dead buoy is skipped, a moved one counts where it is, an untouched one gives the same number as before | unit | `tests/sim/torus.test.ts` | extend | pending |
+| 29-03-02 | 03 | 3 | WORLD-30 | T-29-12 | The dust effect reads the live buoys | unit | `tests/app/session/render-driver.test.ts` | extend | pending |
+| 29-03-03 | 03 | 3 | QUAL-16 | T-29-13 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
 
 ---
 
 ## Wave 0 Requirements
 
-- [ ] `tests/sim/combat/stellar.test.ts` and `tests/sim/combat/stellar.property.test.ts`
-- [ ] one router test for the wreck's explosion signal
+- [ ] `tests/sim/combat/stellar.test.ts` (29-01-01)
+- [ ] `tests/sim/combat/stellar.property.test.ts` and `tests/sim/world/stellar-cadence.test.ts` (29-02-02)
+- [ ] `tests/app/session/event-router-wreck.test.ts`, the router test for the wreck's explosion signal (29-03-01)
 
 ---
 
@@ -72,6 +79,7 @@ created: "2026-12-16"
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
 | The game-over lines are readable from inside the planet and inside the sun | DEATH-03 | A judgement by eye on a real GPU | Fly into each body in the remote browser, look at the death screen, keep a screenshot |
+| The wreck's cloud reads as a second, slower explosion without a flash | QUAL-14 | A judgement by eye on a real GPU | With NPC traffic on, destroy a ship in the remote browser and watch the place for about five seconds |
 
 ---
 

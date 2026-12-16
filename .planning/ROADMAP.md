@@ -308,7 +308,17 @@ Plans:
 **Pitfalls to address**: 3 (a second death path), 4 (kill credit or legal change for a stellar kill), 5 (landing ships destroyed by the new collider), 6 (the radius taken from the atmosphere or corona), 18 (the frozen acceptance runs)
 **Decisions to settle**: the landing rule, after the measurement; the game-over wording (Oolite's "hit a planet" and "hit a sun", or plainer newcomer wording with a FIDELITY row each)
 **Todos**: `2026-11-10-add-planet-and-sun-collision.md` (closed by DEATH-03), `2026-12-02-burnt-out-wreck-visible-explosion.md` (QUAL-14), `2026-11-20-torus-nearest-surface-live-buoys.md` (WORLD-30); candidate at triage: `2026-11-28-game-over-station-name-traffic-off.md` (the same game-over line)
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+**Wave 1**
+- [ ] 29-01-PLAN.md — the player's contact end to end: the contact pass, the ledger's stellar branch, the cause of death, "Crashed into the planet" and "Flew into the sun"; the station named on the same line with traffic off (D-03, D-04, D-07 to D-11, D-14)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 29-02-PLAN.md — the NPC half of the pass: ships, pods and plates die with nobody credited, a landing ship still lands everywhere on the planet; properties, the arrival sweep and the cadence test (D-01, D-02, D-07, D-09 to D-11)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 29-03-PLAN.md — the burnt-out wreck's visible explosion, the torus drive and the dust on the live buoys, and the three acceptance runs on the remote (D-05, D-12, D-13)
 **UI hint**: yes
 
 ### Phase 30: Cabin Heat, Heat Shielding and Sun Skimming
