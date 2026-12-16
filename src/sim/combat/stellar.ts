@@ -100,15 +100,17 @@ export function stellarContacts(
 /**
  * Whether a ship is landing on the planet: it is in LAND_ON_PLANET, or it broke
  * off only to dodge another body and resumes the landing afterwards (D-01a).
- * Oolite's rule kills the second one, but its landers never fly into the planet
- * that way, because their thrust stays cut (`ShipEntity.m:4991`). The saved
- * behaviour counts only during the dodge: a ship whose pilot gave it something
- * else to do may still hold one.
+ * Oolite's rule kills the second one, but a lander there that has cut its thrust
+ * keeps it cut (`ShipEntity.m:4991`) and does not fly into the planet that way.
+ * The saved behaviour counts only during the dodge, as a ship whose pilot gave
+ * it something else to do may still hold one, and only with a pilot: without an
+ * AI nothing steers the ship (`../world/step.ts`), so the dodge never ends.
  */
-function isLanding({ nav, steer }: Entity): boolean {
+function isLanding({ ai, nav, steer }: Entity): boolean {
   return (
     nav.behaviour === "LAND_ON_PLANET" ||
     (nav.behaviour === "AVOID_COLLISION" &&
+      ai !== null &&
       steer.saved?.behaviour === "LAND_ON_PLANET")
   );
 }

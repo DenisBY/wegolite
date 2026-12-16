@@ -77,7 +77,7 @@ The negated `<` rejects NaN, but an infinite radius passes it. Check `Number.isF
 
 **Who is asked** (`src/sim/world/entity.ts:400-406`): `canCollide` already excludes the dead, wrecks and pods in tow (`TRACTORED`). Do not list kinds.
 
-**The exemption** (D-01): `entity.nav.behaviour === "LAND_ON_PLANET"`, for the planet only, the same expression as `src/sim/world/departure.ts:729`. Do not read `steer.saved`.
+**The exemption** (D-01): `entity.nav.behaviour === "LAND_ON_PLANET"`, for the planet only, the same expression as `src/sim/world/departure.ts:729`. Do not read `steer.saved`. (Superseded by D-01a on 2026-12-16: a saved landing counts during a dodge, see `isLanding` in `src/sim/combat/stellar.ts`.)
 
 **Order:** `world.store.live` is in ascending id. A landed ship is retired inside `stepWorld` (`departure.ts:717-745`), so it is dead before this pass runs.
 

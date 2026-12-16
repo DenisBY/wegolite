@@ -51,7 +51,7 @@ The task id is `29-<plan>-<task>`. "Wave 0" means that the task writes the test 
 | 29-01-02 | 01 | 1 | DEATH-03 | T-29-04 | The station is named with traffic off, for all three kinds (D-04) | unit | `tests/app/session/death-flow.test.ts` | extend | pending |
 | 29-02-01 | 02 | 2 | DEATH-03 | T-29-06 | An NPC ship and a pod die with nobody credited; tally, bounty and legal status unchanged | unit | `tests/sim/combat/stellar.test.ts` | extend | pending |
 | 29-02-01 | 02 | 2 | DEATH-03 | T-29-07 | A lander lands on the pole facing the witchpoint, the far side and the equator (D-01) | scenario | `tests/sim/ai/scenarios/departures.scenario.test.ts` | extend | pending |
-| 29-02-01 | 02 | 2 | DEATH-03 | T-29-07 | In `AVOID_COLLISION` a ship dies at the planet; at the sun a lander dies; a follower dies (D-01, D-02) | unit | `tests/sim/combat/stellar.test.ts` | extend | pending |
+| 29-02-01 | 02 | 2 | DEATH-03 | T-29-07 | In `AVOID_COLLISION` a ship dies at the planet unless its landing is saved; at the sun a lander dies; a follower dies (D-01, D-01a, D-02) | unit | `tests/sim/combat/stellar.test.ts` | extend | pending |
 | 29-02-01 | 02 | 2 | DEATH-03 | - | A wreck and a pod in tow pass through (D-11) | unit | same | extend | pending |
 | 29-02-01 | 02 | 2 | DEATH-03 | T-29-08 | Every catalogue hull clears the 250 m launch | content | same | extend | pending |
 | 29-02-02 | 02 | 2 | DEATH-03 | T-29-05 | Total on malformed input, independent of order | property | `tests/sim/combat/stellar.property.test.ts` | Wave 0 | pending |

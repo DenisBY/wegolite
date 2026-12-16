@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import { npcLaserRay, playerLaserRay } from "../../../src/sim/combat/aim.js";
 import type { NpcWeapon, NpcWeapons } from "../../../src/sim/combat/aim.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
@@ -449,20 +450,21 @@ describe("a ship landing on the planet (D-01, D-01a, D-02)", () => {
 
   it("should live at the planet while it dodges another ship, its landing saved (D-01a)", () => {
     const world = createWorld(7);
-    const lander = spawnAt(world, "planet", -1);
+    const lander = spawnAt(world, "planet", -1, PILOTED);
     lander.nav.behaviour = "LAND_ON_PLANET";
     alertTo(lander, spawnAt(world, "planet", 500));
 
     const events = resolve(farPlayer(), createPlayerCombatState(), { world });
 
     expect(lander.nav.behaviour).toBe("AVOID_COLLISION");
+    expect(lander.steer.saved?.behaviour).toBe("LAND_ON_PLANET");
     expect(events).toEqual([]);
     expect(world.store.get(lander.id)).toBe(lander);
   });
 
   it("should die at the sun while it dodges another ship, its landing saved (D-01a)", () => {
     const world = createWorld(7);
-    const lander = spawnAt(world, "sun", -1);
+    const lander = spawnAt(world, "sun", -1, PILOTED);
     lander.nav.behaviour = "LAND_ON_PLANET";
     alertTo(lander, spawnAt(world, "sun", 500));
 
@@ -474,13 +476,27 @@ describe("a ship landing on the planet (D-01, D-01a, D-02)", () => {
 
   it("should die at the planet once its pilot gives up the landing, though the saved one is still there", () => {
     const world = createWorld(7);
-    const lander = spawnAt(world, "planet", -1);
+    const lander = spawnAt(world, "planet", -1, PILOTED);
     lander.nav.behaviour = "LAND_ON_PLANET";
     alertTo(lander, spawnAt(world, "planet", 500));
     enterBehaviour(lander, "FLEE_TARGET");
 
     const events = resolve(farPlayer(), createPlayerCombatState(), { world });
 
+    expect(lander.steer.saved?.behaviour).toBe("LAND_ON_PLANET");
+    expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
+  });
+
+  it("should die at the planet in a dodge it can never end, its AI removed by a fault", () => {
+    const world = createWorld(7);
+    const lander = spawnAt(world, "planet", -1, PILOTED);
+    lander.nav.behaviour = "LAND_ON_PLANET";
+    alertTo(lander, spawnAt(world, "planet", 500));
+    lander.ai = null;
+
+    const events = resolve(farPlayer(), createPlayerCombatState(), { world });
+
+    expect(lander.steer.saved?.behaviour).toBe("LAND_ON_PLANET");
     expect(destroyedIn(events)).toEqual([[lander.id, NO_ENTITY]]);
   });
 
@@ -506,7 +522,7 @@ describe("a ship that dodges another one at the planet and was not landing (D-01
     "should die with %s saved",
     (behaviour) => {
       const world = createWorld(7);
-      const ship = spawnAt(world, "planet", -1);
+      const ship = spawnAt(world, "planet", -1, PILOTED);
       ship.nav.behaviour = behaviour;
       alertTo(ship, spawnAt(world, "planet", 500));
 
@@ -519,7 +535,7 @@ describe("a ship that dodges another one at the planet and was not landing (D-01
 
   it("should die with nothing saved", () => {
     const world = createWorld(7);
-    const ship = spawnAt(world, "planet", -1);
+    const ship = spawnAt(world, "planet", -1, PILOTED);
     ship.nav.behaviour = "AVOID_COLLISION";
 
     const events = resolve(farPlayer(), createPlayerCombatState(), { world });
@@ -761,6 +777,9 @@ function spawnAt(
   );
   return entity;
 }
+
+/** What `spawnAt` needs to make a ship that an AI flies. */
+const PILOTED: Partial<SpawnInit> = { ai: createTestPilotAi(0) };
 
 /** What `spawnAt` needs to make a pod, a plate or a wreck of a debris model. */
 function pieceOf({ key, radius }: DebrisModel): Partial<SpawnInit> {
