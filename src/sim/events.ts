@@ -385,6 +385,22 @@ export type SimEvent =
       kind: "repopulated";
       roll: number;
       gates: readonly RepopulatedGate[];
+    }
+  /**
+   * A wreck burned out (Phase 29, QUAL-14, D-12): posted once, by `killShip`,
+   * when a piece of wreckage leaves the world. Render-only: the explosion it
+   * asks the app to draw (Oolite's wreckage cloud, no flash, D-05) belongs to
+   * no ship. It carries no entity id, nobody to credit and no UI text, and it
+   * is not a kill, so no `shipDestroyed`, tally, bounty or legal change follows
+   * from it. `position`, `radius` and `velocity` are value copies of the wreck's
+   * place, collision radius and total velocity (`shipVelocity`) at that moment,
+   * never aliases. Not a reserved kind.
+   */
+  | {
+      kind: "wreckExploded";
+      position: Vec3;
+      radius: number;
+      velocity: Vec3;
     };
 
 /**

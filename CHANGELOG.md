@@ -14,6 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the game-over screen says which one you hit. Other ships, cargo pods and
   alloy plates are destroyed there too, and nobody is paid or blamed for it.
   Ships landing on the planet still land.
+- A wreck that burns out now shows an explosion: one slow cloud, with no flash,
+  where the wreck was.
 
 ### Changed
 

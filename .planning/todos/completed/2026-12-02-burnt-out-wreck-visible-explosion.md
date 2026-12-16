@@ -31,3 +31,14 @@ E-84 (the explosion-cloud row) for the detail level, and keep the sim-side
 blast unchanged.
 
 Source: open question in `.planning/phases/23-priority-ai-traders-and-pirates/23-29-SUMMARY.md`.
+
+## Closed (Phase 29, plan 29-03)
+
+A wreck that burns out posts the render-only event `wreckExploded` (no id, no
+killer), and the router draws one wreckage cloud with the compiled
+`oolite-wreckage-explosion` setting. Correction of the text above: Oolite shows
+the cloud and fragment sprites, never a flash, and the detail-level check of
+E-84 concerns only the sub-wreckage. All five models show the cloud (owner,
+D-05); the fragments are the todo `2026-12-16-explosion-fragment-sprites`.
+FIDELITY E-150 and E-84 and the PROJECT.md row "Every burnt-out wreck shows
+Oolite's wreckage cloud (Phase 29, D-05, D-12)" record it.

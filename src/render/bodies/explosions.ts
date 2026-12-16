@@ -2,13 +2,18 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The drawn ship explosion (WORLD-17, success criterion 3; D16-08, D16-22).
+ * The drawn explosions (WORLD-17, success criterion 3; D16-08, D16-22; QUAL-14,
+ * Phase 29).
  *
- * Every `shipDestroyed` event adds one explosion at the event's position:
- * Oolite's default ship explosion cloud (`oolite-default-ship-explosion`,
- * `OOExplosionCloudEntity.m:30-245` over `OOParticleSystem.m:40-150`) and its
- * white flash (`OOFlashEffectEntity.m:30-115`), the pair `ShipEntity.m:7957-
- * 7964` adds for a ship with no `explosion_type`. The whole layer is two
+ * Two events add an explosion at their position, with two settings. Every
+ * `shipDestroyed` event adds Oolite's default ship explosion cloud
+ * (`oolite-default-ship-explosion`, `OOExplosionCloudEntity.m:30-245` over
+ * `OOParticleSystem.m:40-150`) and its white flash (`OOFlashEffectEntity.m:
+ * 30-115`), the pair `ShipEntity.m:7957-7964` adds for a ship with no
+ * `explosion_type`. Every `wreckExploded` event, the burn-out of a wreck, adds
+ * the wreckage cloud (`oolite-wreckage-explosion`: 10 particles over 4.5
+ * seconds) with `flash: false`, as Oolite's wreckage explosions have no flash
+ * (Phase 29, D-05). Both draw the same texture. The whole layer is two
  * `THREE.InstancedMesh` objects sharing one unit quad, over a fixed pool of
  * `EXPLOSION_POOL` explosions: the cloud with `EXPLOSION_MAX_PARTICLES`
  * instances per explosion, the flash with one. That is two draw calls while
@@ -94,9 +99,9 @@
  * **Textures.** The cloud texture and `oolite-particle-flash.png` (Oolite's
  * flash texture, `OOFlashEffectEntity.m:125`) are requested on the first
  * `add` only, never on a cold start, and the cloud's only after its name
- * matches `oolite-particle-<name>.png`. One cloud texture per layer: the
- * compiled catalogue holds the one default setting, so a later setting naming
- * another file still draws with the first. `dispose` frees the shared quad,
+ * matches `oolite-particle-<name>.png`. One cloud texture per layer: both
+ * compiled settings name the same file, so a later setting naming another one
+ * would still draw with the first. `dispose` frees the shared quad,
  * both materials and every texture it loaded.
  */
 
