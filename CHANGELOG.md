@@ -26,6 +26,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Stars no longer show through the sun's disc in systems where the sun is very
   far away.
+- With NPC traffic off, the game-over screen now names the station you crashed
+  into.
 
 ## [0.10.0] - 2026-12-13
 

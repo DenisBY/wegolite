@@ -1351,10 +1351,10 @@ export const PLAYER_EXPLOSION_FACTOR = 4;
  * explosion catalogue joins the boot load only with traffic on, a traffic-off
  * cold start must request no explosion chunk (`tests/e2e/budget.spec.ts`,
  * Phase 16 criterion 4), and a load started at the death would delay the
- * explosion or lose it on a failed fetch. It is defensive today (the
- * orchestrator's decision of 2026-11-22, not an owner decision): no lethal
- * record exists with traffic off, but the constant keeps the death flow
- * independent of the traffic setting for any later damage source.
+ * explosion or lose it on a failed fetch. The constant keeps the death flow
+ * independent of the traffic setting (the orchestrator's decision of
+ * 2026-11-22, not an owner decision), and a player does die with traffic off:
+ * in the docking slot and on contact with the planet or the sun.
  */
 export const PLAYER_EXPLOSION_SETTINGS: ExplosionSettings = Object.freeze({
   alpha: 0.8500000238418579,
@@ -1409,16 +1409,22 @@ export function createDeathFlow(
     deps.hudCanvas.hidden = true;
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.
     // The culprit's name comes from compiled content only (never the key); a
-    // harness without the DOM has no overlay and shows nothing.
+    // harness without the DOM has no overlay and shows nothing. The static names
+    // load only with traffic on, so the session's own station, which kills in its
+    // docking slot without traffic, is named from its spec (Phase 29, D-04).
+    const { culprit } = event.cause;
+    const station = ctx.core.stationDef;
+    const culpritName =
+      resolveCulpritName(
+        culprit,
+        ctx.core.npcTraffic?.catalogue,
+        ctx.core.targetNames,
+      ) ?? (station?.key === culprit ? station?.name : undefined);
     const kills = ctx.core.combat?.standing.kills ?? 0;
     ctx.runtime.gameOverOverlay?.show(
       buildGameOverLines(
         event.cause,
-        resolveCulpritName(
-          event.cause.culprit,
-          ctx.core.npcTraffic?.catalogue,
-          ctx.core.targetNames,
-        ),
+        culpritName,
         ctx.core.profile.credits,
         ctx.core.labels?.rating[ratingIndex(kills)] ?? "",
         kills,

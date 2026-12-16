@@ -32,3 +32,10 @@ all three kinds.
 
 When the game-over or HUD texts are reviewed (todo `2026-11-27-hud-message-texts-and-localisation.md`),
 or if traffic-off play becomes user-facing.
+
+## Closed by Phase 29 plan 29-01
+
+The game-over line takes the station's name from the session's own spec (`ctx.core.stationDef`)
+when the compiled tables have none, tested for all three kinds. Correction: the Coriolis was
+unnamed with traffic off too, not only the other two, because the static names load only with
+traffic on.

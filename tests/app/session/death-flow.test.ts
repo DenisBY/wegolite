@@ -32,6 +32,8 @@ import { commodityAllowLists } from "../../../src/persistence/save.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
+import { STATION_KINDS } from "../../../src/content/stations.js";
+import type { StationKind } from "../../../src/content/stations.js";
 import type { ExplosionAddOptions } from "../../../src/render/bodies/explosions.js";
 import type { SystemScene } from "../../../src/render/system-scene.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
@@ -70,7 +72,7 @@ import { realHullTable } from "../../helpers/hull-table.js";
 import { listSrcFiles } from "../../guards/source-scan.js";
 import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { stationRecordsOf } from "../../helpers/stations.js";
+import { stationRecordsOf, stationSpecOf } from "../../helpers/stations.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
 
 const lave = laveFixture();
@@ -780,10 +782,11 @@ describe("the cause line reads the live tables (D-03)", () => {
     expect(shows.map((lines) => lines.cause)).toEqual(["Destroyed"]);
   });
 
-  // Defensive: with traffic off no lethal record exists today (collisions need
-  // the hull table and NPC fire needs the traffic content), so a player never
-  // sees this wording. It pins that the key is never shown when both tables are
-  // absent (review round 1, Sonnet).
+  // With traffic off only the docking slot, the planet and the sun kill, and
+  // each has its own name or text. No ship and no buoy kills then (collisions
+  // need the hull table and NPC fire the traffic content), so these two causes
+  // only pin that the key is never shown when both tables are absent (review
+  // round 1, Sonnet).
   it("traffic off (no catalogue, no targetNames) gives the name-free wording for a laser and a ram", () => {
     const laser = flowSession({ overlay: true });
     expect(laser.ctx.core.npcTraffic).toBeUndefined();
@@ -805,6 +808,74 @@ describe("the cause line reads the live tables (D-03)", () => {
     });
     expect(ram.shows.map((lines) => lines.cause)).toEqual([
       "Destroyed in a collision",
+    ]);
+  });
+});
+
+/** The compiled display names, written out: one per entry of `STATION_KINDS`. */
+const STATION_LINES: Readonly<Record<StationKind, string>> = {
+  coriolis: "Collided with Coriolis Station",
+  dodecahedron: "Collided with Dodecahedron Station",
+  icosahedron: "Collided with Icosahedron Station",
+};
+
+describe("the session's station is named without the compiled tables (Phase 29, D-04)", () => {
+  function ramInto(culprit: string): SimEvent {
+    return {
+      kind: "playerDestroyed",
+      velocity: { x: 0, y: 0, z: 0 },
+      position: DEATH_AT,
+      cause: { damage: "scrape", culprit },
+    };
+  }
+
+  it.each(STATION_KINDS)(
+    "should name the %s from its own spec with traffic off",
+    (kind) => {
+      const { ctx, router, shows } = flowSession({ overlay: true });
+      ctx.core.stationDef = stationSpecOf(kind);
+
+      router.dispatch(ramInto(stationSpecOf(kind).key));
+
+      expect(ctx.core.targetNames).toBeUndefined();
+      expect(shows.map((lines) => lines.cause)).toEqual([STATION_LINES[kind]]);
+    },
+  );
+
+  it.each(["buoy", "dodecahedron-station", "unknown-ship"])(
+    "should keep the name-free wording for %s, which is not the session's station",
+    (culprit) => {
+      const { ctx, router, shows } = flowSession({ overlay: true });
+      ctx.core.stationDef = stationSpecOf("coriolis");
+
+      router.dispatch(ramInto(culprit));
+
+      expect(shows.map((lines) => lines.cause)).toEqual([
+        "Destroyed in a collision",
+      ]);
+    },
+  );
+
+  it("should keep the name-free wording when the session has no station", () => {
+    const { ctx, router, shows } = flowSession({ overlay: true });
+    expect(ctx.core.stationDef).toBeUndefined();
+
+    router.dispatch(ramInto("coriolis-station"));
+
+    expect(shows.map((lines) => lines.cause)).toEqual([
+      "Destroyed in a collision",
+    ]);
+  });
+
+  it("should prefer a name of the compiled tables", () => {
+    const { ctx, router, shows } = flowSession({ overlay: true });
+    ctx.core.stationDef = stationSpecOf("coriolis");
+    ctx.core.targetNames = new Map([["coriolis-station", "Table Name"]]);
+
+    router.dispatch(ramInto("coriolis-station"));
+
+    expect(shows.map((lines) => lines.cause)).toEqual([
+      "Collided with Table Name",
     ]);
   });
 });
