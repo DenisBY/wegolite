@@ -13,7 +13,7 @@
  * budget, the destruction classes, their pass rules and the expected D-28
  * outcome) was committed before the first run and does not change after a
  * result (plan 23.1-18, R2-L4). `git log -p` of this file shows every later
- * edit. Three header edits are sanctioned, each in a header-only commit that
+ * edit. Four header edits are sanctioned, each in a header-only commit that
  * records its evidence in its message. The bias rule's: a biased reading run
  * raises `FAR_POINT_SCANNER_RANGES` by one, the commit recording the biased
  * run's numbers. The landing-wake rule's (quick task 261206-ft3, test-decision
@@ -25,7 +25,12 @@
  * "Soak wake check and station launches (quick task 261209-ode)"): the
  * pending-wake check below exempts a ship the main station launched while it is
  * still in its launch pause, as Oolite runs no AI for a launching ship, and
- * judges it by the ordinary rule from its launch end on.
+ * judges it by the ordinary rule from its launch end on. The contact-class
+ * rule's (Phase 29, test-decision consensus 3:0, 2026-12-16; PROJECT.md Key
+ * Decisions "Soak class for contact with the planet or the sun (Phase 29)"):
+ * the destruction classes below gain class 6, a ship that the contact with the
+ * planet or the sun destroyed, as Oolite destroys it, and a ship destroyed by
+ * the planet while it lands there fails the run.
  *
  * The world. The largest anarchy: galaxy-0 system 166 at lifecycle epoch 2
  * (`g0-s166`, government 0, the census peak of 134 ships), the Node twin of a
@@ -211,6 +216,21 @@
  * - 4  the D-28 class: the lethal source is `MAIN_STATION_ID` and the victim
  *      took no such hit in those 3600 ticks (a station-caused kill with no
  *      fight);
+ * - 6  contact with the planet or the sun (the sanctioned contact-class edit
+ *      above; tested after 4 and before 5): `killer` is `NO_ENTITY`, no
+ *      `shipHit` of that step was lethal, and the contact pass
+ *      (`stellarContacts`, src/sim/combat/stellar.ts) returned a record for
+ *      the victim in that step. The ledger destroys such a ship with no
+ *      `shipHit` and no credit. The record is the pass's own, read through a
+ *      wrapper, never a distance: without one the kill is class 5, also right
+ *      beside the planet. A `shipHit` of that step from another ship or the
+ *      player that left `killer` at `NO_ENTITY` and is not class 2 was not
+ *      lethal (a lethal one is credited), so it does not stand in the way. A
+ *      ship that an earlier lethal hit of the step killed keeps its class, as
+ *      the ledger gives the earlier record the kill. Known blind spot, so a
+ *      later report is not misread: a hit by a body that credits nobody (the
+ *      main station, a buoy, a pod or a plate) in the step of the contact
+ *      counts as the lethal one, so that kill stays in class 3, 4 or 5;
  * - 5  unattributed: every other kill (a no-fight contact with a buoy, a pod
  *      or a plate, a kill with no lethal record, a self-sourced record).
  * Pass rules:
@@ -240,10 +260,19 @@
  *   the standing test-decision consensus for "faithful" or "bug"; "faithful"
  *   kills are listed with the vote in the SUMMARY and the run passes; any
  *   "bug" stops the plan for a fix.
- * The soak reports the count of every class (1a, 1b, 2, 3, 4, 5) and, for
+ * - 6 is counted and listed and is not held to 0: Oolite destroys a ship that
+ *   touches a body at once (ShipEntity.m:11003-11010), a follower of a ship
+ *   that has just landed among them (Phase 29 D-02; measured in both games,
+ *   29-SOAK-DIAGNOSIS.md). Each kill is recorded with the body, the victim's
+ *   pose and energy history as for class 5, its behaviour at the contact, and
+ *   the saved behaviour when that is AVOID_COLLISION. A ship whose behaviour at
+ *   the contact is LAND_ON_PLANET and which the planet destroyed is a failure:
+ *   0 in every run (D-01). The sun may destroy a lander.
+ * The soak reports the count of every class (1a, 1b, 2, 3, 4, 5, 6) and, for
  * classes 1 to 3, each attacker's spec key. Its own assertions cover what it
  * can judge alone (the checks, the floors, the bias, the equal hashes, class
- * 5 at 0 and class 4 inside the D-28 shape); the 1b judgement and any
+ * 5 at 0, no lander destroyed by the planet and class 4 inside the D-28
+ * shape); the 1b judgement and any
  * consensus vote are recorded in the SUMMARY.
  *
  * Readings for 23.1-19 (R1-M5), stated here before the run:
