@@ -32,6 +32,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   far away.
 - With NPC traffic off, the game-over screen now names the station you crashed
   into.
+- The torus drive no longer slows for a destroyed navigation buoy, and a buoy
+  that was pushed counts where it is now, not where it started.
 
 ## [0.10.0] - 2026-12-13
 

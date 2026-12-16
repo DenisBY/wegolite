@@ -97,7 +97,12 @@ import {
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import type { Facing } from "../../../src/sim/combat/mounts.js";
 import { length } from "../../../src/sim/math.js";
-import { engageTorus } from "../../../src/sim/flight/torus.js";
+import {
+  engageTorus,
+  nearestSurfaceDistance,
+  torusFactor,
+} from "../../../src/sim/flight/torus.js";
+import { createShipField } from "../../../src/sim/world/ship-field.js";
 import { createDust, dustColourFor } from "../../../src/render/bodies/dust.js";
 import type { DustFrame } from "../../../src/render/bodies/dust.js";
 import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
@@ -1760,6 +1765,97 @@ describe("renderFrame live buoys (plan 18-08, D-05, PD-01, PD-02)", () => {
     const moved = model?.contacts[1];
     expect(moved?.id).toBe("witchpoint");
     expect(moved?.x).not.toBeCloseTo(witchpointContact?.x ?? NaN, 6);
+  });
+});
+
+describe("renderFrame dust factor over the live buoys (WORLD-30, D-13)", () => {
+  /** Directly away from the planet, so no other body is near the witchpoint. */
+  const AWAY = normalizeVec(
+    sub(layout.witchpoint.position, layout.planet.position),
+  );
+  const NEAR_WITCHPOINT = add(layout.witchpoint.position, scale(AWAY, 5_000));
+
+  /** An in-flight session at `position` with a dust double that records. */
+  function flyingAt(position: Vec3, withWorld: boolean) {
+    const h = harness();
+    const dustCalls: DustCall[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = {
+      ...flyableScene(h.nebula),
+      dust: recordingDust(dustCalls),
+    } as unknown as SystemScene;
+    h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
+    if (withWorld) {
+      const lifecycle = createWorldLifecycle({ traffic: true });
+      lifecycle.begin(marketSeedForSystem(system.id));
+      h.ctx.core.worldLifecycle = lifecycle;
+    }
+    const pose = { position, orientation: identity() };
+    h.ctx.core.previousPose = pose;
+    h.ctx.core.currentPose = pose;
+    h.ctx.core.state = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+    };
+    h.ctx.core.previousCameraWorld = vec(0, 0, 0);
+    const world = h.ctx.core.worldLifecycle?.world;
+    /** The factor of the frame just drawn. */
+    const drawn = (): number => {
+      h.driver.renderFrame(0);
+      const call = dustCalls.at(-1);
+      if (call === undefined) throw new Error("no dust frame");
+      return call.frame.hyperspeedFactor;
+    };
+    /** The factor over a field of the same world, as the rule reads it. */
+    const overWorld = (): number => {
+      if (world === undefined) throw new Error("no world");
+      return torusFactor(
+        nearestSurfaceDistance(
+          position,
+          layout,
+          createShipField(world, undefined, undefined),
+        ),
+        config.scannerRange,
+      );
+    };
+    return { h, world, drawn, overWorld };
+  }
+
+  it("is Oolite's minimum beside a live buoy, with a world or without one", () => {
+    expect(flyingAt(NEAR_WITCHPOINT, true).drawn()).toBe(32);
+    expect(flyingAt(NEAR_WITCHPOINT, false).drawn()).toBe(32);
+  });
+
+  it("follows a destroyed buoy on the frame drawn after the destruction", () => {
+    const s = flyingAt(NEAR_WITCHPOINT, true);
+    expect(s.drawn()).toBe(32);
+    if (s.world === undefined) throw new Error("no world");
+    s.world.staticHealth.witchpoint = 0;
+    const freed = s.drawn();
+    expect(freed).toBeGreaterThan(32);
+    expect(freed).toBe(s.overWorld());
+  });
+
+  it("measures a moved buoy from where it stands now", () => {
+    // 3 km from the buoy's new place, though 120 km from its layout position.
+    const point = add(layout.witchpoint.position, scale(AWAY, 120_000));
+    const s = flyingAt(point, true);
+    if (s.world === undefined) throw new Error("no world");
+    const before = s.drawn();
+    expect(before).toBeGreaterThan(32);
+    s.world.buoys.witchpoint.offset = scale(AWAY, 117_000);
+    const moved = s.drawn();
+    expect(moved).toBe(32);
+    expect(moved).toBe(s.overWorld());
+  });
+
+  it("is the number of the layout alone with no world", () => {
+    const point = add(layout.witchpoint.position, scale(AWAY, 120_000));
+    expect(flyingAt(point, false).drawn()).toBe(
+      torusFactor(nearestSurfaceDistance(point, layout), config.scannerRange),
+    );
   });
 });
 
