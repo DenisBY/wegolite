@@ -126,7 +126,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 
 - [x] **Phase 27: Snapshot v6 and Content** - Every new hashed field of the milestone arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing, and the escape capsule, `has_escape_pod`, `heat_insulation` and a spawnable player Cobra Mk III are compiled with provenance; nothing plays differently, and every golden, pin and acceptance run stays unchanged (completed 2026-12-14)
 - [x] **Phase 28: Close-Range Sun** - Close to the sun the player sees Oolite's sun (corona rings pulled toward the eye, a flat opaque disc fan, star glare), matched against headless-Oolite captures; the sun-proximity tripwire is retired with the geometry; render-only, beside Phase 27 (completed 2026-12-16)
-- [ ] **Phase 29: Planet and Sun Contact** - Touching the planet or the sun destroys the player and NPC ships as in Oolite, ships landing on the planet excepted, and the game-over screen names the cause; a burnt-out wreck explodes visibly, and the torus drive reads the live buoys
+- [x] **Phase 29: Planet and Sun Contact** - Touching the planet or the sun destroys the player and NPC ships as in Oolite, ships landing on the planet excepted, and the game-over screen names the cause; a burnt-out wreck explodes visibly, and the torus drive reads the live buoys (completed 2026-12-16)
 - [ ] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint
 - [ ] **Phase 31: Player Escape Pod** - The player buys an Escape Pod at F3, ejects with a double Escape, rides 10 s while the old hull explodes, and is docked at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel, losing cargo, pod and criminal record; the unused `syncEconomyProbe` is removed
 - [ ] **Phase 32: NPC Escape Capsules and Rescue** - Losing NPC ships eject capsules by Oolite's rules, the law destroys the empty hulks, the capsules fly the shuttle AI to the station or the planet, and the player scoops them for Oolite's rescue reward on docking
@@ -308,7 +308,7 @@ Plans:
 **Pitfalls to address**: 3 (a second death path), 4 (kill credit or legal change for a stellar kill), 5 (landing ships destroyed by the new collider), 6 (the radius taken from the atmosphere or corona), 18 (the frozen acceptance runs)
 **Decisions to settle**: the landing rule, after the measurement; the game-over wording (Oolite's "hit a planet" and "hit a sun", or plainer newcomer wording with a FIDELITY row each)
 **Todos**: `2026-11-10-add-planet-and-sun-collision.md` (closed by DEATH-03), `2026-12-02-burnt-out-wreck-visible-explosion.md` (QUAL-14), `2026-11-20-torus-nearest-surface-live-buoys.md` (WORLD-30); candidate at triage: `2026-11-28-game-over-station-name-traffic-off.md` (the same game-over line)
-**Plans**: 3/3 plans executed
+**Plans**: 3/3 plans complete
 
 Plans:
 **Wave 1**
@@ -456,7 +456,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
-| 29. Planet and Sun Contact | v2.5 | 3/3 | In Progress | - |
+| 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 0/TBD | Not started | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |

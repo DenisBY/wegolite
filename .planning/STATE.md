@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.5
 milestone_name: Sun, Planet and Pod
-current_phase: 29
-current_phase_name: Planet and Sun Contact
-status: executing
-stopped_at: Completed 29-03-PLAN.md
-last_updated: "2026-12-16T11:03:45.126Z"
+current_phase: 30
+current_phase_name: Cabin Heat, Heat Shielding and Sun Skimming
+status: planning
+stopped_at: Phase 29 complete, ready to plan Phase 30
+last_updated: "2026-12-16T20:15:31.748Z"
 last_activity: 2026-12-16
-last_activity_desc: Phase 29 plan 29-03 merged
-state_head: 14485b9352e4c9250bb065e89babfd2188cc640d
+last_activity_desc: Phase 29 complete, transitioned to Phase 30
+state_head: 2717e78a0b6367a47e9037df5aa861de532aba29
 progress:
   total_phases: 7
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 21
   completed_plans: 21
-  percent: 29
+  percent: 43
 ---
 
 # Project State
@@ -25,22 +25,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-16)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 29 — Planet and Sun Contact
+**Current focus:** Phase 30 — Cabin Heat, Heat Shielding and Sun Skimming
 
 ## Current Position
 
-Phase: 29 (Planet and Sun Contact) — EXECUTING
-Plan: 3 of 3
-Status: Executing Phase 29
-Last activity: 2026-12-16 — Phase 29 plan 29-03 merged
+Phase: 30 — Cabin Heat, Heat Shielding and Sun Skimming
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-16 — Phase 29 complete, transitioned to Phase 30
 
-Progress: [███░░░░░░░] 29%
+Progress: [████░░░░░░] 43%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 441
+- Total plans completed: 444
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -80,6 +80,7 @@ Progress: [███░░░░░░░] 29%
 | 26.1 | 16 | - | - |
 | 27 | 10 | - | - |
 | 28 | 8 | - | - |
+| 29 | 3 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -260,6 +261,7 @@ Progress: [███░░░░░░░] 29%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Phase 29, 2026-12-16]: The planet and the sun destroy every ship and pod that touches them, through one `"stellar"` ledger record and the one player death path, with nobody credited; the planet spares a landing ship (owner, D-01) and one that broke off its landing only to dodge another ship (owner, D-01a), the sun spares nobody. The game-over line names the body, a burnt-out wreck shows its wreckage cloud, the torus drive reads the live buoys. The soak has a class of its own for these deaths (vote 3:0); its one failure is the known `d28OutsideShape` of Phase 25. `verify-full` exit 0 at 92a9694c.
 - [Phase 28, 2026-12-16]: Close to the sun the player sees Oolite's sun: one mesh with a flat disc and corona rings pulled toward the eye, Oolite's shimmer (owner, D-03) and the star glare; the comparison rule was pinned before the port, the sun-proximity tripwire went with the geometry, and the capture replay runs as a second, uncovered stage of `npm test`. Render-only: no `src/sim/` change. All review findings closed but IN-06 (todo 2026-12-16-paused-frame-draws-the-previous-tick); `verify-full` exit 0 at f8c45b51.
 - [Phase 27, 2026-12-14]: World snapshot v6 holds every v2.5 hashed field (pristine-omit, so a world that sets none hashes as v5); every golden, pin, twin hash and the three acceptance runs stayed byte-identical (baseline, round 1, round 2); the NPC catalogue compiles `has_escape_pod` and `heat_insulation`, and the escape capsule and `cobra3-player` records, models and wreckage explosion exist; nothing plays differently (no production path sets a v6 field; F3 sells neither new key). Code review WR-01/WR-02 fixed after execution; IN-01 deferred to Phase 30.
 - [v2.5 Roadmap, 2026-12-13]: Seven phases, 27 to 33 (no reset), the research's cut kept; 19 of 19 requirements mapped, each to the phase that completes it. Phase 27 Snapshot v6 and Content (FOUND-21, DATA-10); Phase 28 Close-Range Sun (WORLD-29), render-only and beside 27; Phase 29 Planet and Sun Contact (DEATH-03, QUAL-14, WORLD-30); Phase 30 Cabin Heat, Heat Shielding and Sun Skimming (DEATH-07, DEATH-08, CBT-13, DEATH-05, AI-16, QUAL-15); Phase 31 Player Escape Pod (DEATH-02, DEATH-09, FOUND-22); Phase 32 NPC Escape Capsules and Rescue (AI-10, AI-17, LAW-05), may be split at planning (32a content, crew, hulk, scoop, payout; 32b shuttle AI and police response; ejection stays off in ordinary play until the shuttle tree lands); Phase 33 Milestone Acceptance (QUAL-16). Order: 27 and 28 side by side, then 29, 30, 31, 32, 33.
@@ -639,9 +641,6 @@ Recent decisions affecting current work:
 
 v2.5 roadmap (2026-12-13): the pending todos the phases consume (61 files in `.planning/todos/pending/`; each phase sorts the rest at its own triage, AGENTS.md).
 
-- [2026-11-10] [flight] Stop the player flying through the planet and the sun — Phase 29 (DEATH-03) — [todo file](.planning/todos/pending/2026-11-10-add-planet-and-sun-collision.md)
-- [2026-12-02] [render] A burnt-out wreck's explosion on screen — Phase 29 (QUAL-14) — [todo file](.planning/todos/pending/2026-12-02-burnt-out-wreck-visible-explosion.md)
-- [2026-11-20] [flight] Torus nearest surface reads the live buoys — Phase 29 (WORLD-30) — [todo file](.planning/todos/pending/2026-11-20-torus-nearest-surface-live-buoys.md)
 - [2026-11-18] [ui] The altitude bar's first-use hint — Phase 30 (QUAL-15) — [todo file](.planning/todos/pending/2026-11-18-wire-the-hud-altitude-bar.md)
 - [2026-12-13] [app] Remove the unused `SaveControllerDeps.syncEconomyProbe` — Phase 31 (FOUND-22) — [todo file](.planning/todos/pending/2026-12-13-unused-save-controller-economy-probe-dep.md)
 - Candidates at phase triage: `2026-11-28-game-over-station-name-traffic-off.md` (Phase 29, the same game-over line), `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (Phase 32, the entity-budget recompute), `2026-11-14-measure-oolite-reference-in-docker.md` (Phase 33, capture items)
@@ -676,7 +675,6 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [2026-11-10] [app] Decide whether the F6 chart should pause the flight — Phase 12 (WORLD-11) — [todo file](.planning/todos/pending/2026-11-10-keep-simulating-behind-the-chart.md)
 - [2026-11-10] [flight] Do not report "Torus disengaged" when the torus never engaged — Phase 12 — [todo file](.planning/todos/pending/2026-11-10-fix-torus-refusal-message-under-mass-lock.md)
 - [2026-11-10] [app] Decide what happens below 24 fps — decide in Phase 12, evidence in the later performance phase (former Phase 23, unscheduled) — [todo file](.planning/todos/pending/2026-11-10-decide-behaviour-below-24-fps.md)
-- [2026-11-10] [flight] Stop the player flying through the planet, the sun and the buoys — later, former Phase 15 (DEATH-03, CBT-08), unscheduled — [todo file](.planning/todos/pending/2026-11-10-add-planet-and-sun-collision.md)
 - [2026-11-11] [economy] Track cargo purchase cost basis — unscheduled; not in the minimal v3; needs its own save bump — [todo file](.planning/todos/pending/2026-11-11-cargo-purchase-cost-basis-tracking.md)
 - [2026-11-11] [ui] Add terminal color palette switcher in game settings — unscheduled — [todo file](.planning/todos/pending/2026-11-11-terminal-color-palette-setting.md)
 
@@ -917,9 +915,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T08:28:32.331Z
-Stopped at: Phase 29 context gathered
-Resume file: .planning/phases/29-planet-and-sun-contact/29-CONTEXT.md
+Last session: 2026-12-16T20:15:31.748Z
+Stopped at: Phase 29 complete, ready to plan Phase 30
+Resume file: None
 
 ## Operator Next Steps
 

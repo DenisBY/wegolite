@@ -91,7 +91,7 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 - [ ] (later) Scavengers and shuttles in the populator
 - [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
 - [ ] (v2.5) Player can eject in an escape pod and continue on insurance, as in Oolite; NPCs launch escape capsules the player can scoop
-- [ ] (v2.5) Player and NPCs collide with the planet and the sun; the cabin heats near the sun and in the atmosphere; Heat Shielding and sun fuel skimming
+- [ ] (v2.5) Player and NPCs collide with the planet and the sun (shipped in Phase 29); the cabin heats near the sun and in the atmosphere; Heat Shielding and sun fuel skimming
 - [ ] (later) The game plays Oolite's sound effects and music, autoplay-safe
 - [ ] (later) Client maintains a steady frame rate on desktop hardware (QUAL-01, carried forward; deferred again on 2026-11-13)
 
@@ -488,4 +488,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-16 after Phase 28*
+*Last updated: 2026-12-16 after Phase 29*

@@ -18,7 +18,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Stellar hazards
 
-- [ ] **DEATH-03**: Contact with the planet or the sun destroys the player's ship and NPC ships as in Oolite (sphere contact, no bounce, no shield step, nobody credited, no legal change); a ship landing on the planet is exempt by the rule measured in headless Oolite; the game-over screen names the cause. *(Narrowed: the heat half moves to DEATH-07.)*
+- [x] **DEATH-03**: Contact with the planet or the sun destroys the player's ship and NPC ships as in Oolite (sphere contact, no bounce, no shield step, nobody credited, no legal change); a ship landing on the planet is exempt by the rule measured in headless Oolite; the game-over screen names the cause. *(Narrowed: the heat half moves to DEATH-07.)*
 - [ ] **DEATH-07**: The player's cabin heats near the sun by Oolite's formula and cools by its rule, overheating drains the shields and then the energy, and a heat death goes through the one player death path; the HUD's cabin temperature gauge and heat alert read the live value, and the cabin temperature first-use hint is corrected.
 - [ ] **DEATH-08**: Flying low over a planet heats the player's cabin by Oolite's atmospheric friction (below 5 km altitude, scaled by speed), through the same cabin model.
 - [ ] **CBT-13**: Player can buy Heat Shielding at F3 with Oolite's price and tech level; it adds Oolite's insulation to every heat term, and a damaged Heat Shielding stops protecting. *(Narrowed: the energy unit and shield boosters stay in Future.)*
@@ -38,8 +38,8 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Small fixes
 
-- [ ] **QUAL-14**: A burnt-out wreck that explodes shows Oolite's wreckage explosion on screen, with no kill credit (todo `2026-12-02-burnt-out-wreck-visible-explosion`).
-- [ ] **WORLD-30**: The torus drive's nearest surface reads the live buoys: a destroyed buoy no longer caps the torus factor and a moved buoy counts where it is (todo `2026-11-20-torus-nearest-surface-live-buoys`).
+- [x] **QUAL-14**: A burnt-out wreck that explodes shows Oolite's wreckage explosion on screen, with no kill credit (todo `2026-12-02-burnt-out-wreck-visible-explosion`).
+- [x] **WORLD-30**: The torus drive's nearest surface reads the live buoys: a destroyed buoy no longer caps the torus factor and a moved buoy counts where it is (todo `2026-11-20-torus-nearest-surface-live-buoys`).
 - [ ] **QUAL-15**: The altitude bar gets its first-use hint, like the other gauges (todo `2026-11-18-wire-the-hud-altitude-bar`).
 - [ ] **FOUND-22**: The unused `SaveControllerDeps.syncEconomyProbe` member is removed from the save controller and every caller (todo `2026-12-13-unused-save-controller-economy-probe-dep`).
 
@@ -89,9 +89,9 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | FOUND-21 | Phase 27 | Complete |
 | DATA-10 | Phase 27 | Complete |
 | WORLD-29 | Phase 28 | Complete |
-| DEATH-03 | Phase 29 | Pending |
-| QUAL-14 | Phase 29 | Pending |
-| WORLD-30 | Phase 29 | Pending |
+| DEATH-03 | Phase 29 | Complete |
+| QUAL-14 | Phase 29 | Complete |
+| WORLD-30 | Phase 29 | Complete |
 | DEATH-07 | Phase 30 | Pending |
 | DEATH-08 | Phase 30 | Pending |
 | CBT-13 | Phase 30 | Pending |
