@@ -4,10 +4,10 @@
 /**
  * The explosion setting (DATA-16, D16-08, D16-22).
  *
- * One record per compiled `explosions.plist` entry. Two records are compiled:
- * the default ship explosion, which the render draws, and
- * `oolite-wreckage-explosion`, compiled for Phase 29 and drawn by nothing yet
- * (plan 27-09). Every compiled hull but the escape capsule leaves
+ * One record per compiled `explosions.plist` entry. Two records are compiled
+ * and both are drawn: the default ship explosion, and
+ * `oolite-wreckage-explosion`, which every burnt-out wreck draws without a
+ * flash (Phase 29, D-05; compiled in plan 27-09). Every compiled hull but the escape capsule leaves
  * `explosion_type` unset; the capsule authors three builtin effects
  * (`shipdata.plist:2096`) that nothing draws yet (todo
  * 2026-12-13-capsule-explosion-type, Phase 32), so Oolite's `becomeExplosion`

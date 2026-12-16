@@ -42,6 +42,7 @@ import {
 } from "../../sim/world/contacts.js";
 import type { DebrisContact } from "../../sim/world/contacts.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
+import { createShipField } from "../../sim/world/ship-field.js";
 import {
   buoyPosition,
   isBuoyDestroyed,
@@ -691,9 +692,19 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // `hyperspeedFactor` is on every update (`PlayerEntity.m:2954-2973`),
     // engaged or not; the sim's `torus.factor` is not it, because
     // `disengageTorus` sets that to 1 while the speed is still above the
-    // maximum.
+    // maximum. It reads the live buoys of the world this frame draws, through
+    // the same field the sim's drive reads (WORLD-30, D-13); the drive reads
+    // the world its tick started with, so after a tick that destroys or moves
+    // a buoy the drive follows on the next tick and the dust at once, as every
+    // field query of the flight step lags the tick that changed the world.
     const hyperspeedFactor = torusFactor(
-      nearestSurfaceDistance(currentState.position, currentLayout),
+      nearestSurfaceDistance(
+        currentState.position,
+        currentLayout,
+        world === undefined
+          ? undefined
+          : createShipField(world, undefined, undefined),
+      ),
       currentConfig.scannerRange,
     );
     // `applyFrame` put the camera at the render origin for this frame; the

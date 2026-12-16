@@ -14,6 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the game-over screen says which one you hit. Other ships, cargo pods and
   alloy plates are destroyed there too, and nobody is paid or blamed for it.
   Ships landing on the planet still land.
+- A wreck that burns out now shows an explosion: one slow cloud, with no flash,
+  where the wreck was.
 
 ### Changed
 
@@ -30,6 +32,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   far away.
 - With NPC traffic off, the game-over screen now names the station you crashed
   into.
+- The torus drive no longer slows for a destroyed navigation buoy, and a buoy
+  that was pushed counts where it is now, not where it started.
 
 ## [0.10.0] - 2026-12-13
 

@@ -25,6 +25,7 @@ import {
   engageTorus,
   massLocked,
   nearestSurfaceDistance,
+  stepTorus,
   torusFactor,
 } from "../../src/sim/flight/torus.js";
 import {
@@ -39,6 +40,11 @@ import {
 import type { Vec3 } from "../../src/sim/math.js";
 import type { Command } from "../../src/sim/commands.js";
 import { DT } from "../../src/sim/time.js";
+import { createShipField } from "../../src/sim/world/ship-field.js";
+import type { ShipField } from "../../src/sim/world/ship-field.js";
+import { WITCHPOINT_BUOY_ID } from "../../src/sim/world/ids.js";
+import { createWorld, killEntity } from "../../src/sim/world/world.js";
+import { aiWorldTwin } from "../helpers/ai-world.js";
 import { laveFixture } from "../helpers/lave.js";
 
 const fixture = laveFixture();
@@ -499,5 +505,195 @@ describe("torus integration safety", () => {
       factor: ENGAGED_FACTOR,
       massLocked: false,
     });
+  });
+});
+
+describe("the nearest surface over the live buoys (WORLD-30, D-13)", () => {
+  /** 5 km from the witchpoint buoy, directly away from the planet. */
+  const AWAY = scale(
+    sub(layout.witchpoint.position, layout.planet.position),
+    1 / distanceTo(layout.witchpoint.position, layout.planet.position),
+  );
+  const NEAR_WITCHPOINT: Vec3 = add(
+    layout.witchpoint.position,
+    scale(AWAY, 5_000),
+  );
+
+  /** The surface distance written from the rule, over the bodies named. */
+  function surfaceOver(
+    point: Vec3,
+    bodies: readonly { position: Vec3; radius: number }[],
+  ): number {
+    return Math.min(
+      ...bodies.map((body) =>
+        Math.max(0, distanceTo(point, body.position) - body.radius),
+      ),
+    );
+  }
+
+  const NO_BUOYS = [layout.station, layout.planet, layout.sun];
+
+  /** A field over a fresh world, with the buoys as the test leaves them. */
+  function field(
+    set: (world: ReturnType<typeof createWorld>) => void = () => undefined,
+  ): ShipField {
+    const world = createWorld(1);
+    set(world);
+    return createShipField(world, undefined, undefined);
+  }
+
+  it("stands 5 km from the witchpoint buoy and far from every other body", () => {
+    expect(
+      surfaceOver(NEAR_WITCHPOINT, [layout.navBuoy, ...NO_BUOYS]),
+    ).toBeGreaterThan(4 * SCANNER_MAX_RANGE);
+  });
+
+  it("gives factor 32 beside the live witchpoint buoy and a larger one once it is destroyed", () => {
+    const alive = field();
+    const destroyed = field((world) => {
+      world.staticHealth.witchpoint = 0;
+    });
+    expect(
+      torusFactor(nearestSurfaceDistance(NEAR_WITCHPOINT, layout, alive)),
+    ).toBe(32);
+    const freed = nearestSurfaceDistance(NEAR_WITCHPOINT, layout, destroyed);
+    expect(freed).toBeCloseTo(
+      surfaceOver(NEAR_WITCHPOINT, [layout.navBuoy, ...NO_BUOYS]),
+      6,
+    );
+    expect(torusFactor(freed)).toBeGreaterThan(32);
+  });
+
+  it("measures a moved buoy from where it is, not from its layout position", () => {
+    // Pushed 40 km along the line away from the planet: the buoy now stands
+    // 3 km from the point, while its layout position is 37 km behind it.
+    const offset = scale(AWAY, 40_000);
+    const point = add(
+      add(layout.witchpoint.position, offset),
+      scale(AWAY, 3_000),
+    );
+    const moved = field((world) => {
+      world.buoys.witchpoint.offset = offset;
+    });
+    const distance = nearestSurfaceDistance(point, layout, moved);
+    expect(distance).toBeCloseTo(
+      Math.min(3_000 - layout.witchpoint.radius, 3_000),
+      6,
+    );
+    // Without the field the buoy is still counted at its layout position.
+    expect(nearestSurfaceDistance(point, layout)).toBeGreaterThan(distance);
+  });
+
+  it("is today's number with both buoys alive and unmoved, and with no field at all", () => {
+    const pristine = field();
+    const points = [
+      layout.navBuoy.position,
+      layout.witchpoint.position,
+      NEAR_WITCHPOINT,
+      TORUS_TEST_POINT,
+      WRONG_SIGN_POINT,
+      vec(0, 0, 0),
+      vec(1e6, -2e6, 3e6),
+    ];
+    for (const point of points) {
+      expect(nearestSurfaceDistance(point, layout, pristine)).toBe(
+        nearestSurfaceDistance(point, layout),
+      );
+    }
+  });
+
+  it("stays finite with both buoys destroyed: the station, the planet and the sun remain", () => {
+    const none = field((world) => {
+      world.staticHealth.navBuoy = 0;
+      world.staticHealth.witchpoint = 0;
+    });
+    for (const point of [
+      layout.navBuoy.position,
+      NEAR_WITCHPOINT,
+      TORUS_TEST_POINT,
+    ]) {
+      const distance = nearestSurfaceDistance(point, layout, none);
+      expect(Number.isFinite(distance)).toBe(true);
+      expect(distance).toBeCloseTo(surfaceOver(point, NO_BUOYS), 6);
+    }
+  });
+
+  it("feeds engageTorus and stepTorus the field they already receive", () => {
+    const destroyed = field((world) => {
+      world.staticHealth.witchpoint = 0;
+    });
+    const alive = field();
+    const expectedAlive = 32;
+    const expectedFreed = torusFactor(
+      surfaceOver(NEAR_WITCHPOINT, [layout.navBuoy, ...NO_BUOYS]),
+    );
+    expect(expectedFreed).toBeGreaterThan(32);
+
+    const engage = (ships: ShipField): FlightState => {
+      const state = flyingState();
+      state.position = NEAR_WITCHPOINT;
+      engageTorus(state, layout, ships);
+      return state;
+    };
+    expect(engage(alive).torus.factor).toBe(expectedAlive);
+    expect(engage(destroyed).torus.factor).toBeCloseTo(expectedFreed, 9);
+
+    // The running drive follows the field on the next step, too.
+    const running = engage(alive);
+    stepTorus(running, layout, config, ZERO_INTENT, DT, destroyed);
+    expect(running.torus.factor).toBeCloseTo(expectedFreed, 9);
+  });
+
+  it("counts a buoy destroyed during a tick in that tick's drive, frees the drive on the next tick, and shows it to a field read at once", () => {
+    // The drive reads the world as the previous tick left it, because the flight
+    // step runs before the combat stage of the same tick (as every field query
+    // of the flight step does). A laser kills the witchpoint buoy 3 km ahead.
+    const twin = aiWorldTwin({
+      arrange: (world) => {
+        for (const entity of [...world.store.live]) {
+          killEntity(world, entity.id);
+        }
+      },
+    });
+    const { state, world } = twin;
+    state.position = add(twin.layout.witchpoint.position, vec(0, 0, 3_000));
+    state.orientation = identity();
+    state.speed = 0;
+    state.dockArmed = true;
+    world.staticHealth.witchpoint = 1;
+    expect(
+      surfaceOver(state.position, [twin.layout.navBuoy, ...NO_BUOYS]),
+    ).toBeGreaterThan(4 * SCANNER_MAX_RANGE);
+
+    twin.step(ZERO_INTENT, [{ kind: "toggleTorus" }]);
+    expect(state.torus.engaged).toBe(true);
+    expect(state.torus.factor).toBe(32);
+
+    const before = { ...state.position };
+    const destroying = twin.step({ ...ZERO_INTENT, fire: true });
+    expect(destroying).toContainEqual(
+      expect.objectContaining({
+        kind: "shipDestroyed",
+        id: WITCHPOINT_BUOY_ID,
+      }),
+    );
+    expect(world.staticHealth.witchpoint).toBe(0);
+    // That tick's drive still counted the buoy: no field means both alive.
+    expect(state.torus.factor).toBe(
+      torusFactor(nearestSurfaceDistance(before, twin.layout)),
+    );
+    expect(state.torus.factor).toBe(32);
+    // A field over the same world sees the destruction at once (the dust).
+    const field = createShipField(world, undefined, undefined);
+    expect(nearestSurfaceDistance(state.position, twin.layout, field)).toBe(
+      surfaceOver(state.position, [twin.layout.navBuoy, ...NO_BUOYS]),
+    );
+
+    const after = { ...state.position };
+    twin.step();
+    expect(state.torus.factor).toBeGreaterThan(32);
+    expect(state.torus.factor).toBe(
+      torusFactor(nearestSurfaceDistance(after, twin.layout, field)),
+    );
   });
 });

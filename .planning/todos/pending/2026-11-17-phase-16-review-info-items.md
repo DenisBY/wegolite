@@ -28,8 +28,8 @@ changes behaviour; the owner decided on 2026-11-17 to record them and not fix th
   values, no ids.
 - IN-06 (debris and explosions drawn at the stepped position, camera interpolated): act only if pods judder at
   144 Hz on a real GPU. Same shape as NPC ships. Fix: previous-tick position on contacts, lerp by alpha.
-- IN-02 (explosion layer header overstates "no allocation" and "exact Oolite colour"): reword with the next edit
-  of `src/render/bodies/explosions.ts`.
+- IN-02 (explosion layer header overstates "no allocation" and "exact Oolite colour"): done in plan 29-03, the header
+  now says no per-particle or per-frame allocation, and exact for fully opaque mask texels only.
 - IN-04 (stale layering comment in `src/sim/world/kill.ts`): done in plan 25-01, the header states today's rule.
 - IN-05 (a debris key could collide with an NPC ship key): add a disjointness check in
   `tools/oolite-ingest/generate.ts` or a content test when Phase 18 adds debris kinds.

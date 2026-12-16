@@ -181,15 +181,91 @@ describe("killShip", () => {
     expect(event?.position).not.toBe(entity?.position);
   });
 
-  it("marks a cargo or wreckage entity dead with no shipDestroyed", () => {
+  it("marks a pod dead with no event, and a wreck with one wreckExploded and no shipDestroyed", () => {
     const world = createWorld(1);
     const cargo = spawn(world, "cargo");
     const wreck = spawn(world, "wreckage");
     const events: SimEvent[] = [];
     expect(killShip(world, cargo, PLAYER_ID, events)).toBe(true);
-    expect(killShip(world, wreck, PLAYER_ID, events)).toBe(true);
+    // A pod posts nothing at all (Phase 29, D-05: the cloud is a wreck's).
     expect(events).toEqual([]);
+    expect(killShip(world, wreck, PLAYER_ID, events)).toBe(true);
+    expect(events.map((e) => e.kind)).toEqual(["wreckExploded"]);
     expect(commitWorld(world)).toEqual([cargo, wreck]);
+  });
+
+  it("posts wreckExploded for a wreck of each of the five compiled models, with copies, and credits nobody (Phase 29, D-12)", () => {
+    const compiled = (
+      JSON.parse(
+        readFileSync("src/content/generated/ships-debris.json", "utf8"),
+      ) as { key: string; role: string; radius: number }[]
+    ).filter((record) => record.role === "wreck");
+    expect(compiled).toHaveLength(5);
+    for (const model of compiled) {
+      const world = createWorld(1);
+      const result = spawnEntity(
+        world,
+        {
+          kind: "wreckage",
+          specKey: model.key,
+          scanClass: "CLASS_NO_DRAW",
+          position: vec(100, 200, 300),
+          orientation: identity(),
+          radius: model.radius,
+          speed: 10,
+          velocity: vec(1, 2, 3),
+          maxEnergy: 50,
+          ai: null,
+        },
+        0,
+      );
+      if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+      const wreck = result.entity;
+      const events: SimEvent[] = [];
+      // A killer is offered; nobody is credited for a wreck.
+      killShip(world, wreck.id, PLAYER_ID, events);
+      expect(events).toEqual([
+        {
+          kind: "wreckExploded",
+          position: { x: 100, y: 200, z: 300 },
+          radius: model.radius,
+          velocity: { x: 1, y: 2, z: -7 },
+        },
+      ]);
+      const [event] = events;
+      if (event?.kind !== "wreckExploded") throw new Error("no event");
+      // Value copies, never aliases of the entity's fields.
+      expect(event.position).not.toBe(wreck.position);
+      expect(event.velocity).not.toBe(wreck.velocity);
+      Object.assign(wreck.position, { x: 999 });
+      Object.assign(wreck.velocity, { x: 999 });
+      expect(event.position.x).toBe(100);
+      expect(event.velocity.x).toBe(1);
+      // The event names no entity and no credit.
+      expect(Object.keys(event).sort()).toEqual(
+        ["kind", "position", "radius", "velocity"].sort(),
+      );
+    }
+  });
+
+  it("posts wreckExploded for a wreck with a debris context too, and never shipDestroyed", () => {
+    const world = createWorld(1);
+    const wreck = spawn(world, "wreckage");
+    const events: SimEvent[] = [];
+    killShip(world, wreck, NO_ENTITY, events, {
+      tick: 0,
+      content: debrisFixture(),
+    });
+    expect(events.map((e) => e.kind)).toEqual(["wreckExploded"]);
+  });
+
+  it("is idempotent: a second kill of the same wreck posts nothing more", () => {
+    const world = createWorld(1);
+    const wreck = spawn(world, "wreckage");
+    const events: SimEvent[] = [];
+    expect(killShip(world, wreck, NO_ENTITY, events)).toBe(true);
+    expect(killShip(world, wreck, NO_ENTITY, events)).toBe(false);
+    expect(events).toHaveLength(1);
   });
 
   it.each([

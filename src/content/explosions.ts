@@ -4,12 +4,13 @@
 /**
  * The lazy explosion settings (DATA-16, D16-22).
  *
- * Render-only data: the default ship explosion's cloud setting (alpha, colour
- * order, particle count, duration, growth rate, size, spread, brightness and
- * texture), compiled from the vendored `explosions.plist`. The glob below is
+ * Render-only data: the cloud settings (alpha, colour order, particle count,
+ * duration, growth rate, size, spread, brightness and texture), compiled from
+ * the vendored `explosions.plist`: the default ship explosion's and, since
+ * Phase 29, the wreckage one that a burnt-out wreck draws. The glob below is
  * non-eager, so Vite splits the file into its own chunk that the first load
- * never fetches. Nothing imports this module yet; plan 16-06 loads it with
- * traffic on and hands the setting to the render. `src/sim` never imports it:
+ * never fetches. The session loads it with traffic on and hands both settings
+ * to the render (`trafficContent`). `src/sim` never imports it:
  * the ESLint denial of `**\/content/explosions*` and
  * `tests/guards/content-boundary.test.ts` enforce that.
  *

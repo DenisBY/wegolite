@@ -167,6 +167,13 @@ export interface TrafficContent {
    */
   readonly explosion?: ExplosionRecord;
   /**
+   * The setting of a burnt-out wreck's cloud (Phase 29, D-05): the compiled
+   * `oolite-wreckage-explosion`, 10 particles over 4.5 seconds. Every wreck
+   * model uses it, whatever its own `explosion_type` says. Render-only static
+   * content; the sim never reads it.
+   */
+  readonly wreckageExplosion?: ExplosionRecord;
+  /**
    * The priority AI's static content (plan 23-24); present only when both the
    * role-to-AI table and the role categories were supplied (the AI flag on).
    */
@@ -230,6 +237,13 @@ export function trafficAiFrom(
  * the two equal).
  */
 export const DEFAULT_SHIP_EXPLOSION_KEY = "oolite-default-ship-explosion";
+
+/**
+ * The one setting every burnt-out wreck explodes with (Phase 29, D-05), the
+ * compiled `oolite-wreckage-explosion` (`explosions.plist`). Restated for the
+ * same reason as the key above; a unit test pins it against the catalogue.
+ */
+export const WRECKAGE_EXPLOSION_KEY = "oolite-wreckage-explosion";
 
 function debrisModel(record: DebrisRecord): DebrisModel {
   return Object.freeze({
@@ -362,7 +376,7 @@ export function populationRecordsFrom(
 /**
  * Build the populator records, the step masses and the flight table from the
  * catalogue; with the optional extras also the debris content, the debris
- * records and the default explosion setting. Each extra key is set only when
+ * records and the default and wreckage explosion settings. Each extra key is set only when
  * its source is present and yields a value (exactOptionalPropertyTypes).
  */
 export function trafficContent(
@@ -376,6 +390,9 @@ export function trafficContent(
       : debrisContentFrom(ships, extras.debris, extras.commodities);
   const explosion = extras.explosions?.find(
     (record) => record.key === DEFAULT_SHIP_EXPLOSION_KEY,
+  );
+  const wreckageExplosion = extras.explosions?.find(
+    (record) => record.key === WRECKAGE_EXPLOSION_KEY,
   );
   const ai =
     extras.autoAi === undefined || extras.roleCategories === undefined
@@ -413,6 +430,7 @@ export function trafficContent(
       ? {}
       : { debrisModels: Object.freeze([...extras.debris]) }),
     ...(explosion === undefined ? {} : { explosion }),
+    ...(wreckageExplosion === undefined ? {} : { wreckageExplosion }),
     ...(ai === undefined ? {} : { ai }),
   });
 }

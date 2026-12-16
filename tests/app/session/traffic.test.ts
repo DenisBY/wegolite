@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_SHIP_EXPLOSION_KEY,
+  WRECKAGE_EXPLOSION_KEY,
   createInertPopulate,
   createSystemPopulate,
   debrisContentFrom,
@@ -333,6 +334,29 @@ describe("trafficContent with the debris and explosion catalogues (plan 16-06)",
 
   it("restates the schema's default explosion key", () => {
     expect(DEFAULT_SHIP_EXPLOSION_KEY).toBe(DEFAULT_EXPLOSION_KEY);
+  });
+
+  it("fills the wreckage cloud from the compiled catalogue: 10 particles over 4.5 seconds (Phase 29, D-05)", () => {
+    expect(WRECKAGE_EXPLOSION_KEY).toBe("oolite-wreckage-explosion");
+    const full = trafficContent(catalogue(), {
+      explosions: explosionRecords(),
+    });
+    expect(full.wreckageExplosion?.key).toBe("oolite-wreckage-explosion");
+    expect(full.wreckageExplosion?.count).toBe(10);
+    expect(full.wreckageExplosion?.duration).toBe(4.5);
+    // The ship's own setting is still the default one.
+    expect(full.explosion?.key).toBe("oolite-default-ship-explosion");
+  });
+
+  it("has no wreckage cloud without the explosion catalogue, nor without its record", () => {
+    expect("wreckageExplosion" in trafficContent(catalogue())).toBe(false);
+    const withoutWreck = trafficContent(catalogue(), {
+      explosions: explosionRecords().filter(
+        (record) => record.key !== WRECKAGE_EXPLOSION_KEY,
+      ),
+    });
+    expect("wreckageExplosion" in withoutWreck).toBe(false);
+    expect(withoutWreck.explosion).toBeDefined();
   });
 });
 

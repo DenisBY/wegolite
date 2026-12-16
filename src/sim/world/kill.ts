@@ -170,17 +170,21 @@ function copyVec(v: Vec3): Vec3 {
  * key and the credited killer, and posts the kill notifications described
  * above, then, with a `debris` context, releases its debris, whose blast ends
  * the release. Any other kind (Phase 16's cargo and wreckage) is only marked
- * dead, posts nothing and releases nothing; with a `debris` context a pod or
- * a plate then blasts from its centre with its model mass and radius
- * (`blastDebrisPiece`, D-03: Oolite's `becomeExplosion` deals momentum for
- * every exploding ship, `ShipEntity.m:8121-8126`). A wreck blasts the same
+ * dead and releases nothing, and posts no `shipDestroyed`; with a `debris`
+ * context a pod or a plate then blasts from its centre with its model mass and
+ * radius (`blastDebrisPiece`, D-03: Oolite's `becomeExplosion` deals momentum
+ * for every exploding ship, `ShipEntity.m:8121-8126`). A wreck blasts the same
  * way with a context: only its burn-down kills it (`stepDebris`, `./step.ts`;
  * no laser or ram reaches a wreck), which passes the tick's blast context and
  * no killer, as Oolite's `takeHeatDamage:` calls `getDestroyedBy:nil`
  * (`ShipEntity.m:11690-11697`, plan 23-29, Phase 23 D-06, FIDELITY E-150).
  * Its `fragment_chance` is 0 and its sub-wreckage needs the detail level
  * EXTRAS (`ShipEntity.m:7918`), above Wegolite's reference level (E-84), so a
- * wreck's explosion releases nothing and draws nothing: the blast is all.
+ * wreck's explosion releases nothing: the blast is all it does to the world.
+ * What it shows is one render-only `wreckExploded` event (Phase 29, D-05,
+ * D-12), posted for a wreck with or without a context, with value copies of its
+ * position and total velocity and no id and no credit. A pod or a plate posts
+ * nothing.
  */
 export function killShip(
   world: World,
@@ -199,6 +203,15 @@ export function killShip(
     // is marked dead (D-03; a wreck since plan 23-29, D-06).
     if ((kind === "cargo" || kind === "wreckage") && debris !== undefined) {
       blastDebrisPiece(world, entity, debris);
+    }
+    // The wreck's cloud (Phase 29, D-05, D-12): render-only, once, by value.
+    if (kind === "wreckage") {
+      events.push({
+        kind: "wreckExploded",
+        position: copyVec(entity.position),
+        radius: entity.radius,
+        velocity: shipVelocity(entity),
+      });
     }
     return true;
   }

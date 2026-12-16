@@ -39,7 +39,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 33 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 34 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -170,6 +170,8 @@ export const ROUTED_EVENT_KINDS = [
   "legalStatusChanged",
   // Quick 261212-dnv (v2.4 audit W-2): a contained NPC AI fault, to the console.
   "aiFaulted",
+  // Phase 29 (D-05, D-12): a wreck's burn-out cloud, render-only, no credit.
+  "wreckExploded",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -215,6 +217,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   killRewarded: ["damageFlow"],
   legalStatusChanged: ["hudMessages"],
   aiFaulted: ["aiFaultLog"],
+  wreckExploded: ["dockFeedback"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -979,13 +982,16 @@ export interface DockFeedbackDeps {
 
 /**
  * bounce and scrape (the dock-feedback envelopes and their messages),
- * laserFired (CBT-05) and shipDestroyed (WORLD-17, D16-21): the session's
- * presentation-feedback subscriber, so the pinned subscriber order is
- * unchanged. A shot goes to the scene's shot layer as positions, a laser kind
- * and, for an NPC hull with an authored shipdata `laser_color`, its colour; the
- * shooter id is never stored. An explosion goes to the scene's
- * explosion layer as a position and a radius only: the arm never reads the
- * destroyed ship's id or its killer, and writes nothing to the world.
+ * laserFired (CBT-05), shipDestroyed (WORLD-17, D16-21) and wreckExploded
+ * (Phase 29, D-05, D-12): the session's presentation-feedback subscriber, so
+ * the pinned subscriber order is unchanged. A shot goes to the scene's shot
+ * layer as positions, a laser kind and, for an NPC hull with an authored
+ * shipdata `laser_color`, its colour; the shooter id is never stored. An
+ * explosion goes to the scene's explosion layer as a position, a radius and
+ * the drift: the arm never reads the destroyed ship's id or its killer, and
+ * writes nothing to the world. A burnt-out wreck's cloud goes there too, with
+ * the compiled wreckage setting (never a model's own) and no flash, as the
+ * event holds no id and nobody to credit.
  */
 export function createDockFeedbackFlow(
   ctx: SessionState,
@@ -1030,6 +1036,23 @@ export function createDockFeedbackFlow(
             ctx.core.state?.flightTime ?? 0,
             // D-02: the burst drifts with the dead ship (a copy in the event).
             { velocity: event.velocity },
+          );
+        }
+        break;
+      }
+      case "wreckExploded": {
+        // Read the live scene and the compiled setting at call time (G-8);
+        // traffic off has no setting, so nothing is drawn. Oolite's wreckage
+        // cloud has no flash (D-05).
+        const setting = ctx.core.npcTraffic?.wreckageExplosion;
+        const scene = ctx.core.scene;
+        if (scene !== undefined && setting !== undefined) {
+          scene.explosions.add(
+            event.position,
+            event.radius,
+            setting,
+            ctx.core.state?.flightTime ?? 0,
+            { flash: false, velocity: event.velocity },
           );
         }
         break;

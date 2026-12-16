@@ -27,3 +27,15 @@ Pass the live buoy state into the torus step the same way the jump blockage read
 dead buoy, add the offset), and update the FIDELITY row "Torus factor's nearest surface reads the layout buoys" to
 faithful. Deterministic, so no hash risk while the buoys are pristine; a moved or destroyed buoy changes the factor only
 within 102.4 km of it. Run the 20-seed NPC acceptance if the change touches `src/sim/world/**`.
+
+## Closed (Phase 29, plan 29-03)
+
+`nearestSurfaceDistance` takes the optional `ships` (`Pick<ShipField, "buoy">`)
+the drive already receives: a destroyed buoy is skipped and a pushed one is
+measured from its layout position plus the field's offset; with no argument both
+buoys count as alive and unmoved. The dust effect reads the world it is drawn
+with through `createShipField(world, undefined, undefined)`, so the drive and the
+dust share one reader of the buoys' state at different moments, as every field
+query of the flight step does: after a tick that destroys a buoy the drive
+follows on the next tick and the dust on the frame drawn after it. FIDELITY E-32
+is faithful and the PROJECT.md rows name the live buoys.

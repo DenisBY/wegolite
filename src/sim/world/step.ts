@@ -468,7 +468,7 @@ export function runStation(
  * - Drift: the piece moves by `velocity * dt`; a zero velocity writes nothing.
  *   Ships and buoys drift in `stepShipDrift` and `stepBuoyDrift` (`./drift.ts`).
  * - Burn-down (wreckage only, D16-11): a wreck's energy is its remaining
- *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5517`), not
+ *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5516`), not
  *   health. Each step it loses `wreckHeatDrain(ageSeconds, dt)` with
  *   `ageSeconds = (tick - spawnTick) * dt`: the temperature `1000 - 10 x age`
  *   times `dt` while above 256 (`ShipEntity.m:2254-2272`, the `1e-8 T` cooling
@@ -481,7 +481,9 @@ export function runStation(
  *   (`takeHeatDamage:` into `getDestroyedBy:nil`, `ShipEntity.m:11690-11697`,
  *   whose `becomeExplosion` deals momentum, `8123-8126`; plan 23-29, Phase 23
  *   D-06, FIDELITY E-150): one blast with its own mass and radius
- *   (`blastDebrisPiece`), which draws nothing. A receiver with a higher id
+ *   (`blastDebrisPiece`), which draws nothing; `killShip` also posts the
+ *   render-only `wreckExploded` event for the wreck's cloud (Phase 29, D-05,
+ *   D-12), with no credit and no `shipDestroyed`. A receiver with a higher id
  *   drifts with its push in this same pass, a lower one from the next tick.
  *   No new state is read: the age comes from the hashed `spawnTick`.
  *

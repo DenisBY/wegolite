@@ -176,6 +176,12 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     to: "offender",
   },
   aiFaulted: { kind: "aiFaulted", id: 101, site: "think" },
+  wreckExploded: {
+    kind: "wreckExploded",
+    position: { x: 10, y: 20, z: 30 },
+    radius: 20,
+    velocity: { x: 1, y: 2, z: 3 },
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -192,7 +198,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 33 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 34 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -227,8 +233,9 @@ describe("the pinned subscriber order and routing table", () => {
       killRewarded: ["damageFlow"],
       legalStatusChanged: ["hudMessages"],
       aiFaulted: ["aiFaultLog"],
+      wreckExploded: ["dockFeedback"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(33);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(34);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
