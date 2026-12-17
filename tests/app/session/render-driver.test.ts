@@ -3273,3 +3273,110 @@ describe("renderFrame scoop indicator (Phase 30, D-03, plan 30-05)", () => {
     ]);
   });
 });
+
+describe("renderFrame fuel scoop text (Phase 30, D-02, plan 30-05)", () => {
+  const TEXT = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+
+  /** A ship with working scoops and a half empty tank, in flight at the sun. */
+  function skimmer() {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_FUEL_SCOOPS"],
+      fuel: 30,
+    };
+    h.ctx.core.combat = createPlayerCombatState();
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position: AT_THE_SUN,
+      speed: 350,
+    };
+    h.ctx.core.state = state;
+    return { h, models, state };
+  }
+
+  /** The text row of the last drawn model, or undefined. */
+  function textRow(models: readonly HudModel[]) {
+    return models.at(-1)?.messageRows.find((row) => row.text === TEXT);
+  }
+
+  it("keeps the text at full strength for as long as fuel flows, and starts and stops with the indicator", () => {
+    const { h, models, state } = skimmer();
+    const frames = 5 * 60;
+    for (let index = 0; index < frames; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      expect(models.at(-1)?.scoop.status, `frame ${String(index)}`).toBe(
+        "active",
+      );
+      expect(textRow(models)?.alpha, `frame ${String(index)}`).toBe(1);
+    }
+
+    // The ship stops skimming: the indicator leaves its active state on this
+    // frame and the text begins its one second of fading on the same frame.
+    state.speed = 0;
+    state.flightTime = 10 + frames * FRAME;
+    h.driver.renderFrame(0);
+    expect(models.at(-1)?.scoop.status).toBe("ready");
+    const fading = textRow(models)?.alpha ?? 0;
+    expect(fading).toBeGreaterThan(0.9);
+    expect(fading).toBeLessThan(1);
+
+    state.flightTime = 10 + frames * FRAME + 0.5;
+    h.driver.renderFrame(0);
+    expect(textRow(models)?.alpha).toBeCloseTo(0.5 - FRAME, 6);
+    state.flightTime = 10 + (frames - 1) * FRAME + 1;
+    h.driver.renderFrame(0);
+    expect(textRow(models)).toBeUndefined();
+  });
+
+  it("shows the text beside a running jump countdown, each in a row of its own", () => {
+    const { h, models, state } = skimmer();
+    state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
+    state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
+    const countdown = `Witchspace to ${system.name} in 15 s.`;
+    // The count stands for its own second; the text is on every frame of it.
+    for (let index = 0; index < 59; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const rows = models.at(-1)?.messageRows ?? [];
+      expect(rows.at(-1)?.text, `frame ${String(index)}`).toBe(countdown);
+      expect(rows.at(-2), `frame ${String(index)}`).toEqual({
+        text: TEXT,
+        alpha: 1,
+      });
+    }
+  });
+
+  it("shows no text for a ship that does not skim: no scoop, a full tank or no speed", () => {
+    for (const change of [
+      (s: ReturnType<typeof skimmer>) => {
+        s.h.ctx.core.profile = { ...s.h.ctx.core.profile, equipment: [] };
+      },
+      (s: ReturnType<typeof skimmer>) => {
+        s.h.ctx.core.profile = { ...s.h.ctx.core.profile, fuel: 70 };
+      },
+      (s: ReturnType<typeof skimmer>) => {
+        s.state.speed = 0;
+      },
+    ]) {
+      const session = skimmer();
+      change(session);
+      session.h.driver.renderFrame(0);
+      expect(textRow(session.models)).toBeUndefined();
+    }
+  });
+});

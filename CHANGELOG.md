@@ -31,6 +31,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   steady green when ready, a green pulse from top to bottom while fuel or a
   cargo pod comes in, and dark green with a red lower part when the hold is
   full.
+- While fuel flows at the sun, the HUD keeps "Fuel scoop active." on the screen
+  and says so for as long as fuel comes in. Oolite shows the text for one
+  second only, and also when the ship stands still.
 
 ### Changed
 

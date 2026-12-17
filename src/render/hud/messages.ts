@@ -61,6 +61,17 @@
  * Comms (D-09): `addCommsMessage:` (`Universe.m:6362-6389`) shares the repeat
  * rule and the wrap, and writes in `text_comms_color` instead of `text_color`;
  * a row posted with the `"comms"` tone carries it to the draw.
+ *
+ * A kept text (`sustain`, Phase 30, D-02, FIDELITY E-419): Oolite shows
+ * "Fuel scoop active." for one second only, because `displayCountdownMessage:`
+ * never repeats an unchanged text (`Universe.m:6258-6267`). Wegolite keeps it
+ * on the screen for as long as fuel flows, so a caller renews the row on every
+ * frame. A renewed row stays where it is; a new text takes the bottom row, or
+ * the row above a running countdown, and scrolls the area as a message does.
+ * That is the second divergence: a countdown write no longer goes over a kept
+ * row but scrolls it up. Without kept rows nothing changes. A kept text is
+ * short and is not wrapped. `sustain` leaves the last shown message and both
+ * repeat times alone, so it silences no other message.
  */
 
 import {
@@ -122,6 +133,19 @@ export interface MessageQueue {
    */
   displayCountdown(text: string, seconds: number): void;
   /**
+   * Keep `text` on the screen: the caller renews it on every frame it should
+   * show, and it fades within `seconds` of the last renewal (Phase 30, D-02,
+   * FIDELITY E-419). A live kept row that shows `text` has its time and its end
+   * set anew and stays in its place. Otherwise the area scrolls and the text
+   * takes a row of its own: the bottom row, or the row above it when the
+   * bottom row is a live countdown, so that the countdown goes on below it.
+   * `displayCountdown` in turn scrolls a kept bottom row up instead of writing
+   * over it. The text is not wrapped, so it must fit one row. Neither the last
+   * shown message nor the repeat times are read or changed. Ignored for empty
+   * text or a non-finite or non-positive duration.
+   */
+  sustain(text: string, seconds: number): void;
+  /**
    * Forget the last shown message (`Universe.m:6235-6240`), so the next post
    * shows even when it repeats it. Every hyperspace refusal calls this first,
    * as `witchJumpChecklist` does (`PlayerEntity.m:6552-6600`).
@@ -174,10 +198,21 @@ interface Slot {
   /** Set at the first read after posting; null until then. */
   expiresAt: number | null;
   tone: MessageTone | undefined;
+  /** The row was written by `sustain`; cleared with the row. */
+  kept: boolean;
+  /** The row was written by `displayCountdown`; cleared with the row. */
+  countdown: boolean;
 }
 
 function blankSlot(): Slot {
-  return { text: "", duration: 0, expiresAt: null, tone: undefined };
+  return {
+    text: "",
+    duration: 0,
+    expiresAt: null,
+    tone: undefined,
+    kept: false,
+    countdown: false,
+  };
 }
 
 /** What a queue is created with; every field has the HUD's default. */
@@ -212,6 +247,8 @@ export function createMessageQueue(
         slot.duration = 0;
         slot.expiresAt = null;
         slot.tone = undefined;
+        slot.kept = false;
+        slot.countdown = false;
       }
     }
   }
@@ -232,7 +269,14 @@ export function createMessageQueue(
       // Oolite's scrolling does; the queue never holds more than `count`.
       for (const row of wrapMessage(text, wrap.width, wrap.measure)) {
         slots.shift();
-        slots.push({ text: row, duration: seconds, expiresAt: null, tone });
+        slots.push({
+          text: row,
+          duration: seconds,
+          expiresAt: null,
+          tone,
+          kept: false,
+          countdown: false,
+        });
       }
       lastShown = text;
       repeatDeadline = clock + MESSAGE_REPEAT_SECONDS;
@@ -243,13 +287,44 @@ export function createMessageQueue(
       if (text === lastShown || clock < countdownRepeatDeadline) return;
       lastShown = text;
       countdownRepeatDeadline = clock + seconds;
-      // `printLineNoScroll` writes at `currentRow`, the bottom row.
-      slots[slots.length - 1] = {
+      const row: Slot = {
         text,
         duration: seconds,
         expiresAt: null,
         tone: undefined,
+        kept: false,
+        countdown: true,
       };
+      if (slots[slots.length - 1]?.kept === true) {
+        // A live kept row at the bottom scrolls up (E-419) ...
+        slots.shift();
+        slots.push(row);
+      } else {
+        // ... otherwise `printLineNoScroll` writes at `currentRow`, the bottom row.
+        slots[slots.length - 1] = row;
+      }
+    },
+    sustain(text: string, seconds: number): void {
+      if (text === "") return;
+      if (!Number.isFinite(seconds) || seconds <= 0) return;
+      const live = slots.find((slot) => slot.kept && slot.text === text);
+      if (live !== undefined) {
+        live.duration = seconds;
+        live.expiresAt = clock + seconds;
+        return;
+      }
+      const row: Slot = {
+        text,
+        duration: seconds,
+        expiresAt: null,
+        tone: undefined,
+        kept: true,
+        countdown: false,
+      };
+      const bottomCounts = slots[slots.length - 1]?.countdown === true;
+      slots.shift();
+      if (bottomCounts) slots.splice(slots.length - 1, 0, row);
+      else slots.push(row);
     },
     clearPrevious(): void {
       lastShown = null;

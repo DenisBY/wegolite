@@ -321,6 +321,9 @@ export function shipBoxSizes(
   );
 }
 
+/** Oolite's `fuel-scoop-active` (`descriptions.plist:545`). */
+const FUEL_SCOOP_ACTIVE_TEXT = "Fuel scoop active.";
+
 /**
  * A debris contact drawn `seconds` after the death (D-01c): the position
  * advanced by the contact's velocity, every other field kept.
@@ -847,6 +850,13 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         1,
       );
     }
+    // D-02 (FIDELITY E-419): "Fuel scoop active." stays on the screen for as
+    // long as fuel flows, where Oolite shows it for one second only
+    // (`PlayerEntity.m:2653`, `Universe.m:6258-6267`). It asks the same
+    // question as the scoop indicator and nothing else (D-11), so the text
+    // and the indicator start and stop on the same frame; the text then fades
+    // within a second.
+    if (skimming) messages.sustain(FUEL_SCOOP_ACTIVE_TEXT, 1);
 
     // The flight HUD is drawn while launching and in the launch pre-roll, as
     // Oolite draws it while launching (`Universe.m:4718-4732` at 7437f22 skips
