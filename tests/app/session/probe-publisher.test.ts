@@ -1764,6 +1764,23 @@ describe("the HUD gauge values (G-17-4)", () => {
     expect(probe.hud.shieldAft).toBe(0);
     expect(probe.hud.energyBanks).toEqual([0, 0, 0, 0]);
   });
+
+  it("publishes the scoop indicator's state: none before a HUD frame, then the drawn model's", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.runtime.hud = stubHud;
+
+    publisher.updateProbe();
+    expect(probe.hud.scoop).toBe("none");
+
+    for (const status of ["ready", "active", "full", "none"] as const) {
+      ctx.core.lastModel = {
+        ...buildHudModel(initFlightState(layout), layout, config, "", 70),
+        scoop: { status, time: 0 },
+      };
+      publisher.updateProbe();
+      expect(probe.hud.scoop).toBe(status);
+    }
+  });
 });
 
 describe("the death key (Phase 20, DEATH-01, D-01)", () => {

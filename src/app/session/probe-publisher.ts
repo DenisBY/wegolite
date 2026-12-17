@@ -712,6 +712,7 @@ export function createProbePublisher(
                 blip: model.compass.blip,
               },
         aegis: model === undefined ? "none" : model.aegis,
+        scoop: model === undefined ? "none" : model.scoop.status,
         message: model === undefined ? "" : model.message,
         messageRows:
           model === undefined ? [] : model.messageRows.map((row) => row.text),

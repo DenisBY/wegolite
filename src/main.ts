@@ -413,6 +413,7 @@ if (!boot.ok) {
       contactKinds: [],
       compass: { target: "planet", forward: false, blip: false },
       aegis: "none",
+      scoop: "none",
       message: "",
       messageRows: [],
       fuelText: "",

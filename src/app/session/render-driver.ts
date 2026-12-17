@@ -29,10 +29,14 @@ import type { FlightState } from "../../sim/flight/state.js";
 import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
 import { hostilesNearPlayer } from "../../sim/combat/alert.js";
+import { isSkimming } from "../../sim/combat/heat.js";
+import { towedToPlayer } from "../../sim/combat/scoop.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { holdPods } from "../../sim/economy/cargo.js";
+import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
 import {
@@ -100,6 +104,7 @@ import {
 import { projectIdentFrame } from "../../render/hud/projection.js";
 import type { IdentFrame } from "../../render/hud/projection.js";
 import { buildHudModel, preRollHudState } from "../hud-model.js";
+import type { HudScoopFacts } from "../hud-model.js";
 import { hintGauges } from "../hints.js";
 import type { HintContext } from "../hints.js";
 import type { LaunchSequence } from "../launch-sequence.js";
@@ -107,6 +112,7 @@ import type { NpcModelLoader } from "../npc-models.js";
 import type { WegoliteProbe } from "../probe.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SessionState } from "./context.js";
+import { scoopFittingFor } from "./step-options.js";
 import type { TrafficContent } from "./traffic.js";
 
 /**
@@ -812,6 +818,17 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     const messageClock =
       currentState.flightTime + ctx.runtime.dockedMessageSeconds;
     messages.advance(messageClock);
+    // Whether fuel flows now (`isSkimming`, plan 30-04), asked once per frame
+    // of the live state. Only a ship in flight skims (D-14), and the question
+    // never reads the `fuelScooped` events (D-11), which come seconds apart at
+    // low speed.
+    const skimming =
+      currentState.mode === "inFlight" &&
+      isSkimming(currentState.position, currentState.speed, currentLayout.sun, {
+        working: scoopFittingFor(ctx.core.profile).working,
+        fuel: ctx.core.profile.fuel,
+        capacity: FUEL_CAPACITY,
+      });
     // D-09 (quick task 261118-cyn): Oolite writes the countdown into the
     // message queue from the player's update, not the draw, on every frame of
     // the countdown with a 1 s row time (`PlayerEntity.m:3443-3450`); the
@@ -891,6 +908,7 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
             hudState.position,
             currentLayout,
           ),
+          scoop: scoopFacts(skimming),
         },
       );
       currentHud.draw(model);
@@ -900,6 +918,31 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // (quick 261118-spu, PD-3).
     showHint(currentState);
     updateProbe();
+  }
+
+  /**
+   * The scoop indicator's facts for this frame (D-03), read from the live
+   * profile, hold and world and kept nowhere. The pods are the ones Oolite
+   * counts (`PlayerEntity.m:4440`): the docked manifest's while the launch
+   * pre-roll still shows the docked ship (the cargo becomes pods at the launch
+   * step), the hold's in flight. A towed pod makes the scoop active as fuel
+   * does (`skimming`, asked once for the frame).
+   */
+  function scoopFacts(skimming: boolean): HudScoopFacts {
+    const profile = ctx.core.profile;
+    const fitting = scoopFittingFor(profile);
+    const commodities = ctx.core.commodities;
+    const manifestPods =
+      ctx.core.state?.mode === "docked" && commodities !== undefined
+        ? holdPods(profile.cargo, commodities).length
+        : 0;
+    return {
+      working: fitting.working,
+      pods: manifestPods + (ctx.core.combat?.hold.length ?? 0),
+      capacity: fitting.capacityPods,
+      towing: towedToPlayer(ctx.core.worldLifecycle?.world),
+      skimming,
+    };
   }
 
   /**

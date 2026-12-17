@@ -105,7 +105,11 @@ import {
 import { createShipField } from "../../../src/sim/world/ship-field.js";
 import { createDust, dustColourFor } from "../../../src/render/bodies/dust.js";
 import type { DustFrame } from "../../../src/render/bodies/dust.js";
-import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
+import {
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+} from "../../../src/sim/world/ids.js";
 import { buoyPosition } from "../../../src/sim/world/statics.js";
 import {
   debrisContacts,
@@ -117,12 +121,17 @@ import type {
 } from "../../../src/sim/world/contacts.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { populateInertWorld } from "../../../src/sim/world/populate.js";
 import type { HudModel } from "../../../src/render/hud/draw.js";
 import { laveInertRecords } from "../../helpers/inert-world.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { commoditiesFixture } from "../../helpers/commodities.js";
+import { newProfile } from "../../../src/sim/player/profile.js";
+import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import type { ScoopStatus } from "../../../src/render/hud/draw.js";
 
 const { system, layout, config } = laveFixture();
 
@@ -3075,5 +3084,192 @@ describe("dustShadowOccluders: the dust's occluder list (FIDELITY E-240)", () =>
     );
     // Reversed, the tie comes first in the list and so first among equals.
     expect(reversed[0]?.position).toEqual(vec(7_010, 0, 0));
+  });
+});
+
+describe("renderFrame scoop indicator (Phase 30, D-03, plan 30-05)", () => {
+  /** A Cobra with working scoops, in a pod's capacity of 20. */
+  const WITH_SCOOP: PlayerProfile = {
+    ...newProfile(),
+    equipment: ["EQ_FUEL_SCOOPS"],
+  };
+
+  /** Where fuel flows at 350 m/s: 1.12 sun radii from the centre, as in plan 30-04. */
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+
+  /** An in-flight session whose HUD double records the models it is handed. */
+  function inFlight(
+    profile: PlayerProfile,
+    position: Vec3 = AT_THE_SUN,
+    speed = 350,
+  ) {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = profile;
+    h.ctx.core.combat = createPlayerCombatState();
+    h.ctx.core.commodities = commoditiesFixture();
+    h.ctx.core.state = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed,
+    };
+    return { h, models };
+  }
+
+  /** The indicator's state on the one frame `renderFrame` draws. */
+  function stateOf(session: ReturnType<typeof inFlight>): ScoopStatus {
+    session.h.driver.renderFrame(0);
+    expect(session.models).toHaveLength(1);
+    return session.models[0]?.scoop.status ?? "none";
+  }
+
+  /** A pod in the world that is being towed by `hauler`. */
+  function towedPod(world: World, hauler: number) {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "cargo",
+        specKey: "barrel",
+        scanClass: "CLASS_CARGO",
+        position: vec(1e7, 0, 0),
+        orientation: identity(),
+        radius: 4,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(result.reason);
+    result.entity.nav.behaviour = "TRACTORED";
+    result.entity.nav.targetId = hauler;
+    return result.entity;
+  }
+
+  function worldOf(session: ReturnType<typeof inFlight>): World {
+    const lifecycle = createWorldLifecycle({
+      traffic: true,
+      populate: (world) => {
+        populateInertWorld(world, layout, laveInertRecords());
+      },
+    });
+    lifecycle.begin(marketSeedForSystem(system.id));
+    session.h.ctx.core.worldLifecycle = lifecycle;
+    const { world } = lifecycle;
+    if (world === undefined) throw new Error("the lifecycle has no world");
+    return world;
+  }
+
+  it("shows nothing without working Fuel Scoops, even at the sun", () => {
+    expect(stateOf(inFlight(newProfile()))).toBe("none");
+    const damaged = { ...WITH_SCOOP, damagedEquipment: ["EQ_FUEL_SCOOPS"] };
+    expect(stateOf(inFlight(damaged))).toBe("none");
+  });
+
+  it("is ready with working scoops away from the sun and with room in the hold", () => {
+    expect(stateOf(inFlight(WITH_SCOOP, layout.station.position, 0))).toBe(
+      "ready",
+    );
+  });
+
+  it("is active for a ship that skims the sun, and ready again at a full tank, at rest or out of the zone", () => {
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }))).toBe("active");
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 70 }))).toBe("ready");
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }, AT_THE_SUN, 0))).toBe(
+      "ready",
+    );
+    const outside = add(
+      layout.sun.position,
+      vec(1.2 * layout.sun.radius, 0, 0),
+    );
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }, outside))).toBe(
+      "ready",
+    );
+  });
+
+  it("is active while a pod is towed to the ship, and for no other hauler", () => {
+    const towing = inFlight(WITH_SCOOP, layout.station.position, 0);
+    towedPod(worldOf(towing), PLAYER_ID);
+    expect(stateOf(towing)).toBe("active");
+
+    const other = inFlight(WITH_SCOOP, layout.station.position, 0);
+    towedPod(worldOf(other), PLAYER_ID + 1);
+    expect(stateOf(other)).toBe("ready");
+  });
+
+  it("stops being active the frame after the tow ends", () => {
+    const session = inFlight(WITH_SCOOP, layout.station.position, 0);
+    const pod = towedPod(worldOf(session), PLAYER_ID);
+    expect(stateOf(session)).toBe("active");
+    pod.nav.behaviour = "IDLE";
+    session.h.driver.renderFrame(0);
+    expect(session.models[1]?.scoop.status).toBe("ready");
+  });
+
+  it("counts the pods of the hold: full at the capacity, and the pulse wins over it", () => {
+    const pods = (count: number) =>
+      Array.from({ length: count }, () => ({ commodity: "food", amount: 1 }));
+    const some = inFlight(WITH_SCOOP, layout.station.position, 0);
+    if (some.h.ctx.core.combat === undefined)
+      throw new Error("no combat state");
+    some.h.ctx.core.combat.hold = pods(19);
+    expect(stateOf(some)).toBe("ready");
+
+    const full = inFlight(WITH_SCOOP, layout.station.position, 0);
+    if (full.h.ctx.core.combat === undefined)
+      throw new Error("no combat state");
+    full.h.ctx.core.combat.hold = pods(20);
+    expect(stateOf(full)).toBe("full");
+
+    const skimming = inFlight({ ...WITH_SCOOP, fuel: 3 });
+    if (skimming.h.ctx.core.combat === undefined) {
+      throw new Error("no combat state");
+    }
+    skimming.h.ctx.core.combat.hold = pods(20);
+    expect(stateOf(skimming)).toBe("active");
+  });
+
+  it("counts the docked manifest in the launch pre-roll, when the cargo is not yet pods", () => {
+    const pre = (food: number) => {
+      const h = harness();
+      const models: HudModel[] = [];
+      h.ctx.core.layout = layout;
+      h.ctx.core.config = config;
+      h.ctx.core.dockGeometry = laveDockGeometry();
+      h.ctx.core.scene = flyableScene(h.nebula);
+      h.ctx.runtime.hud = {
+        draw: (model: HudModel) => models.push(model),
+      } as unknown as Hud;
+      h.ctx.core.profile = { ...WITH_SCOOP, cargo: { food } };
+      h.ctx.core.combat = createPlayerCombatState();
+      h.ctx.core.commodities = commoditiesFixture();
+      const state = initFlightState(layout);
+      h.ctx.core.state = state;
+      h.ctx.core.previousPose = poseOf(state);
+      h.ctx.core.currentPose = poseOf(state);
+      h.preRoll.preRolling = true;
+      h.driver.renderFrame(1);
+      return models[0]?.scoop.status;
+    };
+    expect(pre(19)).toBe("ready");
+    expect(pre(20)).toBe("full");
+  });
+
+  it("publishes the same pulse time on a paused clock: the flight time, not the wall clock", () => {
+    const session = inFlight(WITH_SCOOP, AT_THE_SUN);
+    session.h.ctx.core.profile = { ...WITH_SCOOP, fuel: 3 };
+    (session.h.ctx.core.state as FlightState).flightTime = 41.25;
+    session.h.driver.renderFrame(0);
+    session.h.driver.renderFrame(0);
+    expect(session.models.map((model) => model.scoop.time)).toEqual([
+      41.25, 41.25,
+    ]);
   });
 });

@@ -158,6 +158,23 @@ export function canScoop(
 export type GetScoopView = () => WorldView | undefined;
 
 /**
+ * Whether a live entity is being towed to the player: Oolite's
+ * `STATUS_BEING_SCOOPED` with the player as the hauler, `nav.behaviour`
+ * `TRACTORED` and `nav.targetId` the player (A-07, `scoopIn`). Read-only; the
+ * HUD's scoop indicator asks it each frame (Phase 30, D-03), so the entity id
+ * stays inside the simulation. No world means no tow.
+ */
+export function towedToPlayer(world: World | undefined): boolean {
+  if (world === undefined) return false;
+  return world.store.live.some(
+    (entity) =>
+      !entity.dead &&
+      entity.nav.behaviour === "TRACTORED" &&
+      entity.nav.targetId === PLAYER_ID,
+  );
+}
+
+/**
  * `scoopIn:` into `getTractoredBy:` (`ShipEntity.m:11211-11238`): the pod is
  * taken in tow by `haulerId`, and the other ships in the pod's scan lose it. A
  * pod already in tow keeps its hauler ("Act only once"). Without a view nobody

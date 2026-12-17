@@ -10,7 +10,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { canScoop } from "../../../src/sim/combat/scoop.js";
+import { canScoop, towedToPlayer } from "../../../src/sim/combat/scoop.js";
 import type { ScoopHauler } from "../../../src/sim/combat/scoop.js";
 import {
   axisAngle,
@@ -20,6 +20,7 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { createWorld } from "../../../src/sim/world/world.js";
 import { FAR, spawnPiece } from "../../helpers/scoop-scenario.js";
 
@@ -153,3 +154,45 @@ function offThePlanes() {
     z: side,
   });
 }
+
+describe("towedToPlayer (Phase 30, D-03)", () => {
+  it("should be false without a world and for a world with nothing towed", () => {
+    const world = createWorld(1);
+    spawnPiece(world, AHEAD_AND_BELOW);
+
+    expect(towedToPlayer(undefined)).toBe(false);
+    expect(towedToPlayer(world)).toBe(false);
+  });
+
+  it("should be true while a live pod is towed with the player as its hauler", () => {
+    const world = createWorld(1);
+    const pod = spawnPiece(world, AHEAD_AND_BELOW);
+    pod.nav.behaviour = "TRACTORED";
+    pod.nav.targetId = PLAYER_ID;
+
+    expect(towedToPlayer(world)).toBe(true);
+  });
+
+  it("should be false for a pod towed by another ship, and once the tow has ended", () => {
+    const world = createWorld(1);
+    const pod = spawnPiece(world, AHEAD_AND_BELOW);
+    pod.nav.behaviour = "TRACTORED";
+    pod.nav.targetId = PLAYER_ID + 1;
+    expect(towedToPlayer(world)).toBe(false);
+
+    pod.nav.targetId = PLAYER_ID;
+    expect(towedToPlayer(world)).toBe(true);
+    pod.nav.behaviour = "IDLE";
+    expect(towedToPlayer(world)).toBe(false);
+  });
+
+  it("should be false for a pod that is already dead", () => {
+    const world = createWorld(1);
+    const pod = spawnPiece(world, AHEAD_AND_BELOW);
+    pod.nav.behaviour = "TRACTORED";
+    pod.nav.targetId = PLAYER_ID;
+    pod.dead = true;
+
+    expect(towedToPlayer(world)).toBe(false);
+  });
+});
