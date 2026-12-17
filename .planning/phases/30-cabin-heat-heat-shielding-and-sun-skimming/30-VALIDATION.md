@@ -12,8 +12,9 @@ created: "2026-12-17"
 # Phase 30 — Validation Strategy
 
 > Per-phase validation contract for feedback sampling during execution. The source is `30-RESEARCH.md`, "Validation
-> Architecture"; the plan numbers follow its "Proposed cut into plans" and are corrected here if the planner cuts
-> differently.
+> Architecture". The plans cut differently from its "Proposed cut into plans": eleven plans in eleven waves, so that
+> each fits one executor, the indicator after the skim (30-05), and each cadence scenario in the plan whose rule it
+> proves. The table below follows the plans.
 
 ---
 
@@ -32,41 +33,45 @@ created: "2026-12-17"
 ## Sampling Rate
 
 - **After every task commit:** the targeted files of the task, `lint` and `typecheck`
-- **After every plan wave:** the full suite on the remote; `verify` after 30-01 to 30-05
-- **After the NPC heat plan:** the 20-seed, collisions and traffic acceptance runs on the remote
-- **After the NPC route plan:** the traffic run again, the sun scenario, and `tests/measure/oolite-comparison.measure.ts`
+- **After every plan wave:** the full suite on the remote; `verify` after 30-01 to 30-06 and 30-08, which all change `src/app/`, `src/render/` or `src/ui/`; the browser twins of each re-pinned hash after 30-01, 30-08 and 30-09
+- **After the NPC heat and insulation (30-07 and 30-08, the last task of 30-08):** the 20-seed, collisions and traffic acceptance runs on the remote; they also cover 30-01 to 30-06
+- **After the NPC route plan (30-09, as the first task of 30-10, before anything is built on the route):** the same three runs again and `tests/measure/oolite-comparison.measure.ts`
+- **After the closing plan (30-11):** the new browser spec on the remote
 - **Before `/gsd-verify-work`:** the phase gate above is green
 
 ---
 
 ## Per-Task Verification Map
 
-"Wave 0" means that the task writes the test file before the code it tests. Task ids and threat references are filled
-in from the plans.
+"Wave 0" means that the task writes the test file before the code it tests. A task id is plan and task number. Every
+plan also keeps `T-30-SC` (no installs).
 
-| Plan | Wave | Requirement | Behaviour | Test type | Where | Exists | Status |
-|------|------|-------------|-----------|-----------|-------|--------|--------|
-| 01 | 1 | DEATH-07 | Both temperature steps equal a float32 reference at the numbers measured in Oolite (RESEARCH 1.5); total on malformed input; no clamp at 60 for the player | unit, property | `tests/sim/combat/heat.test.ts`, `tests/sim/combat/heat.property.test.ts` | Wave 0 | pending |
-| 01 | 1 | DEATH-07 | Held at 1.1 R through the real flight step until dead: alert, both shields equally, then energy, one `playerDestroyed`, no credit, no equipment loss | unit | `tests/sim/combat/heat-death.test.ts` | Wave 0 | pending |
-| 01 | 1 | DEATH-08 | A dive at 350 m/s burns, at 50 m/s does not; nothing above 4950 m; an NPC feels no air | unit | `tests/sim/combat/heat-death.test.ts` | Wave 0 | pending |
-| 01 | 1 | DEATH-07 | A continued docked session hashes like its reload (partial fuel unit and air factor reset) | unit | `tests/sim/combat/state.test.ts` | extend | pending |
-| 01 | 1 | DEATH-07 | Two cause lines by place (D-04) | unit | `tests/ui/game-over.test.ts` | extend | pending |
-| 02 | 1 | DEATH-05 | The indicator: four states, active wins over a full hold, pulse by game time, active for a towed pod | unit | `tests/ui/hud-model.test.ts`, `tests/hud/scoop-indicator.test.ts` | extend, Wave 0 | pending |
-| 02 | 1 | DEATH-05, DEATH-07 | `sustain` keeps a row alive and a countdown never writes over it; without sustained rows a countdown behaves as before | unit | `tests/hud/messages.test.ts` | extend | pending |
-| 03 | 2 | CBT-13 | Price, tech level, sale, repair; a damaged shield gives insulation 1 within one step; all three heat terms are divided | unit | `tests/sim/player/outfitting.test.ts`, `tests/app/session/step-options.test.ts` | extend | pending |
-| 04 | 3 | DEATH-05 | Zone edge, rate, full tank, damaged scoop, speed 0, one event per whole tenth | unit | `tests/sim/combat/sun-skim.test.ts` | Wave 0 | pending |
-| 04 | 3 | DEATH-05 | Live play equals the Node replay; skimmed fuel allows a jump that was refused | unit | `tests/app/session/flight-start-parity.test.ts`, `tests/sim/hyperspace.test.ts` | extend | pending |
-| 05 | 4 | DEATH-07 | The warning: at half of the gauge, once per approach, not for laser heat, armed again below 120 and after docking, readable for 4 s beside the skim text and a running jump countdown | unit | `tests/app/session/heat-warning.test.ts`, `tests/hud/messages.test.ts` | Wave 0, extend | pending |
-| 05 | 4 | DEATH-05 | The skim text stays for the whole skim and goes within a second; text and indicator agree at speed 0 | unit | `tests/hud/messages.test.ts`, `tests/ui/hud-model.test.ts` | extend | pending |
-| 05 | 4 | QUAL-15, DEATH-07 | Three hint texts; no ALT hint at the sun (D-08) | unit | `tests/app/hints.test.ts` | extend | pending |
-| 06 | 4 | AI-16 | NPC clamp at exactly 60; burns without credit; skims from an accumulator of 1.0; lasers stop at 256 | unit | `tests/sim/combat/npc-heat.test.ts` | Wave 0 | pending |
-| 06 | 4 | AI-16 | Courier 6, sun-skimmer 4.333, escorts 1; the new draw shifts no other ship | unit | `tests/sim/world/population/traders.oracle.test.ts` | extend | pending |
-| 06 | 4 | AI-16, QUAL-16 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
-| 07 | 5 | AI-16 | Both conditions and both destinations equal Oolite's recorded answers; one draw per `SunskimEnd`, from the ship's own stream | replay, property | `tests/sim/ai/priority/` | extend | pending |
-| 07 | 5 | AI-16 | In the named scenario a courier arrives, fills up and jumps; its escorts burn with nobody credited; no other ship's draws move | scenario | `tests/sim/npc/sun-skim.scenario.test.ts` | Wave 0 | pending |
-| 07 | 5 | AI-16, QUAL-16 | The traffic run again; the courier rows of the Oolite comparison agree | by hand, remote | `npm run test:acceptance:traffic`, `tests/measure/oolite-comparison.measure.ts` | exists | pending |
-| 08 | 6 | all, QUAL-16 | Equal hash at 30, 60 and 144 Hz, for a skim and an atmospheric burn | cadence | `tests/sim/heat-cadence.test.ts` | Wave 0 | pending |
-| 08 | 6 | all | Gauge, red alert, sale and indicator in the browser; the HUD set counts twelve | browser | one new smoke spec, `tests/e2e/hud.spec.ts` | Wave 0, extend | pending |
+| Task ID | Plan | Wave | Requirement | Threat Ref | Behaviour | Test type | Where | Exists | Status |
+|---------|------|------|-------------|------------|-----------|-----------|-------|--------|--------|
+| 30-01-T1 | 01 | 1 | DEATH-07 | T-30-01, T-30-03 | The cabin step gives the numbers measured in Oolite at 1.1 R; the gauge and the red alert follow it; nothing on the tick of a jump; the three player pins move with a measured cause | unit, twin | `tests/sim/combat/heat.test.ts`, `tests/sim/combat/step.test.ts`, `tests/app/session/tick-parity.test.ts` | Wave 0, extend | pending |
+| 30-01-T2 | 01 | 1 | DEATH-07 | T-30-01, T-30-02 | Held at 1.1 R through the real flight step until dead: alert, both shields equally, then energy, one `playerDestroyed`, no credit, no equipment loss; the source rule with no planet body, and a cabin above 256 carried through a jump | unit | `tests/sim/combat/heat-death.test.ts`, `tests/sim/combat/ledger.test.ts`, `tests/sim/combat/heat.test.ts` | Wave 0, extend | pending |
+| 30-01-T2 | 01 | 1 | DEATH-07 | T-30-02 | Two cause lines by place, and "Destroyed" where no hot body is near (D-04) | unit | `tests/ui/game-over.test.ts` | extend | pending |
+| 30-02-T1 | 02 | 2 | DEATH-08 | T-30-28 | A dive at 350 m/s burns, at 50 m/s does not; no friction above 4,950 m, the edge itself pinned in float32; a ship that pulled up out of the air still names the planet | unit | `tests/sim/combat/heat-death.test.ts`, `tests/sim/combat/heat.test.ts` | extend | pending |
+| 30-02-T1 | 02 | 2 | DEATH-07 | T-30-04 | A continued docked session hashes like its reload (partial fuel unit and air factor reset) | unit | `tests/sim/combat/state.test.ts` | extend | pending |
+| 30-02-T2 | 02 | 2 | DEATH-07, DEATH-08, QUAL-16 | T-30-01, T-30-28 | Total on malformed input, equal to a float32 reference, no clamp at 60 for the player; equal hash at 30, 60 and 144 Hz for a burn in the air | property, cadence | `tests/sim/combat/heat.property.test.ts`, `tests/sim/heat-cadence.test.ts` | Wave 0 | pending |
+| 30-03-T1 | 03 | 3 | CBT-13 | T-30-06 | F3 lists the shield, with every pinned list in the same commit; buying it gives insulation 2 to all three heat terms | unit, scenario, browser | `tests/sim/player/outfitting.test.ts`, `tests/ui/station-outfitting.test.ts`, `tests/app/session/step-options.test.ts`, `tests/app/session/heat-shield.scenario.test.ts`, `tests/e2e/station.spec.ts` | extend, Wave 0 | pending |
+| 30-03-T2 | 03 | 3 | CBT-13 | T-30-05, T-30-06 | Price, tech level, sale and repair; a damaged shield gives insulation 1 within one step | unit, scenario | `tests/ui/station-outfitting.test.ts`, `tests/app/session/heat-shield.scenario.test.ts` | extend | pending |
+| 30-04-T1 | 04 | 4 | DEATH-05 | T-30-08, T-30-09 | Zone edge, rate, full tank, damaged scoop, speed 0, one event per whole tenth; skimmed fuel allows a jump that was refused | unit, scenario | `tests/sim/combat/heat.test.ts`, `tests/app/session/event-router-heat.test.ts`, `tests/app/session/sun-skim.scenario.test.ts` | Wave 0 | pending |
+| 30-04-T2 | 04 | 4 | DEATH-05, QUAL-16 | T-30-08, T-30-10 | The accumulator ends between 0 and 1, both included; live play equals the Node replay; equal hash and equal fuel at 30, 60 and 144 Hz for a skim | property, cadence | `tests/sim/combat/heat.property.test.ts`, `tests/sim/heat-cadence.test.ts` | extend | pending |
+| 30-05-T1 | 05 | 5 | DEATH-05 | T-30-11, T-30-12, T-30-13 | The indicator: four states, active wins over a full hold, pulse by game time, active for a towed pod; the HUD set counts twelve; the new probe key stands in the shape fixture | unit, browser | `tests/hud/scoop-status.test.ts`, `tests/ui/hud-model.test.ts`, `tests/e2e/hud.spec.ts`, `tests/e2e/probe-shape.spec.ts` | Wave 0, extend | pending |
+| 30-05-T2 | 05 | 5 | DEATH-05 | T-30-12 | `sustain` keeps a row alive and a countdown never writes over it; the skim text stays for the whole skim and goes within a second; text and indicator agree at speed 0 | unit | `tests/hud/messages.test.ts`, `tests/app/session/render-driver.test.ts` | extend | pending |
+| 30-06-T1 | 06 | 6 | DEATH-07 | T-30-15, T-30-16 | The warning: at half of the gauge, once per approach, not for laser heat, armed again below 120 and after docking, readable for 4 s beside the skim text and a running jump countdown; the colours of the CT bar | unit | `tests/app/heat-warning.test.ts`, `tests/app/session/render-driver.test.ts`, `tests/hud/cabin-temp-bar.test.ts` | Wave 0, extend | pending |
+| 30-06-T2 | 06 | 6 | QUAL-15, DEATH-07 | T-30-14 | Three hint texts; no ALT hint at the sun (D-08) | unit | `tests/app/hints.test.ts`, `tests/sim/combat/alert.test.ts` | extend | pending |
+| 30-07-T1 | 07 | 7 | AI-16 | T-30-17, T-30-18 | NPC clamp at exactly 60; burns without credit; no air; no pin moves | unit | `tests/sim/combat/npc-heat.test.ts`, `tests/sim/combat/ledger.test.ts`, `tests/sim/world/v6-cadence.test.ts` | Wave 0, extend | pending |
+| 30-07-T2 | 07 | 7 | AI-16, QUAL-16 | T-30-18 | Lasers stop at 256; skims from an accumulator of 1.0 and leaves it between 0 and 1; total on malformed input; equal hash at 30, 60 and 144 Hz; no pin moves | unit, property, cadence | `tests/sim/combat/npc-heat.test.ts`, `tests/sim/combat/heat.property.test.ts`, `tests/sim/world/npc-heat-cadence.test.ts` | Wave 0, extend | pending |
+| 30-08-T1 | 08 | 8 | AI-16 | T-30-19, T-30-20 | Courier 6, sun-skimmer 1000 / top speed + 1, escorts 1; the new draw shifts no other ship; nine pins move with one cause | unit, twin | `tests/sim/world/population/insulation.test.ts`, `tests/sim/world/population/traders.oracle.test.ts`, `tests/app/session/repop-session.test.ts` | Wave 0, extend | pending |
+| 30-08-T2 | 08 | 8 | AI-16, QUAL-16 | T-30-21 | The three acceptance runs pass their frozen thresholds | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic` | exists | pending |
+| 30-09-T1 | 09 | 9 | AI-16 | T-30-23, T-30-29 | First the two new view members, alone and without behaviour; then in the named scenario a courier turns to the sun and arrives cool enough; the condition at its bounds; five pins move with one cause | scenario, unit, twin | `tests/sim/world/view.test.ts`, `tests/sim/npc/sun-skim.scenario.test.ts`, `tests/sim/ai/priority/`, `tests/app/session/tick-parity.test.ts` | Wave 0, extend | pending |
+| 30-09-T2 | 09 | 9 | AI-16 | T-30-23, T-30-24 | It skims across, fills up and jumps; one draw of its own stream; no other ship's fuel or draws move; the cut E-321 is closed | scenario, unit, property | `tests/sim/npc/sun-skim.scenario.test.ts`, `tests/sim/ai/priority/`, `tests/guards/ai-reachability.test.ts` | extend | pending |
+| 30-10-T1 | 10 | 10 | AI-16, QUAL-16 | T-30-25 | The three acceptance runs again; the courier rows of the Oolite comparison agree | by hand, remote | `npm run test:acceptance`, `:collisions`, `:traffic`, `tests/measure/oolite-comparison.measure.ts` | exists | pending |
+| 30-10-T2 | 10 | 10 | AI-16, QUAL-16 | T-30-22 | Destinations and responses equal Oolite's recorded answers; a courier's escorts burn with nobody credited; equal hash at two step patterns | replay, scenario | `tests/sim/ai/priority/trees.replay.test.ts`, `tests/sim/ai/priority/conditions-route.replay.test.ts`, `tests/sim/ai/priority/configurations.replay.test.ts`, `tests/oracles/ai/fixtures/trader/sun-skim.json`, `tests/sim/npc/sun-skim.scenario.test.ts` | Wave 0, extend | pending |
+| 30-11-T1 | 11 | 11 | DEATH-05, DEATH-07, DEATH-08, QUAL-15 | T-30-26 | Gauge, warning, red alert, the death by heat, the skim with its indicator and text, and the dive, in the browser bundle | browser | `tests/e2e/cabin-heat.spec.ts` | Wave 0 | pending |
+| 30-11-T2 | 11 | 11 | all | T-30-27 | The records agree with the code, the list of re-pins once per cause included; the three looks below | contract, by eye | `tests/contract/fidelity.test.ts`, `tests/guards/` | exists | pending |
 
 ---
 
@@ -74,7 +79,7 @@ in from the plans.
 
 No framework to install. The files marked "Wave 0" above are written by the task that needs them.
 
-- [ ] The remote test image is rebuilt and its `node_modules` volume dropped before the first remote run of the phase: it dates from 7 December with Vitest 5.1.1, while the lockfile asks for 5.1.2
+- [ ] The remote test image is rebuilt and its `node_modules` volume dropped before the first remote run of the phase (30-01, Task 1): it dates from 7 December with Vitest 5.1.1, while the lockfile asks for 5.1.2
 
 ---
 

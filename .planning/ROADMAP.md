@@ -339,7 +339,41 @@ Plans:
 **Pitfalls to address**: 1 (heat formulas and the insulation divisor), 2 (air friction read from the camera or from every planet), 3 and 4 (the heat kind through the one death path, nobody credited), 7 (cadence), 8 and 9 (the accumulator, integer fuel and the skim rules), 10 (the hull-wear tripwire), 24 (Heat Shielding in the damageable and repair sets)
 **Decisions to settle**: the re-pin route for the combat goldens that NPC hit heat moves (model consensus with the measured cause, unless the owner extends the v2.4 approval); whether NPC heat and the player's cabin step land in separate waves (the largest requirement set of the milestone)
 **Todos**: `2026-11-18-wire-the-hud-altitude-bar.md` (QUAL-15), `2026-12-14-player-heat-fuel-persistence.md`, `2026-12-13-hud-fuel-scoop-status-indicator.md`, `2026-12-11-repop-comparison-courier-destinations.md` (its sun half); deferred by S9 and not consumed: `2026-12-13-atmosphere-sky-tint-and-fog.md`, `2026-12-13-heat-and-damage-sparks.md`
-**Plans**: TBD
+**Plans:** 11 plans
+
+Plans:
+**Wave 1**
+- [ ] 30-01-PLAN.md — the cabin heats near the sun and overheating kills: both shields, then the energy, one death with the line of its place; three pins with one cause (D-04, D-09, D-10, D-14)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 30-02-PLAN.md — fast, low flight over the planet heats the cabin too; the carried values end at docking; the heat rules against hostile input and the burn at three frame rates (D-09, D-14)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 30-03-PLAN.md — Heat Shielding: bought at F3 it halves every heat term, damaged it stops protecting, repaired it protects again
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 30-04-PLAN.md — sun skimming: whole tenths of fuel through one `fuelScooped` event each, the same in live play and in the replay, accepted by the next jump (D-11)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 30-05-PLAN.md — Oolite's scoop indicator with all its states, and "Fuel scoop active." for as long as fuel flows (D-02, D-03)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 30-06-PLAN.md — the warning "Cabin overheating" at half the gauge, the colours of the CT bar, and the three hints (D-01, D-07, D-08)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 30-07-PLAN.md — NPC ships heat, burn uncredited, warm under laser hits and skim, at three frame rates, with no pin moved (D-09, D-13)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 30-08-PLAN.md — the insulation of couriers and sun-skimmers, nine pins with one cause, and the three acceptance runs on the remote (D-05, D-12, D-13)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 30-09-PLAN.md — ships short of fuel fly to the sun, skim and jump: the cut E-321 closed; the last plan with game code (D-05, D-06)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 30-10-PLAN.md — the route proved: first the three acceptance runs and the courier comparison again, then a recorded scenario of Oolite's script and the burning escorts (D-05, D-06)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 30-11-PLAN.md — the close: burn, skim and dive in the browser bundle, the records with the list of re-pins once per cause, and the looks by eye (D-15, D-16)
 **UI hint**: yes
 
 ### Phase 31: Player Escape Pod
