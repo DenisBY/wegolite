@@ -915,11 +915,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T20:15:31.748Z
-Stopped at: Phase 29 complete, ready to plan Phase 30
-Resume file: None
+Last session: 2026-12-17T14:00:00.000Z
+Stopped at: Phase 30 researched, ready to discuss
+Resume file: .planning/phases/30-cabin-heat-heat-shielding-and-sun-skimming/30-RESEARCH.md
 
 ## Operator Next Steps
 
-
-- Execute Phase 29 (`/gsd-execute-phase 29`): three plans in three waves, reviewed in two cross-AI rounds (2026-12-16, 29-REVIEWS.md)
+- Discuss Phase 30 (`/gsd-discuss-phase 30`). The research is done first on purpose (`30-RESEARCH.md`, 2026-12-17): it holds five questions for the owner with recommendations, the todo triage (2 must, 1 worth, 62 wait) and eight questions for the model consensus. After the discussion, check the research against the owner's decisions and research only what is missing, then plan.
