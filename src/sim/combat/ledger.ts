@@ -121,6 +121,7 @@ import {
   staticTargetById,
 } from "../world/statics.js";
 import type { World } from "../world/world.js";
+import { PLAYER_HEAT_INSULATION } from "./constants.js";
 import { playerDeathCause } from "./death.js";
 import {
   internalDamageSeed,
@@ -297,6 +298,12 @@ function isLethal(
  * `layout`, when passed, lets a lethal record from the main station name the
  * station's kind in the death cause (`playerDeathCause`, D-04); without it the
  * station is left unnamed. It changes no damage, event order or state.
+ *
+ * `heatInsulation` (CBT-13, Phase 30) is the player's insulation for this call,
+ * the default being `PLAYER_HEAT_INSULATION`. A laser hit heats the cabin by its
+ * overflow divided by it (`routeDamage`); no shield, energy or damage amount
+ * depends on it. The caller passes one number for the whole call, so a second
+ * hit of the same step uses the insulation the step started with.
  */
 export function applyLedger(
   world: World | undefined,
@@ -309,6 +316,7 @@ export function applyLedger(
   outcome?: { playerDeath?: PlayerDeathCause },
   reactions?: HitReaction[],
   layout?: SystemLayout,
+  heatInsulation: number = PLAYER_HEAT_INSULATION,
 ): LethalHit[] {
   const lethal = new Map<EntityId, LethalHit>();
   // Victims already flagged lethal in a reaction: the flag is once per victim.
@@ -382,14 +390,13 @@ export function applyLedger(
       // A laser heats the cabin (`takeEnergyDamage`); a collision's scrape
       // does not (`takeScrapeDamage`, CBT-18). Both drain the shield on the
       // source's side first and floor the energy at 0.
-      const route = record.kind === "scrape" ? routeScrapeDamage : routeDamage;
       const energyBefore = combat.energy;
-      const result = route(
-        combat,
-        record.amount,
-        sub(record.sourcePosition, player.position),
-        rotate(player.orientation, LOCAL_FORWARD),
-      );
+      const offset = sub(record.sourcePosition, player.position);
+      const forward = rotate(player.orientation, LOCAL_FORWARD);
+      const result =
+        record.kind === "scrape"
+          ? routeScrapeDamage(combat, record.amount, offset, forward)
+          : routeDamage(combat, record.amount, offset, forward, heatInsulation);
       events.push({
         kind: "shipHit",
         target: PLAYER_ID,

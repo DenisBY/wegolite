@@ -785,6 +785,31 @@ describe("stepOnce, the single flight step", () => {
     ]);
   });
 
+  it("should hand the live profile's heat insulation to the next step, until the shield is damaged (CBT-13)", () => {
+    const seen: unknown[] = [];
+    hooks.onOptions = (options) => {
+      seen.push(
+        (options as { combat?: { heatInsulation?: unknown } }).combat
+          ?.heatInsulation,
+      );
+    };
+    const { ctx, driver } = harness({ mode: "inFlight" });
+
+    driver.stepOnce([], IDLE);
+    ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_HEAT_SHIELD"],
+    };
+    driver.stepOnce([], IDLE);
+    ctx.core.profile = applyEquipmentDamaged(
+      ctx.core.profile,
+      "EQ_HEAT_SHIELD",
+    );
+    driver.stepOnce([], IDLE);
+
+    expect(seen).toEqual([1, 2, 1]);
+  });
+
   it("moves the pose window forward by one step", () => {
     const { ctx, driver } = harness({ mode: "inFlight" });
     const before = ctx.core.currentPose;

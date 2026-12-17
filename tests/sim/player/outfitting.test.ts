@@ -41,6 +41,7 @@ import {
   checkLaserFit,
   checkRepair,
   fitPrice,
+  heatInsulationFor,
   isListedForPurchase,
   laserFitKey,
   laserPriceMap,
@@ -100,6 +101,7 @@ const missile = item("EQ_MISSILE");
 const berth = item("EQ_PASSENGER_BERTH");
 const berthRemoval = item("EQ_PASSENGER_BERTH_REMOVAL");
 const missileRemoval = item("EQ_MISSILE_REMOVAL");
+const heatShield = item("EQ_HEAT_SHIELD");
 
 describe("the D-11 visible set", () => {
   it("is exactly the ordered peaceful set", () => {
@@ -115,6 +117,7 @@ describe("the D-11 visible set", () => {
       "EQ_PASSENGER_BERTH",
       "EQ_PASSENGER_BERTH_REMOVAL",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
     ]);
   });
 
@@ -1636,5 +1639,111 @@ describe("providesCargoScoop (Oolite hasCargoScoop, D-01)", () => {
     expect(
       providesCargoScoop(["EQ_CARGO_BAY", "EQ_DOCK_COMP", "EQ_GAL_DRIVE"], []),
     ).toBe(false);
+  });
+});
+
+describe("External Heat Shielding (Phase 30, CBT-13)", () => {
+  const rich = (overrides: Partial<PlayerProfile> = {}) =>
+    makeProfile({ credits: 1_000_000, ...overrides });
+
+  it("carries Oolite's price and tech level (equipment.plist:417-430)", () => {
+    expect(heatShield.price).toBe(15_000);
+    expect(heatShield.techLevel).toBe(4);
+    expect(heatShield.damageProbability).toBe(1);
+  });
+
+  it("is on sale from raw tech level 4, equality allowed, and not at 3", () => {
+    expect(
+      checkFit(rich(), heatShield, makeContext({ techLevelRaw: 4 })),
+    ).toEqual({ ok: true });
+    expect(
+      checkFit(rich(), heatShield, makeContext({ techLevelRaw: 3 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+  });
+
+  it("is bought with exactly 15,000 decicredits and not with one less", () => {
+    const ctx = makeContext({ techLevelRaw: 4 });
+    const exact = rich({ credits: 15_000 });
+    const bought = applyFit(exact, heatShield, ctx);
+    expect(bought.equipment).toEqual(["EQ_HEAT_SHIELD"]);
+    expect(bought.credits).toBe(0);
+
+    const short = rich({ credits: 14_999 });
+    expect(checkFit(short, heatShield, ctx)).toEqual({
+      ok: false,
+      reason: "insufficientCredits",
+    });
+    expect(applyFit(short, heatShield, ctx)).toBe(short);
+  });
+
+  it("is bought once and refused a second time as owned", () => {
+    const ctx = makeContext({ techLevelRaw: 4 });
+    const bought = applyFit(rich(), heatShield, ctx);
+    expect(checkFit(bought, heatShield, ctx)).toEqual({
+      ok: false,
+      reason: "owned",
+    });
+    expect(applyFit(bought, heatShield, ctx)).toBe(bought);
+  });
+
+  it("is repaired at half price from raw tech level 3 and insulates again", () => {
+    const damaged = rich({ damagedEquipment: ["EQ_HEAT_SHIELD"] });
+    expect(
+      checkRepair(damaged, heatShield, makeContext({ techLevelRaw: 2 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+    expect(
+      checkRepair(damaged, heatShield, makeContext({ techLevelRaw: 3 })),
+    ).toEqual({ ok: true });
+    const repaired = applyRepair(
+      damaged,
+      heatShield,
+      makeContext({ techLevelRaw: 3 }),
+    );
+    expect(repaired.credits).toBe(1_000_000 - 7_500);
+    expect(
+      heatInsulationFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(2);
+  });
+});
+
+describe("heatInsulationFor (CBT-13, Oolite oolite-equipment-control.js:229-239)", () => {
+  it("is 1 for a ship with no equipment", () => {
+    expect(heatInsulationFor([], [])).toBe(1);
+  });
+
+  it("is 2 with the shield fitted and not damaged", () => {
+    expect(heatInsulationFor(["EQ_HEAT_SHIELD"], [])).toBe(2);
+  });
+
+  it("is 1 with the shield damaged, even forged into both lists", () => {
+    expect(heatInsulationFor([], ["EQ_HEAT_SHIELD"])).toBe(1);
+    expect(heatInsulationFor(["EQ_HEAT_SHIELD"], ["EQ_HEAT_SHIELD"])).toBe(1);
+  });
+
+  it("does not depend on the place of the key or on other items", () => {
+    expect(
+      heatInsulationFor(
+        ["EQ_CARGO_BAY", "EQ_HEAT_SHIELD", "EQ_DOCK_COMP"],
+        ["EQ_FUEL_SCOOPS"],
+      ),
+    ).toBe(2);
+    expect(
+      heatInsulationFor(["EQ_HEAT_SHIELD", "EQ_CARGO_BAY"], ["EQ_DOCK_COMP"]),
+    ).toBe(2);
+    expect(heatInsulationFor(["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"], [])).toBe(1);
+  });
+
+  it("is exactly 1 or exactly 2 for any lists", () => {
+    const keys = fc.constantFrom(
+      "EQ_HEAT_SHIELD",
+      "EQ_FUEL_SCOOPS",
+      "EQ_DOCK_COMP",
+      "EQ_CARGO_BAY",
+    );
+    fc.assert(
+      fc.property(fc.array(keys), fc.array(keys), (equipment, damaged) => {
+        expect([1, 2]).toContain(heatInsulationFor(equipment, damaged));
+      }),
+    );
   });
 });

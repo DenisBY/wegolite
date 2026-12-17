@@ -89,6 +89,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       // The stock fit has a fore pulse laser, so Remove Laser is listed.
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
@@ -105,6 +106,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -129,6 +131,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_PASSENGER_BERTH",
       "EQ_PASSENGER_BERTH_REMOVAL",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -464,20 +467,20 @@ describe("the repair row (Phase 19, D-07 to D-09)", () => {
     );
   });
 
-  it("lists no repair row for a damaged escape pod or heat shield, which F3 does not list yet", () => {
-    // D-10 (Phase 27): both keys are damageable, but the repair door offers
-    // only items F3 lists; each key's row arrives with its F3 sale (the heat
-    // shield in Phase 30, the escape pod in Phase 31).
+  it("lists no repair row for a damaged escape pod, which F3 does not list yet", () => {
+    // D-10 (Phase 27): the pod is damageable, but the repair door offers only
+    // items F3 lists; its row arrives with its F3 sale in Phase 31. The heat
+    // shield's row arrived with its sale in Phase 30.
     const model = build(
       makeProfile({
         credits: 10_000_000,
-        damagedEquipment: ["EQ_ESCAPE_POD", "EQ_HEAT_SHIELD"],
+        damagedEquipment: ["EQ_ESCAPE_POD"],
       }),
       15,
     );
-    const keys = model.rows.map((entry) => entry.key);
-    expect(keys).not.toContain(repairFitKey("EQ_ESCAPE_POD"));
-    expect(keys).not.toContain(repairFitKey("EQ_HEAT_SHIELD"));
+    expect(model.rows.map((entry) => entry.key)).not.toContain(
+      repairFitKey("EQ_ESCAPE_POD"),
+    );
     // Not vacuous: the same door at the same tech level lists a listed key's
     // repair row.
     const control = build(

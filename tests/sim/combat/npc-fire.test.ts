@@ -835,6 +835,38 @@ describe("an NPC hit on the player, by the shared rule (CBT-16, D-16)", () => {
     expect(Number.isFinite(combat.cabinTemp)).toBe(true);
   });
 
+  it("a hit that spills into energy heats the cabin half as much with a heat insulation of 2, and loses the same shield and energy (CBT-13)", () => {
+    const hitWith = (heatInsulation?: number) => {
+      const player = flyingPlayer();
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 2;
+      const world = createWorld(7);
+      const viper = spawnShip(world, "viper", aheadOf(1500), FACING_PLUS_Z);
+      resolve(
+        player,
+        world,
+        combat,
+        [shotOf(world, viper)],
+        heatInsulation === undefined
+          ? options()
+          : {
+              combat: { ...options().combat, heatInsulation },
+            },
+      );
+      return combat;
+    };
+
+    const bare = hitWith();
+    const shielded = hitWith(2);
+
+    const bareHeat = bare.cabinTemp - 60;
+    expect(bareHeat).toBeGreaterThan(0);
+    expect(shielded.cabinTemp - 60).toBeCloseTo(bareHeat / 2, 5);
+    expect(shielded.energy).toBe(bare.energy);
+    expect(shielded.fwdShield).toBe(bare.fwdShield);
+    expect(hitWith(1).cabinTemp).toBe(bare.cabinTemp);
+  });
+
   it("an attacker exactly abeam drains the forward shield, one behind the aft", () => {
     const player = flyingPlayer();
     const combat = createPlayerCombatState();

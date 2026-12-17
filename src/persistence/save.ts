@@ -353,8 +353,9 @@ const FORBIDDEN_EQUIPMENT: ReadonlySet<string> = new Set([
  * `equipment` is the catalogue keys in `VISIBLE_EQUIPMENT_KEYS` or
  * `SINGLE_INSTANCE_KEYS` that `FORBIDDEN_EQUIPMENT` and `RETIRED_COUNT_KEYS` do
  * not reject: the eight single-instance keys, the only keys a profile can hold.
- * The escape pod and the heat shield (D-10, Phase 27) are among them before F3
- * sells them, so a save holding either key loads (widen-only, no format change).
+ * The escape pod and the heat shield (D-10, Phase 27) are among them whether or
+ * not F3 sells them (the shield since Phase 30, the pod from Phase 31), so a
+ * save holding either key loads (widen-only, no format change).
  * `damageableEquipment` is the catalogue keys in `DAMAGEABLE_EQUIPMENT_KEYS`. So
  * the roll never sees an installed key the repair door cannot repair, and a
  * forged key in either field is corrupt.

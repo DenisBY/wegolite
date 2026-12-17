@@ -728,6 +728,46 @@ describe("applyLedger heat records", () => {
   }
 });
 
+describe("applyLedger laser heat and the insulation (CBT-13)", () => {
+  /** One laser hit that overflows a spent shield, at the given insulation. */
+  function hit(insulation?: number) {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    const events: SimEvent[] = [];
+    const args = [
+      undefined,
+      true,
+      player(),
+      combat,
+      [record(PLAYER_ID, NO_ENTITY, 40)],
+      events,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ] as const;
+    if (insulation === undefined) applyLedger(...args);
+    else applyLedger(...args, insulation);
+    return { combat, events };
+  }
+
+  it("should heat by half as much with insulation 2 and change nothing else", () => {
+    const bare = hit(1);
+    const shielded = hit(2);
+
+    expect(bare.combat.cabinTemp).toBe(80);
+    expect(shielded.combat.cabinTemp).toBe(70);
+    expect(shielded.combat.energy).toBe(bare.combat.energy);
+    expect(shielded.combat.fwdShield).toBe(bare.combat.fwdShield);
+    expect(shielded.combat.aftShield).toBe(bare.combat.aftShield);
+    expect(shielded.events).toEqual(bare.events);
+  });
+
+  it("should heat like insulation 1 when none is passed", () => {
+    expect(hit().combat.cabinTemp).toBe(hit(1).combat.cabinTemp);
+  });
+});
+
 /**
  * Internal damage on the player's records (CBT-08, D-01, plan 19-04): the
  * ledger's roll against an oracle that calls the 19-02 module directly on ONE

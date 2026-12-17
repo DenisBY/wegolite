@@ -151,6 +151,10 @@ function drainFacingShield(
  * heats the cabin by `ENERGY_DAMAGE_TO_HEAT_FACTOR` per point while it is
  * below `SHIP_MAX_CABIN_TEMP`, never past it, so a hit alone never burns the
  * ship. The sum is stored as a float32, as Oolite's `ship_temperature` is.
+ * The heat is the overflow times the factor divided by the player's heat
+ * `insulation` (`ShipEntity.m:11432-11440`; 1 bare, 2 with Heat Shielding,
+ * CBT-13); the shield and energy losses never depend on it. The caller passes
+ * a finite number of at least 1 (`playerInsulation`).
  *
  * A non-finite, zero or negative amount changes nothing (T-13-09). A
  * non-finite side test falls to the forward shield, deterministically.
@@ -160,6 +164,7 @@ export function routeDamage(
   amount: number,
   attackerOffset: Vec3,
   forward: Vec3,
+  insulation: number = PLAYER_HEAT_INSULATION,
 ): DamageResult {
   if (!Number.isFinite(amount) || !(amount > 0)) return NO_DAMAGE;
 
@@ -171,7 +176,7 @@ export function routeDamage(
         SHIP_MAX_CABIN_TEMP,
         Math.fround(
           state.cabinTemp +
-            (remaining * ENERGY_DAMAGE_TO_HEAT_FACTOR) / PLAYER_HEAT_INSULATION,
+            (remaining * ENERGY_DAMAGE_TO_HEAT_FACTOR) / insulation,
         ),
       );
     }

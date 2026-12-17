@@ -20,6 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Ships landing on the planet still land.
 - A wreck that burns out now shows an explosion: one slow cloud, with no flash,
   where the wreck was.
+- Heat Shielding can be bought at F3 from tech level 5. It halves the heat from
+  the sun, from fast flight in the air and from laser hits, until it is
+  damaged, and again after it is repaired.
 
 ### Changed
 

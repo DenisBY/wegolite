@@ -120,7 +120,7 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
-import { stepPlayerHeat } from "./heat.js";
+import { playerInsulation, stepPlayerHeat } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
@@ -199,6 +199,16 @@ export interface CombatOptions {
    * pod it touches is rammed.
    */
   readonly scoop?: ScoopFitting;
+  /**
+   * The player's heat insulation (CBT-13, Phase 30, `heatInsulationFor`): 1
+   * bare, 2 with a working External Heat Shielding. Derived by the app from the
+   * live profile each step, never carried in a command, so a shield that one
+   * step damages insulates nothing in the next. Absent means
+   * `PLAYER_HEAT_INSULATION`; a value that is not finite or below 1 counts as 1
+   * (`playerInsulation`). Only heat reads it: shields, energy and damage
+   * amounts never depend on it.
+   */
+  readonly heatInsulation?: number;
 }
 
 /** One shot queued for resolution after the world step. */
@@ -330,7 +340,13 @@ export function stepPlayerCombat(
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
     if (!jumped) {
-      const burn = stepPlayerHeat(combat, player, layout, dt);
+      const burn = stepPlayerHeat(
+        combat,
+        player,
+        layout,
+        dt,
+        playerInsulation(options?.combat?.heatInsulation),
+      );
       if (burn !== undefined) heatRecords.push(burn);
     }
   }
@@ -1319,6 +1335,7 @@ export function resolveShots(
     outcome,
     hitReactions,
     layout,
+    playerInsulation(options?.combat?.heatInsulation),
   );
   if (world !== undefined && worldStepped) {
     // Hits before deaths, as in Oolite, where each hit answers at once.
