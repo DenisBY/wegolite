@@ -28,7 +28,10 @@ import type { System } from "../../content/types.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
-import { hostilesNearPlayer } from "../../sim/combat/alert.js";
+import {
+  hostilesNearPlayer,
+  planetAltitudeDial,
+} from "../../sim/combat/alert.js";
 import {
   airFriction,
   isCabinHeating,
@@ -1039,7 +1042,14 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         currentLayout !== undefined &&
         aegisStatus(currentState.position, currentLayout) === "dockingRange",
       // The bars `buildHudModel` stored for this frame (quick task 261118-ioj).
-      gauges: hintGauges(ctx.core.lastModel?.bars),
+      // The ALT hint reads the planet's dial of the live state, never the bar
+      // (D-08).
+      gauges: hintGauges(
+        ctx.core.lastModel?.bars,
+        currentLayout === undefined
+          ? 1
+          : planetAltitudeDial(currentState.position, currentLayout),
+      ),
     };
     const hint = currentHints.maybeShow(context);
     if (hint === null) return;

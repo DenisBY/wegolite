@@ -125,6 +125,8 @@ import type { World } from "../../../src/sim/world/world.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { populateInertWorld } from "../../../src/sim/world/populate.js";
 import type { HudModel } from "../../../src/render/hud/draw.js";
+import type { HintId } from "../../../src/settings/schema.js";
+import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import { laveInertRecords } from "../../helpers/inert-world.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -3556,5 +3558,108 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
     shielded.state.flightTime = 10;
     shielded.h.driver.renderFrame(0);
     expect(warningRow(shielded.models)).toBeUndefined();
+  });
+});
+
+describe("renderFrame ALT hint (Phase 30, D-07, D-08, plan 30-06)", () => {
+  const ALT_TEXT =
+    "ALT: altitude — fly slowly near a planet, or the ship overheats";
+  const SEEN_ALREADY: HintId[] = [
+    "launch",
+    "torus",
+    "torusDisengage",
+    "speed",
+    "pitchRoll",
+    "aegis",
+  ];
+
+  /**
+   * A system with round numbers: a planet of 60 km at the origin and a sun of
+   * `sunRadius` at `sunAt`, so that a dial is exact where the test says it is.
+   */
+  function session(
+    position: Vec3,
+    sunRadius = 1_000_000,
+    sunAt: Vec3 = vec(1e9, 0, 0),
+  ) {
+    const h = harness();
+    const models: HudModel[] = [];
+    const shown: string[] = [];
+    const custom: SystemLayout = {
+      ...layout,
+      planet: { position: vec(0, 0, 0), radius: 60_000 },
+      sun: { position: sunAt, radius: sunRadius },
+    };
+    h.ctx.core.layout = custom;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.runtime.hints = createHintController({
+      bindings: createBindingMap(),
+      seen: SEEN_ALREADY,
+    });
+    h.ctx.core.profile = newProfile();
+    h.ctx.core.combat = createPlayerCombatState();
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 0,
+    };
+    h.ctx.core.state = state;
+    const enqueue = h.messages.enqueue.bind(h.messages);
+    h.messages.enqueue = (text: string, seconds: number) => {
+      shown.push(text);
+      enqueue(text, seconds);
+    };
+    return { h, models, shown, state };
+  }
+
+  it("comes once, on the frame the ship is below 10 km over the planet, with the bar red", () => {
+    const { h, models, shown, state } = session(vec(0, 60_000 + 9_000, 0));
+
+    h.driver.renderFrame(0);
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([ALT_TEXT]);
+
+    state.flightTime = 1;
+    h.driver.renderFrame(0);
+    state.flightTime = 2;
+    h.driver.renderFrame(0);
+    expect(shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come at exactly 10 km, where the bar is still yellow, and comes just below it", () => {
+    const at = session(vec(0, 60_000 + 10_000, 0));
+    at.h.driver.renderFrame(0);
+    expect(at.models.at(-1)?.bars.altitude).toBe(0.25);
+    expect(at.shown).toEqual([]);
+
+    const below = session(vec(0, 60_000 + 9_999, 0));
+    below.h.driver.renderFrame(0);
+    expect(below.models.at(-1)?.bars.altitude).toBeLessThan(0.25);
+    expect(below.shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come for the sun's surface: 9 km over a small sun far from the planet, the bar is red and no hint is posted", () => {
+    const sunAt = vec(0, 0, 5_000_000);
+    const { h, models, shown } = session(
+      vec(0, 0, 5_000_000 - 20_000 - 9_000),
+      20_000,
+      sunAt,
+    );
+
+    h.driver.renderFrame(0);
+
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([]);
+  });
+
+  it("does not come above the 40 km dial", () => {
+    const high = session(vec(0, 60_000 + 40_000, 0));
+    high.h.driver.renderFrame(0);
+    expect(high.shown).toEqual([]);
   });
 });

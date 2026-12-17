@@ -38,9 +38,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   low flight in the air heats the cabin to half of the CT gauge, once for each
   approach, so you can still turn away. Oolite has no such line; the red alert
   at 0.9 of the gauge is unchanged.
+- A first-use hint explains the ALT bar: the first time you fly below 10 km over
+  a planet it says to fly slowly there, or the ship overheats. The sun's surface
+  never triggers it.
 
 ### Changed
 
+- The first-use hints for CT and FUEL now name the sun, fast flight in air and
+  the Fuel Scoops: the old texts said that only hits past the shields heat the
+  cabin and that fuel comes from docking only.
 - The CT bar turns yellow above a quarter of the gauge, then red, and flashes
   when the ship is about to burn, as Oolite's does; it used to stay green. The
   flash is white, as the ALT bar's.
