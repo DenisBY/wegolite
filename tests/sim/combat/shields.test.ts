@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Shield and energy recharge, damage routing, cabin cooling and the gauges
- * (CBT-06, D-05, D-06).
+ * Shield and energy recharge, damage routing and the gauges (CBT-06, D-05,
+ * D-06). The cabin's heating and cooling is in `heat.test.ts`.
  *
  * Expected values are derived by hand from `PlayerEntity.m:2575-2630` (S4-S8),
- * `:2655-2675` (C3), `:5635-5680` (S9, C4) and `:4265-4305` (S10), never from
+ * `:5635-5680` (S9, C4) and `:4265-4305` (S10), never from
  * running the code under test. One tick is 1/120 s: the bank recharge is
  * 4/120 = 0.03333 and each shield's recharge is 2/120 = 0.016667.
  */
@@ -17,7 +17,6 @@ import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import {
   cabinTempGauge,
-  coolCabin,
   energyBanks,
   rechargeEnergyAndShields,
   routeDamage,
@@ -286,36 +285,6 @@ describe("routeScrapeDamage (PlayerEntity.m:5701-5753)", () => {
     expect(scrape.cabinTemp).toBe(60);
     expect(scrape.energy).toBe(laser.energy);
     expect(scrape.fwdShield).toBe(laser.fwdShield);
-  });
-});
-
-describe("coolCabin", () => {
-  it("falls from 256 to below 60 after 960 ticks (8.0 s) and then stops", () => {
-    // c(n) = -100 + 356 * (1 - 0.1/120)^n; below 60 first at n = 960 (59.9078).
-    const state = stateWith({ cabinTemp: 256 });
-    let ticks = 0;
-    while (state.cabinTemp >= 60) {
-      coolCabin(state, DT);
-      ticks += 1;
-    }
-    expect(ticks).toBe(960);
-    expect(state.cabinTemp).toBeCloseTo(59.90777, 4);
-    const settled = state.cabinTemp;
-    coolCabin(state, DT);
-    expect(state.cabinTemp).toBe(settled);
-  });
-
-  it("leaves 60 at 60", () => {
-    const state = createPlayerCombatState();
-    coolCabin(state, DT);
-    expect(state.cabinTemp).toBe(60);
-  });
-
-  it("pulls a hot cabin toward -100, 0.1 of the gap per second", () => {
-    // One tick from 160: 160 + (0 - 100 - 160) * 0.1 / 120 = 160 - 26/120.
-    const state = stateWith({ cabinTemp: 160 });
-    coolCabin(state, DT);
-    expect(state.cabinTemp).toBeCloseTo(160 - 26 / 120, 12);
   });
 });
 

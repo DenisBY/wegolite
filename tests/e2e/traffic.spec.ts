@@ -474,7 +474,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 26.1-04, from "d12b7c97": the world is
 // born on the launch step's tick 1 (D-09), so the 28 populated ships' `spawn:1`
 // is the only difference.
-const POPULATED_AI_HASH = "f454d865";
+// Follows the Node twin's re-pin in plan 30-01, from "f454d865": the player's
+// cabin is a float32 and cools toward the sun's outside temperature (D-09), so
+// its `cabin:` value is the only difference.
+const POPULATED_AI_HASH = "bef7e8f0";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

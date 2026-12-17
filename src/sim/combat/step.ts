@@ -9,7 +9,7 @@
  * - `stepPlayerCombat` runs right after `stepFlight`. It applies the dock and
  *   launch resets, the `setView` commands, the held fire key (gate, cost, heat
  *   and a queued `ShotRequest`) and the bookkeeping (weapon cooling, energy and
- *   shield recharge, cabin cooling). Order, as Oolite's `update`: controls
+ *   shield recharge, cabin heat). Order, as Oolite's `update`: controls
  *   first, then bookkeeping (`PlayerEntity.m:2404-2432`).
  * - `resolveShots` runs after `stepWorld`. It resolves every queued shot in
  *   ascending shooter id against the world as the world step left it, queues
@@ -121,6 +121,7 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
+import { stepPlayerHeat } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
@@ -137,7 +138,7 @@ import {
   isMountKey,
 } from "./mounts.js";
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
-import { coolCabin, rechargeEnergyAndShields } from "./shields.js";
+import { rechargeEnergyAndShields } from "./shields.js";
 import type { ScoopFitting } from "./scoop.js";
 import { dockReset, launchReset, sanitizeCombat } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
@@ -251,7 +252,10 @@ function arriveInSystem(law: PlayerLaw): void {
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
  * 6. While launching or in flight, bookkeeping runs after the fire path, as in
- *    Oolite.
+ *    Oolite: the lasers cool, the banks and the shields recharge, then the cabin
+ *    takes its heat step in `layout` (`./heat.ts`). On the tick of a jump the
+ *    cabin takes none, neither heating nor cooling (Phase 30, D-14): the player
+ *    still stands in the system it has left.
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.
@@ -265,6 +269,7 @@ export function stepPlayerCombat(
   flightEvents: readonly SimEvent[],
   options: StepOptions | undefined,
   dt: number,
+  layout: SystemLayout,
 ): PlayerCombatResult {
   const events: SimEvent[] = [];
   const shots: ShotRequest[] = [];
@@ -277,7 +282,8 @@ export function stepPlayerCombat(
     return { events, shots };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
-  if (hasEvent(flightEvents, "hyperspaceJumped")) arriveInSystem(combat);
+  const jumped = hasEvent(flightEvents, "hyperspaceJumped");
+  if (jumped) arriveInSystem(combat);
 
   const inFlightAtStart = !hasEvent(flightEvents, "launchComplete");
   if (player.mode === "inFlight") {
@@ -315,7 +321,7 @@ export function stepPlayerCombat(
   if (player.mode === "launching" || player.mode === "inFlight") {
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
-    coolCabin(combat, dt);
+    if (!jumped) stepPlayerHeat(combat, player, layout, dt);
   }
   advanceLastShotClock(combat);
   advanceCargoDumpClock(combat);

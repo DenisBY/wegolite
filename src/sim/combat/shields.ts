@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Shields, energy banks, damage routing and cabin temperature for the player
- * (CBT-06, D-05, D-06).
+ * Shields, energy banks, damage routing and the heat of a hit for the player
+ * (CBT-06, D-05, D-06). The cabin's own heating and cooling is `./heat.ts`.
  *
- * Exact ports of Oolite's `PlayerEntity.m` algorithms, in float64. Ship-wide
+ * Exact ports of Oolite's `PlayerEntity.m` algorithms, in float64 but for the
+ * cabin, which is a float32 whoever writes it (Phase 30, D-09). Ship-wide
  * limits that Oolite reads from the ship (`maxForwardShieldLevel`, `maxEnergy`,
  * `heatInsulation`) are the Cobra's constants from the ledger: no shield
  * boosters, no energy unit, insulation 1 (RESEARCH "Out of scope").
@@ -16,13 +17,10 @@ import {
   COBRA_ENERGY_RECHARGE_RATE,
   COBRA_MAX_ENERGY,
   ENERGY_DAMAGE_TO_HEAT_FACTOR,
-  EXTERNAL_TEMPERATURE,
   PLAYER_HEAT_INSULATION,
   SHIELD_CHARGE_ENERGYBANK_THRESHOLD,
   SHIELD_RECHARGE_RATE,
-  SHIP_COOLING_FACTOR,
   SHIP_MAX_CABIN_TEMP,
-  SHIP_MIN_CABIN_TEMP,
 } from "./constants.js";
 import { dot } from "../math.js";
 import type { Vec3 } from "../math.js";
@@ -151,8 +149,8 @@ function drainFacingShield(
  * drains energy, which floors at 0 for display (the ledger decides the death at
  * the damage point, D-04), and
  * heats the cabin by `ENERGY_DAMAGE_TO_HEAT_FACTOR` per point while it is
- * below `SHIP_MAX_CABIN_TEMP`, never past it (D-05: energy damage is the only
- * heat input).
+ * below `SHIP_MAX_CABIN_TEMP`, never past it, so a hit alone never burns the
+ * ship. The sum is stored as a float32, as Oolite's `ship_temperature` is.
  *
  * A non-finite, zero or negative amount changes nothing (T-13-09). A
  * non-finite side test falls to the forward shield, deterministically.
@@ -171,8 +169,10 @@ export function routeDamage(
     if (state.cabinTemp < SHIP_MAX_CABIN_TEMP) {
       state.cabinTemp = Math.min(
         SHIP_MAX_CABIN_TEMP,
-        state.cabinTemp +
-          (remaining * ENERGY_DAMAGE_TO_HEAT_FACTOR) / PLAYER_HEAT_INSULATION,
+        Math.fround(
+          state.cabinTemp +
+            (remaining * ENERGY_DAMAGE_TO_HEAT_FACTOR) / PLAYER_HEAT_INSULATION,
+        ),
       );
     }
   }
@@ -211,27 +211,6 @@ export function routeScrapeDamage(
     state.energy = Math.max(0, state.energy - remaining);
   }
   return { shieldAbsorbed: remaining === 0, applied: remaining };
-}
-
-/**
- * One tick of cabin cooling in space (C3, `PlayerEntity.m:2663-2675`).
- *
- * With no external heat (D-05) and no air friction, the only term left is the
- * pull toward `EXTERNAL_TEMPERATURE - heatThreshold`, while the cabin is above
- * the 60 floor. There is no clamp at 60: the step that crosses it can leave a
- * value just under 60, after which cooling stops. Oolite's sun branch
- * (`external_temp > heatThreshold`) cannot fire with an external temperature of
- * 0 and is not ported.
- */
-export function coolCabin(state: PlayerCombatState, dt: number): void {
-  const heatThreshold = PLAYER_HEAT_INSULATION * 100;
-  const deltaInsulation = dt / PLAYER_HEAT_INSULATION;
-  if (state.cabinTemp > SHIP_MIN_CABIN_TEMP) {
-    state.cabinTemp +=
-      (EXTERNAL_TEMPERATURE - heatThreshold - state.cabinTemp) *
-      SHIP_COOLING_FACTOR *
-      deltaInsulation;
-  }
 }
 
 /**
