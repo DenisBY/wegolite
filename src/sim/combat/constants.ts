@@ -214,6 +214,22 @@ export const AIR_FRICTION_FACTOR = 0.5;
 /** An air friction below this counts as none: `0.005f`, `PlayerEntity.m:2473`. */
 export const AIR_FRICTION_CUTOFF = 0.005;
 
+/**
+ * Fuel Scoops skim only where the square of the sun's radius over the square of
+ * the distance from its centre is above this, so nearer than 1.1547 sun radii:
+ * `PlayerEntity.m:2643`.
+ */
+export const SKIM_SUN_PROXIMITY = 0.75;
+
+/**
+ * Tenths of a light year of fuel skimmed for each metre flown, at a fuel charge
+ * rate of 1: `0.010`, `PlayerEntity.m:2644`.
+ */
+export const SKIM_FUEL_PER_METRE = 0.01;
+
+/** Below or at this speed, in m/s, no fuel flows: `0.1f`, `PlayerEntity.m:2646`. */
+export const SKIM_MIN_FLOW_SPEED = 0.1;
+
 // --- Ranges (RESEARCH "Also verified") --------------------------------------
 
 /** The scanner's reach in metres: `Entity.h:49`. */

@@ -198,6 +198,21 @@ export function heatInsulationFor(
   return working ? PLAYER_HEAT_INSULATION + 1 : PLAYER_HEAT_INSULATION;
 }
 
+/**
+ * The profile after its Fuel Scoops skimmed one tenth of a light year (Phase 30,
+ * DEATH-05, D-11): the one rule by which a `fuelScooped` event fills the tank,
+ * in live play and in the Node replay. The same profile comes back when the tank
+ * is full or does not hold whole tenths, so the tank never goes above
+ * `FUEL_CAPACITY` and never holds a fraction.
+ */
+export function addScoopedFuel(profile: PlayerProfile): PlayerProfile {
+  const { fuel } = profile;
+  if (!Number.isSafeInteger(fuel) || fuel < 0 || fuel >= FUEL_CAPACITY) {
+    return profile;
+  }
+  return { ...profile, fuel: fuel + 1 };
+}
+
 /** Player-facing copy that overrides the catalogue description in the F3 detail. */
 export const REMOVAL_DESCRIPTIONS: ReadonlyMap<string, string> = new Map([
   [

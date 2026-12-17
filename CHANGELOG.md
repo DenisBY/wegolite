@@ -23,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Heat Shielding can be bought at F3 from tech level 5. It halves the heat from
   the sun, from fast flight in the air and from laser hits, until it is
   damaged, and again after it is repaired.
+- With Fuel Scoops, a ship that flies close over the sun collects fuel: the
+  faster it flies, the faster the tank fills. An empty tank takes about 20
+  seconds at full speed.
 
 ### Changed
 

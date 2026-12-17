@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The outside temperature, the air's friction and the player's cabin step
- * (DEATH-07, DEATH-08, Phase 30, D-09).
+ * The outside temperature, the air's friction, the player's cabin step and the
+ * sun skim (DEATH-05, DEATH-07, DEATH-08, Phase 30, D-09).
  *
  * Expected values come from outside the code under test: the temperatures held
  * at 1.10 sun radii were measured in unmodified Oolite 1.93.1-255 at Lave
@@ -16,13 +16,19 @@ import { describe, expect, it } from "vitest";
 
 import {
   airFriction,
+  isSkimming,
   outsideTemperature,
   stepPlayerCabin,
   stepPlayerHeat,
+  stepPlayerSkim,
 } from "../../../src/sim/combat/heat.js";
-import type { CabinStep } from "../../../src/sim/combat/heat.js";
+import type { CabinStep, SkimFacts } from "../../../src/sim/combat/heat.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { stepPlayerCombat } from "../../../src/sim/combat/step.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { add, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
@@ -446,7 +452,188 @@ describe("stepPlayerHeat", () => {
   );
 });
 
+describe("isSkimming", () => {
+  it("should say yes near the sun with a working scoop, room in the tank and some speed", () => {
+    expect(skimming({})).toBe(true);
+  });
+
+  it.each([
+    { name: "a scoop that does not work", fact: { ...TANK, working: false } },
+    { name: "a full tank", fact: { ...TANK, fuel: 70 } },
+    { name: "no skim fact", fact: undefined },
+    { name: "a tank that is not a whole number", fact: { ...TANK, fuel: 1.5 } },
+  ])("should say no with $name", ({ fact }) => {
+    expect(skimming({ fact })).toBe(false);
+  });
+
+  it("should say no up to 0.1 m/s and yes above it", () => {
+    expect(skimming({ speed: 0 })).toBe(false);
+    expect(skimming({ speed: 0.1 })).toBe(false);
+    expect(skimming({ speed: 0.11 })).toBe(true);
+  });
+
+  it("should say no where R squared over d squared is exactly 0.75 and yes just inside", () => {
+    expect(skimming(AT_THE_LIMIT)).toBe(false);
+    expect(skimming(JUST_INSIDE)).toBe(true);
+  });
+});
+
+describe("stepPlayerSkim", () => {
+  it("should give the first tenth on the 35th step at 350 m/s, by float32 steps", () => {
+    const { units, accumulator } = skim({ steps: 35 });
+
+    // 350 m/s x 0.010 x 1/120 s = 0.02917 a step; 34 steps give 0.9917.
+    expect(units).toEqual([...Array<number>(34).fill(0), 1]);
+    expect(accumulator).toBeCloseTo(35 * (3.5 / 120) - 1, 5);
+    expect(Math.fround(accumulator)).toBe(accumulator);
+  });
+
+  it("should give no unit at an accumulator of exactly 1 and one just above it", () => {
+    // Half a tenth a step: 0.5 + 0.5 is exactly 1 in float32.
+    const half = { dt: 1, speed: 50, accumulator: 0.5 };
+
+    expect(skim(half)).toEqual({ units: [0], accumulator: 1 });
+    expect(skim({ ...half, steps: 2 })).toEqual({
+      units: [0, 1],
+      accumulator: 0.5,
+    });
+  });
+
+  it("should take nothing at the limit of the zone and fuel just inside it", () => {
+    expect(skim(AT_THE_LIMIT).accumulator).toBe(0);
+    expect(skim(JUST_INSIDE).accumulator).toBeGreaterThan(0);
+  });
+
+  it("should take nothing into a full tank and exactly one tenth into one that lacks one", () => {
+    const fast = { dt: 1, speed: 350, accumulator: 0.75 };
+
+    expect(skim({ ...fast, fact: { ...TANK, fuel: 70 } })).toEqual({
+      units: [0],
+      accumulator: 0.75,
+    });
+    // 0.75 + 3.5 would be four units; what does not fit is held to the bound.
+    expect(skim({ ...fast, fact: { ...TANK, fuel: 69 } })).toEqual({
+      units: [1],
+      accumulator: 1,
+    });
+    expect(skim(fast)).toEqual({ units: [4], accumulator: 0.25 });
+  });
+
+  it("should take nothing at rest, without a scoop or without a fact", () => {
+    for (const setup of [
+      { speed: 0 },
+      { fact: { ...TANK, working: false } },
+      { fact: undefined },
+    ]) {
+      expect(skim({ accumulator: 0.5, ...setup })).toEqual({
+        units: [0],
+        accumulator: 0.5,
+      });
+    }
+  });
+});
+
+describe("the partial unit of fuel in the player's combat step", () => {
+  it("should post one fuelScooped for each tenth and keep the rest", () => {
+    const { events, accumulator } = combatTick([]);
+
+    expect(events).toEqual([{ kind: "fuelScooped" }]);
+    expect(accumulator).toBeCloseTo(0.99 + 3.5 / 120 - 1, 6);
+  });
+
+  it("should take no fuel on the tick of a jump and keep the partial unit (D-14)", () => {
+    const jumped: SimEvent = {
+      kind: "hyperspaceJumped",
+      destinationId: "g0-s55",
+      clockDeltaSeconds: 576,
+      fuelCost: 36,
+    };
+
+    expect(combatTick([jumped])).toEqual({ events: [], accumulator: 0.99 });
+  });
+
+  it("should lose the partial unit at docking", () => {
+    const docked: SimEvent = { kind: "docked", via: "manual", clockDelta: 0 };
+
+    expect(combatTick([docked])).toEqual({ events: [], accumulator: 0 });
+  });
+});
+
 // Helpers
+
+/** A working scoop and an empty tank. */
+const TANK: SkimFacts = { working: true, fuel: 0, capacity: 70 };
+
+interface SkimSetup {
+  readonly position?: Vec3;
+  readonly sun?: Body;
+  readonly speed?: number;
+  readonly fact?: SkimFacts | undefined;
+}
+
+/** 3 squared over 2 squared times 3 is exactly 0.75. */
+const AT_THE_LIMIT: SkimSetup = {
+  position: vec(20_000, 20_000, 20_000),
+  sun: { position: vec(0, 0, 0), radius: 30_000 },
+};
+const JUST_INSIDE: SkimSetup = {
+  ...AT_THE_LIMIT,
+  position: vec(20_000, 20_000, 19_999.999),
+};
+
+function skimming(setup: SkimSetup): boolean {
+  const { position = sunwards(1.12), sun = SUN, speed = 350 } = setup;
+  const fact = "fact" in setup ? setup.fact : TANK;
+  return isSkimming(position, speed, sun, fact);
+}
+
+/** The units of each skim step, with the tank filling, and what is left over. */
+function skim(
+  setup: SkimSetup & {
+    readonly accumulator?: number;
+    readonly dt?: number;
+    readonly steps?: number;
+  },
+): { units: number[]; accumulator: number } {
+  const { position = sunwards(1.12), sun = SUN, speed = 350 } = setup;
+  const { accumulator = 0, dt = DT, steps = 1 } = setup;
+  const player = { ...initFlightState(LAYOUT), position, speed };
+  const combat = { ...createPlayerCombatState(), fuelAccumulator: accumulator };
+  let fact = "fact" in setup ? setup.fact : TANK;
+  const units: number[] = [];
+  for (let step = 0; step < steps; step += 1) {
+    const gained = stepPlayerSkim(combat, player, sun, fact, dt);
+    units.push(gained);
+    if (fact !== undefined) fact = { ...fact, fuel: fact.fuel + gained };
+  }
+  return { units, accumulator: combat.fuelAccumulator };
+}
+
+/**
+ * One combat step of a ship that skims at 350 m/s with 0.99 of a unit, after a
+ * flight step that posted `flightEvents`.
+ */
+function combatTick(flightEvents: readonly SimEvent[]): {
+  events: readonly SimEvent[];
+  accumulator: number;
+} {
+  const player = initFlightState(LAYOUT);
+  player.mode = "inFlight";
+  player.position = sunwards(1.12);
+  player.speed = 350;
+  const combat = { ...createPlayerCombatState(), fuelAccumulator: 0.99 };
+  const { events } = stepPlayerCombat(
+    combat,
+    player,
+    ZERO_INTENT,
+    [],
+    flightEvents,
+    { combat: { mounts: DEFAULT_LASER_MOUNTS, skim: TANK } },
+    DT,
+    LAYOUT,
+  );
+  return { events, accumulator: combat.fuelAccumulator };
+}
 
 /** The point `altitude` m over the planet, on its +y side. */
 function overPlanet(altitude: number): Vec3 {

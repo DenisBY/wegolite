@@ -78,6 +78,7 @@ import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
+import { addScoopedFuel } from "../../sim/player/outfitting.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { notePlayerLaunch } from "../../sim/world/departure.js";
 import {
@@ -166,6 +167,8 @@ export const ROUTED_EVENT_KINDS = [
   "cargoRotated",
   // Plan 25-01 (D1): the player's reward for a kill, paid by `damageFlow`.
   "killRewarded",
+  // Phase 30 (DEATH-05, D-11): one tenth of fuel skimmed from the sun.
+  "fuelScooped",
   // Plan 25-05 (D-03): the HUD line that names the player's new legal status.
   "legalStatusChanged",
   // Quick 261212-dnv (v2.4 audit W-2): a contained NPC AI fault, to the console.
@@ -215,6 +218,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   jettisonRefused: ["hudMessages"],
   cargoRotated: ["hudMessages"],
   killRewarded: ["damageFlow"],
+  fuelScooped: ["damageFlow"],
   legalStatusChanged: ["hudMessages"],
   aiFaulted: ["aiFaultLog"],
   wreckExploded: ["dockFeedback"],
@@ -1219,7 +1223,9 @@ function killRewardLines(
 
 /**
  * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07), and
- * killRewarded (plan 25-01, D1): what a fight changes in the profile.
+ * killRewarded (plan 25-01, D1): what a fight changes in the profile; and
+ * fuelScooped (Phase 30, D-11), the tenth of fuel a sun skim adds to it, without
+ * a message.
  * `equipmentDamaged` applies the pure profile operation, commits it once, and
  * prints Oolite's message only when `commitProfile` returned true. A refused
  * operation returns the same profile, so nothing is committed and nothing is
@@ -1280,6 +1286,9 @@ export function createDamageFlow(
         for (const { text, seconds } of killRewardLines(ctx, event)) {
           messages.enqueue(text, seconds);
         }
+        break;
+      case "fuelScooped":
+        commitProfile(addScoopedFuel(ctx.core.profile));
         break;
     }
   };

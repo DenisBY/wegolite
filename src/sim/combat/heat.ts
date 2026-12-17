@@ -8,6 +8,9 @@
  * `2627-2641` and `2656-2675`), and the damage record of a cabin above 256
  * degrees, which the ledger applies (`./ledger.ts`).
  *
+ * The sun skim (DEATH-05, D-09) stands here too, because it reads the same
+ * closeness to the sun: `stepPlayerSkim` is Oolite's block of `:2642-2653`.
+ *
  * Oolite keeps the cabin in a C float (`ship_temperature`) and casts each term
  * it adds to one, so the player's cabin is a float32 here too: `Math.fround`
  * stands exactly where the C code stores or casts to a float, and nowhere else.
@@ -28,6 +31,7 @@ import type { Vec3 } from "../math.js";
 import { airResistanceAt, MESOSPHERE_DEPTH } from "../world/atmosphere.js";
 import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
+import { MAX_FUEL_ACCUMULATOR } from "../world/limits.js";
 import {
   AIR_FRICTION_CUTOFF,
   AIR_FRICTION_FACTOR,
@@ -36,6 +40,9 @@ import {
   SHIP_INSULATION_FACTOR,
   SHIP_MAX_CABIN_TEMP,
   SHIP_MIN_CABIN_TEMP,
+  SKIM_FUEL_PER_METRE,
+  SKIM_MIN_FLOW_SPEED,
+  SKIM_SUN_PROXIMITY,
   SUN_TEMPERATURE,
 } from "./constants.js";
 import type { HitRecord } from "./ledger.js";
@@ -52,14 +59,22 @@ const FRICTION_CUTOFF = Math.fround(AIR_FRICTION_CUTOFF);
 const PLANET_HEAT_HEIGHT = 2 * MESOSPHERE_DEPTH;
 
 /**
+ * Oolite's `alt1` (`PlayerEntity.m:2633`): the square of the sun's radius over
+ * the square of the distance from its centre, 1 at the surface. Not finite when
+ * it cannot be computed.
+ */
+function sunProximity(position: Vec3, sun: Body): number {
+  const distanceSquared = lengthSquared(sub(position, sun.position));
+  return (sun.radius * sun.radius) / distanceSquared;
+}
+
+/**
  * The temperature outside a ship at `position` (`PlayerEntity.m:2631-2634`):
  * 1250 at the sun's surface, falling with the square of the distance from its
  * centre. The planet gives none. 0 when it cannot be computed.
  */
 export function outsideTemperature(position: Vec3, sun: Body): number {
-  const distanceSquared = lengthSquared(sub(position, sun.position));
-  const temperature =
-    SUN_TEMPERATURE * ((sun.radius * sun.radius) / distanceSquared);
+  const temperature = SUN_TEMPERATURE * sunProximity(position, sun);
   return Number.isFinite(temperature) ? temperature : 0;
 }
 
@@ -210,4 +225,93 @@ export function stepPlayerHeat(
     amount: dt * combat.cabinTemp,
     ...heatSource(position, layout, outside, insulation),
   };
+}
+
+/**
+ * What the sun skim reads of the player's profile (`CombatOptions.skim`). The
+ * tank is the profile's and the simulation never holds it.
+ */
+export interface SkimFacts {
+  /** Fuel Scoops are fitted and not damaged (`providesCargoScoop`). */
+  readonly working: boolean;
+  /** The fuel in the tank, in whole tenths of a light year. */
+  readonly fuel: number;
+  /** The size of the tank, in the same tenths. */
+  readonly capacity: number;
+}
+
+/**
+ * How many tenths a ship at `position` can skim now, at any speed
+ * (`PlayerEntity.m:2643`): the room in its tank with a working scoop near
+ * enough to the sun, else 0. A tank that does not hold whole tenths takes none.
+ */
+function skimRoom(
+  position: Vec3,
+  sun: Body,
+  fact: SkimFacts | undefined,
+): number {
+  if (fact?.working !== true) return 0;
+  const { fuel, capacity } = fact;
+  if (!Number.isSafeInteger(capacity)) return 0;
+  if (!Number.isSafeInteger(fuel) || fuel < 0 || fuel >= capacity) return 0;
+  const proximity = sunProximity(position, sun);
+  if (!(proximity > SKIM_SUN_PROXIMITY) || !Number.isFinite(proximity)) {
+    return 0;
+  }
+  return capacity - fuel;
+}
+
+/**
+ * Whether fuel flows into the tank now: a working scoop, near enough to the
+ * sun, room in the tank, and fast enough to collect any (Oolite's
+ * `scoopsActive`, `PlayerEntity.m:2646`). For the signs on the HUD, which must
+ * not wait for a `fuelScooped` event: at low speed those come ten seconds apart.
+ */
+export function isSkimming(
+  position: Vec3,
+  speed: number,
+  sun: Body,
+  fact: SkimFacts | undefined,
+): boolean {
+  return speed > SKIM_MIN_FLOW_SPEED && skimRoom(position, sun, fact) > 0;
+}
+
+/**
+ * The player's sun skim for one tick (`PlayerEntity.m:2643-2653`), and the whole
+ * tenths of a light year it gives, never more than fit into the tank. The caller
+ * posts them as events, and the app adds them to the profile (D-11).
+ *
+ * The fuel depends on the metres flown alone, not on the distance from the sun.
+ * The fuel charge rate is 1: our ship does not wear. A unit is taken only while
+ * the accumulator is strictly above `MAX_FUEL_ACCUMULATOR`, so a step leaves it
+ * between 0 and 1, both included, and the first tenth at 350 m/s comes on the
+ * 35th step. As in Oolite, what is left stays when the tank is full and when the
+ * ship leaves the zone.
+ *
+ * The loop runs at most as often as the tank has room, whatever the speed or
+ * the accumulator, and what is then left is held to the same bounds.
+ */
+export function stepPlayerSkim(
+  combat: PlayerCombatState,
+  player: FlightState,
+  sun: Body,
+  fact: SkimFacts | undefined,
+  dt: number,
+): number {
+  const room = skimRoom(player.position, sun, fact);
+  const gain = Math.fround(
+    dt * Math.fround(player.speed) * SKIM_FUEL_PER_METRE,
+  );
+  let accumulator = combat.fuelAccumulator;
+  if (room > 0 && gain > 0 && Number.isFinite(gain)) {
+    accumulator = Math.fround(accumulator + gain);
+  }
+  let units = 0;
+  while (accumulator > MAX_FUEL_ACCUMULATOR && units < room) {
+    accumulator = Math.fround(accumulator - 1);
+    units += 1;
+  }
+  combat.fuelAccumulator =
+    accumulator > 0 ? Math.min(accumulator, MAX_FUEL_ACCUMULATOR) : 0;
+  return units;
 }

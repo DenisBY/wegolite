@@ -4,7 +4,9 @@
 /**
  * The player's heat rules hold for any input (DEATH-07, DEATH-08, Phase 30,
  * T-30-28): they never throw, the state they leave can be repaired and printed,
- * and for plausible input the cabin step is Oolite's C code bit for bit.
+ * and for plausible input the cabin step is Oolite's C code bit for bit. The sun
+ * skim (DEATH-05, T-30-08) always ends, gives whole tenths that fit into the
+ * tank, and over a whole flight the fuel of the metres flown.
  *
  * The reference is written here from the Oolite lines (`PlayerEntity.m:2471-2477`
  * and `2661-2672`) and shares nothing with the code under test: every C float is
@@ -16,12 +18,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   airFriction,
+  isSkimming,
   outsideTemperature,
   playerInsulation,
   stepPlayerCabin,
   stepPlayerHeat,
+  stepPlayerSkim,
 } from "../../../src/sim/combat/heat.js";
-import type { CabinStep } from "../../../src/sim/combat/heat.js";
+import type { CabinStep, SkimFacts } from "../../../src/sim/combat/heat.js";
 import { routeHeatDamage } from "../../../src/sim/combat/shields.js";
 import {
   createPlayerCombatState,
@@ -31,8 +35,10 @@ import {
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { heatInsulationFor } from "../../../src/sim/player/outfitting.js";
+import { add, vec } from "../../../src/sim/math.js";
 import { airResistanceAt } from "../../../src/sim/world/atmosphere.js";
 import type { Body, SystemLayout } from "../../../src/sim/world/layout.js";
+import { MAX_FUEL_ACCUMULATOR } from "../../../src/sim/world/limits.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
@@ -83,6 +89,8 @@ const cabinArb = fc.float({ min: 0, max: 1000, noNaN: true });
 const outsideArb = fc.double({ min: 0, max: 1250, noNaN: true });
 const airFactorArb = fc.float({ min: 0, max: 1, noNaN: true });
 const speedArb = fc.double({ min: 0, max: 350, noNaN: true });
+/** A speed in tenths of m/s, spread evenly; `fc.double` favours tiny values. */
+const evenSpeedArb = fc.nat({ max: 3_500 }).map((tenths) => tenths / 10);
 
 const plausibleArb = fc.record({
   // A double, as the heat of a laser hit leaves it; the step rounds it first.
@@ -92,6 +100,41 @@ const plausibleArb = fc.record({
   speed: speedArb,
   insulation: fc.constantFrom(BARE, SHIELDED),
   dt: fc.constantFrom(DT, 1 / 60, 1 / 30),
+});
+
+/** A skim near the sun about half the time, so that the loop really runs. */
+const hostileSkimArb = fc.record({
+  accumulator: fc.oneof(hostileArb, fc.float({ min: 0, max: 1, noNaN: true })),
+  position: fc.oneof(
+    { weight: 3, arbitrary: fc.constant(sunwards(1.12)) },
+    { weight: 1, arbitrary: hostilePlaceArb },
+  ),
+  sun: fc.oneof(
+    { weight: 3, arbitrary: fc.constant(layout.sun) },
+    { weight: 1, arbitrary: hostileBodyArb },
+  ),
+  // Mostly steps of some seconds, so that some fill a part of the tank.
+  speed: fc.oneof(evenSpeedArb, hostileArb),
+  dt: fc.oneof(fc.constantFrom(DT, 1, 2, 5, 20), hostileArb),
+  fact: fc.oneof(
+    {
+      weight: 4,
+      arbitrary: fc.record({
+        working: fc.constant(true),
+        fuel: fc.nat({ max: 70 }),
+        capacity: fc.constant(70),
+      }),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        working: fc.boolean(),
+        fuel: hostileArb,
+        capacity: hostileArb,
+      }),
+    },
+    { weight: 1, arbitrary: fc.constant(undefined) },
+  ),
 });
 
 describe("the heat functions, for any input", () => {
@@ -182,6 +225,114 @@ describe("the heat functions, for any input", () => {
       ),
       { seed: 20263003, numRuns: 2_000 },
     );
+  });
+});
+
+describe("stepPlayerSkim, for any input", () => {
+  it("should give whole tenths that fit into the tank and leave an accumulator from 0 to 1", () => {
+    const outcomes = { none: 0, some: 0, full: 0 };
+    fc.assert(
+      fc.property(hostileSkimArb, ({ accumulator, dt, fact, ...place }) => {
+        const { position, sun, speed } = place;
+        const combat = {
+          ...createPlayerCombatState(),
+          fuelAccumulator: accumulator,
+        };
+        const player = { ...initFlightState(layout), position, speed };
+
+        const units = stepPlayerSkim(combat, player, sun, fact, dt);
+
+        const room = roomIn(fact);
+        expect(units).toSatisfy(Number.isInteger);
+        expect(units).toBeGreaterThanOrEqual(0);
+        expect(units).toBeLessThanOrEqual(room);
+        expect(combat.fuelAccumulator).toBeGreaterThanOrEqual(0);
+        expect(combat.fuelAccumulator).toBeLessThanOrEqual(
+          MAX_FUEL_ACCUMULATOR,
+        );
+        if (room === 0) {
+          expect(isSkimming(position, speed, sun, fact)).toBe(false);
+        }
+        if (units === 0) outcomes.none += 1;
+        else if (units < room) outcomes.some += 1;
+        else outcomes.full += 1;
+      }),
+      { seed: 20263041, numRuns: 5_000 },
+    );
+    // Not vacuous: some steps gave nothing, some a part, some filled the tank.
+    expect(Math.min(...Object.values(outcomes))).toBeGreaterThan(100);
+  });
+
+  it("should give no unit for an accumulator of exactly 1 and no new fuel", () => {
+    fc.assert(
+      fc.property(
+        fc.nat({ max: 70 }),
+        fc.constantFrom({ speed: 0, radii: 1.1 }, { speed: 350, radii: 1.2 }),
+        (fuel, { speed, radii }) => {
+          const combat = { ...createPlayerCombatState(), fuelAccumulator: 1 };
+          const player = {
+            ...initFlightState(layout),
+            position: sunwards(radii),
+            speed,
+          };
+          const fact = { working: true, fuel, capacity: 70 };
+
+          expect(stepPlayerSkim(combat, player, layout.sun, fact, DT)).toBe(0);
+          expect(combat.fuelAccumulator).toBe(1);
+        },
+      ),
+      { seed: 20263042, numRuns: 200 },
+    );
+  });
+});
+
+describe("stepPlayerSkim over a whole flight", () => {
+  it("should gain the rounded sum of the metres flown times 0.01, within one unit", () => {
+    let gainedAtMost = 0;
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({ speed: evenSpeedArb, steps: fc.nat({ max: 600 }) }),
+          {
+            minLength: 1,
+          },
+        ),
+        fc.constantFrom(DT, 1 / 60, 1 / 30),
+        (legs, dt) => {
+          const combat = createPlayerCombatState();
+          const player = {
+            ...initFlightState(layout),
+            position: sunwards(1.12),
+          };
+          // A tank that no such flight can fill.
+          let fact: SkimFacts = { working: true, fuel: 0, capacity: 10_000 };
+          let expected = 0;
+          for (const { speed, steps } of legs) {
+            player.speed = speed;
+            for (let step = 0; step < steps; step += 1) {
+              const units = stepPlayerSkim(
+                combat,
+                player,
+                layout.sun,
+                fact,
+                dt,
+              );
+              fact = { ...fact, fuel: fact.fuel + units };
+              expected += dt * speed * 0.01;
+            }
+          }
+
+          expect(
+            Math.abs(fact.fuel - Math.round(expected)),
+          ).toBeLessThanOrEqual(1);
+          // Nothing is lost on the way: the rest waits in the accumulator.
+          expect(fact.fuel + combat.fuelAccumulator).toBeCloseTo(expected, 2);
+          gainedAtMost = Math.max(gainedAtMost, fact.fuel);
+        },
+      ),
+      { seed: 20263043, numRuns: 200 },
+    );
+    expect(gainedAtMost).toBeGreaterThan(20);
   });
 });
 
@@ -355,6 +506,20 @@ describe("routeHeatDamage", () => {
 });
 
 // Helpers
+
+/** The point `radii` sun radii from the centre of Lave's sun. */
+function sunwards(radii: number): Body["position"] {
+  const { position, radius } = layout.sun;
+  return add(position, vec(radii * radius, 0, 0));
+}
+
+/** The tenths that still fit into a tank that holds whole tenths, else 0. */
+function roomIn(fact: SkimFacts | undefined): number {
+  if (fact === undefined || !fact.working) return 0;
+  const { fuel, capacity } = fact;
+  const whole = Number.isSafeInteger(fuel) && Number.isSafeInteger(capacity);
+  return whole && fuel >= 0 ? Math.max(0, capacity - fuel) : 0;
+}
 
 const cell = new Float32Array(1);
 
