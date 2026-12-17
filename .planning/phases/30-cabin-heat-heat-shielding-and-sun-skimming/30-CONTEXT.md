@@ -72,7 +72,7 @@ Out of scope: sky tint, fog and heat sparks (S9, still deferred), fuel injectors
   - the NPC route: which ships and how many now fly to the sun (the research's traffic numbers are for ships that never go there); whether any burns on the way, at the surface or in a crowd; what the ship does after a full tank; the random draw in `configurationSetDestinationToSunskimEnd`, whose cross product is not normalised, so the destination lies far away; which hashes, replay fixtures and oracle tests move; whether the acceptance detectors read a ship parked or flying at the sun as stuck;
   - the indicator: shape, place and colours from `hud.plist` and `drawScoopStatus:`, what sets the active state for cargo and for how long, and whether our HUD has room there;
   - the plan cut: the research's five plans become more.
-- **D-17 [informational]:** Re-pins follow the standing approval for v2.5 (cause measured, Node equal to browser). The eight questions in "For the model consensus" of `30-RESEARCH.md` go to the models, not to the owner. Question 7 (a guard on `conditionSunskimPossible`) falls away with D-05.
+- **D-17 [informational]:** Re-pins follow the standing approval for v2.5 (cause measured, Node equal to browser), extended for this phase by the PROJECT.md row "Phase 30 extends the standing re-pin approval" (plan review, vote V4): five pins have no browser copy and are Node only. The eight questions in "For the model consensus" of `30-RESEARCH.md` go to the models, not to the owner. Question 7 (a guard on `conditionSunskimPossible`) falls away with D-05.
 
 ### Claude's Discretion
 - File names, the plan split and the order, inside the decisions above.

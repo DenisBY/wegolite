@@ -1,10 +1,10 @@
 ---
 phase: 30
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, opencode-step5]
-reviewed_at: 2026-12-17T18:30:00Z
+reviewed_at: 2026-12-17T19:00:00Z
 plans_reviewed: [30-01-PLAN.md, 30-02-PLAN.md, 30-03-PLAN.md, 30-04-PLAN.md, 30-05-PLAN.md, 30-06-PLAN.md, 30-07-PLAN.md, 30-08-PLAN.md, 30-09-PLAN.md, 30-10-PLAN.md, 30-11-PLAN.md]
 reviewed_commit: c4ffbac3
-round: 2
+round: 3
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -15,7 +15,7 @@ models:
 verdicts:
   claude-opus: NON-BLOCKING
   claude-fable: NON-BLOCKING
-  codex: "BLOCKING (round 1), NON-BLOCKING (round 2)"
+  codex: "BLOCKING (round 1), NON-BLOCKING (round 2), BLOCKING (round 3; its one HIGH is fixed)"
   opencode-subq: NON-BLOCKING
   opencode-deepseek: NON-BLOCKING
   opencode-step5: "BLOCKING (round 1; its one HIGH is fixed), not asked in round 2"
@@ -119,3 +119,19 @@ Opus, Fable, Codex, SubQ and DeepSeek read the diff alone; Step-5 was left out b
 ### Votes
 
 V4 in its new wording: five AGREE. V15 (the player's heat last in its step): four AGREE; Codex agrees with the order and objected to the words "one frame later", which are corrected. With round 1 every question is settled by majority: V1, V2, V5 to V8 and V10 to V14 unanimously, V3 and V9 with one objection (Codex), answered in the table of round 1.
+
+## Round 3 (the fixes, `35948918..03a8f78e`)
+
+Opus (NON-BLOCKING) and Codex (BLOCKING for no. 48 alone) read the diff. No. 48 is a missing record of a decision that round 2 had taken, so no further round is needed: the fixes below add a record and make tests and wording stricter.
+
+| # | Severity | Finding | Raised by | Fix |
+|---|----------|---------|-----------|-----|
+| 48 | HIGH | The vote V4 accepts Node-only evidence, while the approval in PROJECT.md and D-17 still ask for the browser at every pin | Codex | a PROJECT.md row that extends the approval for this phase, recorded before plan 30-01; D-17 names it; the diff covers the whole input of `hashWorld` |
+| 49 | MEDIUM | `continueSession` runs traffic, the AI and the repopulator and another clock, so its hash can never equal the script's | Opus, Codex | 30-04: the `session` helper of `tick-parity.test.ts`, traffic off on both sides, equal hashes asserted before the first step; the `fuel` option goes back to 30-11 |
+| 50 | LOW | The two-steps case needs its first value from a control, not from the event tap | Codex | 30-04 Task 1 step 5 |
+| 51 | LOW | The case of two hits was not run by its task, and a prohibition contradicted it | Opus, Codex | 30-03 |
+| 52 | LOW | No case for a cabin at rest at 128 | Codex | 30-06 |
+| 53 | LOW | The aside on cooling was too wide; the cargo words of E-424 too absolute; "three re-pins" in two places | Codex | 30-07, 30-08, 30-01 |
+| 54 | LOW | The range event could be hidden by the wake of the last tenth | Codex | 30-10: the order of the injections |
+
+V16 (E-416 as a divergence): both AGREE.
