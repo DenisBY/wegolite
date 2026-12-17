@@ -29,14 +29,22 @@ import type { FlightState } from "../../sim/flight/state.js";
 import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
 import { hostilesNearPlayer } from "../../sim/combat/alert.js";
-import { isSkimming } from "../../sim/combat/heat.js";
+import {
+  airFriction,
+  isCabinHeating,
+  isSkimming,
+  outsideTemperature,
+} from "../../sim/combat/heat.js";
 import { towedToPlayer } from "../../sim/combat/scoop.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { holdPods } from "../../sim/economy/cargo.js";
-import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
+import {
+  FUEL_CAPACITY,
+  heatInsulationFor,
+} from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
 import {
@@ -88,6 +96,7 @@ import type {
   ShadowOccluder,
 } from "../../render/shadow.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
+import { stepHeatWarning } from "../heat-warning.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import {
   applyBuoyState,
@@ -323,6 +332,9 @@ export function shipBoxSizes(
 
 /** Oolite's `fuel-scoop-active` (`descriptions.plist:545`). */
 const FUEL_SCOOP_ACTIVE_TEXT = "Fuel scoop active.";
+
+/** The line of the overheating warning (D-01, FIDELITY E-420). */
+const CABIN_OVERHEATING_TEXT = "Cabin overheating";
 
 /**
  * A debris contact drawn `seconds` after the death (D-01c): the position
@@ -857,6 +869,26 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // and the indicator start and stop on the same frame; the text then fades
     // within a second.
     if (skimming) messages.sustain(FUEL_SCOOP_ACTIVE_TEXT, 1);
+    // D-01 (FIDELITY E-420): "Cabin overheating" once per approach, when the
+    // sun or the air heats the cabin to half of the CT gauge. One call is
+    // enough: the kept row lives four seconds by itself, and no countdown or
+    // skim text writes over it (plan 30-05). The question is whether the next
+    // cabin step ends hotter, so the heat of laser hits alone never warns.
+    const combat = ctx.core.combat;
+    if (combat !== undefined && currentState.mode === "inFlight") {
+      const heating = isCabinHeating(combat.cabinTemp, {
+        outside: outsideTemperature(currentState.position, currentLayout.sun),
+        friction: airFriction(combat.airResistanceFactor),
+        speed: currentState.speed,
+        insulation: heatInsulationFor(
+          ctx.core.profile.equipment,
+          ctx.core.profile.damagedEquipment,
+        ),
+      });
+      if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
+        messages.sustain(CABIN_OVERHEATING_TEXT, MESSAGE_DURATION_SECONDS);
+      }
+    }
 
     // The flight HUD is drawn while launching and in the launch pre-roll, as
     // Oolite draws it while launching (`Universe.m:4718-4732` at 7437f22 skips

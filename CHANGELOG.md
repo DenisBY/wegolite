@@ -34,9 +34,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - While fuel flows at the sun, the HUD keeps "Fuel scoop active." on the screen
   and says so for as long as fuel comes in. Oolite shows the text for one
   second only, and also when the ship stands still.
+- The HUD warns "Cabin overheating" for four seconds when the sun or fast,
+  low flight in the air heats the cabin to half of the CT gauge, once for each
+  approach, so you can still turn away. Oolite has no such line; the red alert
+  at 0.9 of the gauge is unchanged.
 
 ### Changed
 
+- The CT bar turns yellow above a quarter of the gauge, then red, and flashes
+  when the ship is about to burn, as Oolite's does; it used to stay green. The
+  flash is white, as the ALT bar's.
 - Close to the sun the disc and its corona are drawn as in Oolite: the corona
   bends toward you, the disc's edge sits where Oolite puts it, and the corona
   no longer turns over when you fly around the sun.

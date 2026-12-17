@@ -3380,3 +3380,181 @@ describe("renderFrame fuel scoop text (Phase 30, D-02, plan 30-05)", () => {
     }
   });
 });
+
+describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", () => {
+  const TEXT = "Cabin overheating";
+  const SKIM = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+  /** Far from the sun and the planet: no heat but what the cabin brings. */
+  const IN_DEEP_SPACE = add(layout.sun.position, vec(1e9, 0, 0));
+
+  /** A ship with working scoops and a half empty tank in flight, with a cabin. */
+  function pilot(cabinTemp: number, position = AT_THE_SUN) {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_FUEL_SCOOPS"],
+      fuel: 30,
+    };
+    const combat = createPlayerCombatState();
+    combat.cabinTemp = cabinTemp;
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 350,
+    };
+    h.ctx.core.state = state;
+    return { h, models, state, combat };
+  }
+
+  /** The texts of the last drawn model's rows, with their strength. */
+  function rowsOf(models: readonly HudModel[]) {
+    return models.at(-1)?.messageRows ?? [];
+  }
+
+  function warningRow(models: readonly HudModel[]) {
+    return rowsOf(models).find((row) => row.text === TEXT);
+  }
+
+  it("shows the line for four seconds at half of the gauge, and no second one", () => {
+    const { h, models, state } = pilot(130);
+    let shownAt = Number.NaN;
+    let goneAt = Number.NaN;
+    for (let index = 0; index < 12 * 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const row = warningRow(models);
+      if (row !== undefined && Number.isNaN(shownAt))
+        shownAt = state.flightTime;
+      if (row === undefined && !Number.isNaN(shownAt) && Number.isNaN(goneAt)) {
+        goneAt = state.flightTime;
+      }
+      if (!Number.isNaN(goneAt)) {
+        expect(row, `frame ${String(index)}`).toBeUndefined();
+      }
+    }
+
+    expect(shownAt).toBe(10);
+    expect(goneAt - shownAt).toBeGreaterThan(3.9);
+    expect(goneAt - shownAt).toBeLessThan(4.1);
+  });
+
+  it("shows nothing below half of the gauge", () => {
+    const { h, models, state } = pilot(127.99);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+    }
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("shows the line beside the skim text and a countdown of 15 s, and all three rows can be read", () => {
+    const { h, models, state } = pilot(130);
+    state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
+    state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
+    const countdown = `Witchspace to ${system.name} in 15 s.`;
+
+    for (let index = 0; index < 59; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const rows = rowsOf(models);
+      const texts = rows.map((row) => row.text).filter((text) => text !== "");
+      expect(texts, `frame ${String(index)}`).toEqual(
+        expect.arrayContaining([TEXT, SKIM, countdown]),
+      );
+      // The warning and the skim text are at full strength; the countdown's
+      // row time is its own one second, which it fades through as always.
+      for (const text of [TEXT, SKIM]) {
+        expect(
+          rows.find((row) => row.text === text)?.alpha,
+          `${text} on frame ${String(index)}`,
+        ).toBe(1);
+      }
+      expect(
+        rows.find((row) => row.text === countdown)?.alpha,
+        `the countdown on frame ${String(index)}`,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("shows no line for a cabin that lasers brought to 200 degrees in empty space", () => {
+    const { h, models, state } = pilot(200, IN_DEEP_SPACE);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+    }
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("warns of the sun that heats a cabin which lasers had brought to 200 degrees", () => {
+    const { h, models, state, combat } = pilot(200, IN_DEEP_SPACE);
+    state.flightTime = 10;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeUndefined();
+
+    state.position = AT_THE_SUN;
+    combat.cabinTemp = 200.1;
+    state.flightTime = 10 + FRAME;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("warns again on the next approach, after the cabin fell below 120 degrees", () => {
+    const { h, models, state, combat } = pilot(130);
+    state.flightTime = 10;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeDefined();
+
+    // The first line has gone; a cabin that is still hot gets no second one.
+    state.flightTime = 20;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeUndefined();
+
+    combat.cabinTemp = 119;
+    state.flightTime = 21;
+    h.driver.renderFrame(0);
+    combat.cabinTemp = 130;
+    state.flightTime = 22;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("keeps the heat shield's insulation in the question: a cabin the shield cools gets no line", () => {
+    // 3 sun radii out the sun gives about 139 degrees: above the bare ship's
+    // threshold of 100 and its cabin of 130, below the shield's threshold of 200.
+    const THREE_RADII = add(
+      layout.sun.position,
+      vec(3 * layout.sun.radius, 0, 0),
+    );
+    const bare = pilot(130, THREE_RADII);
+    bare.state.flightTime = 10;
+    bare.h.driver.renderFrame(0);
+    expect(warningRow(bare.models)).toBeDefined();
+
+    const shielded = pilot(130, THREE_RADII);
+    shielded.h.ctx.core.profile = {
+      ...shielded.h.ctx.core.profile,
+      equipment: ["EQ_FUEL_SCOOPS", "EQ_HEAT_SHIELD"],
+    };
+    shielded.state.flightTime = 10;
+    shielded.h.driver.renderFrame(0);
+    expect(warningRow(shielded.models)).toBeUndefined();
+  });
+});

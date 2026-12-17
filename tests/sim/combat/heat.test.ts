@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   airFriction,
+  isCabinHeating,
   isSkimming,
   outsideTemperature,
   stepPlayerCabin,
@@ -448,6 +449,88 @@ describe("stepPlayerHeat", () => {
     ({ planet }) => {
       expect(heatAt(sunwards(1.1), { planet }).record?.source).toBe(SUN_ID);
       expect(heatAt(FAR, { planet }).record?.source).toBe(NO_ENTITY);
+    },
+  );
+});
+
+describe("isCabinHeating (Phase 30, D-01, plan 30-06)", () => {
+  /** The friction the air gives a ship at `altitude` metres over the planet. */
+  function frictionAt(altitude: number): number {
+    return airFriction(
+      Math.fround(airResistanceAt(overPlanet(altitude), LAYOUT.planet)),
+    );
+  }
+
+  it("should say no for a cabin that lasers heated to 200 degrees and that fast flight in thin air cools: 199.78 after one step", () => {
+    // 4,900 m: air factor 0.02, friction 0.01, 3.5 degrees a second of wind
+    // against the cooling of 0.1 x (200 - 100) = 10 a second.
+    const step = {
+      outside: 0,
+      friction: frictionAt(4_900),
+      speed: 350,
+      insulation: 1,
+    };
+
+    expect(step.friction).toBeGreaterThan(0);
+    expect(stepPlayerCabin(200, { ...step, dt: DT })).toBeCloseTo(199.78, 2);
+    expect(isCabinHeating(200, step)).toBe(false);
+  });
+
+  it("should say yes for the same cabin at 1.10 sun radii", () => {
+    expect(
+      isCabinHeating(200, {
+        outside: AT_1_10_R,
+        friction: 0,
+        speed: 350,
+        insulation: 1,
+      }),
+    ).toBe(true);
+  });
+
+  it("should say yes for a ship in thick air fast enough to out-heat its cooling", () => {
+    expect(
+      isCabinHeating(200, {
+        outside: 0,
+        friction: frictionAt(1_000),
+        speed: 350,
+        insulation: 1,
+      }),
+    ).toBe(true);
+  });
+
+  it("should say yes for a cabin at rest at exactly 128, whose step rounds back to 128", () => {
+    // 0.01 above the cabin and above the threshold of 100: the step adds
+    // 0.01 x 0.00175 / 120 = 1.5e-7, less than half of a float32's 1.5e-5.
+    const step = { outside: 128.01, friction: 0, speed: 0, insulation: 1 };
+
+    expect(stepPlayerCabin(128, { ...step, dt: DT })).toBe(128);
+    expect(isCabinHeating(128, step)).toBe(true);
+  });
+
+  it("should say no for a cabin that cools in cold space", () => {
+    expect(
+      isCabinHeating(130, { outside: 0, friction: 0, speed: 0, insulation: 1 }),
+    ).toBe(false);
+  });
+
+  it("should read the live insulation: the shield turns a heating cabin into a cooling one", () => {
+    const step = { outside: 150, friction: 0, speed: 0 };
+
+    expect(isCabinHeating(128, { ...step, insulation: 1 })).toBe(true);
+    expect(isCabinHeating(128, { ...step, insulation: 2 })).toBe(false);
+  });
+
+  it.each([Number.NaN, Infinity, -Infinity])(
+    "should say no for a cabin of %s degrees",
+    (cabin) => {
+      expect(
+        isCabinHeating(cabin, {
+          outside: AT_1_10_R,
+          friction: 0,
+          speed: 0,
+          insulation: 1,
+        }),
+      ).toBe(false);
     },
   );
 });

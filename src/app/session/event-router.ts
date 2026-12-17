@@ -91,6 +91,7 @@ import {
   shouldEmitScrapeMessage,
   shouldEmitThrottledMessage,
 } from "../dock-feedback.js";
+import { createHeatWarningState } from "../heat-warning.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
@@ -1442,6 +1443,7 @@ export function createDeathFlow(
     deps.closeSaveScreen();
     ctx.runtime.input?.setContext("gameOver");
     deps.messages.clear();
+    ctx.core.heatWarning = createHeatWarningState();
     deps.launchSequence.reset();
     deps.hudCanvas.hidden = true;
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.

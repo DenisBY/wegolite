@@ -52,6 +52,8 @@ import { AI_DEFAULT } from "./test-flags.js";
 import type { TestFlags } from "./test-flags.js";
 import type { StationRecords } from "./station-install.js";
 import type { TrafficContent } from "./traffic.js";
+import { createHeatWarningState } from "../heat-warning.js";
+import type { HeatWarningState } from "../heat-warning.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import type { JettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
@@ -207,6 +209,14 @@ export interface SessionCore {
    * replaced.
    */
   jettisonGuard: JettisonGuardState;
+  /**
+   * Whether the next approach to half of the CT gauge shows "Cabin overheating"
+   * (D-01). Session state: never saved or hashed; it starts new where the
+   * message queue is emptied (a Load and a death), since a line cleared with
+   * the queue must not stay spent. Docking cools the cabin to 60, which arms it
+   * by itself.
+   */
+  heatWarning: HeatWarningState;
   /**
    * The question before a launch with restricted cargo (D-07). Session state:
    * never saved or hashed; forgotten when the player leaves Home, at launch,
@@ -544,6 +554,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastScrapeMessageTime: null,
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
+      heatWarning: createHeatWarningState(),
       launchGuard: createLaunchGuardState(),
       announcedStatus: "clean",
       dockReport: null,
