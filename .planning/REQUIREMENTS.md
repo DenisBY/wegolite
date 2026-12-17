@@ -22,8 +22,8 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 - [ ] **DEATH-07**: The player's cabin heats near the sun by Oolite's formula and cools by its rule, overheating drains the shields and then the energy, and a heat death goes through the one player death path; the HUD's cabin temperature gauge and heat alert read the live value, and the cabin temperature first-use hint is corrected.
 - [ ] **DEATH-08**: Flying low over a planet heats the player's cabin by Oolite's atmospheric friction (below 5 km altitude, scaled by speed), through the same cabin model.
 - [ ] **CBT-13**: Player can buy Heat Shielding at F3 with Oolite's price and tech level; it adds Oolite's insulation to every heat term, and a damaged Heat Shielding stops protecting. *(Narrowed: the energy unit and shield boosters stay in Future.)*
-- [ ] **DEATH-05**: With undamaged Fuel Scoops the player refuels by skimming the sun inside Oolite's distance at its rate, shown by "Fuel scoop active."; the fuel reaches the profile identically in live play and in the Node replay. *(Narrowed: atmospheric heating moves to DEATH-08.)*
-- [ ] **AI-16**: NPC ships heat up near the sun and under laser fire, take heat damage and can burn, and skim fuel at the sun when fitted with scoops, by the same rules as Oolite's `ShipEntity` update.
+- [ ] **DEATH-05**: With undamaged Fuel Scoops the player refuels by skimming the sun inside Oolite's distance at its rate, shown by "Fuel scoop active." and Oolite's HUD scoop indicator; the fuel reaches the profile identically in live play and in the Node replay. *(Narrowed: atmospheric heating moves to DEATH-08.)*
+- [ ] **AI-16**: NPC ships heat up near the sun and under laser fire, take heat damage and can burn, and skim fuel at the sun when fitted with scoops, by the same rules as Oolite's `ShipEntity` update; a ship that lacks the fuel for its route and may skim flies to the sun for it, by Oolite's priority AI (owner, 2026-12-17).
 
 ### Player escape pod
 
@@ -61,7 +61,6 @@ Deferred, tracked but not in this roadmap. Carried over from `milestones/v2.4-RE
 - **WORLD-08b**: Scavengers, shuttles, medium and heavy hunter packs, assassins, trader opportunists
 - **CBT-21**: Player fuel injectors
 - **WORLD-12**: Asteroid fields and rock hermits placed as Oolite places them; **DEATH-04**: mining asteroids with a mining laser and scooping the splinters as Minerals; **AI-09**: the rock hermit's AI (todo `2026-12-04-asteroids-mining-and-rock-hermits`)
-- **UI-xx**: The HUD fuel scoop status indicator (todo `2026-12-13-hud-fuel-scoop-status-indicator`)
 - **WORLD-xx**: Sky tint and fog inside a planet's atmosphere (todo `2026-12-13-atmosphere-sky-tint-and-fog`); sparks from overheated and damaged ships (todo `2026-12-13-heat-and-damage-sparks`)
 - Sound and music; QUAL-01 steady frame rate
 
@@ -78,7 +77,7 @@ Deferred, tracked but not in this roadmap. Carried over from `milestones/v2.4-RE
 
 ## Scope decisions (owner, 2026-12-13)
 
-S1 scope: options 3 (planet, sun, heat, skimming) and 4 (escape pod) of the candidate list; S2 all four sun items (heat and damage, skimming, Heat Shielding, close-range sun); S3 all three planet items (contact, atmospheric friction, NPC contact); S4 player pod and NPC capsules; S5 four triaged todos taken in (ALT hint, burnt-out wreck explosion, `syncEconomyProbe`, torus live buoys); S6 the escape pod follows Oolite (no insurance payout, no new ship); S7 NPC heat included; S8 capsules fly the shuttle AI; S9 HUD scoop indicator and atmosphere sky tint and fog deferred; S10 WORLD-13 deferred again.
+S1 scope: options 3 (planet, sun, heat, skimming) and 4 (escape pod) of the candidate list; S2 all four sun items (heat and damage, skimming, Heat Shielding, close-range sun); S3 all three planet items (contact, atmospheric friction, NPC contact); S4 player pod and NPC capsules; S5 four triaged todos taken in (ALT hint, burnt-out wreck explosion, `syncEconomyProbe`, torus live buoys); S6 the escape pod follows Oolite (no insurance payout, no new ship); S7 NPC heat included; S8 capsules fly the shuttle AI; S9 HUD scoop indicator and atmosphere sky tint and fog deferred (the indicator taken into Phase 30, owner 2026-12-17); S10 WORLD-13 deferred again.
 
 ## Traceability
 
