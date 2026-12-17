@@ -850,7 +850,12 @@ describe("an NPC hit on the player, by the shared rule (CBT-16, D-16)", () => {
         heatInsulation === undefined
           ? options()
           : {
-              combat: { ...options().combat, heatInsulation },
+              combat: {
+                mounts: DEFAULT_LASER_MOUNTS,
+                hulls: HULLS,
+                npcWeapons: WEAPONS,
+                heatInsulation,
+              },
             },
       );
       return combat;
