@@ -170,6 +170,35 @@ describe("routeDamage", () => {
     expect(result).toEqual({ shieldAbsorbed: false, applied: 15 });
   });
 
+  it("divides the hit heat by the insulation and leaves shield and energy alone (CBT-13)", () => {
+    // Same hit as above: overflow 15 after a 10 shield, heat 15 * 0.5 / 2.
+    const bare = stateWith({ fwdShield: 10 });
+    const shielded = stateWith({ fwdShield: 10 });
+    const bareResult = routeDamage(bare, 25, vec(0, 0, -1), FORWARD, 1);
+    const shieldedResult = routeDamage(shielded, 25, vec(0, 0, -1), FORWARD, 2);
+
+    expect(bare.cabinTemp).toBe(67.5);
+    expect(shielded.cabinTemp).toBe(63.75);
+    expect(shielded.fwdShield).toBe(bare.fwdShield);
+    expect(shielded.aftShield).toBe(bare.aftShield);
+    expect(shielded.energy).toBe(bare.energy);
+    expect(shieldedResult).toEqual(bareResult);
+  });
+
+  it("heats like insulation 1 when no insulation is given", () => {
+    const given = stateWith({ fwdShield: 10 });
+    const omitted = stateWith({ fwdShield: 10 });
+    routeDamage(given, 25, vec(0, 0, -1), FORWARD, 1);
+    routeDamage(omitted, 25, vec(0, 0, -1), FORWARD);
+    expect(omitted.cabinTemp).toBe(given.cabinTemp);
+  });
+
+  it("still holds the cabin at 256 with insulation 2", () => {
+    const hot = stateWith({ fwdShield: 0, cabinTemp: 255.5 });
+    routeDamage(hot, 400, vec(0, 0, -1), FORWARD, 2);
+    expect(hot.cabinTemp).toBe(256);
+  });
+
   it("floors energy at zero and still heats by the full overflow", () => {
     const state = stateWith({ fwdShield: 0, energy: 5 });
     const result = routeDamage(state, 100, vec(0, 0, -1), FORWARD);

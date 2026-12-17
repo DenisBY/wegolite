@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import {
   airFriction,
   outsideTemperature,
+  playerInsulation,
   stepPlayerCabin,
   stepPlayerHeat,
 } from "../../../src/sim/combat/heat.js";
@@ -29,6 +30,7 @@ import {
 } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import { heatInsulationFor } from "../../../src/sim/player/outfitting.js";
 import { airResistanceAt } from "../../../src/sim/world/atmosphere.js";
 import type { Body, SystemLayout } from "../../../src/sim/world/layout.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -37,6 +39,10 @@ const { layout } = laveFixture();
 
 /** One simulation step. */
 const DT = 1 / 120;
+
+/** The two insulations a player can have, from the helper the session uses. */
+const BARE = heatInsulationFor([], []);
+const SHIELDED = heatInsulationFor(["EQ_HEAT_SHIELD"], []);
 
 /** A number as a broken caller could leave it, often a plausible one. */
 const hostileArb: fc.Arbitrary<number> = fc.oneof(
@@ -84,7 +90,7 @@ const plausibleArb = fc.record({
   outside: outsideArb,
   airFactor: airFactorArb,
   speed: speedArb,
-  insulation: fc.constantFrom(1, 2),
+  insulation: fc.constantFrom(BARE, SHIELDED),
   dt: fc.constantFrom(DT, 1 / 60, 1 / 30),
 });
 
@@ -117,6 +123,21 @@ describe("the heat functions, for any input", () => {
     );
   });
 
+  it("should read any number as an insulation of at least 1, and a good one unchanged", () => {
+    fc.assert(
+      fc.property(fc.oneof(hostileArb, fc.constant(undefined)), (value) => {
+        const insulation = playerInsulation(value);
+
+        expect(insulation).toSatisfy(Number.isFinite);
+        expect(insulation).toBeGreaterThanOrEqual(1);
+        if (value !== undefined && Number.isFinite(value) && value >= 1) {
+          expect(insulation).toBe(value);
+        }
+      }),
+      { seed: 20263031, numRuns: 2_000 },
+    );
+  });
+
   it("should leave a state that the sanitizer holds within its bounds", () => {
     fc.assert(
       fc.property(
@@ -129,9 +150,10 @@ describe("the heat functions, for any input", () => {
           sun: hostileBodyArb,
           dt: hostileArb,
           amount: hostileArb,
+          insulation: hostileArb,
         }),
         ({ cabinTemp, airResistanceFactor, position, speed, ...input }) => {
-          const { planet, sun, dt, amount } = input;
+          const { planet, sun, dt, amount, insulation } = input;
           const combat = {
             ...createPlayerCombatState(),
             cabinTemp,
@@ -140,7 +162,13 @@ describe("the heat functions, for any input", () => {
           const player = { ...initFlightState(layout), position, speed };
           const system = { ...layout, planet, sun } as SystemLayout;
 
-          stepPlayerHeat(combat, player, system, dt);
+          stepPlayerHeat(
+            combat,
+            player,
+            system,
+            dt,
+            playerInsulation(insulation),
+          );
           routeHeatDamage(combat, amount);
 
           // The factor a step leaves needs no repair: it heats the next step.
@@ -211,8 +239,11 @@ describe("a better insulation", () => {
           const friction = airFriction(airFactor);
           const step = { outside: 0, friction, speed, dt: DT };
 
-          const bare = stepPlayerCabin(cabin, { ...step, insulation: 1 });
-          const shielded = stepPlayerCabin(cabin, { ...step, insulation: 2 });
+          const bare = stepPlayerCabin(cabin, { ...step, insulation: BARE });
+          const shielded = stepPlayerCabin(cabin, {
+            ...step,
+            insulation: SHIELDED,
+          });
 
           expect(shielded).toBeGreaterThanOrEqual(cabin);
           expect(bare).toBeGreaterThanOrEqual(shielded);
@@ -233,8 +264,11 @@ describe("a better insulation", () => {
           const outside = floor + share * (1250 - floor);
           const step = { outside, friction: 0, speed: 0, dt: DT };
 
-          const bare = stepPlayerCabin(cabin, { ...step, insulation: 1 });
-          const shielded = stepPlayerCabin(cabin, { ...step, insulation: 2 });
+          const bare = stepPlayerCabin(cabin, { ...step, insulation: BARE });
+          const shielded = stepPlayerCabin(cabin, {
+            ...step,
+            insulation: SHIELDED,
+          });
 
           expect(shielded).toBeGreaterThanOrEqual(cabin);
           expect(bare).toBeGreaterThanOrEqual(shielded);
@@ -250,8 +284,8 @@ describe("a better insulation", () => {
     // below 220.09, where the sun heats it by next to nothing.
     const step = { outside: 220.09, friction: 0.04, speed: 350, dt: DT };
 
-    const bare = stepPlayerCabin(220, { ...step, insulation: 1 });
-    const shielded = stepPlayerCabin(220, { ...step, insulation: 2 });
+    const bare = stepPlayerCabin(220, { ...step, insulation: BARE });
+    const shielded = stepPlayerCabin(220, { ...step, insulation: SHIELDED });
 
     expect(bare).toBeCloseTo(220.0333, 4);
     expect(shielded).toBeCloseTo(220.0583, 4);

@@ -338,6 +338,31 @@ describe("buildStepOptions and the internal-damage facts", () => {
   });
 });
 
+describe("buildStepOptions and the heat insulation (CBT-13)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("leaves the fact out of combat when the caller has none", () => {
+    expect(buildStepOptions(input).combat).not.toHaveProperty("heatInsulation");
+  });
+
+  it("places the given insulation under combat", () => {
+    expect(
+      buildStepOptions({ ...input, heatInsulation: 2 }).combat?.heatInsulation,
+    ).toBe(2);
+    expect(
+      buildStepOptions({ ...input, heatInsulation: 1 }).combat?.heatInsulation,
+    ).toBe(1);
+  });
+});
+
 /**
  * Lave's first-generation stock per commodity, in catalogue order, pinned from
  * `generateMarket` at the system's first-generation seed (plan 21-15), equal to

@@ -54,6 +54,7 @@ import type { InputFrame } from "../../sim/state.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { formatLegalStatus } from "../../ui/station-model.js";
 import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
+import { heatInsulationFor } from "../../sim/player/outfitting.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
 import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
@@ -375,6 +376,12 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // The player's cargo scoop (CBT-11), read live: a scoop damaged by one
       // step is gone in the next.
       scoop: scoopFittingFor(ctx.core.profile),
+      // The player's heat insulation (CBT-13), read live the same way: a shield
+      // damaged by one step insulates nothing in the next.
+      heatInsulation: heatInsulationFor(
+        ctx.core.profile.equipment,
+        ctx.core.profile.damagedEquipment,
+      ),
       // The priority AI's system facts (plan 23-24), only with the AI flag on.
       ...(aiContent === undefined ? {} : { ai: aiContent }),
       // The repopulator's content (WORLD-19), only when the session asks for

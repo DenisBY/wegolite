@@ -161,6 +161,17 @@ function heatSource(
 }
 
 /**
+ * The insulation a step uses (CBT-13): the app's fact when it is a finite
+ * number of at least 1, else `PLAYER_HEAT_INSULATION`. An absent, zero, negative
+ * or non-finite value must never reach the divisions of the heat rules.
+ */
+export function playerInsulation(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value >= 1
+    ? value
+    : PLAYER_HEAT_INSULATION;
+}
+
+/**
  * The player's heat for one tick: the cabin takes one step with the friction of
  * the air and the sun's heat at the ship's position, and a cabin that is then
  * above 256 degrees gives the tick's heat record, its new temperature times the
@@ -178,10 +189,10 @@ export function stepPlayerHeat(
   player: FlightState,
   layout: SystemLayout,
   dt: number,
+  insulation: number = PLAYER_HEAT_INSULATION,
 ): HitRecord | undefined {
   const { position, speed } = player;
   const outside = outsideTemperature(position, layout.sun);
-  const insulation = PLAYER_HEAT_INSULATION;
   combat.cabinTemp = stepPlayerCabin(combat.cabinTemp, {
     outside,
     friction: airFriction(combat.airResistanceFactor),

@@ -156,6 +156,12 @@ export interface StepOptionsInput {
    */
   readonly scoop?: ScoopFitting;
   /**
+   * The player's heat insulation (CBT-13, Phase 30), from `heatInsulationFor`:
+   * 1 bare, 2 with a working External Heat Shielding. Absent means the
+   * insulation of a ship with no equipment.
+   */
+  readonly heatInsulation?: number;
+  /**
    * The priority AI's static content (plan 23-24); absent with the AI flag
    * off, and absent means no `aiSystem`.
    */
@@ -432,7 +438,7 @@ export function repopulationFactsFor(
  * committed, `shipMasses` only when the caller has them, `dock` only when the
  * geometry exists, `npcFlight` only when the caller has the table, and
  * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
- * `combat.internalDamage` and `combat.scoop` only when the caller has them. `combat.debris`
+ * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
@@ -457,6 +463,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     debris,
     internalDamage,
     scoop,
+    heatInsulation,
     ai,
     population,
     repop,
@@ -494,6 +501,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
       : { debris: debrisWithMarket(debris, system) }),
     ...(internalDamage === undefined ? {} : { internalDamage }),
     ...(scoop === undefined ? {} : { scoop }),
+    ...(heatInsulation === undefined ? {} : { heatInsulation }),
   };
   const base = {
     equipment,

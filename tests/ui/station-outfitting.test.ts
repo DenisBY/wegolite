@@ -31,6 +31,7 @@ import {
   VISIBLE_EQUIPMENT_KEYS,
   applyFit,
   applyRepair,
+  heatInsulationFor,
   providesCargoScoop,
   repairFitKey,
 } from "../../src/sim/player/outfitting.js";
@@ -89,6 +90,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       // The stock fit has a fore pulse laser, so Remove Laser is listed.
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
@@ -105,6 +107,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -129,6 +132,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_PASSENGER_BERTH",
       "EQ_PASSENGER_BERTH_REMOVAL",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -464,20 +468,20 @@ describe("the repair row (Phase 19, D-07 to D-09)", () => {
     );
   });
 
-  it("lists no repair row for a damaged escape pod or heat shield, which F3 does not list yet", () => {
-    // D-10 (Phase 27): both keys are damageable, but the repair door offers
-    // only items F3 lists; each key's row arrives with its F3 sale (the heat
-    // shield in Phase 30, the escape pod in Phase 31).
+  it("lists no repair row for a damaged escape pod, which F3 does not list yet", () => {
+    // D-10 (Phase 27): the pod is damageable, but the repair door offers only
+    // items F3 lists; its row arrives with its F3 sale in Phase 31. The heat
+    // shield's row arrived with its sale in Phase 30.
     const model = build(
       makeProfile({
         credits: 10_000_000,
-        damagedEquipment: ["EQ_ESCAPE_POD", "EQ_HEAT_SHIELD"],
+        damagedEquipment: ["EQ_ESCAPE_POD"],
       }),
       15,
     );
-    const keys = model.rows.map((entry) => entry.key);
-    expect(keys).not.toContain(repairFitKey("EQ_ESCAPE_POD"));
-    expect(keys).not.toContain(repairFitKey("EQ_HEAT_SHIELD"));
+    expect(model.rows.map((entry) => entry.key)).not.toContain(
+      repairFitKey("EQ_ESCAPE_POD"),
+    );
     // Not vacuous: the same door at the same tech level lists a listed key's
     // repair row.
     const control = build(
@@ -778,6 +782,101 @@ describe("Fuel Scoops at F3 (Phase 24, CBT-11)", () => {
       keys(build(repaired, DISO_RAW)).some((key) =>
         key.startsWith("EQ_FUEL_SCOOPS"),
       ),
+    ).toBe(false);
+  });
+});
+
+describe("External Heat Shielding at F3 (Phase 30, CBT-13)", () => {
+  /** Lave is raw tech level 4; raw 3 is one below the sale. */
+  const BELOW_SALE_RAW = 3;
+
+  function catalogueItem(key: string): Equipment {
+    const record = catalogue.find((candidate) => candidate.key === key);
+    if (record === undefined) throw new Error(`no equipment "${key}"`);
+    return record;
+  }
+
+  const heatShield = catalogueItem("EQ_HEAT_SHIELD");
+
+  function context(techLevelRaw: number): FitContext {
+    return {
+      techLevelRaw,
+      fuelCapacity: FUEL_CAPACITY,
+      missileCapacity: MAX_MISSILES,
+      availablePods: 20,
+      missilePrice: catalogueItem("EQ_MISSILE").price,
+    };
+  }
+
+  const keys = (built: Model) => built.rows.map((entry) => entry.key);
+
+  it("lists the shield at Lave for 1,500 credits, after Remove Missile and before Remove Laser, and not at raw 3", () => {
+    const listed = keys(build(makeProfile()));
+    expect(listed.indexOf("EQ_HEAT_SHIELD")).toBe(
+      listed.indexOf("EQ_MISSILE_REMOVAL") + 1,
+    );
+    expect(listed.indexOf("EQ_WEAPON_NONE")).toBe(
+      listed.indexOf("EQ_HEAT_SHIELD") + 1,
+    );
+    expect(keys(build(makeProfile(), BELOW_SALE_RAW))).not.toContain(
+      "EQ_HEAT_SHIELD",
+    );
+
+    const shield = row(build(makeProfile()), "EQ_HEAT_SHIELD");
+    expect(shield.name).toBe("External Heat Shielding");
+    expect(shield.cost).toBe(15_000);
+    expect(shield.priceText).toBe("1500.0 ₢");
+    // The new commander's 100 credits do not cover it.
+    expect(shield.reason).toBe("Not enough credits");
+    expect(shield.confirmable).toBe(false);
+  });
+
+  it("is bought once: the row leaves the list and a second purchase changes nothing", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, heatShield, context(laveTechLevelRaw));
+    expect(bought.credits).toBe(1_000_000 - 15_000);
+    expect(heatInsulationFor(bought.equipment, bought.damagedEquipment)).toBe(
+      2,
+    );
+    expect(keys(build(bought))).not.toContain("EQ_HEAT_SHIELD");
+    expect(applyFit(bought, heatShield, context(laveTechLevelRaw))).toBe(
+      bought,
+    );
+  });
+
+  it("shows a damaged shield as a repair row from raw 3, and the repair restores the insulation", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, heatShield, context(laveTechLevelRaw));
+    const damaged = applyEquipmentDamaged(bought, "EQ_HEAT_SHIELD");
+    expect(heatInsulationFor(damaged.equipment, damaged.damagedEquipment)).toBe(
+      1,
+    );
+
+    const listed = build(damaged);
+    expect(keys(listed)).not.toContain("EQ_HEAT_SHIELD");
+    const repair = row(listed, "EQ_HEAT_SHIELD@repair");
+    expect(repair.label).toBe("Repair: External Heat Shielding");
+    expect(repair.cost).toBe(7_500);
+    expect(repair.verb).toBe("Repair");
+    expect(repair.confirmable).toBe(true);
+    expect(keys(build(damaged, BELOW_SALE_RAW))).toContain(
+      "EQ_HEAT_SHIELD@repair",
+    );
+    expect(keys(build(damaged, BELOW_SALE_RAW - 1))).not.toContain(
+      "EQ_HEAT_SHIELD@repair",
+    );
+
+    const repaired = applyRepair(
+      damaged,
+      heatShield,
+      context(laveTechLevelRaw),
+    );
+    expect(repaired.credits).toBe(damaged.credits - 7_500);
+    expect(
+      heatInsulationFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(2);
+    expect(
+      keys(build(repaired)).some((key) => key.startsWith("EQ_HEAT_SHIELD")),
     ).toBe(false);
   });
 });

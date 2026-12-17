@@ -1427,7 +1427,7 @@ test("an accepted buy and removal each write exactly one autosave", async ({
   expect(afterRemoval.economy?.cargo?.food).toBe(1);
 
   // A third Y is a no-op: no prompt, no credits, no save. The removal hides
-  // its row, so the cursor clamps onto Remove Laser; two ups reach the
+  // its row, so the cursor clamps onto Heat Shielding; two ups reach the
   // unaffordable Large Cargo Bay, whose notice is then the visible status.
   const credits = afterRemoval.economy?.credits;
   await page.keyboard.press("ArrowUp");
