@@ -297,6 +297,17 @@ describe("sanitizeCombat", () => {
     });
   });
 
+  it("keeps a cabin above 256 degrees, up to the bound of a ship's temperature", () => {
+    const state = createPlayerCombatState();
+    state.cabinTemp = 300;
+    expect(sanitizeCombat(state)).toBe(0);
+    expect(state.cabinTemp).toBe(300);
+
+    state.cabinTemp = 1e9;
+    expect(sanitizeCombat(state)).toBe(1);
+    expect(state.cabinTemp).toBe(1e6);
+  });
+
   it("repairs a non-finite laser temperature to 0", () => {
     const state = createPlayerCombatState();
     state.laserTemp.port = Number.NaN;

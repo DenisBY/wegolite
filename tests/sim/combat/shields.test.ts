@@ -20,6 +20,7 @@ import {
   energyBanks,
   rechargeEnergyAndShields,
   routeDamage,
+  routeHeatDamage,
   routeScrapeDamage,
   shieldGauge,
 } from "../../../src/sim/combat/shields.js";
@@ -286,6 +287,59 @@ describe("routeScrapeDamage (PlayerEntity.m:5701-5753)", () => {
     expect(scrape.energy).toBe(laser.energy);
     expect(scrape.fwdShield).toBe(laser.fwdShield);
   });
+});
+
+describe("routeHeatDamage", () => {
+  // `PlayerEntity.m:5755-5783`: half of the amount from each shield.
+  it("should take half from each shield and nothing from the bank", () => {
+    const state = createPlayerCombatState();
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield]).toEqual([78, 78]);
+    expect(state.energy).toBe(256);
+    expect(state.cabinTemp).toBe(60);
+    expect(result).toEqual({ shieldAbsorbed: true, applied: 0 });
+  });
+
+  it("should take what one shield lacks from the bank, not from the other shield", () => {
+    const state = stateWith({ fwdShield: 10 });
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield]).toEqual([0, 78]);
+    expect(state.energy).toBe(216);
+    expect(result).toEqual({ shieldAbsorbed: false, applied: 40 });
+  });
+
+  it("should add the remainders of both shields and floor the bank at 0", () => {
+    const state = stateWith({ fwdShield: 10, aftShield: 20, energy: 50 });
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield, state.energy]).toEqual([0, 0, 0]);
+    expect(result).toEqual({ shieldAbsorbed: false, applied: 70 });
+  });
+
+  it("should store each half as a float32, as Oolite casts it", () => {
+    const state = stateWith({ fwdShield: 0, aftShield: 0 });
+
+    // (float)0.15 is 0.1500000059604645.
+    expect(routeHeatDamage(state, 0.3).applied).toBe(0.300000011920929);
+  });
+
+  it.each([Number.NaN, Infinity, -Infinity, 0, -5])(
+    "should change nothing for an amount of %s",
+    (amount) => {
+      const state = createPlayerCombatState();
+
+      expect(routeHeatDamage(state, amount)).toEqual({
+        shieldAbsorbed: false,
+        applied: 0,
+      });
+      expect(state).toEqual(createPlayerCombatState());
+    },
+  );
 });
 
 describe("gauges", () => {

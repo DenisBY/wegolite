@@ -14,12 +14,9 @@
  * comment-stripped `src` tree this guard fails, naming the phase that must
  * finish the seam, on
  *
- * - (a) a `kind: "heat"` object literal outside `src/sim/events.ts` and
- *   `src/sim/combat/ledger.ts`: a heat damage record (Phase 30), which needs
- *   its ledger routing and its game-over text (`causeLine` in
- *   `src/ui/game-over.ts` reads a heat cause as the general "Destroyed"). Its
- *   other half, the `"stellar"` kind, has its producer since Phase 29
- *   (`src/sim/combat/stellar.ts`) and is no longer guarded;
+ * - (a) retired: the damage kinds have their producers, `"stellar"` since
+ *   Phase 29 (`src/sim/combat/stellar.ts`) and `"heat"` since Phase 30
+ *   (`src/sim/combat/heat.ts`), so neither is guarded any more;
  * - (b) a `via: "escapePod"` literal outside `src/sim/events.ts`: the rescue
  *   docking of Phase 31, whose docking consumers need a review;
  * - (c) a `forkSeed(` call whose argument list holds `"podfit"`, `"abandon"`,
@@ -67,8 +64,6 @@ const EQUIPMENT_HOMES: ReadonlySet<string> = new Set([
   "src/sim/world/view-impl.ts",
 ]);
 
-const HEAT_RULE =
-  'a "heat" damage record is produced: Phase 30 must add its routing in src/sim/combat/ledger.ts (today heat takes routeDamage, the laser route) and its game-over text: causeLine in src/ui/game-over.ts gives a heat cause the general "Destroyed" until then; then update this guard';
 const ESCAPE_POD_DOCK_RULE =
   'a docking via "escapePod" is produced: Phase 31 must review the docking consumers (src/app/session/event-router.ts, src/sim/sim.ts) for the rescue docking, then update this guard';
 const RESERVED_PURPOSE_RULE =
@@ -76,7 +71,6 @@ const RESERVED_PURPOSE_RULE =
 const EQUIPMENT_RULE =
   "EQ_HEAT_SHIELD or EQ_ESCAPE_POD is read outside outfitting.ts, world/ids.ts and world/view-impl.ts: the first consumer (Phase 30 for the heat shield, Phases 31 and 32 for the pod) must make a damaged item provide nothing (a damaged heat shield stops adding its insulation, oolite-equipment-control.js:230-239; the in-use rule, ShipEntity.m:2803-2818) and extend tests/guards/damaged-equipment-in-use.test.ts for its key";
 
-const HEAT_LITERAL = /\bkind\s*:\s*["'`]heat["'`]/;
 const ESCAPE_POD_DOCK_LITERAL = /\bvia\s*:\s*["'`]escapePod["'`]/;
 const EQUIPMENT_TOKEN = /\b(?:EQ_HEAT_SHIELD|EQ_ESCAPE_POD)\b/;
 /** A `forkSeed(...)` call, its arguments allowing one level of nested calls. */
@@ -100,9 +94,6 @@ function seamViolations(files: readonly SourceFile[]): string[] {
     const code = withoutComments(source);
     code.split("\n").forEach((line, index) => {
       const at = `${path}:${String(index + 1)}`;
-      if (path !== EVENTS && path !== LEDGER && HEAT_LITERAL.test(line)) {
-        found.push(`${at}: ${HEAT_RULE}`);
-      }
       if (path !== EVENTS && ESCAPE_POD_DOCK_LITERAL.test(line)) {
         found.push(`${at}: ${ESCAPE_POD_DOCK_RULE}`);
       }
@@ -194,8 +185,6 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
   });
 
   it("names the targets each consuming phase must finish", () => {
-    expect(HEAT_RULE).toContain("causeLine");
-    expect(HEAT_RULE).toContain("Phase 30");
     expect(ESCAPE_POD_DOCK_RULE).toContain("Phase 31");
     expect(RESERVED_PURPOSE_RULE).toContain("Phase 32");
     expect(EQUIPMENT_RULE).toContain("damaged-equipment-in-use");
@@ -215,10 +204,8 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
       ].join("\n"),
     );
 
-  it("(a) fails on a heat damage record outside events and ledger", () => {
-    expect(seamViolations(withRecordOf("heat"))).toEqual([
-      `src/sim/combat/sun-contact.ts:2: ${HEAT_RULE}`,
-    ]);
+  it("(a) passes on a heat damage record outside events and ledger (Phase 30)", () => {
+    expect(seamViolations(withRecordOf("heat"))).toEqual([]);
   });
 
   it("(a) passes on a stellar damage record outside events and ledger (Phase 29)", () => {

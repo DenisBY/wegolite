@@ -405,7 +405,20 @@ describe("buildGameOverLines", () => {
     );
   });
 
-  it("reads Destroyed for a stellar contact with no body named and for heat, never the collision wording", () => {
+  it("names the place a ship burned up in (DEATH-07, Phase 30)", () => {
+    const causeOf = (cause: PlayerDeathCause): string =>
+      buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause;
+
+    expect(causeOf({ damage: "heat", culprit: "sun" })).toBe(
+      "Burned up near the sun",
+    );
+    expect(causeOf({ damage: "heat", culprit: "planet" })).toBe(
+      "Burned up in the atmosphere",
+    );
+    expect(causeOf({ damage: "heat" })).toBe("Destroyed");
+  });
+
+  it("reads Destroyed for a stellar contact or heat with no body named, never the collision wording", () => {
     for (const cause of [
       { damage: "stellar" },
       { damage: "stellar", culprit: "buoy" },
