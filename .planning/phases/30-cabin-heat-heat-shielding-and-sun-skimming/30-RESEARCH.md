@@ -420,7 +420,7 @@ From red alert to first damage in the fastest dive: half a second. Level flight 
 - `Math.fround` where C stores to a float or casts: `deltaInsulation`, `heatThreshold`, each `(float)(...)`, and each write to the temperature and the accumulator. The factors are `f` literals: `Math.fround(0.1)`, `Math.fround(0.00175)`. The player casts each addend and then the sum; the NPC computes in double and casts only the sum.
 - The sun's temperature is computed in the step. The air factor is state: read last tick's, then write this tick's from `MESOSPHERE_DEPTH` (5000), never `ATMOSPHERE_DEPTH` (500). `insideAtmosphereFraction` (`src/render/bodies/sun-glare.ts:141-156`) already has the same formula; share one helper in `src/sim/world/atmosphere.ts`. Its comment "Wegolite has no atmospheric flight model" becomes wrong.
 - Source of a heat record: `PLANET_ID` when the air term is above 0, else `SUN_ID`. `playerDeathCause` then names the culprit without new code, and `creditedKiller` already returns nobody for a body.
-- Player heat belongs where `coolCabin` is called (`src/sim/combat/step.ts:315-319`): right after the recharge, as in Oolite. Its record goes first into the ledger's list.
+- Player heat belongs where `coolCabin` is called (`src/sim/combat/step.ts:315-319`): right after the recharge, as in Oolite. Its record goes last (the plan review changed the first proposal, 30-REVIEWS.md round 1 no. 13) into the ledger's list.
 
 ## 7. The planet below 5 km
 

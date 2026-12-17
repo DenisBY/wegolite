@@ -1,10 +1,10 @@
 ---
 phase: 30
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, opencode-step5]
-reviewed_at: 2026-12-17T17:45:00Z
+reviewed_at: 2026-12-17T18:30:00Z
 plans_reviewed: [30-01-PLAN.md, 30-02-PLAN.md, 30-03-PLAN.md, 30-04-PLAN.md, 30-05-PLAN.md, 30-06-PLAN.md, 30-07-PLAN.md, 30-08-PLAN.md, 30-09-PLAN.md, 30-10-PLAN.md, 30-11-PLAN.md]
 reviewed_commit: c4ffbac3
-round: 1
+round: 2
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -15,10 +15,10 @@ models:
 verdicts:
   claude-opus: NON-BLOCKING
   claude-fable: NON-BLOCKING
-  codex: BLOCKING
+  codex: "BLOCKING (round 1), NON-BLOCKING (round 2)"
   opencode-subq: NON-BLOCKING
   opencode-deepseek: NON-BLOCKING
-  opencode-step5: BLOCKING
+  opencode-step5: "BLOCKING (round 1; its one HIGH is fixed), not asked in round 2"
 ---
 
 # Phase 30 plan review
@@ -86,3 +86,36 @@ The orchestrator checked every finding against the source before it changed a pl
 ### Votes
 
 Opus, Fable, SubQ, DeepSeek and Step-5 agree to all fourteen (V4 by Fable on condition that the world-text diff shows the insulation alone; V3 by DeepSeek with the heating condition). Codex agrees to eleven and objects to V3 (the sun while the cabin cools), V4 (no browser evidence for five pins) and V9 (recharge before heat). V4 was changed as in 2 and goes back to the reviewers in round 2.
+
+## Round 2 (the fixes, `c4ffbac3..35948918`)
+
+Opus, Fable, Codex, SubQ and DeepSeek read the diff alone; Step-5 was left out because its first report took an hour and a half. All five: NON-BLOCKING.
+
+### Confirmed and fixed
+
+| # | Severity | Finding | Raised by | Fix |
+|---|----------|---------|-----------|-----|
+| 34 | MEDIUM | A key link of 30-01 and RESEARCH still put the heat record first | Opus, Codex, Fable, DeepSeek | both corrected; E-413 states the order |
+| 35 | MEDIUM | The replay comparison had no world (`runTickScript` makes one on `launched` alone), no live side, no file and no gate | Opus, Codex, Fable, DeepSeek | 30-04 Task 2 step 3: `applyFlightStart`, `continueSession`, the `fuel` option moved here from 30-11, the case in `tick-parity.test.ts`, a mutation |
+| 36 | MEDIUM | The case of two steps in one frame could not fail: stale fuel changes the accumulator, not the count | Fable, DeepSeek | 30-04 Task 1 step 5 |
+| 37 | MEDIUM | The "Node only" rule stood in the reviewer question of 30-09 but not in its step and its threat row | Codex, Fable, DeepSeek | 30-09 Task 1 step 6, T-30-29 |
+| 38 | MEDIUM | The property "more insulation never heats faster" stood once more in 30-07 | Fable, DeepSeek | 30-07 Task 2 |
+| 39 | MEDIUM / LOW | `200000 / mass` is a float in C and needs its own rounding | Codex, DeepSeek | 30-07 |
+| 40 | MEDIUM / LOW | An injected event can be hidden by a pending wake | Codex, DeepSeek | 30-10 Task 2 step 1 |
+| 41 | MEDIUM / LOW | E-416 called the timing of a shield that breaks faithful | Codex, SubQ | 30-03: a recorded divergence with a test of two hits in one step |
+| 42 | MEDIUM / LOW | A cabin at rest at exactly 128 was not warned of | Codex, SubQ | 30-06: "does not end cooler" |
+| 43 | LOW | `isCabinHeating` named no step length, and its thin-air case stood in the wrong test | Fable, DeepSeek | 30-06 |
+| 44 | LOW | 83.29 belongs to the float32 insulation, not to 4.333 | Fable | 30-07 |
+| 45 | LOW | The comment sweep of 30-11 ran after the check of the FIDELITY lines | Opus, DeepSeek | 30-11 Task 2 |
+| 46 | LOW | Two comments would stay half untrue; the cargo words of E-424 were loose | Opus, Codex | 30-08 |
+| 47 | LOW | 30-01 still asked for exactly three moved pins; "half its energy" in 30-07 | Codex, SubQ | 30-01, 30-07 |
+
+### Rejected
+
+| Finding | Raised by | Reason |
+|---------|-----------|--------|
+| Two tenths gained in one step would both read the final fuel | Codex | Cannot happen: at the fastest hull and the smallest charge rate a step adds about 0.1, and the accumulator never starts above 1 |
+
+### Votes
+
+V4 in its new wording: five AGREE. V15 (the player's heat last in its step): four AGREE; Codex agrees with the order and objected to the words "one frame later", which are corrected. With round 1 every question is settled by majority: V1, V2, V5 to V8 and V10 to V14 unanimously, V3 and V9 with one objection (Codex), answered in the table of round 1.
