@@ -56,6 +56,7 @@ import type {
   HudCompass,
   HudContact,
   HudModel,
+  ScoopStatus,
 } from "../render/hud/draw.js";
 import { HUD_MESSAGE_WRAP } from "../render/hud/messages.js";
 import type { MessageRow } from "../render/hud/messages.js";
@@ -234,6 +235,37 @@ function tankTenths(fuelTenths: number): number {
   return Number.isFinite(fuelTenths) ? Math.max(0, fuelTenths) : 0;
 }
 
+/**
+ * The facts behind the scoop indicator (D-03), read from the live session each
+ * frame: whether a working Fuel Scoop is fitted, the pods in the hold and its
+ * capacity, whether a pod is being towed to the ship, and whether fuel flows.
+ */
+export interface HudScoopFacts {
+  /** A scoop is fitted and not damaged (`providesCargoScoop`). */
+  readonly working: boolean;
+  /** The cargo pods on board, the docked manifest's included (`PlayerEntity.m:4440`). */
+  readonly pods: number;
+  /** `maxAvailableCargoSpace` in pods. */
+  readonly capacity: number;
+  /** A live world entity is being towed to the player (`TRACTORED`, the player its hauler). */
+  readonly towing: boolean;
+  /** Fuel flows now (`isSkimming`). */
+  readonly skimming: boolean;
+}
+
+/**
+ * Oolite's `dialFuelScoopStatus` (`PlayerEntity.m:4437-4450`), in its order:
+ * no working scoop, nothing is drawn; then active, which wins over a full hold;
+ * then a hold at or above its capacity; otherwise ready. Absent facts read as
+ * no scoop. Pure and total: a count that is not a number is never at capacity.
+ */
+export function scoopStatusOf(facts: HudScoopFacts | undefined): ScoopStatus {
+  if (facts?.working !== true) return "none";
+  if (facts.skimming || facts.towing) return "active";
+  if (facts.pods >= facts.capacity) return "full";
+  return "ready";
+}
+
 /** Optional trailing inputs of `buildHudModel` (one options object, Pitfall 10). */
 export interface HudModelOptions {
   /**
@@ -278,6 +310,11 @@ export interface HudModelOptions {
    * plotted after the ships in the given order. Absent reads as none.
    */
   readonly cargo?: readonly CargoContact[] | undefined;
+  /**
+   * The scoop indicator's facts (D-03). Absent reads as no working scoop, so
+   * nothing is drawn.
+   */
+  readonly scoop?: HudScoopFacts | undefined;
 }
 
 /**
@@ -471,6 +508,9 @@ export function buildHudModel(
     scannerFlash: scannerFlashAt(state.flightTime),
     compass: buildCompass(state, layout, options.buoys),
     aegis,
+    // Oolite's `[UNIVERSE getTime]` for the pulse: the flight time, which a
+    // pause holds, as the scanner's flash reads it.
+    scoop: { status: scoopStatusOf(options.scoop), time: state.flightTime },
     bars: buildBars(state, config, tank, combat, layout),
     speedText: formatSpeed(state.speed),
     fuelText: formatFuel(tank),

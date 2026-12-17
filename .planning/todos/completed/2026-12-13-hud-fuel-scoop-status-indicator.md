@@ -20,3 +20,10 @@ Wegolite draws none, for cargo since v2.4 and for sun skimming in v2.5, where th
 
 Port the element's states, colours and position from `hud.plist` and `drawScoopStatus:`, fed from the sim's
 scoop state through the HUD model, with a FIDELITY row closed or updated.
+
+## Closed (Phase 30, plan 30-05)
+
+The HUD draws Oolite's indicator as its twelfth element, `scoop`, at `hud.plist` x -132, y 92, with all four
+states of `dialFuelScoopStatus`: nothing without a working scoop, ready, active (fuel flows or a pod is towed)
+and a full hold (`src/render/hud/draw.ts`, `src/app/hud-model.ts`; FIDELITY E-418, D-03). The probe names the
+state as `hud.scoop`. `tests/hud/scoop-status.test.ts` proves the states, shapes, colours and the pulse.

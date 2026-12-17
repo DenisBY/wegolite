@@ -49,6 +49,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -224,6 +225,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -460,6 +462,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -696,6 +699,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -932,6 +936,7 @@
       "messageRows": {
         "[]": ["string"]
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -1168,6 +1173,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -1424,6 +1430,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },

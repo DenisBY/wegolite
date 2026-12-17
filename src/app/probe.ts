@@ -32,6 +32,7 @@ import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
 import type { DamageKind } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
+import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
 
@@ -124,6 +125,12 @@ export interface WegoliteHudProbe {
   contactKinds: string[];
   compass: WegoliteHudCompassProbe;
   aegis: AegisStatus;
+  /**
+   * The scoop indicator's state as the last drawn HUD frame had it (D-03):
+   * `none` without a working scoop, `ready`, `active` (fuel flows or a pod is
+   * towed) or `full`; `none` before a HUD frame.
+   */
+  scoop: ScoopStatus;
   /** The newest message still shown (the bottom live row). */
   message: string;
   /**
@@ -852,6 +859,7 @@ export function publishFailure(reason: string): void {
       contactKinds: [],
       compass: { target: "planet", forward: false, blip: false },
       aegis: "none",
+      scoop: "none",
       message: "",
       messageRows: [],
       fuelText: "",

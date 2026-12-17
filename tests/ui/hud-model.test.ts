@@ -5,7 +5,7 @@
  * The HUD target line (NAV-02, D-12).
  *
  * The committed hyperspace target is carried on the existing HUD model and
- * drawn inside the clock rectangle; the eleven-element contract is untouched.
+ * drawn inside the clock rectangle; the line adds no HUD element.
  */
 
 import { describe, expect, it } from "vitest";
@@ -114,8 +114,9 @@ describe("buildHudModel hyperspace target", () => {
     }
   });
 
-  it("does not add a twelfth HUD element or resize the clock rectangle", () => {
-    expect(HUD_ELEMENTS).toHaveLength(11);
+  it("adds no HUD element for the line and does not resize the clock rectangle", () => {
+    expect(HUD_ELEMENTS).toHaveLength(12);
+    expect(HUD_ELEMENTS).not.toContain("hyperspaceTarget");
     expect(HUD_LAYOUT.clock).toEqual({
       x: 60,
       y: 40,
@@ -432,9 +433,9 @@ describe("the regenerated Lave world next to a ship (WORLD-15, plan 12-12's fixt
 });
 
 describe("buildHudModel combat gauges (CBT-06, D-06, D-07)", () => {
-  it("keeps the eleven-element set and the layout (D-07)", () => {
-    expect(HUD_ELEMENTS).toHaveLength(11);
-    expect(Object.keys(HUD_LAYOUT)).toHaveLength(11);
+  it("keeps the twelve-element set and the layout: the eleven of v1 and the scoop indicator (D-07, Phase 30 D-03)", () => {
+    expect(HUD_ELEMENTS).toHaveLength(12);
+    expect(Object.keys(HUD_LAYOUT)).toHaveLength(12);
   });
 
   it("reads a pristine ship without a combat state: full shields and banks, a cold laser, CT 60/256", () => {
@@ -543,9 +544,9 @@ describe("buildHudModel ident frame (INPUT-01, D-03)", () => {
     expect(model(frame).identFrame).toBe(frame);
   });
 
-  it("is a non-element drawing: the HUD element set and layout stay at eleven", () => {
-    expect(HUD_ELEMENTS).toHaveLength(11);
-    expect(Object.keys(HUD_LAYOUT)).toHaveLength(11);
+  it("is a non-element drawing: the HUD element set and layout stay at twelve", () => {
+    expect(HUD_ELEMENTS).toHaveLength(12);
+    expect(Object.keys(HUD_LAYOUT)).toHaveLength(12);
     expect(HUD_ELEMENTS).not.toContain("identFrame");
     expect(Object.keys(HUD_LAYOUT)).not.toContain("identFrame");
   });

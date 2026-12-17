@@ -26,6 +26,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With Fuel Scoops, a ship that flies close over the sun collects fuel: the
   faster it flies, the faster the tank fills. An empty tank takes about 20
   seconds at full speed.
+- The HUD shows whether the Fuel Scoops are ready, working or blocked by a full
+  hold, as Oolite's scoop indicator does: nothing without working scoops,
+  steady green when ready, a green pulse from top to bottom while fuel or a
+  cargo pod comes in, and dark green with a red lower part when the hold is
+  full.
+- While fuel flows at the sun, the HUD keeps "Fuel scoop active." on the screen
+  and says so for as long as fuel comes in. Oolite shows the text for one
+  second only, and also when the ship stands still.
 
 ### Changed
 
