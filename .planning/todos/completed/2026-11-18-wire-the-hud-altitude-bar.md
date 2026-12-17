@@ -30,3 +30,12 @@ ALT first-use hint ("ALT: altitude above the planet …") to the hint table from
 The bar half is done: the ALT bar reads `dialAltitude` through `HudBars.altitude` with Oolite's colours and
 critical flash (`altitudeBarColor`, `tests/hud/altitude-bar.test.ts`), found again by the owner in the Phase 22.3
 UAT. Left open: the ALT first-use hint from 261118-ioj.
+
+## Closed (Phase 30, plan 30-06)
+
+The ALT first-use hint is in the hint table as the id `altitude`, last in the list: "ALT: altitude — fly slowly near
+a planet, or the ship overheats". It comes once, in flight, the first time the ship is below 10 km over the planet (the
+ALT bar's red level, compared strictly below), and it reads the planet's dial alone (`planetAltitudeDial` in
+`src/sim/combat/alert.ts`) and never the bar, which also reads the sun's surface (`src/app/hints.ts`, D-07, D-08).
+`tests/app/hints.test.ts` and `tests/app/session/render-driver.test.ts` prove the levels, and a small sun does not
+trigger it.

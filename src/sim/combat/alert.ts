@@ -148,6 +148,12 @@ function surfaceDistance(position: Vec3, body: SystemLayout["planet"]): number {
   return Math.hypot(d.x, d.y, d.z) - body.radius;
 }
 
+/** A surface distance over the 40 km dial, clamped to 0..1; 1 when not finite. */
+function dialOf(distance: number): number {
+  if (!Number.isFinite(distance)) return 1;
+  return Math.min(1, Math.max(0, distance / PLAYER_DIAL_MAX_ALTITUDE));
+}
+
 /**
  * Oolite's `dialAltitude` (`PlayerEntity.m:4330-4347`): the surface distance to
  * the nearest stellar body, the planet or the sun, whichever surface is nearer
@@ -157,9 +163,22 @@ function surfaceDistance(position: Vec3, body: SystemLayout["planet"]): number {
 export function dialAltitude(position: Vec3, layout: SystemLayout): number {
   const planet = surfaceDistance(position, layout.planet);
   const sun = surfaceDistance(position, layout.sun);
-  const nearest = sun < planet ? sun : planet;
-  if (!Number.isFinite(nearest)) return 1;
-  return Math.min(1, Math.max(0, nearest / PLAYER_DIAL_MAX_ALTITUDE));
+  return dialOf(sun < planet ? sun : planet);
+}
+
+/**
+ * The planet half of `dialAltitude` (Phase 30, D-08): the planet's surface
+ * distance over the same 40,000 m dial, clamped to 0..1, and 1 when it is not
+ * finite. The ALT bar also reads the sun's surface, so a hint that explains the
+ * bar's red near a planet must read this and never the bar: at a sun with a
+ * radius below about 65 km the skim zone lies under 10 km, where a hint about
+ * planets would be wrong.
+ */
+export function planetAltitudeDial(
+  position: Vec3,
+  layout: SystemLayout,
+): number {
+  return dialOf(surfaceDistance(position, layout.planet));
 }
 
 /**

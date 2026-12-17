@@ -125,6 +125,8 @@ import type { World } from "../../../src/sim/world/world.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { populateInertWorld } from "../../../src/sim/world/populate.js";
 import type { HudModel } from "../../../src/render/hud/draw.js";
+import type { HintId } from "../../../src/settings/schema.js";
+import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import { laveInertRecords } from "../../helpers/inert-world.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -3378,5 +3380,286 @@ describe("renderFrame fuel scoop text (Phase 30, D-02, plan 30-05)", () => {
       session.h.driver.renderFrame(0);
       expect(textRow(session.models)).toBeUndefined();
     }
+  });
+});
+
+describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", () => {
+  const TEXT = "Cabin overheating";
+  const SKIM = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+  /** Far from the sun and the planet: no heat but what the cabin brings. */
+  const IN_DEEP_SPACE = add(layout.sun.position, vec(1e9, 0, 0));
+
+  /** A ship with working scoops and a half empty tank in flight, with a cabin. */
+  function pilot(cabinTemp: number, position = AT_THE_SUN) {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_FUEL_SCOOPS"],
+      fuel: 30,
+    };
+    const combat = createPlayerCombatState();
+    combat.cabinTemp = cabinTemp;
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 350,
+    };
+    h.ctx.core.state = state;
+    return { h, models, state, combat };
+  }
+
+  /** The texts of the last drawn model's rows, with their strength. */
+  function rowsOf(models: readonly HudModel[]) {
+    return models.at(-1)?.messageRows ?? [];
+  }
+
+  function warningRow(models: readonly HudModel[]) {
+    return rowsOf(models).find((row) => row.text === TEXT);
+  }
+
+  it("shows the line for four seconds at half of the gauge, and no second one", () => {
+    const { h, models, state } = pilot(130);
+    let shownAt = Number.NaN;
+    let goneAt = Number.NaN;
+    for (let index = 0; index < 12 * 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const row = warningRow(models);
+      if (row !== undefined && Number.isNaN(shownAt))
+        shownAt = state.flightTime;
+      if (row === undefined && !Number.isNaN(shownAt) && Number.isNaN(goneAt)) {
+        goneAt = state.flightTime;
+      }
+      if (!Number.isNaN(goneAt)) {
+        expect(row, `frame ${String(index)}`).toBeUndefined();
+      }
+    }
+
+    expect(shownAt).toBe(10);
+    expect(goneAt - shownAt).toBeGreaterThan(3.9);
+    expect(goneAt - shownAt).toBeLessThan(4.1);
+  });
+
+  it("shows nothing below half of the gauge", () => {
+    const { h, models, state } = pilot(127.99);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+    }
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("shows the line beside the skim text and a countdown of 15 s, and all three rows can be read", () => {
+    const { h, models, state } = pilot(130);
+    state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
+    state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
+    const countdown = `Witchspace to ${system.name} in 15 s.`;
+
+    for (let index = 0; index < 59; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const rows = rowsOf(models);
+      const texts = rows.map((row) => row.text).filter((text) => text !== "");
+      expect(texts, `frame ${String(index)}`).toEqual(
+        expect.arrayContaining([TEXT, SKIM, countdown]),
+      );
+      // The warning and the skim text are at full strength; the countdown's
+      // row time is its own one second, which it fades through as always.
+      for (const text of [TEXT, SKIM]) {
+        expect(
+          rows.find((row) => row.text === text)?.alpha,
+          `${text} on frame ${String(index)}`,
+        ).toBe(1);
+      }
+      expect(
+        rows.find((row) => row.text === countdown)?.alpha,
+        `the countdown on frame ${String(index)}`,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("shows no line for a cabin that lasers brought to 200 degrees in empty space", () => {
+    const { h, models, state } = pilot(200, IN_DEEP_SPACE);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+    }
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("warns of the sun that heats a cabin which lasers had brought to 200 degrees", () => {
+    const { h, models, state, combat } = pilot(200, IN_DEEP_SPACE);
+    state.flightTime = 10;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeUndefined();
+
+    state.position = AT_THE_SUN;
+    combat.cabinTemp = 200.1;
+    state.flightTime = 10 + FRAME;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("warns again on the next approach, after the cabin fell below 120 degrees", () => {
+    const { h, models, state, combat } = pilot(130);
+    state.flightTime = 10;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeDefined();
+
+    // The first line has gone; a cabin that is still hot gets no second one.
+    state.flightTime = 20;
+    h.driver.renderFrame(0);
+    expect(warningRow(models)).toBeUndefined();
+
+    combat.cabinTemp = 119;
+    state.flightTime = 21;
+    h.driver.renderFrame(0);
+    combat.cabinTemp = 130;
+    state.flightTime = 22;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("keeps the heat shield's insulation in the question: a cabin the shield cools gets no line", () => {
+    // 3 sun radii out the sun gives about 139 degrees: above the bare ship's
+    // threshold of 100 and its cabin of 130, below the shield's threshold of 200.
+    const THREE_RADII = add(
+      layout.sun.position,
+      vec(3 * layout.sun.radius, 0, 0),
+    );
+    const bare = pilot(130, THREE_RADII);
+    bare.state.flightTime = 10;
+    bare.h.driver.renderFrame(0);
+    expect(warningRow(bare.models)).toBeDefined();
+
+    const shielded = pilot(130, THREE_RADII);
+    shielded.h.ctx.core.profile = {
+      ...shielded.h.ctx.core.profile,
+      equipment: ["EQ_FUEL_SCOOPS", "EQ_HEAT_SHIELD"],
+    };
+    shielded.state.flightTime = 10;
+    shielded.h.driver.renderFrame(0);
+    expect(warningRow(shielded.models)).toBeUndefined();
+  });
+});
+
+describe("renderFrame ALT hint (Phase 30, D-07, D-08, plan 30-06)", () => {
+  const ALT_TEXT =
+    "ALT: altitude — fly slowly near a planet, or the ship overheats";
+  const SEEN_ALREADY: HintId[] = [
+    "launch",
+    "torus",
+    "torusDisengage",
+    "speed",
+    "pitchRoll",
+    "aegis",
+  ];
+
+  /**
+   * A system with round numbers: a planet of 60 km at the origin and a sun of
+   * `sunRadius` at `sunAt`, so that a dial is exact where the test says it is.
+   */
+  function session(
+    position: Vec3,
+    sunRadius = 1_000_000,
+    sunAt: Vec3 = vec(1e9, 0, 0),
+  ) {
+    const h = harness();
+    const models: HudModel[] = [];
+    const shown: string[] = [];
+    const custom: SystemLayout = {
+      ...layout,
+      planet: { position: vec(0, 0, 0), radius: 60_000 },
+      sun: { position: sunAt, radius: sunRadius },
+    };
+    h.ctx.core.layout = custom;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.runtime.hints = createHintController({
+      bindings: createBindingMap(),
+      seen: SEEN_ALREADY,
+    });
+    h.ctx.core.profile = newProfile();
+    h.ctx.core.combat = createPlayerCombatState();
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 0,
+    };
+    h.ctx.core.state = state;
+    const enqueue = h.messages.enqueue.bind(h.messages);
+    h.messages.enqueue = (text: string, seconds: number) => {
+      shown.push(text);
+      enqueue(text, seconds);
+    };
+    return { h, models, shown, state };
+  }
+
+  it("comes once, on the frame the ship is below 10 km over the planet, with the bar red", () => {
+    const { h, models, shown, state } = session(vec(0, 60_000 + 9_000, 0));
+
+    h.driver.renderFrame(0);
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([ALT_TEXT]);
+
+    state.flightTime = 1;
+    h.driver.renderFrame(0);
+    state.flightTime = 2;
+    h.driver.renderFrame(0);
+    expect(shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come at exactly 10 km, where the bar is still yellow, and comes just below it", () => {
+    const at = session(vec(0, 60_000 + 10_000, 0));
+    at.h.driver.renderFrame(0);
+    expect(at.models.at(-1)?.bars.altitude).toBe(0.25);
+    expect(at.shown).toEqual([]);
+
+    const below = session(vec(0, 60_000 + 9_999, 0));
+    below.h.driver.renderFrame(0);
+    expect(below.models.at(-1)?.bars.altitude).toBeLessThan(0.25);
+    expect(below.shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come for the sun's surface: 9 km over a small sun far from the planet, the bar is red and no hint is posted", () => {
+    const sunAt = vec(0, 0, 5_000_000);
+    const { h, models, shown } = session(
+      vec(0, 0, 5_000_000 - 20_000 - 9_000),
+      20_000,
+      sunAt,
+    );
+
+    h.driver.renderFrame(0);
+
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([]);
+  });
+
+  it("does not come above the 40 km dial", () => {
+    const high = session(vec(0, 60_000 + 40_000, 0));
+    high.h.driver.renderFrame(0);
+    expect(high.shown).toEqual([]);
   });
 });

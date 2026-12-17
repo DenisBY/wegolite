@@ -1174,7 +1174,7 @@ function drawLeftGauges(
     unitY(51),
     barHeight,
     model.bars.cabinTemp,
-    HUD_COLOR,
+    cabinTempBarColor(model.bars.cabinTemp, model.scannerFlash),
   );
   drawBar(
     context,
@@ -1249,6 +1249,23 @@ export function altitudeBarColor(altitude: number, flash: boolean): string {
     return altitude < 0.1 && flash ? HUD_CRITICAL_COLOR : HUD_RED;
   }
   if (altitude < 0.75) return HUD_SCANNER_NEUTRAL_COLOR;
+  return HUD_COLOR;
+}
+
+/**
+ * The CT bar's fill colour for a cabin temperature gauge (`0..1`), Oolite's
+ * `drawCabinTempBar:` (`HeadUpDisplay.m:2213-2225`): green up to 0.25, yellow
+ * above it, red above 0.80, and above 0.90 flashing between red and the
+ * critical colour on the scanner's 4 Hz flash phase. The yellow and red are the
+ * HUD's palette, as for the speed and ALT bars; the flash is white as the ALT
+ * bar's, not Oolite's `redplus_color` (E-421). The cold cabin of 60 of 256
+ * (0.234) stays green.
+ */
+export function cabinTempBarColor(temperature: number, flash: boolean): string {
+  if (temperature > 0.8) {
+    return temperature > 0.9 && flash ? HUD_CRITICAL_COLOR : HUD_RED;
+  }
+  if (temperature > 0.25) return HUD_SCANNER_NEUTRAL_COLOR;
   return HUD_COLOR;
 }
 

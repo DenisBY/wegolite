@@ -209,12 +209,28 @@ describe("validateSettings", () => {
   });
 
   it("accepts each gauge hint ID on its own and fits them under the cap", () => {
-    for (const id of ["laserTemp", "shields", "energy", "cabinTemp", "fuel"]) {
+    for (const id of [
+      "laserTemp",
+      "shields",
+      "energy",
+      "cabinTemp",
+      "fuel",
+      "altitude",
+    ]) {
       const blob = validBlob();
       blob.hintsSeen = [id];
       expect(validateSettings(blob)?.hintsSeen).toEqual([id]);
     }
     expect(HINT_IDS.length).toBeLessThanOrEqual(MAX_HINTS_SEEN);
+  });
+
+  it("keeps a blob that holds the eleven hint IDs of before the ALT hint valid (Phase 30)", () => {
+    const blob = validBlob();
+    const eleven = HINT_IDS.filter((id) => id !== "altitude");
+    blob.hintsSeen = [...eleven];
+
+    expect(eleven).toHaveLength(11);
+    expect(validateSettings(blob)?.hintsSeen).toEqual(eleven);
   });
 
   it("rejects more than sixteen hint IDs", () => {

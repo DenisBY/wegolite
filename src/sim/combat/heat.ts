@@ -32,6 +32,7 @@ import { airResistanceAt, MESOSPHERE_DEPTH } from "../world/atmosphere.js";
 import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
 import { MAX_FUEL_ACCUMULATOR } from "../world/limits.js";
+import { DT } from "../time.js";
 import {
   AIR_FRICTION_CUTOFF,
   AIR_FRICTION_FACTOR,
@@ -142,6 +143,30 @@ export function stepPlayerCabin(temperature: number, step: CabinStep): number {
     );
   }
   return Number.isFinite(cabin) ? cabin : temperature;
+}
+
+/**
+ * Whether the cabin is heating now (Phase 30, D-01): one more fixed step of
+ * `DT` (1/120 s) with this cabin, outside temperature, friction, speed and the
+ * ship's live insulation does not end cooler than the cabin is. It calls
+ * `stepPlayerCabin` itself, so it holds no second copy of the rule.
+ *
+ * An equilibrium counts as heating: a cabin that comes to rest at exactly 128
+ * degrees, where the step rounds back to the same float32, is still being
+ * driven there. Friction above 0 is not enough to say yes: at 4,900 m and 350
+ * m/s a cabin that lasers brought to 200 degrees falls to 199.78 in one step,
+ * and the warning must not speak of it. A temperature that is not finite is
+ * never heating.
+ */
+export function isCabinHeating(
+  temperature: number,
+  step: Omit<CabinStep, "dt">,
+): boolean {
+  if (!Number.isFinite(temperature)) return false;
+  return (
+    stepPlayerCabin(temperature, { ...step, dt: DT }) >=
+    Math.fround(temperature)
+  );
 }
 
 /**
