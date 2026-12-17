@@ -90,15 +90,24 @@
  *   sim-driver.ts passes it. No replay script kills a ship, so every existing
  *   replay pin is unchanged.
  *
+ * - the sun skim (Phase 30, plan 30-04; DEATH-05, D-11): a script may start with
+ *   its own profile (`TickScriptOptions.profile`) and in flight
+ *   (`TickScriptOptions.flightStart`), through the `applyFlightStart` that the
+ *   session's seam start calls. The scoop fact and the heat insulation come from
+ *   that profile, as sim-driver.ts passes them, and each `fuelScooped` adds its
+ *   tenth through `addScoopedFuel` before the next step, as the router's damage
+ *   flow does. A New game has neither scoop nor shield, so every replay without
+ *   the two options is unchanged.
+ *
  * Not mirrored: the hyperspace edge mapping (no script commits a target) and
  * the arrival (a jump is proven through the real driver in Vitest only).
  *
- * Node only. It imports `src/sim`, three pure session modules
- * (`step-options.ts`, `traffic.ts`, `world-lifecycle.ts`), the NPC, hull,
- * static hull, debris and explosion catalogue schemas, `newProfile` and the
- * readFileSync based fixtures; nothing that touches the DOM, Three or
- * `import.meta.glob`, so the Playwright Node runner
- * can import it (RESEARCH A7).
+ * Node only. It imports `src/sim`, four pure session modules
+ * (`flight-start.ts`, `step-options.ts`, `traffic.ts`, `world-lifecycle.ts`),
+ * the NPC, hull, static hull, debris and explosion catalogue schemas,
+ * `newProfile` and the readFileSync based fixtures; nothing that touches the
+ * DOM, Three or `import.meta.glob`, so the Playwright Node runner can import it
+ * (RESEARCH A7).
  */
 
 import { readFileSync } from "node:fs";
@@ -114,7 +123,12 @@ import type { FlightState } from "../../src/sim/flight/state.js";
 import { marketSeedForSystem } from "../../src/sim/economy/market.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { LaserMounts } from "../../src/sim/combat/mounts.js";
+import {
+  addScoopedFuel,
+  heatInsulationFor,
+} from "../../src/sim/player/outfitting.js";
 import { newProfile } from "../../src/sim/player/profile.js";
+import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import type { InputFrame } from "../../src/sim/state.js";
 import { spawnTestFlyers } from "../../src/sim/ai/test-spawn.js";
 import { stepSim } from "../../src/sim/sim.js";
@@ -124,7 +138,12 @@ import { hashWorld } from "../../src/sim/world/serialize.js";
 import type { HullTable } from "../../src/sim/combat/hit.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
 import type { World } from "../../src/sim/world/world.js";
-import { buildStepOptions } from "../../src/app/session/step-options.js";
+import { applyFlightStart } from "../../src/app/session/flight-start.js";
+import type { FlightStartDescriptor } from "../../src/app/session/flight-start.js";
+import {
+  buildStepOptions,
+  scoopFittingFor,
+} from "../../src/app/session/step-options.js";
 import {
   createSystemPopulate,
   hullTable,
@@ -168,6 +187,10 @@ export interface TickScriptOptions {
   readonly trace?: boolean;
   /** The fitted lasers; the New game's stock fit (the profile's) when absent. */
   readonly laserMounts?: LaserMounts;
+  /** The profile at the start; the New game's when absent. */
+  readonly profile?: PlayerProfile;
+  /** Start in flight at this pose, as a seam start does; docked when absent. */
+  readonly flightStart?: FlightStartDescriptor;
 }
 
 export interface TickScriptResult {
@@ -181,6 +204,10 @@ export interface TickScriptResult {
   readonly hash: string;
   /** `hashWorld` after each tick, in order; present only with `trace: true`. */
   readonly trace?: string[];
+  /** The fuel in the profile's tank at the end, in tenths of a light year. */
+  readonly fuel: number;
+  /** The state's tick after the step of every `fuelScooped` event, in order. */
+  readonly fuelScoopedTicks: readonly number[];
 }
 
 /** The idle keyboard frame (src/input/keyboard.ts:222). */
@@ -246,7 +273,7 @@ export function runTickScript(
 ): TickScriptResult {
   const { layout, config, system } = laveFixture();
   const state = initFlightState(layout);
-  const profile = newProfile();
+  let profile = options.profile ?? newProfile();
   const marketSeed = marketSeedForSystem(system.id);
   const dock = laveDockGeometry();
   const equipment: ReadonlySet<string> = new Set(profile.equipment);
@@ -277,7 +304,11 @@ export function runTickScript(
           ),
         }),
   });
+  if (options.flightStart !== undefined) {
+    applyFlightStart(state, lifecycle, marketSeed, options.flightStart);
+  }
   const trace: string[] = [];
+  const fuelScoopedTicks: number[] = [];
 
   for (const step of steps) {
     // The drain: a launch command passes only while docked.
@@ -332,6 +363,11 @@ export function runTickScript(
           ...(content === undefined ? {} : { npcWeapons: content.weapons }),
           ...(content === undefined ? {} : { npcFlight: content.flight }),
           ...(content?.debris === undefined ? {} : { debris: content.debris }),
+          scoop: scoopFittingFor(profile),
+          heatInsulation: heatInsulationFor(
+            profile.equipment,
+            profile.damagedEquipment,
+          ),
         }),
         combat,
       );
@@ -347,6 +383,10 @@ export function runTickScript(
             notePlayerLaunch(world, state.tick);
           }
         } else if (event.kind === "docked") lifecycle.end();
+        else if (event.kind === "fuelScooped") {
+          profile = addScoopedFuel(profile);
+          fuelScoopedTicks.push(state.tick);
+        }
       }
       if (options.trace === true)
         trace.push(hashWorld(state, lifecycle.world, combat));
@@ -360,5 +400,7 @@ export function runTickScript(
     combat,
     hash: hashWorld(state, lifecycle.world, combat),
     ...(options.trace === true ? { trace } : {}),
+    fuel: profile.fuel,
+    fuelScoopedTicks,
   };
 }

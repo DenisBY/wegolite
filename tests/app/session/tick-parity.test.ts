@@ -40,6 +40,8 @@ import {
   formatDamageMessage,
 } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
+import { applyFlightStart } from "../../../src/app/session/flight-start.js";
+import type { FlightStartDescriptor } from "../../../src/app/session/flight-start.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
@@ -64,6 +66,7 @@ import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { Command } from "../../../src/sim/commands.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import {
   arrivalMarketSeed,
@@ -81,7 +84,7 @@ import {
   NO_LASER,
 } from "../../../src/sim/combat/mounts.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
-import { identity, vec } from "../../../src/sim/math.js";
+import { add, identity, vec } from "../../../src/sim/math.js";
 import { worldSeedFor } from "../../../src/sim/rng.js";
 import { npcContacts } from "../../../src/sim/world/contacts.js";
 import { STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
@@ -1709,6 +1712,46 @@ describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
     expect(fight.damagedAt60).toEqual(DAMAGED_AT_KILL);
     expect(fight.hash60).toBe(DAMAGE_HASH_60_AFTER_KILL);
     expect(fight.hash60).toBe(fight.sessionHash60);
+  });
+});
+
+describe("the sun skim's twin (plan 30-04, DEATH-05, D-11)", () => {
+  it("should give the replay the live session's fuel, scooped ticks and hash", () => {
+    const { sun } = lave.layout;
+    // Across the sun at 1.12 radii: the nose of the identity pose is -z.
+    const { x, y, z } = add(sun.position, vec(1.12 * sun.radius, 0, 0));
+    const flightStart: FlightStartDescriptor = {
+      position: [x, y, z],
+      orientation: [1, 0, 0, 0],
+      speed: 350,
+    };
+    const profile: PlayerProfile = {
+      ...newProfile(),
+      fuel: 10,
+      equipment: ["EQ_FUEL_SCOOPS"],
+    };
+    const s = session("?test=1&clock=manual", false, false, true);
+    s.ctx.core.profile = profile;
+    const { state } = s.ctx.core;
+    if (state === undefined) throw new Error("no state");
+    applyFlightStart(state, s.lifecycle, LAVE_SEED, flightStart);
+    expect(sessionHash(s)).toBe(
+      runTickScript([], { profile, flightStart }).hash,
+    );
+
+    s.driver.advanceTicks(300);
+    const replay = runTickScript([{ commands: [], ticks: 300 }], {
+      profile,
+      flightStart,
+    });
+
+    // 300 steps of 350 / 120 m are 875 m: 8.75 tenths.
+    const live = s.tapped.filter(({ event }) => event.kind === "fuelScooped");
+    expect(live).toHaveLength(8);
+    expect(s.ctx.core.profile.fuel).toBe(18);
+    expect(replay.fuel).toBe(18);
+    expect(replay.fuelScoopedTicks).toEqual(live.map(({ tick }) => tick));
+    expect(replay.hash).toBe(sessionHash(s));
   });
 });
 
