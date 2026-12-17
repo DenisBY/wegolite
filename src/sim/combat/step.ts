@@ -55,7 +55,6 @@ import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
 import { halveOnArrival } from "../law/legal-status.js";
-import type { PlayerLaw } from "../law/legal-status.js";
 import { add, dot, length, scale, sub, vec } from "../math.js";
 import {
   adjustMissedShots,
@@ -230,10 +229,14 @@ function hasEvent(
  * cleared, "until you're scanned by a copper!" (`:6980`). Both happen on the
  * tick of the jump, so before the app saves the arrival. Wegolite has no
  * misjump, which would leave the status alone (`:6883`).
+ *
+ * The air of the system left behind ends there too (`Universe.m:1219`); the
+ * cabin and the partial fuel unit stay (Phase 30, D-14).
  */
-function arriveInSystem(law: PlayerLaw): void {
-  law.standing.legalStatus = halveOnArrival(law.standing.legalStatus);
-  delete law.markedForFines;
+function arriveInSystem(combat: PlayerCombatState): void {
+  combat.standing.legalStatus = halveOnArrival(combat.standing.legalStatus);
+  delete combat.markedForFines;
+  combat.airResistanceFactor = 0;
 }
 
 /**
@@ -256,9 +259,10 @@ function arriveInSystem(law: PlayerLaw): void {
  * 6. While launching or in flight, bookkeeping runs after the fire path, as in
  *    Oolite: the lasers cool, the banks and the shields recharge, then the cabin
  *    takes its heat step in `layout` (`./heat.ts`). On the tick of a jump the
- *    cabin takes none, neither heating nor cooling (Phase 30, D-14): the player
- *    still stands in the system it has left. A cabin above 256 degrees after its
- *    step gives a `"heat"` record in `heatRecords`; nothing is damaged here.
+ *    cabin takes none, neither heating nor cooling, and the air factor stays 0
+ *    (Phase 30, D-14): the player still stands in the system it has left. A
+ *    cabin above 256 degrees after its step gives a `"heat"` record in
+ *    `heatRecords`; nothing is damaged here.
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.

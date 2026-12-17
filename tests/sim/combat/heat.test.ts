@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The outside temperature and the player's cabin step (DEATH-07, Phase 30,
- * D-09).
+ * The outside temperature, the air's friction and the player's cabin step
+ * (DEATH-07, DEATH-08, Phase 30, D-09).
  *
  * Expected values come from outside the code under test: the temperatures held
  * at 1.10 sun radii were measured in unmodified Oolite 1.93.1-255 at Lave
@@ -15,6 +15,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  airFriction,
   outsideTemperature,
   stepPlayerCabin,
   stepPlayerHeat,
@@ -25,6 +26,7 @@ import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import { add, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { airResistanceAt } from "../../../src/sim/world/atmosphere.js";
 import {
   NO_ENTITY,
   PLANET_ID,
@@ -85,6 +87,80 @@ describe("outsideTemperature", () => {
     },
   ])("should be 0 for $name", ({ position, sun }) => {
     expect(outsideTemperature(position, sun)).toBe(0);
+  });
+});
+
+describe("airResistanceAt", () => {
+  it.each([
+    { altitude: 6_000, expected: 0 },
+    { altitude: 5_000, expected: 0 },
+    { altitude: 4_000, expected: 0.2 },
+    { altitude: 1_000, expected: 0.8 },
+    { altitude: 0, expected: 1 },
+    { altitude: -100, expected: 1 },
+  ])(
+    "should be $expected at $altitude m over the planet",
+    ({ altitude, expected }) => {
+      expect(airResistanceAt(overPlanet(altitude), LAYOUT.planet)).toBeCloseTo(
+        expected,
+        9,
+      );
+    },
+  );
+
+  it.each<{ name: string; position?: Vec3; planet: Body | undefined }>([
+    { name: "a missing planet", planet: undefined },
+    { name: "a radius of 0", planet: { position: FAR, radius: 0 } },
+    { name: "a negative radius", planet: { position: FAR, radius: -1 } },
+    { name: "a NaN radius", planet: { position: FAR, radius: Number.NaN } },
+    {
+      name: "an infinite radius",
+      planet: { position: FAR, radius: Infinity },
+    },
+    {
+      name: "a planet at a position that is not finite",
+      planet: { position: vec(Number.NaN, 0, 0), radius: 1000 },
+    },
+    {
+      name: "a NaN position",
+      position: vec(0, Number.NaN, 0),
+      planet: LAYOUT.planet,
+    },
+    {
+      name: "an infinite position",
+      position: vec(0, -Infinity, 0),
+      planet: LAYOUT.planet,
+    },
+  ])("should be 0 for $name", ({ position = FAR, planet }) => {
+    expect(airResistanceAt(position, planet)).toBe(0);
+  });
+});
+
+describe("airFriction", () => {
+  it.each([
+    { factor: 1, expected: 0.5 },
+    { factor: 0.5, expected: 0.25 },
+    { factor: 0, expected: 0 },
+  ])(
+    "should be $expected, half the air factor $factor",
+    ({ factor, expected }) => {
+      expect(airFriction(factor)).toBe(expected);
+    },
+  );
+
+  it("should keep the factor of exactly 4,950 m and drop the next smaller float32", () => {
+    const at4950 = Math.fround(1 - 4950 / 5000);
+    // The float32 values from 2^-7 to 2^-6 lie 2^-30 apart.
+    const below = at4950 - 2 ** -30;
+
+    expect(at4950).toBe(Math.fround(0.01));
+    expect(Math.fround(below)).toBe(below);
+    expect(airFriction(at4950)).toBe(Math.fround(0.005));
+    expect(airFriction(below)).toBe(0);
+  });
+
+  it("should be 0 for a NaN factor", () => {
+    expect(airFriction(Number.NaN)).toBe(0);
   });
 });
 
@@ -244,6 +320,66 @@ describe("stepPlayerHeat", () => {
     });
   });
 
+  it("should heat with the air of the step before and leave its own for the next", () => {
+    const { planet, sun } = LAYOUT;
+    const player = initFlightState(LAYOUT);
+    player.position = overPlanet(1_000);
+    player.speed = 175;
+    const combat = createPlayerCombatState();
+
+    stepPlayerHeat(combat, player, LAYOUT, DT);
+
+    expect(combat.cabinTemp).toBe(60);
+    expect(combat.airResistanceFactor).toBeCloseTo(0.8, 6);
+    expect(Math.fround(combat.airResistanceFactor)).toBe(
+      combat.airResistanceFactor,
+    );
+
+    // Out of the air already: the step still feels the air it left.
+    player.position = add(planet.position, vec(0, planet.radius + 6_000, 0));
+    stepPlayerHeat(combat, player, LAYOUT, DT);
+
+    // 175 m/s x 0.4 for one tick, then the cooling toward the outside - 100.
+    const windy = 60 + (175 * 0.4) / 120;
+    const outside = outsideTemperature(player.position, sun);
+    expect(combat.cabinTemp).toBeCloseTo(
+      windy + ((outside - 100 - windy) * 0.1) / 120,
+      4,
+    );
+    expect(combat.airResistanceFactor).toBe(0);
+
+    const { cabinTemp } = combat;
+    stepPlayerHeat(combat, player, LAYOUT, DT);
+    expect(combat.cabinTemp).toBeLessThan(cabinTemp);
+  });
+
+  it("should read 204 after 3.08 s at 1,000 m and 175 m/s", () => {
+    const player = initFlightState(LAYOUT);
+    player.position = overPlanet(1_000);
+    player.speed = 175;
+    const combat = createPlayerCombatState();
+
+    for (let tick = 0; tick < 370; tick += 1) {
+      stepPlayerHeat(combat, player, LAYOUT, DT);
+    }
+
+    expect(Math.abs(combat.cabinTemp - 204)).toBeLessThan(1.5);
+  });
+
+  it("should heat nothing at 4,960 m, however fast the ship flies", () => {
+    const player = initFlightState(LAYOUT);
+    player.position = overPlanet(4_960);
+    player.speed = 1e6;
+    const combat = createPlayerCombatState();
+
+    for (let tick = 0; tick < 10; tick += 1) {
+      stepPlayerHeat(combat, player, LAYOUT, DT);
+    }
+
+    expect(combat.airResistanceFactor).toBeGreaterThan(0);
+    expect(combat.cabinTemp).toBe(60);
+  });
+
   it("should queue none at exactly 256 degrees and one at the next float32", () => {
     // A step this short leaves a float32 cabin where it is.
     const dt = 1e-9;
@@ -311,6 +447,12 @@ describe("stepPlayerHeat", () => {
 });
 
 // Helpers
+
+/** The point `altitude` m over the planet, on its +y side. */
+function overPlanet(altitude: number): Vec3 {
+  const { position, radius } = LAYOUT.planet;
+  return add(position, vec(0, radius + altitude, 0));
+}
 
 /** One tick of a ship at rest in empty space, changed by `patch`. */
 function atRest(patch: Partial<CabinStep> = {}): CabinStep {

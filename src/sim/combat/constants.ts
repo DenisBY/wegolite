@@ -208,6 +208,12 @@ export const SHIP_INSULATION_FACTOR = 0.00175;
  */
 export const SUN_TEMPERATURE = 1250;
 
+/** The air friction at the full air factor: `0.5f`, `PlayerEntity.m:2472`. */
+export const AIR_FRICTION_FACTOR = 0.5;
+
+/** An air friction below this counts as none: `0.005f`, `PlayerEntity.m:2473`. */
+export const AIR_FRICTION_CUTOFF = 0.005;
+
 // --- Ranges (RESEARCH "Also verified") --------------------------------------
 
 /** The scanner's reach in metres: `Entity.h:49`. */

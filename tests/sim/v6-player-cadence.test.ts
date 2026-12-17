@@ -14,8 +14,9 @@
  * doppelganger id (the second ship's) are set. The scenario is replayed with
  * frame deltas of 1/30, 1/60 and 1/144 s, and every sampled `hashWorld` must be
  * equal across the rates. The non-vacuity cases show that the hash covers the
- * three values (the replay with them at rest hashes differently) and that no
- * step rewrote them.
+ * values (the replay with them at rest hashes differently) and that no step
+ * rewrote the fuel accumulator or the doppelganger id. The first step clears the
+ * air resistance factor, because the player is far from the planet (Phase 30).
  *
  * The escape-pod mode has no defined step before Phase 31's producer, and
  * `stepSim` steps the world only while the player is launching or in flight,
@@ -207,10 +208,10 @@ describe("the player-side v6 fields replay equally at 30, 60 and 144 Hz (FOUND-2
     for (const [rest, set] of pairs) expect(rest).not.toBe(set);
   });
 
-  it("should leave the three values as they were set (no step rewrote them)", () => {
+  it("should leave the fuel accumulator and the doppelganger as they were set, and clear the air far from the planet", () => {
     expect(reference.doppelganger).not.toBe(NO_ENTITY);
     expect(reference.combat.fuelAccumulator).toBe(FUEL_ACCUMULATOR);
-    expect(reference.combat.airResistanceFactor).toBe(AIR_RESISTANCE_FACTOR);
+    expect(reference.combat.airResistanceFactor).toBe(0);
     expect(reference.state.doppelgangerId).toBe(reference.doppelganger);
     // The doppelganger is still a live ship of the world, and it drifted:
     // the scenario exercised the step, not a frozen world.

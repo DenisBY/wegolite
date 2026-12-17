@@ -2,15 +2,19 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The planet's atmosphere heights (Phase 27, D-11), one home for the
- * simulation and the renderer. Two different heights, which must not be
- * confused (research pitfall 2):
+ * The planet's atmosphere heights (Phase 27, D-11) and the air factor, one
+ * home for the simulation and the renderer. Two different heights, which must
+ * not be confused (research pitfall 2):
  *
  * - `ATMOSPHERE_DEPTH`, the 500 m drawn shell above the planet's collision
  *   radius;
  * - `MESOSPHERE_DEPTH`, the 5,000 m height inside which the atmosphere
- *   effects work. Phase 30's air friction uses this height, never the shell.
+ *   effects work. The air friction uses this height, never the shell.
  */
+
+import { length, sub } from "../math.js";
+import type { Vec3 } from "../math.js";
+import type { Body } from "./layout.js";
 
 /**
  * How far the drawn atmosphere shell sits above the planet's collision radius,
@@ -27,3 +31,25 @@ export const ATMOSPHERE_DEPTH = 500;
  * friction (Phase 30).
  */
 export const MESOSPHERE_DEPTH = 10 * ATMOSPHERE_DEPTH;
+
+/**
+ * Oolite's air resistance factor at `position`: `clamp01(1 - altitude / 5000)`
+ * over the planet (`OOPlanetEntity.m:513-514, 568`), so 0 from 5,000 m up, 0.8
+ * at 1,000 m and 1 at and below the surface. 0 for a planet that is missing, has
+ * no radius or is not finite, and for a position that is not finite.
+ */
+export function airResistanceAt(
+  position: Vec3,
+  planet: Body | undefined,
+): number {
+  if (
+    planet === undefined ||
+    !(planet.radius > 0) ||
+    !Number.isFinite(planet.radius)
+  ) {
+    return 0;
+  }
+  const altitude = length(sub(position, planet.position)) - planet.radius;
+  const factor = 1 - altitude / MESOSPHERE_DEPTH;
+  return factor > 0 ? Math.min(factor, 1) : 0;
+}
