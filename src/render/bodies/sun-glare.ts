@@ -33,7 +33,10 @@ import { dot, length, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 // Oolite's mesosphere (`kMesosphere`, `OOPlanetEntity.m:82`), 5,000 m: the
 // height inside which the glare fades (`insideAtmosphereFraction`, D-11).
-import { MESOSPHERE_DEPTH } from "../../sim/world/atmosphere.js";
+import {
+  airResistanceAt,
+  MESOSPHERE_DEPTH,
+} from "../../sim/world/atmosphere.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import type { Rgb } from "../lighting.js";
 import { shadowAtPointOcclusion } from "../shadow.js";
@@ -131,21 +134,19 @@ export interface AtmosphereInput {
  * while the camera is inside its mesosphere (`OOPlanetEntity.m:513-516, 568,
  * 586`; clamped to [0, 1], `Universe.m:9074-9077`): `clamp01(1 - ship
  * altitude / 5000)`, and 0 with the camera outside. Above 0.01 the fraction
- * is `1 - dialAltitude x 40000 / 5000`. Wegolite has no atmospheric flight
- * model (no air resistance), but every Oolite main planet has an atmosphere
- * (`OOPlanetEntity.m:79`; no stock `planetinfo.plist` entry sets
- * `has_atmosphere`), so the factor is ported from the geometry alone: 0.8 at
- * 1000 m above the surface, 0 from 4950 m up and 1 inside the planet.
+ * is `1 - dialAltitude x 40000 / 5000`. The factor is the one that heats the
+ * player's cabin (`airResistanceAt`), computed here for the drawn frame and not
+ * read from the combat state, which holds the last step's. Every Oolite main
+ * planet has an atmosphere (`OOPlanetEntity.m:79`; no stock `planetinfo.plist`
+ * entry sets `has_atmosphere`). The fraction is 0.8 at 1000 m above the surface,
+ * 0 from 4950 m up and 1 inside the planet.
  */
 export function insideAtmosphereFraction(input: AtmosphereInput): number {
   const { viewpoint, shipPosition, layout } = input;
   const planet = layout.planet;
   const viewpointDistance = length(sub(viewpoint, planet.position));
   if (!(viewpointDistance < planet.radius + MESOSPHERE_DEPTH)) return 0;
-  const shipAltitude =
-    (length(sub(shipPosition, planet.position)) - planet.radius) /
-    MESOSPHERE_DEPTH;
-  const airResistance = clamp01(1 - shipAltitude);
+  const airResistance = airResistanceAt(shipPosition, planet);
   if (!(airResistance > INSIDE_ATMOSPHERE_AIR_RESISTANCE)) return 0;
   return (
     1 -

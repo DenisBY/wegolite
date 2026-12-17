@@ -160,15 +160,17 @@ export interface PlayerCombatState {
   hold: HoldPod[];
   /**
    * The player's fuel accumulator (D-07, FOUND-21; plan 27-04): Oolite's player
-   * `fuel_accumulator`, 0.0 at start (`PlayerEntity.m:1885`). One value that
-   * the sun skim (Phase 30) and the later player injectors (CBT-21) share, as
+   * `fuel_accumulator`, 0.0 at start (`PlayerEntity.m:1885`), the part of a
+   * tenth of a light year that is not in the tank yet. One value that the sun
+   * skim (Phase 30) and the later player injectors (CBT-21) share, as
    * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
    * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
    * only while no player burn exists: Oolite's player loop can leave
    * `fuel_accumulator` below 0 when the fuel reaches 0
    * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so CBT-21 must revisit it
-   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine; nothing writes it in
-   * Phase 27. Not saved: saves are docked-only (format 7).
+   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump keeps it and
+   * `dockReset` sets it to 0, so it needs no save field: a docked state, the only
+   * one that is saved, always has it at 0 (Phase 30).
    */
   fuelAccumulator: number;
   /**
@@ -177,12 +179,13 @@ export interface PlayerCombatState {
    * writes it from the ship's altitude inside the mesosphere
    * (`OOPlanetEntity.m:568`, clamped to 0..1) and sets it to 0 outside
    * (`:586`); the player's next update reads it as `air_friction = 0.5 x
-   * factor`, zeroed below 0.005 (`PlayerEntity.m:2470-2475`). Oolite carries it
-   * between updates, so Wegolite carries it as state; Phase 30 decides when it
-   * is written. The sun's contribution to the cabin is different: Oolite
-   * computes it inside each update from the geometry, as a local, so it is not
-   * a field. Held to `0..MAX_AIR_RESISTANCE_FACTOR` by `sanitizeCombat`. 0 is
-   * pristine; nothing writes it in Phase 27. Not saved.
+   * factor`, zeroed below 0.005 (`PlayerEntity.m:2471-2477`). Oolite carries it
+   * between updates, so Wegolite carries it as state: each heat step reads it and
+   * then writes it as a float32 (`stepPlayerHeat`, `./heat.ts`), and it is 0
+   * after a jump (`./step.ts`). The sun's contribution to the cabin is
+   * different: Oolite computes it inside each update from the geometry, as a
+   * local, so it is not a field. Held to `0..MAX_AIR_RESISTANCE_FACTOR` by `sanitizeCombat`. 0 is
+   * pristine. `dockReset` sets it to 0, so it needs no save field, as above.
    */
   airResistanceFactor: number;
 }
@@ -271,6 +274,12 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * (`PlayerEntity.m:6980`), so a paid fine leaves it too. The fleeing status is
  * NONE, which the docked alert condition gives in Oolite
  * (`PlayerEntity.m:3082`; plan 23.1-06).
+ *
+ * The two values carried between heat steps end here (Phase 30), so a session
+ * that goes on after docking is the same state as its reload: the air factor,
+ * which Oolite has at 0 outside the air too (`OOPlanetEntity.m:586`), and the
+ * partial fuel unit, which Oolite keeps within a session and does not save. No
+ * step writes either while docked.
  */
 export function dockReset(state: PlayerCombatState): void {
   state.fwdShield = BASELINE_SHIELD_LEVEL;
@@ -282,6 +291,8 @@ export function dockReset(state: PlayerCombatState): void {
   state.identEngaged = false;
   state.identTarget = NO_ENTITY;
   state.fleeing = PLAYER_FLEEING_NONE;
+  state.fuelAccumulator = 0;
+  state.airResistanceFactor = 0;
 }
 
 /**

@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Cabin heat (DEATH-07, Phase 30, D-09, D-10): the outside temperature near the
- * sun and the player's cabin step, exact ports of `-[PlayerEntity
- * doBookkeeping:]` (`PlayerEntity.m:2627-2641` and `2656-2675`), and the damage
- * record of a cabin above 256 degrees, which the ledger applies (`./ledger.ts`).
+ * Cabin heat (DEATH-07, DEATH-08, Phase 30, D-09, D-10): the outside temperature
+ * near the sun, the friction of the planet's air and the player's cabin step,
+ * exact ports of `-[PlayerEntity doBookkeeping:]` (`PlayerEntity.m:2471-2477`,
+ * `2627-2641` and `2656-2675`), and the damage record of a cabin above 256
+ * degrees, which the ledger applies (`./ledger.ts`).
  *
  * Oolite keeps the cabin in a C float (`ship_temperature`) and casts each term
  * it adds to one, so the player's cabin is a float32 here too: `Math.fround`
@@ -24,10 +25,12 @@
 import type { FlightState } from "../flight/state.js";
 import { length, lengthSquared, sub } from "../math.js";
 import type { Vec3 } from "../math.js";
-import { MESOSPHERE_DEPTH } from "../world/atmosphere.js";
+import { airResistanceAt, MESOSPHERE_DEPTH } from "../world/atmosphere.js";
 import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
 import {
+  AIR_FRICTION_CUTOFF,
+  AIR_FRICTION_FACTOR,
   PLAYER_HEAT_INSULATION,
   SHIP_COOLING_FACTOR,
   SHIP_INSULATION_FACTOR,
@@ -41,6 +44,9 @@ import type { PlayerCombatState } from "./state.js";
 /** The C float literals of the two factors. */
 const INSULATION_FACTOR = Math.fround(SHIP_INSULATION_FACTOR);
 const COOLING_FACTOR = Math.fround(SHIP_COOLING_FACTOR);
+
+/** The C float literal `0.005f`. */
+const FRICTION_CUTOFF = Math.fround(AIR_FRICTION_CUTOFF);
 
 /** Lower than this over the planet, 10 km, a ship burns "in the atmosphere". */
 const PLANET_HEAT_HEIGHT = 2 * MESOSPHERE_DEPTH;
@@ -62,11 +68,21 @@ function heatThreshold(insulation: number): number {
   return Math.fround(insulation * 100);
 }
 
+/**
+ * Oolite's `air_friction` for an air factor (`PlayerEntity.m:2471-2477`): half
+ * of it, and none strictly below 0.005, so the top 50 m of the air do nothing. At
+ * 4,950 m both sides of the test are the same float32 and the friction stays.
+ */
+export function airFriction(airResistanceFactor: number): number {
+  const friction = Math.fround(AIR_FRICTION_FACTOR * airResistanceFactor);
+  return friction >= FRICTION_CUTOFF ? friction : 0;
+}
+
 /** What one cabin step depends on besides the cabin itself. */
 export interface CabinStep {
   /** The outside temperature (`outsideTemperature`). */
   readonly outside: number;
-  /** Oolite's `air_friction`, `0..0.5`; 0 outside the air. */
+  /** Oolite's `air_friction`, `0..0.5` (`airFriction`); 0 outside the air. */
   readonly friction: number;
   /** The ship's speed in m/s. Only the friction reads it. */
   readonly speed: number;
@@ -145,12 +161,17 @@ function heatSource(
 }
 
 /**
- * The player's heat for one tick: the cabin takes one step with the sun's heat
- * at the ship's position, and a cabin that is then above 256 degrees gives the
- * tick's heat record, its new temperature times the length of the step
- * (`PlayerEntity.m:2674-2675`). The record only carries the damage: the ledger
- * applies it and decides the death. The friction is 0 until plan 30-02 brings
- * the air. The caller decides when the cabin works (`stepPlayerCombat`).
+ * The player's heat for one tick: the cabin takes one step with the friction of
+ * the air and the sun's heat at the ship's position, and a cabin that is then
+ * above 256 degrees gives the tick's heat record, its new temperature times the
+ * length of the step (`PlayerEntity.m:2674-2675`). The record only carries the
+ * damage: the ledger applies it and decides the death.
+ *
+ * The friction is that of the air factor the step before left; this step then
+ * leaves its own, from the ship's height and never the camera's. So the heat is
+ * one tick behind the height, as in Oolite, where the planet writes the factor
+ * and the player's next update reads it. The caller decides when the cabin works
+ * (`stepPlayerCombat`).
  */
 export function stepPlayerHeat(
   combat: PlayerCombatState,
@@ -163,11 +184,14 @@ export function stepPlayerHeat(
   const insulation = PLAYER_HEAT_INSULATION;
   combat.cabinTemp = stepPlayerCabin(combat.cabinTemp, {
     outside,
-    friction: 0,
+    friction: airFriction(combat.airResistanceFactor),
     speed,
     insulation,
     dt,
   });
+  combat.airResistanceFactor = Math.fround(
+    airResistanceAt(position, layout.planet),
+  );
   if (!(combat.cabinTemp > SHIP_MAX_CABIN_TEMP)) return undefined;
   return {
     kind: "heat",

@@ -13,6 +13,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  AIR_FRICTION_CUTOFF,
+  AIR_FRICTION_FACTOR,
   BASELINE_SHIELD_LEVEL,
   COBRA_ENERGY_RECHARGE_RATE,
   COBRA_MAX_ENERGY,
@@ -215,6 +217,8 @@ describe("scalar ledger", () => {
     expect(SHIP_COOLING_FACTOR).toBe(0.1);
     expect(SHIP_INSULATION_FACTOR).toBe(0.00175);
     expect(SUN_TEMPERATURE).toBe(1250);
+    expect(AIR_FRICTION_FACTOR).toBe(0.5);
+    expect(AIR_FRICTION_CUTOFF).toBe(0.005);
     expect(SHIP_MAX_CABIN_TEMP).toBe(256);
     expect(SHIP_MIN_CABIN_TEMP).toBe(60);
     expect(PLAYER_HEAT_INSULATION).toBe(1);

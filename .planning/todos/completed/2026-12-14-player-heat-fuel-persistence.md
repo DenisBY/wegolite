@@ -31,3 +31,10 @@ docking (reset it there, or save it). Record the rule in both field docs.
 `tests/guards/player-heat-fuel-persistence-tripwire.test.ts` fails as soon as a `src/` file outside the
 declaring, sanitising and hashing modules writes either field. The plan that adds the writer settles the rule
 above, updates or retires that guard, and moves this todo to `.planning/todos/completed/`.
+
+## Closed (Phase 30, plan 30-02)
+
+`dockReset` sets both fields to 0, so neither is saved and a docked session hashes like its reload; a jump
+keeps the partial fuel unit and clears the air factor. `tests/sim/combat/state.test.ts` proves it and replaces
+the tripwire guard, which is deleted (PROJECT.md: "The partial fuel unit and the air factor end at docking
+(Phase 30)", FIDELITY E-415).
