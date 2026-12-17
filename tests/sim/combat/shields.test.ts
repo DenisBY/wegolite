@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Shield and energy recharge, damage routing, cabin cooling and the gauges
- * (CBT-06, D-05, D-06).
+ * Shield and energy recharge, damage routing and the gauges (CBT-06, D-05,
+ * D-06). The cabin's heating and cooling is in `heat.test.ts`.
  *
  * Expected values are derived by hand from `PlayerEntity.m:2575-2630` (S4-S8),
- * `:2655-2675` (C3), `:5635-5680` (S9, C4) and `:4265-4305` (S10), never from
+ * `:5635-5680` (S9, C4) and `:4265-4305` (S10), never from
  * running the code under test. One tick is 1/120 s: the bank recharge is
  * 4/120 = 0.03333 and each shield's recharge is 2/120 = 0.016667.
  */
@@ -17,10 +17,10 @@ import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import {
   cabinTempGauge,
-  coolCabin,
   energyBanks,
   rechargeEnergyAndShields,
   routeDamage,
+  routeHeatDamage,
   routeScrapeDamage,
   shieldGauge,
 } from "../../../src/sim/combat/shields.js";
@@ -289,34 +289,57 @@ describe("routeScrapeDamage (PlayerEntity.m:5701-5753)", () => {
   });
 });
 
-describe("coolCabin", () => {
-  it("falls from 256 to below 60 after 960 ticks (8.0 s) and then stops", () => {
-    // c(n) = -100 + 356 * (1 - 0.1/120)^n; below 60 first at n = 960 (59.9078).
-    const state = stateWith({ cabinTemp: 256 });
-    let ticks = 0;
-    while (state.cabinTemp >= 60) {
-      coolCabin(state, DT);
-      ticks += 1;
-    }
-    expect(ticks).toBe(960);
-    expect(state.cabinTemp).toBeCloseTo(59.90777, 4);
-    const settled = state.cabinTemp;
-    coolCabin(state, DT);
-    expect(state.cabinTemp).toBe(settled);
-  });
-
-  it("leaves 60 at 60", () => {
+describe("routeHeatDamage", () => {
+  // `PlayerEntity.m:5755-5783`: half of the amount from each shield.
+  it("should take half from each shield and nothing from the bank", () => {
     const state = createPlayerCombatState();
-    coolCabin(state, DT);
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield]).toEqual([78, 78]);
+    expect(state.energy).toBe(256);
     expect(state.cabinTemp).toBe(60);
+    expect(result).toEqual({ shieldAbsorbed: true, applied: 0 });
   });
 
-  it("pulls a hot cabin toward -100, 0.1 of the gap per second", () => {
-    // One tick from 160: 160 + (0 - 100 - 160) * 0.1 / 120 = 160 - 26/120.
-    const state = stateWith({ cabinTemp: 160 });
-    coolCabin(state, DT);
-    expect(state.cabinTemp).toBeCloseTo(160 - 26 / 120, 12);
+  it("should take what one shield lacks from the bank, not from the other shield", () => {
+    const state = stateWith({ fwdShield: 10 });
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield]).toEqual([0, 78]);
+    expect(state.energy).toBe(216);
+    expect(result).toEqual({ shieldAbsorbed: false, applied: 40 });
   });
+
+  it("should add the remainders of both shields and floor the bank at 0", () => {
+    const state = stateWith({ fwdShield: 10, aftShield: 20, energy: 50 });
+
+    const result = routeHeatDamage(state, 100);
+
+    expect([state.fwdShield, state.aftShield, state.energy]).toEqual([0, 0, 0]);
+    expect(result).toEqual({ shieldAbsorbed: false, applied: 70 });
+  });
+
+  it("should store each half as a float32, as Oolite casts it", () => {
+    const state = stateWith({ fwdShield: 0, aftShield: 0 });
+
+    // (float)0.15 is 0.1500000059604645.
+    expect(routeHeatDamage(state, 0.3).applied).toBe(0.30000001192092896);
+  });
+
+  it.each([Number.NaN, Infinity, -Infinity, 0, -5])(
+    "should change nothing for an amount of %s",
+    (amount) => {
+      const state = createPlayerCombatState();
+
+      expect(routeHeatDamage(state, amount)).toEqual({
+        shieldAbsorbed: false,
+        applied: 0,
+      });
+      expect(state).toEqual(createPlayerCombatState());
+    },
+  );
 });
 
 describe("gauges", () => {

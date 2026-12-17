@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The outside temperature and the player's cabin step (DEATH-07, Phase 30,
+ * D-09).
+ *
+ * Expected values come from outside the code under test: the temperatures held
+ * at 1.10 sun radii were measured in unmodified Oolite 1.93.1-255 at Lave
+ * (30-RESEARCH.md, 1.5), the exact float32 results are those of Oolite's own C
+ * statements (`PlayerEntity.m:2661-2672`) compiled with gcc, and the rest is
+ * derived by hand from those lines. One tick is 1/120 s.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import {
+  outsideTemperature,
+  stepPlayerCabin,
+  stepPlayerHeat,
+} from "../../../src/sim/combat/heat.js";
+import type { CabinStep } from "../../../src/sim/combat/heat.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import { add, vec } from "../../../src/sim/math.js";
+import type { Vec3 } from "../../../src/sim/math.js";
+import {
+  NO_ENTITY,
+  PLANET_ID,
+  PLAYER_ID,
+  SUN_ID,
+} from "../../../src/sim/world/ids.js";
+import type { Body, SystemLayout } from "../../../src/sim/world/layout.js";
+import { laveFixture } from "../../helpers/lave.js";
+
+const DT = 1 / 120;
+
+/** Lave's sun, put off the origin so that its position counts. */
+const SUN: Body = { position: vec(1e6, -2e6, 3e6), radius: 84_449 };
+
+/** The outside temperature 1.10 sun radii from the centre: 1250 / 1.21. */
+const AT_1_10_R = 1250 / 1.21;
+
+/** Lave with the sun of this file, and a point far from both bodies. */
+const LAYOUT: SystemLayout = { ...laveFixture().layout, sun: SUN };
+const FAR = vec(1e8, 1e8, 1e8);
+
+/** The point `radii` sun radii from the sun's centre. */
+function sunwards(radii: number): Vec3 {
+  return add(SUN.position, vec(0, 0, -radii * SUN.radius));
+}
+
+describe("outsideTemperature", () => {
+  it.each([
+    { radii: 1, expected: 1250 },
+    { radii: 1.1, expected: AT_1_10_R },
+    { radii: 2, expected: 312.5 },
+    { radii: 10, expected: 12.5 },
+  ])(
+    "should be $expected at $radii sun radii from the centre",
+    ({ radii, expected }) => {
+      const position = {
+        ...SUN.position,
+        z: SUN.position.z - radii * SUN.radius,
+      };
+
+      expect(outsideTemperature(position, SUN)).toBeCloseTo(expected, 9);
+    },
+  );
+
+  it.each([
+    { name: "the sun's centre", position: SUN.position, sun: SUN },
+    { name: "a NaN position", position: vec(Number.NaN, 0, 0), sun: SUN },
+    { name: "an infinite distance", position: vec(Infinity, 0, 0), sun: SUN },
+    {
+      name: "a radius of 0",
+      position: vec(0, 0, 0),
+      sun: { ...SUN, radius: 0 },
+    },
+    {
+      name: "a NaN radius",
+      position: vec(0, 0, 0),
+      sun: { ...SUN, radius: Number.NaN },
+    },
+  ])("should be 0 for $name", ({ position, sun }) => {
+    expect(outsideTemperature(position, sun)).toBe(0);
+  });
+});
+
+describe("stepPlayerCabin", () => {
+  it.each([
+    { insulation: 1, expected: 109.77 },
+    { insulation: 2, expected: 85.21 },
+  ])(
+    "should read $expected after 30 s at 1.10 sun radii with insulation $insulation",
+    ({ insulation, expected }) => {
+      const cabin = hold(60, 30, { outside: AT_1_10_R, insulation });
+
+      expect(cabin).toBeCloseTo(expected, 2);
+    },
+  );
+
+  it("should reach 256 degrees about 129 s after 60 at 1.10 sun radii", () => {
+    // From 60 to 256 at 0.00175 of the difference a second:
+    // ln((1033.06 - 60) / (1033.06 - 256)) / 0.00175 = 128.5 s.
+    const seconds = Math.log((AT_1_10_R - 60) / (AT_1_10_R - 256)) / 0.00175;
+
+    expect(hold(60, seconds - 1, { outside: AT_1_10_R })).toBeLessThan(256);
+    expect(hold(60, seconds + 1, { outside: AT_1_10_R })).toBeGreaterThan(256);
+  });
+
+  it("should heat past 256 without a clamp", () => {
+    const cabin = stepPlayerCabin(256, atRest({ outside: AT_1_10_R }));
+
+    expect(cabin).toBeGreaterThan(256);
+  });
+
+  it("should cool from 256 to just below 60 in 960 ticks (8.0 s) and stay there", () => {
+    // c(n) = -100 + 356 * (1 - 0.1/120)^n; below 60 first at n = 960 (59.9078).
+    let cabin = 256;
+    let ticks = 0;
+    while (cabin >= 60) {
+      cabin = stepPlayerCabin(cabin, atRest());
+      ticks += 1;
+    }
+
+    expect(ticks).toBe(960);
+    expect(cabin).toBeCloseTo(59.90777, 3);
+    expect(stepPlayerCabin(cabin, atRest())).toBe(cabin);
+  });
+
+  it("should leave 60 at 60", () => {
+    expect(stepPlayerCabin(60, atRest())).toBe(60);
+  });
+
+  it("should pull a hot cabin toward -100, 0.1 of the gap per second", () => {
+    // One tick from 160: 160 + (0 - 100 - 160) * 0.1 / 120 = 160 - 26/120.
+    expect(stepPlayerCabin(160, atRest())).toBeCloseTo(160 - 26 / 120, 4);
+  });
+
+  it("should cool at the fast rate while the outside is hot but below the cabin", () => {
+    // One tick from 200 at 180 outside: (180 - 100 - 200) * 0.1 / 120 = -0.1.
+    expect(stepPlayerCabin(200, atRest({ outside: 180 }))).toBeCloseTo(
+      199.9,
+      4,
+    );
+  });
+
+  it("should raise the threshold with the insulation", () => {
+    // 150 outside is above the threshold 100 and below the threshold 200.
+    const bare = stepPlayerCabin(60, atRest({ outside: 150 }));
+    const shielded = stepPlayerCabin(
+      60,
+      atRest({ outside: 150, insulation: 2 }),
+    );
+
+    expect(bare).toBeGreaterThan(60);
+    expect(shielded).toBe(60);
+  });
+
+  it("should heat by the air's friction times the speed", () => {
+    // Friction 0.4 at 175 m/s adds 70 degrees a second against the cooling of
+    // 0.1 x (100 + t): t(3.08 s) = 600 - 540 * exp(-0.1 * 3.0833) = 203.3.
+    const cabin = hold(60, 3.08, { friction: 0.4, speed: 175 });
+
+    expect(cabin).toBeCloseTo(600 - 540 * Math.exp(-0.1 * (370 / 120)), 0);
+  });
+
+  it.each([0, Number.NaN, Infinity])(
+    "should let the sun heat a ship whose speed is %s",
+    (speed) => {
+      const cabin = stepPlayerCabin(
+        60,
+        atRest({ outside: AT_1_10_R, friction: 0.4, speed }),
+      );
+
+      expect(cabin).toBe(stepPlayerCabin(60, atRest({ outside: AT_1_10_R })));
+      expect(cabin).toBeGreaterThan(60);
+    },
+  );
+
+  // The first two give another value when the friction's products are rounded
+  // only once.
+  it.each([
+    [
+      112.60594177246094, 647.5355604884846, 0.2966289222240448,
+      178.015045166015625, 1, 113.05377960205078,
+    ],
+    [
+      244.28170776367188, 140.20546290101737, 0.47544917464256287,
+      263.66729736328125, 1, 245.1554412841797,
+    ],
+    [
+      206.0712432861328, 1128.3706360628692, 0, 207.40692138671875, 2,
+      206.07797241210938,
+    ],
+    [
+      124.41294860839844, 13.294500537819463, 0.2574092745780945,
+      348.5818786621094, 1, 124.984130859375,
+    ],
+  ])(
+    "should equal Oolite's C float arithmetic from %d degrees",
+    (from, outside, friction, speed, insulation, expected) => {
+      const cabin = stepPlayerCabin(from, {
+        outside,
+        friction,
+        speed,
+        insulation,
+        dt: DT,
+      });
+
+      expect(cabin).toBe(expected);
+    },
+  );
+
+  it.each<{ name: string; step: Partial<CabinStep> }>([
+    { name: "an insulation of 0", step: { insulation: 0 } },
+    { name: "a NaN insulation", step: { insulation: Number.NaN } },
+    { name: "an infinite insulation", step: { insulation: Infinity } },
+    { name: "a time step of 0", step: { dt: 0 } },
+    { name: "a NaN time step", step: { dt: Number.NaN } },
+    { name: "an infinite time step", step: { dt: Infinity } },
+    { name: "a NaN outside temperature", step: { outside: Number.NaN } },
+    { name: "an infinite outside temperature", step: { outside: Infinity } },
+  ])("should change nothing with $name", ({ step }) => {
+    expect(stepPlayerCabin(200, atRest({ outside: AT_1_10_R, ...step }))).toBe(
+      200,
+    );
+  });
+});
+
+describe("stepPlayerHeat", () => {
+  it("should queue a heat hit on the player of the step's length times the new temperature", () => {
+    const { record, cabinTemp } = heatAt(FAR, { cabinTemp: 300 });
+
+    expect(cabinTemp).toBeLessThan(300);
+    expect(record).toEqual({
+      kind: "heat",
+      target: PLAYER_ID,
+      source: NO_ENTITY,
+      amount: DT * cabinTemp,
+      sourcePosition: FAR,
+    });
+  });
+
+  it("should queue none at exactly 256 degrees and one at the next float32", () => {
+    // A step this short leaves a float32 cabin where it is.
+    const dt = 1e-9;
+    const above = 256 + 2 ** -15;
+
+    expect(heatAt(FAR, { cabinTemp: 256, dt })).toEqual({
+      record: undefined,
+      cabinTemp: 256,
+    });
+    expect(heatAt(FAR, { cabinTemp: above, dt }).record?.amount).toBe(
+      dt * above,
+    );
+  });
+
+  it.each([
+    { where: "9,999 m over the planet", altitude: 9_999, source: PLANET_ID },
+    { where: "10,001 m over the planet", altitude: 10_001, source: NO_ENTITY },
+    { where: "inside the planet", altitude: -1, source: PLANET_ID },
+  ])("should name source $source $where", ({ altitude, source }) => {
+    const { planet } = LAYOUT;
+    const position = add(planet.position, vec(0, planet.radius + altitude, 0));
+
+    expect(heatAt(position).record?.source).toBe(source);
+  });
+
+  it("should name the sun only while its heat is above the threshold of 100", () => {
+    // 1250 / 100 = 12.5, so the limit is at sqrt(12.5) radii.
+    const limit = Math.sqrt(12.5);
+
+    expect(heatAt(sunwards(limit * 0.999)).record).toMatchObject({
+      source: SUN_ID,
+      sourcePosition: LAYOUT.sun.position,
+    });
+    expect(heatAt(sunwards(limit * 1.001)).record?.source).toBe(NO_ENTITY);
+  });
+
+  it("should name the planet when the ship is low over it and the sun heats too", () => {
+    const planet = { position: sunwards(1.5), radius: 1000 };
+    const position = add(planet.position, vec(0, 2000, 0));
+
+    expect(heatAt(position, { planet }).record).toMatchObject({
+      source: PLANET_ID,
+      sourcePosition: planet.position,
+    });
+  });
+
+  it.each<{ name: string; planet: Body | undefined }>([
+    { name: "missing", planet: undefined },
+    { name: "of radius 0", planet: { position: sunwards(1.1), radius: 0 } },
+    {
+      name: "of an infinite radius",
+      planet: { position: sunwards(1.1), radius: Infinity },
+    },
+    {
+      name: "at a position that is not finite",
+      planet: { position: vec(Number.NaN, 0, 0), radius: 1000 },
+    },
+  ])(
+    "should never name a planet $name, and still name the sun",
+    ({ planet }) => {
+      expect(heatAt(sunwards(1.1), { planet }).record?.source).toBe(SUN_ID);
+      expect(heatAt(FAR, { planet }).record?.source).toBe(NO_ENTITY);
+    },
+  );
+});
+
+// Helpers
+
+/** One tick of a ship at rest in empty space, changed by `patch`. */
+function atRest(patch: Partial<CabinStep> = {}): CabinStep {
+  return { outside: 0, friction: 0, speed: 0, insulation: 1, dt: DT, ...patch };
+}
+
+/** The cabin after holding the same conditions for `seconds`. */
+function hold(
+  from: number,
+  seconds: number,
+  patch: Partial<CabinStep>,
+): number {
+  const step = atRest(patch);
+  let cabin = from;
+  for (let tick = 0; tick < Math.round(seconds * 120); tick += 1) {
+    cabin = stepPlayerCabin(cabin, step);
+  }
+  return cabin;
+}
+
+/** One heat step of a ship at `position`: its record and the new cabin. */
+function heatAt(
+  position: Vec3,
+  setup: { cabinTemp?: number; dt?: number; planet?: Body | undefined } = {},
+): { record: HitRecord | undefined; cabinTemp: number } {
+  const { cabinTemp = 300, dt = DT } = setup;
+  const layout =
+    "planet" in setup
+      ? ({ ...LAYOUT, planet: setup.planet } as SystemLayout)
+      : LAYOUT;
+  const player = initFlightState(LAYOUT);
+  player.position = position;
+  const combat = createPlayerCombatState();
+  combat.cabinTemp = cabinTemp;
+  const record = stepPlayerHeat(combat, player, layout, dt);
+  return { record, cabinTemp: combat.cabinTemp };
+}

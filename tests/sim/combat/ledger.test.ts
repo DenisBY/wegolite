@@ -22,7 +22,7 @@ import type {
   InternalDamagePod,
 } from "../../../src/sim/combat/internal-damage.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
-import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import type { HitReaction, HitRecord } from "../../../src/sim/combat/ledger.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerDeathCause, SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -643,6 +643,89 @@ describe("applyLedger stellar records", () => {
       }),
     ).toEqual({ lethal: [], events: [] });
   });
+});
+
+describe("applyLedger heat records", () => {
+  it("should drain both shields alike and kill by the bank, naming the body", () => {
+    const { combat, outcome } = burn([heat(600, SUN_ID)]);
+
+    expect([combat.fwdShield, combat.aftShield, combat.energy]).toEqual([
+      0, 0, 0,
+    ]);
+    expect(outcome.playerDeath).toEqual({ damage: "heat", culprit: "sun" });
+  });
+
+  it("should name no culprit when no body is the source", () => {
+    const { outcome } = burn([heat(600, NO_ENTITY)]);
+
+    expect(outcome.playerDeath).toEqual({ damage: "heat" });
+  });
+
+  it("should not kill while the bank holds, and kill when it reaches 0 exactly", () => {
+    // 2 * 128 of shield, then 256 of energy.
+    expect(burn([heat(511, SUN_ID)]).combat.energy).toBe(1);
+    expect(burn([heat(511, SUN_ID)]).outcome).toEqual({});
+    expect(burn([heat(512, SUN_ID)]).outcome.playerDeath?.damage).toBe("heat");
+  });
+
+  it("should post no hit, make no reaction and roll no internal damage", () => {
+    for (let tick = 0; tick < 50; tick += 1) {
+      const { combat, events, reactions } = burn([heat(400, SUN_ID)], tick);
+
+      expect(combat.energy).toBe(112);
+      expect(events).toEqual([]);
+      expect(reactions).toEqual([]);
+      expect(combat.hold).toEqual([{ commodity: "food", amount: 1 }]);
+    }
+  });
+
+  it("should ignore heat after a lethal laser hit of the same call, and the other way round", () => {
+    const laser = record(PLAYER_ID, NO_ENTITY, 600);
+
+    expect(burn([laser, heat(600, SUN_ID)]).outcome.playerDeath).toEqual({
+      damage: "laser",
+    });
+    const heatFirst = burn([heat(600, SUN_ID), laser]);
+    expect(heatFirst.outcome.playerDeath).toEqual({
+      damage: "heat",
+      culprit: "sun",
+    });
+    expect(heatFirst.events).toEqual([]);
+  });
+
+  it("should skip the player when there is no combat state", () => {
+    expect(run(undefined, [heat(600, SUN_ID)], { combat: false })).toEqual({
+      lethal: [],
+      events: [],
+    });
+  });
+
+  function heat(amount: number, source: number): HitRecord {
+    return record(PLAYER_ID, source, amount, "heat");
+  }
+
+  /** One ledger call on a new ship with a pod and an item that always breaks. */
+  function burn(records: readonly HitRecord[], tick = 0) {
+    const combat = createPlayerCombatState();
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    const flight = player();
+    flight.tick = tick;
+    const events: SimEvent[] = [];
+    const reactions: HitReaction[] = [];
+    const outcome: { playerDeath?: PlayerDeathCause } = {};
+    applyLedger(
+      createWorld(1),
+      true,
+      flight,
+      combat,
+      records,
+      events,
+      { items: [{ key: "k_ecm", damageProbability: 1 }], capacityPods: 20 },
+      outcome,
+      reactions,
+    );
+    return { combat, events, outcome, reactions };
+  }
 });
 
 /**

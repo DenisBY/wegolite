@@ -137,7 +137,10 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // Follows the Node twin's re-pin in plan 26.1-04, from "e37407d7": the world is
 // born on the launch step's tick 1 (D-09), so the 28 populated ships' `spawn:1`
 // is the only difference.
-const TWIN_HASH_60_AFTER_KILL = "9c90e249";
+// Follows the Node twin's re-pin in plan 30-01, from "9c90e249": the player's
+// cabin is a float32 and cools toward the sun's outside temperature (D-09), so
+// its `cabin:` value is the only difference.
+const TWIN_HASH_60_AFTER_KILL = "e7cbdb18";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -173,7 +176,9 @@ const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
 // launch block as `TWIN_HASH_60_AFTER_KILL`.
 // Follows the Node twin's re-pin in plan 26.1-04, from "ee442d26": the same
 // `spawn:1` of the 28 populated ships as `TWIN_HASH_60_AFTER_KILL`.
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "62b24238";
+// Follows the Node twin's re-pin in plan 30-01, from "62b24238": the same
+// `cabin:` value of the player as `TWIN_HASH_60_AFTER_KILL`.
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "5574ee2d";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",

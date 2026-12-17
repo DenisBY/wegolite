@@ -175,7 +175,7 @@ export const PLAYER_MASS_KG = 214_737.6875;
 /** Cabin cooling coefficient: `ShipEntity.h:63`. */
 export const SHIP_COOLING_FACTOR = 0.1;
 
-/** The cabin temperature cap: `ShipEntity.h:69`. */
+/** Above this the cabin burns the ship; a hit heats it no further: `ShipEntity.h:69`. */
 export const SHIP_MAX_CABIN_TEMP = 256;
 
 /** The cabin temperature floor and start value: `ShipEntity.h:70`, `PlayerEntity.m:1803`. */
@@ -185,8 +185,7 @@ export const SHIP_MIN_CABIN_TEMP = 60;
  * The player's heat insulation: `[self setHeatInsulation:1.0]`, `PlayerEntity.m:1531`.
  * It is separate from the entity default `DEFAULT_HEAT_INSULATION` in
  * `src/sim/world/limits.ts` (the same value 1 from a different Oolite source,
- * `ShipEntity.m:697`); the two diverge in Phase 30, when the player's value is
- * derived from the installed equipment.
+ * `ShipEntity.m:697`). It is the base that Heat Shielding raises (plan 30-03).
  */
 export const PLAYER_HEAT_INSULATION = 1;
 
@@ -198,11 +197,16 @@ export const PLAYER_HEAT_INSULATION = 1;
 export const ENERGY_DAMAGE_TO_HEAT_FACTOR = 0.5;
 
 /**
- * The external temperature the cabin cools toward. D-05 keeps sun and
- * atmosphere heating out, so there is no external heat input: 0 (Oolite uses a
- * small positive value far from a sun). A recorded divergence.
+ * How fast outside heat enters the cabin, per second and degree of difference:
+ * `ShipEntity.h:68`.
  */
-export const EXTERNAL_TEMPERATURE = 0;
+export const SHIP_INSULATION_FACTOR = 0.00175;
+
+/**
+ * The outside temperature at the sun's surface, which falls with the square of
+ * the distance: `ShipEntity.h:74`.
+ */
+export const SUN_TEMPERATURE = 1250;
 
 // --- Ranges (RESEARCH "Also verified") --------------------------------------
 

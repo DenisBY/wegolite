@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * Cabin heat (DEATH-07, Phase 30, D-09, D-10): the outside temperature near the
+ * sun and the player's cabin step, exact ports of `-[PlayerEntity
+ * doBookkeeping:]` (`PlayerEntity.m:2627-2641` and `2656-2675`), and the damage
+ * record of a cabin above 256 degrees, which the ledger applies (`./ledger.ts`).
+ *
+ * Oolite keeps the cabin in a C float (`ship_temperature`) and casts each term
+ * it adds to one, so the player's cabin is a float32 here too: `Math.fround`
+ * stands exactly where the C code stores or casts to a float, and nowhere else.
+ * The outside temperature is a double there and stays one here.
+ *
+ * The player's cabin has no clamp at 60 and none at 256: the step that crosses
+ * 60 may leave it a little below, where it stays. The rule for NPC ships
+ * (`ShipEntity.m:2254-2265`) does clamp at 60 and knows no air, so it is a
+ * function of its own and never this one behind a flag.
+ *
+ * Every function is total: a distance, a radius, an insulation or a time step
+ * that is zero or not finite heats nothing and throws nothing.
+ */
+
+import type { FlightState } from "../flight/state.js";
+import { length, lengthSquared, sub } from "../math.js";
+import type { Vec3 } from "../math.js";
+import { MESOSPHERE_DEPTH } from "../world/atmosphere.js";
+import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
+import type { Body, SystemLayout } from "../world/layout.js";
+import {
+  PLAYER_HEAT_INSULATION,
+  SHIP_COOLING_FACTOR,
+  SHIP_INSULATION_FACTOR,
+  SHIP_MAX_CABIN_TEMP,
+  SHIP_MIN_CABIN_TEMP,
+  SUN_TEMPERATURE,
+} from "./constants.js";
+import type { HitRecord } from "./ledger.js";
+import type { PlayerCombatState } from "./state.js";
+
+/** The C float literals of the two factors. */
+const INSULATION_FACTOR = Math.fround(SHIP_INSULATION_FACTOR);
+const COOLING_FACTOR = Math.fround(SHIP_COOLING_FACTOR);
+
+/** Lower than this over the planet, 10 km, a ship burns "in the atmosphere". */
+const PLANET_HEAT_HEIGHT = 2 * MESOSPHERE_DEPTH;
+
+/**
+ * The temperature outside a ship at `position` (`PlayerEntity.m:2631-2634`):
+ * 1250 at the sun's surface, falling with the square of the distance from its
+ * centre. The planet gives none. 0 when it cannot be computed.
+ */
+export function outsideTemperature(position: Vec3, sun: Body): number {
+  const distanceSquared = lengthSquared(sub(position, sun.position));
+  const temperature =
+    SUN_TEMPERATURE * ((sun.radius * sun.radius) / distanceSquared);
+  return Number.isFinite(temperature) ? temperature : 0;
+}
+
+/** The outside temperature above which a ship heats at all (`:2663`). */
+function heatThreshold(insulation: number): number {
+  return Math.fround(insulation * 100);
+}
+
+/** What one cabin step depends on besides the cabin itself. */
+export interface CabinStep {
+  /** The outside temperature (`outsideTemperature`). */
+  readonly outside: number;
+  /** Oolite's `air_friction`, `0..0.5`; 0 outside the air. */
+  readonly friction: number;
+  /** The ship's speed in m/s. Only the friction reads it. */
+  readonly speed: number;
+  /** The ship's heat insulation, 1 without Heat Shielding. */
+  readonly insulation: number;
+  /** The length of the step in seconds. */
+  readonly dt: number;
+}
+
+/**
+ * One step of the player's cabin temperature (`PlayerEntity.m:2661-2672`).
+ *
+ * The air's friction heats first. Then the outside heats the cabin when it is
+ * hotter than both the insulation's threshold and the cabin; otherwise a cabin
+ * above 60 cools toward the outside minus that threshold, at a much faster
+ * rate. A better insulation slows both and raises the threshold. The result may
+ * lie a little below 60 (the step that crosses it) and above 256: there is no
+ * clamp.
+ *
+ * A speed of 0, or one that is not finite, switches off the friction alone, so
+ * the sun heats a ship at rest.
+ */
+export function stepPlayerCabin(temperature: number, step: CabinStep): number {
+  const { outside, friction, speed, insulation, dt } = step;
+  if (!(insulation > 0) || !(dt > 0)) return temperature;
+  const delta = Math.fround(dt / insulation);
+  const threshold = heatThreshold(insulation);
+  // All float operands in C, so every product is rounded, not only the sum.
+  const wind = Math.fround(Math.fround(speed) * Math.fround(friction));
+  let cabin = Math.fround(temperature);
+  if (wind > 0 && Number.isFinite(wind)) {
+    cabin = Math.fround(cabin + Math.fround(wind * delta));
+  }
+  if (outside > threshold && outside > cabin) {
+    cabin = Math.fround(
+      cabin + Math.fround((outside - cabin) * INSULATION_FACTOR * delta),
+    );
+  } else if (cabin > SHIP_MIN_CABIN_TEMP) {
+    cabin = Math.fround(
+      cabin +
+        Math.fround((outside - threshold - cabin) * COOLING_FACTOR * delta),
+    );
+  }
+  return Number.isFinite(cabin) ? cabin : temperature;
+}
+
+/**
+ * Where a ship at `position` burns, for the game-over screen: the planet while
+ * the ship is lower than 10 km over it, else the sun while its heat is above the
+ * threshold (the "outside" of the cabin step), else no body.
+ *
+ * The rule looks at the place, not at what heats on this step, because the cabin
+ * stays above 256 for a while after the heat is gone: a ship that pulls up out
+ * of the air still burned up in the atmosphere, and one that jumps with a hot
+ * cabin must not blame a sun it has left. A planet that is missing, has no
+ * radius or is not finite is never the answer.
+ */
+function heatSource(
+  position: Vec3,
+  { planet, sun }: { readonly planet?: Body; readonly sun: Body },
+  outside: number,
+  insulation: number,
+): Pick<HitRecord, "source" | "sourcePosition"> {
+  if (
+    planet !== undefined &&
+    planet.radius > 0 &&
+    Number.isFinite(planet.radius) &&
+    length(sub(position, planet.position)) - planet.radius < PLANET_HEAT_HEIGHT
+  ) {
+    return { source: PLANET_ID, sourcePosition: { ...planet.position } };
+  }
+  if (outside > heatThreshold(insulation)) {
+    return { source: SUN_ID, sourcePosition: { ...sun.position } };
+  }
+  return { source: NO_ENTITY, sourcePosition: { ...position } };
+}
+
+/**
+ * The player's heat for one tick: the cabin takes one step with the sun's heat
+ * at the ship's position, and a cabin that is then above 256 degrees gives the
+ * tick's heat record, its new temperature times the length of the step
+ * (`PlayerEntity.m:2674-2675`). The record only carries the damage: the ledger
+ * applies it and decides the death. The friction is 0 until plan 30-02 brings
+ * the air. The caller decides when the cabin works (`stepPlayerCombat`).
+ */
+export function stepPlayerHeat(
+  combat: PlayerCombatState,
+  player: FlightState,
+  layout: SystemLayout,
+  dt: number,
+): HitRecord | undefined {
+  const { position, speed } = player;
+  const outside = outsideTemperature(position, layout.sun);
+  const insulation = PLAYER_HEAT_INSULATION;
+  combat.cabinTemp = stepPlayerCabin(combat.cabinTemp, {
+    outside,
+    friction: 0,
+    speed,
+    insulation,
+    dt,
+  });
+  if (!(combat.cabinTemp > SHIP_MAX_CABIN_TEMP)) return undefined;
+  return {
+    kind: "heat",
+    target: PLAYER_ID,
+    amount: dt * combat.cabinTemp,
+    ...heatSource(position, layout, outside, insulation),
+  };
+}

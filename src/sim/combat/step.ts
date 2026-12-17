@@ -9,7 +9,7 @@
  * - `stepPlayerCombat` runs right after `stepFlight`. It applies the dock and
  *   launch resets, the `setView` commands, the held fire key (gate, cost, heat
  *   and a queued `ShotRequest`) and the bookkeeping (weapon cooling, energy and
- *   shield recharge, cabin cooling). Order, as Oolite's `update`: controls
+ *   shield recharge, cabin heat). Order, as Oolite's `update`: controls
  *   first, then bookkeeping (`PlayerEntity.m:2404-2432`).
  * - `resolveShots` runs after `stepWorld`. It resolves every queued shot in
  *   ascending shooter id against the world as the world step left it, queues
@@ -121,6 +121,7 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
+import { stepPlayerHeat } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
@@ -137,7 +138,7 @@ import {
   isMountKey,
 } from "./mounts.js";
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
-import { coolCabin, rechargeEnergyAndShields } from "./shields.js";
+import { rechargeEnergyAndShields } from "./shields.js";
 import type { ScoopFitting } from "./scoop.js";
 import { dockReset, launchReset, sanitizeCombat } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
@@ -212,6 +213,8 @@ export interface ShotRequest {
 export interface PlayerCombatResult {
   readonly events: SimEvent[];
   readonly shots: ShotRequest[];
+  /** The damage of a cabin above 256 degrees, for `resolveShots` (DEATH-07). */
+  readonly heatRecords: readonly HitRecord[];
 }
 
 function hasEvent(
@@ -251,7 +254,11 @@ function arriveInSystem(law: PlayerLaw): void {
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
  * 6. While launching or in flight, bookkeeping runs after the fire path, as in
- *    Oolite.
+ *    Oolite: the lasers cool, the banks and the shields recharge, then the cabin
+ *    takes its heat step in `layout` (`./heat.ts`). On the tick of a jump the
+ *    cabin takes none, neither heating nor cooling (Phase 30, D-14): the player
+ *    still stands in the system it has left. A cabin above 256 degrees after its
+ *    step gives a `"heat"` record in `heatRecords`; nothing is damaged here.
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.
@@ -265,19 +272,22 @@ export function stepPlayerCombat(
   flightEvents: readonly SimEvent[],
   options: StepOptions | undefined,
   dt: number,
+  layout: SystemLayout,
 ): PlayerCombatResult {
   const events: SimEvent[] = [];
   const shots: ShotRequest[] = [];
+  const heatRecords: HitRecord[] = [];
   sanitizeCombat(combat);
 
   if (hasEvent(flightEvents, "docked")) {
     dockReset(combat);
     advanceLastShotClock(combat);
     advanceCargoDumpClock(combat);
-    return { events, shots };
+    return { events, shots, heatRecords };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
-  if (hasEvent(flightEvents, "hyperspaceJumped")) arriveInSystem(combat);
+  const jumped = hasEvent(flightEvents, "hyperspaceJumped");
+  if (jumped) arriveInSystem(combat);
 
   const inFlightAtStart = !hasEvent(flightEvents, "launchComplete");
   if (player.mode === "inFlight") {
@@ -315,11 +325,14 @@ export function stepPlayerCombat(
   if (player.mode === "launching" || player.mode === "inFlight") {
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
-    coolCabin(combat, dt);
+    if (!jumped) {
+      const burn = stepPlayerHeat(combat, player, layout, dt);
+      if (burn !== undefined) heatRecords.push(burn);
+    }
   }
   advanceLastShotClock(combat);
   advanceCargoDumpClock(combat);
-  return { events, shots };
+  return { events, shots, heatRecords };
 }
 
 /** Ascending shooter id, stable for equal ids. */
@@ -1139,6 +1152,10 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * 1b. The tick's contacts with the planet or the sun (`stellarRecords`, DEATH-03)
  *    join after the collision records. `stepSim` read them before this call, so
  *    the pushes of step 1a cannot undo one (D-18).
+ * 1c. The docking slot's scrapes (`stationScrapes`) and then the player's heat
+ *    (`heatRecords`, DEATH-07) join last: Oolite handles the collisions before
+ *    the cabin (`PlayerEntity.m:2400-2432`), so a ship that touches a body or is
+ *    crushed while it burns dies of the contact.
  * 2. `applyLedger` (`./ledger.ts`) applies every record in queue order (ascending
  *    shooter id) and returns the ships brought to 0 energy; every record applies
  *    before lethality is decided.
@@ -1203,6 +1220,10 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * applies without a world, on a tick that did not step it and with collisions
  * off. The ledger skips the record of any other target on such a tick.
  *
+ * `heatRecords` are the player's `"heat"` records (`stepPlayerCombat`), outside
+ * every gate too. A shot of the same tick lands before them, where Oolite's NPCs
+ * fire after the player's update and so after its heat (FIDELITY E-413).
+ *
  * `reactions`, when passed, receives the ledger's `HitReaction`s (one per
  * applied laser record, in ledger order, the lethal one included; Phase 21,
  * pitfall C6). No production caller passes one; the hit reactions become AI
@@ -1228,6 +1249,7 @@ export function resolveShots(
   npc?: NpcStepFacts,
   stationRandom?: () => number,
   stellarRecords: readonly HitRecord[] = [],
+  heatRecords: readonly HitRecord[] = [],
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1262,6 +1284,8 @@ export function resolveShots(
   // Oolite's dock check runs inside the collision pass (CollisionRegion.m,
   // lines 314-321). A record on the player needs no world and no hull table.
   records.push(...stationScrapes);
+  // The player's burning cabin comes after every contact (`:2400-2432`).
+  records.push(...heatRecords);
   // Each buoy subentity's energy before this tick's records (D-03).
   const subentityBefore =
     world === undefined

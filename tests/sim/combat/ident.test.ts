@@ -571,6 +571,7 @@ describe("the target never leaves the world it names", () => {
       [jumped],
       OPTIONS,
       DT,
+      layout,
     );
     const resolved = resolveShots(
       world,
@@ -601,6 +602,7 @@ describe("the target never leaves the world it names", () => {
       [{ kind: "docked", via: "manual", clockDelta: 0 }],
       OPTIONS,
       DT,
+      layout,
     );
 
     expect(combat.identEngaged).toBe(false);

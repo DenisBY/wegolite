@@ -36,6 +36,7 @@ import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
 import { rotatePlayerCargo, stepPlayerJettison } from "./combat/jettison.js";
+import type { HitRecord } from "./combat/ledger.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import { stellarContacts } from "./combat/stellar.js";
 import {
@@ -108,9 +109,15 @@ import type { World } from "./world/world.js";
  * before it answers one, `CollisionRegion.m:324-349`). The player's record
  * needs no world and no hull table.
  *
+ * Burning (DEATH-07, Phase 30): a cabin above 256 degrees gives one `"heat"`
+ * record from `stepPlayerCombat`, passed to `resolveShots`, which applies it
+ * last. It needs no world and no hull table either.
+ *
  * Combat (CBT-04 to CBT-07, DOCK-10): the optional trailing `combat` state is
  * the player's views, lasers, shields and energy. A caller that passes none
- * has no player combat step (no lasers, shields or ident lock). Shots are
+ * has no player combat step (no lasers, shields, cabin heat or ident lock). The
+ * cabin reads the sun of `layout` at the pose the flight step left, and takes no
+ * step on the tick of a jump (Phase 30, D-14). Shots are
  * queued before the world step and resolved after it, so a hit lands at one
  * fixed point of the tick and `stepWorld` always sees the energy of the
  * previous tick (RESEARCH A6). The shots are resolved against the world only
@@ -197,6 +204,7 @@ export function stepSim(
   const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
 
   let shots: ShotRequest[] = [];
+  let heatRecords: readonly HitRecord[] = [];
   if (combat !== undefined) {
     const stepped = stepPlayerCombat(
       combat,
@@ -206,9 +214,11 @@ export function stepSim(
       flightEvents,
       options,
       dt,
+      layout,
     );
     events.push(...stepped.events);
     shots = stepped.shots;
+    heatRecords = stepped.heatRecords;
   }
 
   const jumped = flightEvents.some(
@@ -307,6 +317,7 @@ export function stepSim(
       facts,
       stationRandom,
       stellarRecords,
+      heatRecords,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {

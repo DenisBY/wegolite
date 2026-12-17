@@ -62,11 +62,10 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
  *   `kOODamageTypeHitASun` and `kOODamageTypeHitAPlanet` (`ShipEntity.m:11007`),
  *   produced since Phase 29 (`./combat/stellar.ts`), the culprit naming the
  *   body;
- * - `"heat"`: the cabin over-temperature damage, Oolite's `kOODamageTypeHeat`
- *   (`ShipEntity.m:11693-11697`), produced from Phase 30.
- *
- * Nothing produces `"heat"` before Phase 30;
- * `tests/guards/v25-seams-tripwire.test.ts` fails on its first producer.
+ * - `"heat"`: the damage of a cabin above 256 degrees, Oolite's
+ *   `kOODamageTypeHeat` (`ShipEntity.m:11693-11697`), produced since Phase 30
+ *   (`./combat/heat.ts`), the culprit naming the planet or the sun the ship
+ *   burns near, or nothing far from both.
  */
 export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
 

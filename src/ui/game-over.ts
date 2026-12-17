@@ -91,6 +91,9 @@ export const CAUSE_DESTROYED_IN_COLLISION = "Destroyed in a collision";
 /** A contact with the planet or the sun (DEATH-03, Phase 29, D-03). */
 export const CAUSE_CRASHED_INTO_PLANET = "Crashed into the planet";
 export const CAUSE_FLEW_INTO_SUN = "Flew into the sun";
+/** A cabin too hot near the sun or in the air (DEATH-07, Phase 30, D-04). */
+export const CAUSE_BURNED_NEAR_SUN = "Burned up near the sun";
+export const CAUSE_BURNED_IN_ATMOSPHERE = "Burned up in the atmosphere";
 
 /**
  * The display name of a culprit key: the NPC catalogue's name, else the
@@ -133,7 +136,9 @@ function causeLine(
       if (cause.culprit === "sun") return CAUSE_FLEW_INTO_SUN;
       return CAUSE_DESTROYED;
     case "heat":
-      // Nothing produces heat damage yet: Phase 30 gives it its own line.
+      if (cause.culprit === "sun") return CAUSE_BURNED_NEAR_SUN;
+      if (cause.culprit === "planet") return CAUSE_BURNED_IN_ATMOSPHERE;
+      // A hot cabin carried through a jump burns far from both.
       return CAUSE_DESTROYED;
   }
 }
