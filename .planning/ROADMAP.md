@@ -339,7 +339,7 @@ Plans:
 **Pitfalls to address**: 1 (heat formulas and the insulation divisor), 2 (air friction read from the camera or from every planet), 3 and 4 (the heat kind through the one death path, nobody credited), 7 (cadence), 8 and 9 (the accumulator, integer fuel and the skim rules), 10 (the hull-wear tripwire), 24 (Heat Shielding in the damageable and repair sets)
 **Decisions to settle**: the re-pin route for the combat goldens that NPC hit heat moves (model consensus with the measured cause, unless the owner extends the v2.4 approval); whether NPC heat and the player's cabin step land in separate waves (the largest requirement set of the milestone)
 **Todos**: `2026-11-18-wire-the-hud-altitude-bar.md` (QUAL-15), `2026-12-14-player-heat-fuel-persistence.md`, `2026-12-13-hud-fuel-scoop-status-indicator.md`, `2026-12-11-repop-comparison-courier-destinations.md` (its sun half); deferred by S9 and not consumed: `2026-12-13-atmosphere-sky-tint-and-fog.md`, `2026-12-13-heat-and-damage-sparks.md`
-**Plans:** 5/11 plans executed
+**Plans:** 6/11 plans executed
 
 Plans:
 **Wave 1**
@@ -358,7 +358,7 @@ Plans:
 - [x] 30-05-PLAN.md — Oolite's scoop indicator with all its states, and "Fuel scoop active." for as long as fuel flows (D-02, D-03)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 30-06-PLAN.md — the warning "Cabin overheating" at half the gauge, the colours of the CT bar, and the three hints (D-01, D-07, D-08)
+- [x] 30-06-PLAN.md — the warning "Cabin overheating" at half the gauge, the colours of the CT bar, and the three hints (D-01, D-07, D-08)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 30-07-PLAN.md — NPC ships heat, burn uncredited, warm under laser hits and skim, at three frame rates, with no pin moved (D-09, D-13)
@@ -491,7 +491,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
-| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 5/11 | In Progress | - |
+| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 6/11 | In Progress | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
