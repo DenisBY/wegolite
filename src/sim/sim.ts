@@ -36,6 +36,7 @@ import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
 import { rotatePlayerCargo, stepPlayerJettison } from "./combat/jettison.js";
+import type { HitRecord } from "./combat/ledger.js";
 import { cabinTempGauge } from "./combat/shields.js";
 import { stellarContacts } from "./combat/stellar.js";
 import {
@@ -107,6 +108,10 @@ import type { World } from "./world/world.js";
  * the same tick does not undo it (D-18; Oolite finds every pair of a frame
  * before it answers one, `CollisionRegion.m:324-349`). The player's record
  * needs no world and no hull table.
+ *
+ * Burning (DEATH-07, Phase 30): a cabin above 256 degrees gives one `"heat"`
+ * record from `stepPlayerCombat`, passed to `resolveShots`, which applies it
+ * last. It needs no world and no hull table either.
  *
  * Combat (CBT-04 to CBT-07, DOCK-10): the optional trailing `combat` state is
  * the player's views, lasers, shields and energy. A caller that passes none
@@ -199,6 +204,7 @@ export function stepSim(
   const stationScrapes = dockScrapeRecords(flightEvents, player, layout, dt);
 
   let shots: ShotRequest[] = [];
+  let heatRecords: readonly HitRecord[] = [];
   if (combat !== undefined) {
     const stepped = stepPlayerCombat(
       combat,
@@ -212,6 +218,7 @@ export function stepSim(
     );
     events.push(...stepped.events);
     shots = stepped.shots;
+    heatRecords = stepped.heatRecords;
   }
 
   const jumped = flightEvents.some(
@@ -310,6 +317,7 @@ export function stepSim(
       facts,
       stationRandom,
       stellarRecords,
+      heatRecords,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {

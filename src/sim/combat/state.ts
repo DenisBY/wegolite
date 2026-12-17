@@ -25,7 +25,6 @@ import {
   BASELINE_SHIELD_LEVEL,
   COBRA_MAX_ENERGY,
   PLAYER_MAX_WEAPON_TEMP,
-  SHIP_MAX_CABIN_TEMP,
   SHIP_MIN_CABIN_TEMP,
   SHOT_TIMER_SATURATION_TICKS,
 } from "./constants.js";
@@ -43,6 +42,7 @@ import {
   MAX_FUEL_ACCUMULATOR,
   MAX_KILL_TALLY,
   MAX_POD_AMOUNT,
+  MAX_SHIP_TEMPERATURE,
 } from "../world/limits.js";
 
 /** One value per weapon facing. */
@@ -83,7 +83,11 @@ export interface PlayerCombatState {
   aftShield: number;
   /** Energy banks, `0..COBRA_MAX_ENERGY`. */
   energy: number;
-  /** Cabin temperature, `0..SHIP_MAX_CABIN_TEMP`. */
+  /**
+   * Cabin temperature, `0..MAX_SHIP_TEMPERATURE`. Above `SHIP_MAX_CABIN_TEMP`
+   * (256) the ship burns (`./heat.ts`); Oolite has no upper bound, and this one
+   * only keeps a corrupt value out of the hash.
+   */
   cabinTemp: number;
   /** Laser temperature per facing, `0..PLAYER_MAX_WEAPON_TEMP`. */
   laserTemp: PerFacing;
@@ -369,7 +373,7 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   const cabin = repaired(
     state.cabinTemp,
     0,
-    SHIP_MAX_CABIN_TEMP,
+    MAX_SHIP_TEMPERATURE,
     SHIP_MIN_CABIN_TEMP,
   );
   if (cabin !== null) {

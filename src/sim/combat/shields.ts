@@ -214,6 +214,30 @@ export function routeScrapeDamage(
 }
 
 /**
+ * The player's heat damage, `-[PlayerEntity takeHeatDamage:]`
+ * (`PlayerEntity.m:5755-5783`): each shield takes half of the amount, stored as
+ * a C float, wherever the heat comes from. What a shield cannot take lowers the
+ * energy, never the other shield. The energy floors at 0 for display, as in
+ * `routeScrapeDamage`. A non-positive or non-finite amount does nothing.
+ */
+export function routeHeatDamage(
+  state: PlayerCombatState,
+  amount: number,
+): DamageResult {
+  if (!Number.isFinite(amount) || !(amount > 0)) return NO_DAMAGE;
+
+  const half = Math.fround(0.5 * amount);
+  const remaining =
+    Math.max(0, half - state.fwdShield) + Math.max(0, half - state.aftShield);
+  state.fwdShield = Math.max(0, state.fwdShield - half);
+  state.aftShield = Math.max(0, state.aftShield - half);
+  if (remaining > 0) {
+    state.energy = Math.max(0, state.energy - remaining);
+  }
+  return { shieldAbsorbed: remaining === 0, applied: remaining };
+}
+
+/**
  * A shield dial: the shield over its maximum, clamped to `0..1`
  * (`dialForwardShield`, `PlayerEntity.m:4254-4261`; `dialAftShield`,
  * 4263-4270, is the same rule for the aft bank).

@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The sun heats your cabin: the closer you fly, the faster it rises. The CT gauge
   shows it, and the alert light turns red when the cabin is close to its limit.
+  A ship that stays too close loses its shields, then its energy, and burns up.
 - Oolite's star glare: very close to the sun, the whole view washes over in the
   sun's colour, whichever way you look.
 - The planet and the sun are solid: flying into either destroys your ship, and

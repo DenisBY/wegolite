@@ -27,7 +27,8 @@
  * The player is a target too: a laser hit on the player goes through
  * `routeDamage` (the facing shield first, then energy, heating the cabin), a
  * collision's scrape through `routeScrapeDamage` (the same shield rule, no heat,
- * CBT-18), and a contact with a body through neither (below).
+ * CBT-18), a burning cabin through `routeHeatDamage` (both shields alike, then
+ * energy, DEATH-07), and a contact with a body through none (below).
  * The lethal decision is taken here, at the damage point and before the floor
  * (D-04): a record is lethal when the player is in flight, the damage past the
  * shield is above 0 and the bank before the record minus that damage is at or
@@ -44,6 +45,11 @@
  * flight, or the energy of a ship, pod or plate, and is lethal. It drains no
  * shield, posts no `shipHit`, makes no reaction, rolls no internal damage and
  * credits nobody.
+ *
+ * A burning cabin (kind `"heat"`, Phase 30, D-10, `./heat.ts`) is damage like
+ * the others and lethal by the same test, but no hit: it posts no `shipHit`,
+ * makes no reaction and rolls no internal damage (`takeHeatDamage:`,
+ * `PlayerEntity.m:5755-5783`, has no such loop).
  *
  * A hit that gets past the shield also rolls the player's internal damage
  * (CBT-08, Phase 19, `./internal-damage.ts`) when the app supplies the facts
@@ -125,7 +131,7 @@ import type {
   InternalDamageFacts,
   InternalDamageWork,
 } from "./internal-damage.js";
-import { routeDamage, routeScrapeDamage } from "./shields.js";
+import { routeDamage, routeHeatDamage, routeScrapeDamage } from "./shields.js";
 import type { PlayerCombatState } from "./state.js";
 
 /**
@@ -139,9 +145,10 @@ import type { PlayerCombatState } from "./state.js";
  * the same way, and only the settlement of its kill (`byOwner`) differs.
  * `"stellar"` is contact with the planet or the sun (`./stellar.ts`, Phase 29),
  * its `source` the body's id: it destroys its target whatever the `amount`,
- * which is 0. `"heat"` (the cabin over-temperature damage) completes Oolite's
- * damage types (`DamageKind`, `../events.ts`), but nothing queues it before
- * Phase 30, which adds its routing: until then it takes `routeDamage`.
+ * which is 0. `"heat"` is the damage of a cabin above 256 degrees
+ * (`takeHeatDamage:`, `PlayerEntity.m:5755-5783`, `./heat.ts`, Phase 30), its
+ * `source` the planet, the sun or `NO_ENTITY`: the place the ship burns in,
+ * which only the death cause reads. Only the player has one so far.
  */
 export interface HitRecord {
   readonly kind: DamageKind;
@@ -219,6 +226,23 @@ export interface HitReaction {
 const LOCAL_FORWARD = vec(0, 0, -1);
 
 /**
+ * Whether `applied`, the damage past the shields, empties the bank of a player
+ * in flight (Oolite's `energy <= 0.0`, D-04), from the bank before the record.
+ */
+function isLethal(
+  player: FlightState,
+  energyBefore: number,
+  applied: number,
+): boolean {
+  return (
+    player.mode === "inFlight" &&
+    applied > 0 &&
+    Number.isFinite(energyBefore) &&
+    energyBefore - applied <= 0
+  );
+}
+
+/**
  * Apply `records` in order and return the victims that reached 0 energy, sorted
  * by victim id (an explicit numeric comparator).
  *
@@ -240,6 +264,9 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  *   player record then rolls internal damage on `DamageResult.applied` (a laser
  *   record only while the energy is still above 0, a scrape always); its
  *   `equipmentDamaged` / `cargoDestroyed` events follow its own `shipHit`.
+ * - A `"heat"` record on the player passes the same skips and the same lethal
+ *   test, through `routeHeatDamage`, and does nothing else: no event, no
+ *   reaction, no internal damage (D-10).
  * - Any other target is skipped when the world is missing or was not stepped.
  * - A buoy subentity (`buoySubentityTargetById`) is skipped when its buoy is
  *   destroyed or its energy is not above 0. Otherwise it writes
@@ -344,6 +371,14 @@ export function applyLedger(
       if (player.mode === "dead" || outcome?.playerDeath !== undefined) {
         continue;
       }
+      if (record.kind === "heat") {
+        const energyBefore = combat.energy;
+        const { applied } = routeHeatDamage(combat, record.amount);
+        if (outcome !== undefined && isLethal(player, energyBefore, applied)) {
+          outcome.playerDeath = playerDeathCause(world, record, layout);
+        }
+        continue;
+      }
       // A laser heats the cabin (`takeEnergyDamage`); a collision's scrape
       // does not (`takeScrapeDamage`, CBT-18). Both drain the shield on the
       // source's side first and floor the energy at 0.
@@ -362,11 +397,7 @@ export function applyLedger(
         amount: record.amount,
         shield: result.shieldAbsorbed,
       });
-      const lethalToPlayer =
-        player.mode === "inFlight" &&
-        result.applied > 0 &&
-        Number.isFinite(energyBefore) &&
-        energyBefore - result.applied <= 0;
+      const lethalToPlayer = isLethal(player, energyBefore, result.applied);
       if (outcome !== undefined && lethalToPlayer) {
         outcome.playerDeath = playerDeathCause(world, record, layout);
       }

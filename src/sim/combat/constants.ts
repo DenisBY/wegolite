@@ -175,7 +175,7 @@ export const PLAYER_MASS_KG = 214_737.6875;
 /** Cabin cooling coefficient: `ShipEntity.h:63`. */
 export const SHIP_COOLING_FACTOR = 0.1;
 
-/** The cabin temperature cap: `ShipEntity.h:69`. */
+/** Above this the cabin burns the ship; a hit heats it no further: `ShipEntity.h:69`. */
 export const SHIP_MAX_CABIN_TEMP = 256;
 
 /** The cabin temperature floor and start value: `ShipEntity.h:70`, `PlayerEntity.m:1803`. */

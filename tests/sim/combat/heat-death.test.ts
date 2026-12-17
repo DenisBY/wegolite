@@ -93,9 +93,12 @@ describe.each([
 
     const { events } = burnUntilDead(player, combat, makeWorld());
 
-    // The death is the only event: no shipHit, no damaged item, no lost pod, no
-    // reward and no change of the legal status.
-    expect(events.map(({ kind }) => kind)).toEqual(["playerDestroyed"]);
+    // Nothing but the sun's mass lock and the death: no shipHit, no damaged item,
+    // no lost pod, no reward and no change of the legal status.
+    expect(events.map(({ kind }) => kind)).toEqual([
+      "massLockChanged",
+      "playerDestroyed",
+    ]);
     expect(combat.hold).toEqual([
       { commodity: "food", amount: 1 },
       { commodity: "furs", amount: 1 },

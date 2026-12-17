@@ -325,7 +325,7 @@ describe("routeHeatDamage", () => {
     const state = stateWith({ fwdShield: 0, aftShield: 0 });
 
     // (float)0.15 is 0.1500000059604645.
-    expect(routeHeatDamage(state, 0.3).applied).toBe(0.300000011920929);
+    expect(routeHeatDamage(state, 0.3).applied).toBe(0.30000001192092896);
   });
 
   it.each([Number.NaN, Infinity, -Infinity, 0, -5])(
