@@ -339,7 +339,7 @@ Plans:
 **Pitfalls to address**: 1 (heat formulas and the insulation divisor), 2 (air friction read from the camera or from every planet), 3 and 4 (the heat kind through the one death path, nobody credited), 7 (cadence), 8 and 9 (the accumulator, integer fuel and the skim rules), 10 (the hull-wear tripwire), 24 (Heat Shielding in the damageable and repair sets)
 **Decisions to settle**: the re-pin route for the combat goldens that NPC hit heat moves (model consensus with the measured cause, unless the owner extends the v2.4 approval); whether NPC heat and the player's cabin step land in separate waves (the largest requirement set of the milestone)
 **Todos**: `2026-11-18-wire-the-hud-altitude-bar.md` (QUAL-15), `2026-12-14-player-heat-fuel-persistence.md`, `2026-12-13-hud-fuel-scoop-status-indicator.md`, `2026-12-11-repop-comparison-courier-destinations.md` (its sun half); deferred by S9 and not consumed: `2026-12-13-atmosphere-sky-tint-and-fog.md`, `2026-12-13-heat-and-damage-sparks.md`
-**Plans:** 3/11 plans executed
+**Plans:** 4/11 plans executed
 
 Plans:
 **Wave 1**
@@ -352,7 +352,7 @@ Plans:
 - [x] 30-03-PLAN.md — Heat Shielding: bought at F3 it halves every heat term, damaged it stops protecting, repaired it protects again
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 30-04-PLAN.md — sun skimming: whole tenths of fuel through one `fuelScooped` event each, the same in live play and in the replay, accepted by the next jump (D-11)
+- [x] 30-04-PLAN.md — sun skimming: whole tenths of fuel through one `fuelScooped` event each, the same in live play and in the replay, accepted by the next jump (D-11)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 30-05-PLAN.md — Oolite's scoop indicator with all its states, and "Fuel scoop active." for as long as fuel flows (D-02, D-03)
@@ -491,7 +491,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
-| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 3/11 | In Progress | - |
+| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 4/11 | In Progress | - |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
