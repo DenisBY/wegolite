@@ -120,7 +120,8 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
-import { playerInsulation, stepPlayerHeat } from "./heat.js";
+import { playerInsulation, stepPlayerHeat, stepPlayerSkim } from "./heat.js";
+import type { SkimFacts } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
@@ -209,6 +210,13 @@ export interface CombatOptions {
    * amounts never depend on it.
    */
   readonly heatInsulation?: number;
+  /**
+   * What the sun skim reads (DEATH-05, Phase 30, `./heat.ts`): whether the Fuel
+   * Scoops work, the fuel and the size of the tank. Derived by the app from the
+   * live profile each step, never carried in a command, and present without a
+   * jump target, unlike the hyperspace facts. Absent means no skimming.
+   */
+  readonly skim?: SkimFacts;
 }
 
 /** One shot queued for resolution after the world step. */
@@ -267,12 +275,13 @@ function arriveInSystem(combat: PlayerCombatState): void {
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
  * 6. While launching or in flight, bookkeeping runs after the fire path, as in
- *    Oolite: the lasers cool, the banks and the shields recharge, then the cabin
- *    takes its heat step in `layout` (`./heat.ts`). On the tick of a jump the
- *    cabin takes none, neither heating nor cooling, and the air factor stays 0
- *    (Phase 30, D-14): the player still stands in the system it has left. A
- *    cabin above 256 degrees after its step gives a `"heat"` record in
- *    `heatRecords`; nothing is damaged here.
+ *    Oolite: the lasers cool, the banks and the shields recharge, the Fuel
+ *    Scoops skim the sun (one `fuelScooped` event for each whole tenth), then
+ *    the cabin takes its heat step in `layout` (`./heat.ts`). On the tick of a
+ *    jump nothing is skimmed, the cabin takes no step, neither heating nor
+ *    cooling, and the air factor stays 0 (Phase 30, D-14): the player still
+ *    stands in the system it has left. A cabin above 256 degrees after its
+ *    step gives a `"heat"` record in `heatRecords`; nothing is damaged here.
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.
@@ -340,6 +349,16 @@ export function stepPlayerCombat(
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
     if (!jumped) {
+      const scooped = stepPlayerSkim(
+        combat,
+        player,
+        layout.sun,
+        options?.combat?.skim,
+        dt,
+      );
+      for (let unit = 0; unit < scooped; unit += 1) {
+        events.push({ kind: "fuelScooped" });
+      }
       const burn = stepPlayerHeat(
         combat,
         player,

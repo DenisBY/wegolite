@@ -41,7 +41,10 @@ import type {
   RepopulationFacts,
   StationLaunchFacts,
 } from "../../sim/npc/stats.js";
-import { providesCargoScoop } from "../../sim/player/outfitting.js";
+import {
+  FUEL_CAPACITY,
+  providesCargoScoop,
+} from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
@@ -152,7 +155,8 @@ export interface StepOptionsInput {
   readonly internalDamage?: InternalDamageFacts;
   /**
    * The player's cargo scoop and hold capacity (CBT-11, Phase 24), from
-   * `scoopFittingFor`. Absent means the player scoops nothing.
+   * `scoopFittingFor`. Absent means the player scoops nothing, neither pods nor
+   * fuel: the sun skim's fact (DEATH-05) is built from it and from `fuel`.
    */
   readonly scoop?: ScoopFitting;
   /**
@@ -438,7 +442,8 @@ export function repopulationFactsFor(
  * committed, `shipMasses` only when the caller has them, `dock` only when the
  * geometry exists, `npcFlight` only when the caller has the table, and
  * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
- * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them. `combat.debris`
+ * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them. `combat.skim`
+ * is present exactly when `combat.scoop` is, with or without a target. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
@@ -500,7 +505,12 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
       ? {}
       : { debris: debrisWithMarket(debris, system) }),
     ...(internalDamage === undefined ? {} : { internalDamage }),
-    ...(scoop === undefined ? {} : { scoop }),
+    ...(scoop === undefined
+      ? {}
+      : {
+          scoop,
+          skim: { working: scoop.working, fuel, capacity: FUEL_CAPACITY },
+        }),
     ...(heatInsulation === undefined ? {} : { heatInsulation }),
   };
   const base = {

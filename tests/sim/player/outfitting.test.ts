@@ -34,6 +34,7 @@ import {
   MAX_PASSENGER_BERTHS,
   REMOVAL_DESCRIPTIONS,
   VISIBLE_EQUIPMENT_KEYS,
+  addScoopedFuel,
   applyFit,
   applyLaserFit,
   applyRepair,
@@ -1640,6 +1641,27 @@ describe("providesCargoScoop (Oolite hasCargoScoop, D-01)", () => {
       providesCargoScoop(["EQ_CARGO_BAY", "EQ_DOCK_COMP", "EQ_GAL_DRIVE"], []),
     ).toBe(false);
   });
+});
+
+describe("addScoopedFuel (DEATH-05, D-11)", () => {
+  it.each([
+    { fuel: 0, after: 1 },
+    { fuel: 69, after: 70 },
+  ])("should bring a tank of $fuel tenths to $after", ({ fuel, after }) => {
+    const profile = makeProfile({ fuel });
+
+    expect(addScoopedFuel(profile)).toEqual({ ...profile, fuel: after });
+    expect(profile.fuel).toBe(fuel);
+  });
+
+  it.each([70, 71, 69.5, -1, Number.NaN, Infinity])(
+    "should give the same object back for a tank of %s",
+    (fuel) => {
+      const profile = makeProfile({ fuel });
+
+      expect(addScoopedFuel(profile)).toBe(profile);
+    },
+  );
 });
 
 describe("External Heat Shielding (Phase 30, CBT-13)", () => {

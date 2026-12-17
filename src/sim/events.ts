@@ -289,6 +289,17 @@ export type SimEvent =
       counted: boolean;
       kills: number;
     }
+  /**
+   * The player's Fuel Scoops skimmed one tenth of a light year of fuel from the
+   * sun (Phase 30, DEATH-05, D-11), posted by `stepPlayerCombat`
+   * (`./combat/step.ts`), one event for each whole tenth on the step that
+   * completes it and never one per tick. The sim does not own the tank: the app
+   * adds the tenth to the profile before the next step (`addScoopedFuel`), and
+   * so does the Node replay. No text, sound or indicator depends on it, because
+   * at low speed the tenths come seconds apart (`isSkimming` answers for those).
+   * Not a reserved kind.
+   */
+  | { kind: "fuelScooped" }
   | { kind: "shipSpawned"; id: EntityId; specKey: string }
   /**
    * An NPC left the system by witchspace (Phase 23 D-12, plan 23.1-18): the

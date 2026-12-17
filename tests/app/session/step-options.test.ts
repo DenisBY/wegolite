@@ -363,6 +363,35 @@ describe("buildStepOptions and the heat insulation (CBT-13)", () => {
   });
 });
 
+describe("buildStepOptions and the sun skim (DEATH-05)", () => {
+  const input: StepOptionsInput = {
+    fuel: 12,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("should leave the fact out of combat when the caller has no scoop fact", () => {
+    expect(buildStepOptions(input).combat).not.toHaveProperty("skim");
+  });
+
+  it.each([true, false])(
+    "should carry the fuel, the tank of 70 tenths and a scoop that works: %s, without a jump target",
+    (working) => {
+      const options = buildStepOptions({
+        ...input,
+        scoop: { working, capacityPods: 20 },
+      });
+
+      expect(options.hyperspace).not.toHaveProperty("target");
+      expect(options.combat?.skim).toEqual({ working, fuel: 12, capacity: 70 });
+    },
+  );
+});
+
 /**
  * Lave's first-generation stock per commodity, in catalogue order, pinned from
  * `generateMarket` at the system's first-generation seed (plan 21-15), equal to
