@@ -36,6 +36,10 @@
  * here, because its damaged-item clause (a damaged item provides nothing,
  * `ShipEntity.m:2803-2818`) lives in `providesCargoScoop` beside the lists
  * and is tested there, not deferred.
+ * Plan 30-03 added `EQ_HEAT_SHIELD` to the visible list and moved no pin, for
+ * the same reason: its damaged-item clause (the script lowers the insulation
+ * when the item is damaged, `oolite-equipment-control.js:229-239`) lives in
+ * `heatInsulationFor` beside the lists and is tested there, not deferred.
  *
  * It keys on spelling, so it is green on the current tree and each trigger has
  * a synthetic input that fails. It is a limited tripwire, not a proof: a

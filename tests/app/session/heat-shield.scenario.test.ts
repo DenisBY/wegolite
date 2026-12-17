@@ -38,9 +38,11 @@ import {
   FUEL_CAPACITY,
   MAX_MISSILES,
   applyFit,
+  applyRepair,
   heatInsulationFor,
 } from "../../../src/sim/player/outfitting.js";
 import type { FitContext } from "../../../src/sim/player/outfitting.js";
+import { applyEquipmentDamaged } from "../../../src/sim/player/damage.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import { stepSim } from "../../../src/sim/sim.js";
@@ -116,6 +118,52 @@ describe("a straight dive at the planet at 350 m/s from 5,000 m", () => {
     // The model of RESEARCH 5.3 gives 643 m; the code is within 5 m of it.
     expect(Math.abs(shielded.altitude - 643)).toBeLessThan(5);
     expect(shielded.altitude).toBeLessThan(bare.altitude);
+  });
+});
+
+describe("a shield that breaks and is repaired", () => {
+  it("should insulate nothing in the step after it is damaged, and again after its repair", () => {
+    const shielded = shieldedProfile();
+    const damaged = applyEquipmentDamaged(shielded, "EQ_HEAT_SHIELD");
+    const repaired = applyRepair(damaged, heatShield(), makeContext());
+
+    expect(damaged.equipment).not.toContain("EQ_HEAT_SHIELD");
+    expect(repaired.credits).toBe(damaged.credits - 7_500);
+    expect(holdAt(nearSun(1.1), shielded, 30).toFixed(2)).toBe("85.21");
+    expect(holdAt(nearSun(1.1), damaged, 30).toFixed(2)).toBe("109.77");
+    expect(holdAt(nearSun(1.1), repaired, 30).toFixed(2)).toBe("85.21");
+  });
+
+  it("should insulate nothing when a forged profile holds the shield as fitted and damaged at once (T-30-05)", () => {
+    const forged: PlayerProfile = {
+      ...shieldedProfile(),
+      damagedEquipment: ["EQ_HEAT_SHIELD"],
+    };
+
+    expect(holdAt(nearSun(1.1), forged, 30).toFixed(2)).toBe("109.77");
+  });
+
+  it("should heat by the insulation each step starts with, with no carry-over", () => {
+    const shielded = shieldedProfile();
+    const damaged = applyEquipmentDamaged(shielded, "EQ_HEAT_SHIELD");
+    const player = flyingAt(nearSun(1.1));
+    const combat = createPlayerCombatState();
+
+    // The session builds the options anew on every step from the live profile.
+    const readings: number[] = [];
+    for (const profile of [shielded, damaged, shielded, damaged]) {
+      stepOnce(player, combat, optionsFor(profile), layout);
+      readings.push(combat.cabinTemp);
+    }
+
+    // A shielded step adds less heat than a bare one from the same cabin.
+    const bareStep = (from: number) => stepFrom(from, damaged);
+    const shieldedStep = (from: number) => stepFrom(from, shielded);
+    expect(readings[0]).toBe(shieldedStep(60));
+    expect(readings[1]).toBe(bareStep(readings[0] ?? 0));
+    expect(readings[2]).toBe(shieldedStep(readings[1] ?? 0));
+    expect(readings[3]).toBe(bareStep(readings[2] ?? 0));
+    expect(shieldedStep(60)).toBeLessThan(bareStep(60));
   });
 });
 
@@ -216,6 +264,14 @@ function holdAt(
   for (let tick = 0; tick < Math.round(seconds / DT); tick += 1) {
     stepOnce(player, combat, options, layout);
   }
+  return combat.cabinTemp;
+}
+
+/** The cabin after one step from `cabin` degrees, at 1.10 sun radii. */
+function stepFrom(cabin: number, profile: PlayerProfile): number {
+  const combat = createPlayerCombatState();
+  combat.cabinTemp = cabin;
+  stepOnce(flyingAt(nearSun(1.1)), combat, optionsFor(profile), layout);
   return combat.cabinTemp;
 }
 

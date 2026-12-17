@@ -766,6 +766,60 @@ describe("applyLedger laser heat and the insulation (CBT-13)", () => {
   it("should heat like insulation 1 when none is passed", () => {
     expect(hit().combat.cabinTemp).toBe(hit(1).combat.cabinTemp);
   });
+
+  it("should heat both hits of one call by half when the first breaks the shield", () => {
+    const facts: InternalDamageFacts = {
+      items: [{ key: "EQ_HEAT_SHIELD", damageProbability: 1 }],
+      capacityPods: 20,
+    };
+    const hits = [
+      record(PLAYER_ID, NO_ENTITY, 40),
+      record(PLAYER_ID, NO_ENTITY, 40),
+    ];
+    // Spent shields, so each hit overflows: 40 * 0.5 / 2 = 10 degrees a hit.
+    const callAt = (tick: number, insulation: number) => {
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 0;
+      combat.aftShield = 0;
+      const flight = player();
+      flight.tick = tick;
+      const events: SimEvent[] = [];
+      applyLedger(
+        createWorld(1),
+        true,
+        flight,
+        combat,
+        hits,
+        events,
+        facts,
+        undefined,
+        undefined,
+        undefined,
+        insulation,
+      );
+      return { combat, events };
+    };
+    // The first tick whose roll after the first hit breaks the shield.
+    let tick = 0;
+    while (
+      !callAt(tick, 2).events.some((event) => event.kind === "equipmentDamaged")
+    ) {
+      tick += 1;
+      if (tick > 500) throw new Error("vacuity guard: the shield never breaks");
+    }
+
+    const { combat, events } = callAt(tick, 2);
+
+    // The break comes after the first hit, and the second still heats by half.
+    expect(events.map((event) => event.kind)).toEqual([
+      "shipHit",
+      "equipmentDamaged",
+      "shipHit",
+    ]);
+    expect(combat.cabinTemp).toBe(80);
+    // Not vacuous: at insulation 1 both hits heat in full.
+    expect(callAt(tick, 1).combat.cabinTemp).toBe(100);
+  });
 });
 
 /**
