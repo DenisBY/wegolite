@@ -362,6 +362,18 @@ const ROUTE_SYSTEM: WorldFacts["system"] = {
 };
 
 /**
+ * The route system of a courier that must skim before it can jump (plan
+ * 30-10): its next system, 40, lies 6.95 ly away, beyond 6.9 ly of fuel and
+ * within a full tank of 7. The engine's `Vector3D.random()` answers a point
+ * inside the unit ball.
+ */
+const SUNSKIM_SYSTEM: WorldFacts["system"] = {
+  ...SYSTEM,
+  neighbours: [{ id: 40, name: "Beyond", distance: 6.95, route: [7, 40] }],
+  randomVector: [0.3, -0.6, 0.2],
+};
+
+/**
  * The main station with its mass, which the witchspace blocker test reads
  * for every ship within scanner range (`ShipEntity.m:12498-12530`; the
  * figure is the Coriolis mass the C comment uses).
@@ -1339,6 +1351,39 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
       "trader/calm-dock with a smuggler (trader-smuggler, oolite-traderAI.js:43-51): the comms role stays trader (no trader-smuggler personalities), the caution scan is conditionScannerContainsTraderSmugglerEnemy and oolite_flag_fleesPreemptively is set; with no threat it docks as the plain trader does.",
     ticks: { first: 0, last: 180 },
     facts: world([trader(1, { primaryRole: "trader-smuggler" })]),
+  }),
+  // --- plan 30-10: the route to the sun (Phase 30, D-05) -------------------
+  scenario({
+    id: "trader/sun-skim",
+    role: "trader",
+    description:
+      "A courier (trader-courier, insulation 6, fuel scoops) from system 3 to system 40, 6.95 ly away, with 1.4 ly in its tank: the outbound jump template (:6443-6466) cannot jump on its route, the ship is far from the sun, and conditionSunskimPossible (:1998-2006) holds, so configurationSetDestinationToSunskimStart (:4662-4671) sets the sun's centre at 1.125 radii, cruise speed. Moved within 1.15 radii (tick 3000), the next think takes conditionReadyToSunskim (:1957-1960): configurationSetDestinationToSunskimEnd (:4648-4659) crosses the engine's Vector3D.random() answer with the ship's offset from the sun and sets that point, range 0, top speed, and behaviourSunskim installs the scooping handlers. shipScoopedFuel at 6.9 ly (tick 3800) leaves the wake as it is (:6172-6178); shipAchievedDesiredRange (tick 3900) calls reconsiderNow (:6166-6169), and that think skims again with a fresh 20 s wake; shipScoopedFuel at 7 ly (tick 4100) calls reconsiderNow, and the think after it jumps on the route.",
+    ticks: { first: 0, last: 4300 },
+    facts: world(
+      [
+        jumper(1, {
+          primaryRole: "trader-courier",
+          homeSystem: 3,
+          destinationSystem: 40,
+          fuel: 1.4,
+          equipment: ["EQ_FUEL_SCOOPS"],
+          heatInsulation: 6,
+          cargoList: [{ commodity: "computers", quantity: 10 }],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: SUNSKIM_SYSTEM },
+    ),
+    changes: [
+      { tick: 3000, ship: 1, position: [0, 30000, -815000] },
+      { tick: 3800, ship: 1, fuel: 6.9 },
+      { tick: 4100, ship: 1, fuel: 7 },
+    ],
+    draws: [{ ship: 1, values: [0.25, 0.5, 0.75, 0.125, 0.375] }],
+    injections: [
+      engineEvent(3800, 1, "shipScoopedFuel"),
+      engineEvent(3900, 1, "shipAchievedDesiredRange"),
+      engineEvent(4100, 1, "shipScoopedFuel"),
+    ],
   }),
   // --- plan 23-07, Task 2: combat, help, comms, D-16, D-21, D-22 ----------
   ...helpScenarios(),

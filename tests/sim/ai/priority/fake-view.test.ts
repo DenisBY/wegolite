@@ -245,6 +245,31 @@ describe("fakeView.locationFromCode over pirate/interceptor-patrol-over (plan 23
   });
 });
 
+describe("fakeView.randomSpatial over trader/sun-skim (plan 30-10)", () => {
+  /** A draw source that fails the test if the replay draws from it. */
+  const noDraw = (): number => {
+    throw new Error("the replay view drew from the caller's stream");
+  };
+
+  it("should answer the recorded Vector3D.random() vector without drawing", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("trader/sun-skim"), 0);
+
+    // Act / Assert: the recorder's answer, [0.3, -0.6, 0.2].
+    expect(view.randomSpatial(noDraw)).toEqual({ x: 0.3, y: -0.6, z: 0.2 });
+  });
+
+  it("should throw naming the fixture when the recorder gave no vector", () => {
+    // Arrange
+    const view = fakeView(loadAiFixture("pirate/interceptor-patrol-over"), 0);
+
+    // Act / Assert
+    expect(() => view.randomSpatial(noDraw)).toThrow(
+      /pirate\/interceptor-patrol-over.*Vector3D\.random/,
+    );
+  });
+});
+
 // Plan 23.1-24 (owner decision 2026-12-05, "as in Oolite"; R13-M1, R14-M2):
 // `groupMembers` and `escortsOf` list their members in the recording
 // harness's order, Oolite's `OOShipGroup` array. A ship that leaves is

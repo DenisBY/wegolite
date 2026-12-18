@@ -440,6 +440,14 @@ export const WorldFactsSchema = z
          * (`Universe.m:1783-1830`); a scenario gives the point it answers.
          */
         locations: z.record(z.string(), Vec).optional(),
+        /**
+         * `Vector3D.random()` (`OOJSVector.m:1183-1195`): the engine draws a
+         * point in the unit ball (`OOHPVectorRandomSpatial`, `randf()`), read
+         * by `configurationSetDestinationToSunskimEnd`
+         * (`oolite-priorityai.js:4652`; Phase 30, D-05); a scenario gives the
+         * point it answers, as for `locations`.
+         */
+        randomVector: Vec.optional(),
       })
       .strict(),
     player: z

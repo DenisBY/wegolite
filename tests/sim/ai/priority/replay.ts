@@ -120,7 +120,7 @@ import type {
   WorldView,
   WormholeView,
 } from "../../../../src/sim/world/view.js";
-import { identity, length, sub } from "../../../../src/sim/math.js";
+import { identity, length, scale, sub } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { LocationCode } from "../../../../src/sim/world/placement.js";
 import {
@@ -636,23 +636,29 @@ export function fakeView(
   /**
    * Phase 30 (D-05): `heatInsulation` is the ship's recorded
    * `heatInsulation` fact, else 1, the pristine value every entity starts
-   * with (no committed fixture records one before plan 30-10, and Oolite's
-   * `conditionSunskimPossible` is false at 1).
+   * with (Oolite's `conditionSunskimPossible` is false at 1;
+   * `trader/sun-skim` records a courier's 6, plan 30-10).
    */
   const heatInsulation = (id: EntityId): number =>
     ship(id)?.heatInsulation ?? 1;
 
   /**
-   * Phase 30 (D-05): `randomSpatial` stands for Oolite's `Vector3D.random()`,
-   * which draws from the engine's generator, not the AI's `Math.random`. No
-   * committed fixture records its answer yet (plan 30-10 records the first),
-   * so a read throws, naming the fixture, as an unanswered location code
-   * does, and never calls `random`.
+   * Phase 30 (D-05, plan 30-10): `randomSpatial` stands for Oolite's
+   * `Vector3D.random()` and answers the engine's recorded vector
+   * (`facts.system.randomVector`). It never calls `random`: Oolite drew the
+   * vector from the engine's generator, not the AI's `Math.random`, so the
+   * recorded draw sequence stays exact; only the real view takes a draw. A
+   * fixture with no recorded vector throws, naming the fixture, as an
+   * unanswered location code does.
    */
   const randomSpatial = (): Vec3 => {
-    throw new Error(
-      `fakeView(${fixture.scenario.id}): no recorded Vector3D.random() answer`,
-    );
+    const at = facts.system.randomVector;
+    if (at === undefined) {
+      throw new Error(
+        `fakeView(${fixture.scenario.id}): no recorded Vector3D.random() answer`,
+      );
+    }
+    return vec3(at);
   };
 
   const isUnpowered = (id: EntityId): boolean => {
@@ -1966,7 +1972,10 @@ function timelineView(
     },
     locationFromCode: (code, random) =>
       mirror(view.locationFromCode(code, random)),
-    randomSpatial: (random) => mirror(view.randomSpatial(random)),
+    // A reflection turns the sign of a cross product, so the vector that
+    // `configurationSetDestinationToSunskimEnd` crosses with the mirrored
+    // offset from the sun is minus the mirrored one (Phase 30, plan 30-10).
+    randomSpatial: (random) => scale(mirror(view.randomSpatial(random)), -1),
     safeCourse: (self, destination, range) => {
       const course = view.safeCourse(self, mirror(destination), range);
       return course === undefined ? undefined : mirror(course);

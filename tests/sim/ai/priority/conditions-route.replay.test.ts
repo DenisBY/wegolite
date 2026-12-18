@@ -106,6 +106,8 @@ function firstThinkEval(fixture: AiFixture, fn: string): IndexedEval {
 }
 
 const PROFITABLE = "conditionCargoIsProfitableHere";
+/** The recorded courier that flies to the sun and skims it (plan 30-10). */
+const SUN_SKIM = "trader/sun-skim";
 
 describe("conditionCargoIsProfitableHere (D-15, :2500-2559)", () => {
   it.each([
@@ -256,10 +258,6 @@ const UNREACHED: Readonly<Partial<Record<ConditionName, string>>> = {
     "no trader or escort fixture selects a station near the planet; cases below",
   conditionInInterstellarSpace:
     "recorded by pirate fixtures only; Wegolite has no interstellar space (plan 23-25 cut row)",
-  conditionReadyToSunskim:
-    "within 1.15 radii of the sun, where no recorded trader or escort flies before plan 30-10; cases below",
-  conditionSunskimPossible:
-    "Oolite reads a ship's heat insulation, and no committed fixture records one before plan 30-10; cases below",
   conditionWormholeNearby:
     "Wegolite has no wormhole entities in the system (plan 23-25 cut row)",
 };
@@ -643,17 +641,32 @@ describe("conditionReadyToSunskim (:1957-1960)", () => {
     expect(ready(noSun)).toBe(false);
   });
 
-  it("should say no at every recorded think, all far from the sun", () => {
+  it("should say no at every recorded think far from the sun", () => {
     // Act
-    const answers = loadFixtures(["trader", "escort"]).flatMap((recorded) =>
-      evalsOf(recorded, PROFITABLE).map((think) =>
-        replayWith(recorded, think, "conditionReadyToSunskim"),
-      ),
-    );
+    const answers = loadFixtures(["trader", "escort"])
+      .filter((recorded) => recorded.scenario.id !== SUN_SKIM)
+      .flatMap((recorded) =>
+        evalsOf(recorded, PROFITABLE).map((think) =>
+          replayWith(recorded, think, "conditionReadyToSunskim"),
+        ),
+      );
 
     // Assert
     expect(answers.length).toBeGreaterThan(0);
     expect(answers.every((answer) => !answer)).toBe(true);
+  });
+
+  it("should say no to the recorded courier at the station and yes at each think after its move within 1.15 radii (plan 30-10)", () => {
+    // Arrange
+    const recorded = loadAiFixture(SUN_SKIM);
+
+    // Act
+    const answers = evalsOf(recorded, PROFITABLE).map((think) =>
+      replayWith(recorded, think, "conditionReadyToSunskim"),
+    );
+
+    // Assert
+    expect(answers).toEqual([false, true, true, true]);
   });
 });
 
