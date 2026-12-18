@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 7
+round: 8
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,11 +13,11 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 to 7)"
-  claude-fable: "NON-BLOCKING (rounds 1 to 7)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 7)"
-  opencode-subq: "NON-BLOCKING (rounds 1 to 7)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 to 7)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 8)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 8)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 8)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 8)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 8)"
   opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 to 6 (still unreachable, a one-word smoke test timed out)"
 ---
 
@@ -184,6 +184,10 @@ All five reviewers returned NON-BLOCKING, and R6-1 to R6-4 are fixed. DeepSeek f
 | # | Severity | Plan | Finding | Raised by | Fix |
 |---|----------|------|---------|-----------|-----|
 | R7-1 | LOW | 31-03 | The last sentence of Task 2 step 2 still says the call at `combat/step.ts:1518-1519` "gains only the new argument". The same step and the step 8 verdict say it gains two (`dt` and `podStartPosition`) | Opus, Fable, Codex, SubQ | Corrected to the two arguments, in the commit "docs(31): fix round-7 review finding" |
+
+## Round 8 (the round-7 fix, `85c9c212..4d422668`)
+
+All five reviewers (Opus, Fable, Codex, SubQ, DeepSeek) report R7-1 as fixed, find nothing new and return NON-BLOCKING. The review has converged: no reviewer found anything that needs a change on the latest commit.
 
 ## Consensus Summary
 
