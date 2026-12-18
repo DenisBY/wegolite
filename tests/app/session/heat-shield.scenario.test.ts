@@ -114,7 +114,8 @@ describe("a straight dive at the planet at 350 m/s from 5,000 m", () => {
 
     expect(bare.cause).toEqual({ damage: "heat", culprit: "planet" });
     expect(shielded.cause).toEqual({ damage: "heat", culprit: "planet" });
-    expect(Math.abs(bare.altitude - 1_765)).toBeLessThan(30);
+    // The model gives 1,765 m; the code lands at 1,762.5 m, within 5 m of it.
+    expect(Math.abs(bare.altitude - 1_765)).toBeLessThan(5);
     // The model of RESEARCH 5.3 gives 643 m; the code is within 5 m of it.
     expect(Math.abs(shielded.altitude - 643)).toBeLessThan(5);
     expect(shielded.altitude).toBeLessThan(bare.altitude);
