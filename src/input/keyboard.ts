@@ -70,11 +70,31 @@ const EDGE_COMMANDS: Readonly<Partial<Record<ActionId, Command>>> = {
   viewAft: { kind: "setView", view: "aft" },
   viewPort: { kind: "setView", view: "port" },
   viewStarboard: { kind: "setView", view: "starboard" },
-  // `fire` and `jettison` are held frame fields and `eject` has no command:
-  // Oolite guards the Escape handler on `hasEscapePod` before any double-press
-  // tracking (PlayerEntityControls.m, KEY_REPEAT_INTERVAL 0.20), and no escape
-  // pod can be bought in this milestone, so a double press does nothing.
+  // `fire` and `jettison` are held frame fields. `eject` is not here: its
+  // command comes only from the double-press tracker in `createInputState`
+  // (Phase 31, D-10).
 };
+
+/**
+ * Oolite's `KEY_REPEAT_INTERVAL` (0.20 s) in milliseconds: a second eject press
+ * strictly before the first press's time plus this interval launches the pod
+ * (`PlayerEntityControls.m:1434-1463`).
+ */
+export const EJECT_DOUBLE_PRESS_MS = 200;
+
+/**
+ * The injected collaborators of `createInputState` (Phase 31, D-10).
+ *
+ * `now` is the wall clock in milliseconds that times the eject double press
+ * (`performance.now()` by default). `ejectAllowed` says whether an eject press
+ * may count at all (always by default): the session passes "the live mode is
+ * in flight", because during the launch the input context is already
+ * `flight` and D-10 forbids counting there.
+ */
+export interface InputStateOptions {
+  readonly now?: () => number;
+  readonly ejectAllowed?: () => boolean;
+}
 
 /**
  * The modifier and source state of a keydown.
@@ -132,16 +152,25 @@ export interface InputState {
    * discarded in flight and the synchronous sink serves the docked screens.
    */
   drainFlightStatusActions(): ActionId[];
-  /** Release every held key (blur, visibility loss, pause, launch). */
+  /**
+   * Release every held key and disarm the eject press (blur, visibility loss,
+   * pause, launch, fullscreen and pointer-lock changes).
+   */
   clearAll(): void;
   /** Replace the action table after a rebind. */
   setBindings(bindings: BindingMap): void;
   /** Whether a code is currently bound to any action. */
   isBound(code: string): boolean;
-  /** Switch mode; clears held codes and both queues synchronously. */
+  /**
+   * Switch mode; clears held codes and both queues synchronously and disarms
+   * the eject press. Setting the current context again changes nothing.
+   */
   setContext(context: InputContext): void;
   getContext(): InputContext;
-  /** While paused only `pause` resolves; every other code is ignored. */
+  /**
+   * While paused only `pause` resolves; every other code is ignored. Pausing
+   * disarms the eject press.
+   */
   setPaused(paused: boolean): void;
   /**
    * Register the synchronous sink for the docked screen keys
@@ -169,7 +198,10 @@ export interface InputState {
 
 export function createInputState(
   bindings: BindingMap = createBindingMap(),
+  options: InputStateOptions = {},
 ): InputState {
+  const now = options.now ?? (() => performance.now());
+  const ejectAllowed = options.ejectAllowed ?? (() => true);
   const held = new Set<string>();
   // The codes pressed as a Shift chord, held while both the key and Shift are.
   const shiftHeld = new Set<string>();
@@ -185,6 +217,33 @@ export function createInputState(
   let paused = false;
   let onStationScreen: ((action: ActionId) => void) | undefined;
   let flushQueued: (() => void) | undefined;
+  /**
+   * The armed eject press (D-10): the wall-clock time before which a second
+   * press launches the pod, or undefined while unarmed. Oolite's
+   * `escapePodKey_pressed` and `escapePodKeyResetTime`.
+   */
+  let ejectDeadline: number | undefined;
+
+  /**
+   * One eject press in the flight context, as Oolite counts it
+   * (`PlayerEntityControls.m:1434-1463`): unarmed, it arms until now plus
+   * `EJECT_DOUBLE_PRESS_MS`; armed, it disarms and sends the command only when
+   * it came strictly before that time. A press that `ejectAllowed` refuses
+   * (the launch) disarms and counts as nothing. The command is sent whatever
+   * the equipment: the refusal without a working pod is the simulation's
+   * (D-09).
+   */
+  function pressEject(): void {
+    const deadline = ejectDeadline;
+    ejectDeadline = undefined;
+    if (!ejectAllowed()) return;
+    const time = now();
+    if (deadline === undefined) {
+      ejectDeadline = time + EJECT_DOUBLE_PRESS_MS;
+      return;
+    }
+    if (time < deadline) pending.push({ kind: "ejectEscapePod" });
+  }
 
   function pressed(action: ActionId): boolean {
     const down = SHIFT_REQUIRED_ACTIONS.has(action) ? shiftHeld : held;
@@ -313,6 +372,10 @@ export function createInputState(
         stationActions.push(action);
         continue;
       }
+      if (action === "eject") {
+        pressEject();
+        continue;
+      }
       const command = EDGE_COMMANDS[action];
       // A fresh object per keydown: the module-level table is never mutated,
       // so a command can never carry state between activations (T-04-46).
@@ -387,6 +450,7 @@ export function createInputState(
       saveScreenActions.length = 0;
       flightStatusActions.length = 0;
       pauseToggle = false;
+      ejectDeadline = undefined;
     },
     setBindings(next) {
       map = next;
@@ -398,6 +462,7 @@ export function createInputState(
     setContext(next) {
       if (next === context) return;
       context = next;
+      ejectDeadline = undefined;
       // A held flight key or a queued station action must not survive the mode
       // change; the session revalidates each drained action as defence in depth.
       releaseAll();
@@ -411,6 +476,7 @@ export function createInputState(
     setPaused(next) {
       paused = next;
       if (paused) {
+        ejectDeadline = undefined;
         releaseAll();
         pending.length = 0;
         stationActions.length = 0;
@@ -543,8 +609,9 @@ export function allowsChordKey(
 
 export function createKeyboardInputSource(
   bindings: BindingMap = createBindingMap(),
+  options: InputStateOptions = {},
 ): KeyboardInputSource {
-  const state = createInputState(bindings);
+  const state = createInputState(bindings, options);
   let controller = new AbortController();
   let attached = false;
 

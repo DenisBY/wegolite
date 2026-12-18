@@ -45,6 +45,7 @@ import {
   FUEL_CAPACITY,
   providesCargoScoop,
 } from "../../sim/player/outfitting.js";
+import type { EscapePodStatus } from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
@@ -165,6 +166,12 @@ export interface StepOptionsInput {
    * insulation of a ship with no equipment.
    */
   readonly heatInsulation?: number;
+  /**
+   * The state of the player's escape pod (Phase 31, DEATH-09), from
+   * `escapePodStatusFor`. Absent means none: an eject is refused for want of
+   * a pod.
+   */
+  readonly escapePod?: EscapePodStatus;
   /**
    * The priority AI's static content (plan 23-24); absent with the AI flag
    * off, and absent means no `aiSystem`.
@@ -442,7 +449,8 @@ export function repopulationFactsFor(
  * committed, `shipMasses` only when the caller has them, `dock` only when the
  * geometry exists, `npcFlight` only when the caller has the table, and
  * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
- * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them. `combat.skim`
+ * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them, and
+ * `escapePod` likewise. `combat.skim`
  * is present exactly when `combat.scoop` is, with or without a target. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
@@ -469,6 +477,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     internalDamage,
     scoop,
     heatInsulation,
+    escapePod,
     ai,
     population,
     repop,
@@ -519,6 +528,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     combat,
     // The system's government (plan 25-16): the docking computer's fine roll.
     government: system.government,
+    ...(escapePod === undefined ? {} : { escapePod }),
     ...(npcFlight === undefined ? {} : { npcFlight }),
     ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
     ...(ai?.launchRecords === undefined

@@ -359,15 +359,17 @@ describe("createInputState", () => {
     expect(state.frame().fire).toBeUndefined();
   });
 
-  it("makes a double Escape in flight do nothing (no escape pod exists)", () => {
-    const state = createInputState();
+  it("makes a quick double Escape in flight send one eject command and no pause toggle (D-10)", () => {
+    let now = 0;
+    const state = createInputState(createBindingMap(), { now: () => now });
 
     expect(state.keyDown("Escape")).toBe(true);
     state.keyUp("Escape");
+    now += 100;
     expect(state.keyDown("Escape")).toBe(true);
     state.keyUp("Escape");
 
-    expect(state.drainCommands()).toEqual([]);
+    expect(state.drainCommands()).toEqual([{ kind: "ejectEscapePod" }]);
     expect(state.consumePauseToggle()).toBe(false);
   });
 

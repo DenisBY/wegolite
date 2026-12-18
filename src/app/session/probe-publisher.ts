@@ -420,10 +420,9 @@ export function createProbePublisher(
    * `?test=1` seam: grant only a key the validated catalogue knows and that is
    * held at most once (`SINGLE_INSTANCE_KEYS`), so no laser and no key outside
    * the save's allow-list ever enters `equipment` (CONTEXT D-03, Pitfall 13).
-   * That is the seven single-instance keys F3 sells plus the escape pod
-   * (Phase 27, D-10), which F3 does not sell yet (Phase 31) and whose repair
-   * row the repair door hides, so a spec that grants it and then takes
-   * internal damage holds an item the player cannot repair. A damaged key is refused, and both lists count against the 64-key
+   * That is the eight single-instance keys F3 sells, the escape pod among
+   * them since Phase 31, so a granted key that takes internal damage has its
+   * repair row. A damaged key is refused, and both lists count against the 64-key
    * bound, so the hook cannot build a profile the save would refuse.
    */
   function applyTestEquipment(key: string): boolean {

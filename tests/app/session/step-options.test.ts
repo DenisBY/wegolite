@@ -363,6 +363,34 @@ describe("buildStepOptions and the heat insulation (CBT-13)", () => {
   });
 });
 
+describe("buildStepOptions and the escape pod (DEATH-09)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("leaves the pod status out when the caller has none", () => {
+    expect(buildStepOptions(input)).not.toHaveProperty("escapePod");
+  });
+
+  it("passes the given pod status through to the step", () => {
+    expect(buildStepOptions({ ...input, escapePod: "working" }).escapePod).toBe(
+      "working",
+    );
+    expect(buildStepOptions({ ...input, escapePod: "damaged" }).escapePod).toBe(
+      "damaged",
+    );
+    expect(buildStepOptions({ ...input, escapePod: "none" }).escapePod).toBe(
+      "none",
+    );
+  });
+});
+
 describe("buildStepOptions and the sun skim (DEATH-05)", () => {
   const input: StepOptionsInput = {
     fuel: 12,
