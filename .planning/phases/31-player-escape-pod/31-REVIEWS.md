@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 2
+round: 3
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,12 +13,12 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 and 2)"
-  claude-fable: "NON-BLOCKING (rounds 1 and 2)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed)"
-  opencode-subq: "NON-BLOCKING (rounds 1 and 2)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 and 2)"
-  opencode-step5: "no report in either round: three runs failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 3)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 3)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (round 3)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 3)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 3)"
+  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in round 3 (still unreachable, a one-word smoke test timed out)"
 ---
 
 # Phase 31 plan review
@@ -120,6 +120,23 @@ All five reviewers judged #1 to #34 fixed. The one exception is Codex, which mar
 | Finding | Raised by | Reason |
 |---------|-----------|--------|
 | #32 is only partly fixed: the presentation test does not drive the production render driver's explosion update | Codex | The test covers the event routing, and the layer through the tail and its clearing; the human check covers the drawn cloud. Opus and Fable judged #32 fixed. Driving the full render driver needs a WebGL scene, which is out of proportion here |
+
+## Round 3 (the round-2 fixes, `c7013347..f9d3a776`)
+
+Five reviewers took part. Step-5 was left out: its endpoint still timed out on a one-word smoke test. All five reviewers gave the verdict NON-BLOCKING. R2-1 to R2-15 are fixed, except two items that Codex marked PARTLY; those are R3-3 and R3-4 below. The orchestrator checked the new findings against the source and handed them to the planner. All eight are fixed in the commit that follows `f9d3a776` ("docs(31): fix round-3 review findings"). R3-3 is fixed faithfully, so it needs no FIDELITY row.
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R3-1 | MEDIUM | 31-07 | Case (a) allows the ride 90 s, but the loop runs at most `MAX_STEPS_PER_FRAME = 5` steps per frame (`src/sim/step.ts:11`). The 1,380 ticks need 276 frames, and the project has measured SwiftShader on CI below 2 fps (`tests/e2e/autosave.spec.ts:436-442, 617-626`) | All five | A 360 s bound for docked, explicit bounds on every poll, the case timeout raised, the reason corrected |
+| R3-2 | MEDIUM | 31-07 | Case (a) clicks Launch from F3. Launch works only on the home screen (`src/app/session/start-session.ts:1040-1047`), and the purchase leaves the screen on outfitting (`station-controller.ts:545-546`) | Codex, DeepSeek | Go back to home before each launch |
+| R3-3 | MEDIUM | 31-03 | The kept ident lock meets `updateIdentTarget` on every ride tick (`src/sim/combat/step.ts:1517-1519`). It prints "Target lost." for any invalid target. Oolite's pod runs only `doBookkeeping:`, which drops a target beyond scanner range with that message (`PlayerEntity.m:2835-2839`), and its `primaryTarget` getter drops a destroyed target silently (`ShipEntity.m:8718-8723`) | Codex, DeepSeek (LOW from Opus and Fable) | In the pod: the range loss with `identLost`, a destroyed target dropped silently, nothing else; tests and mutations; a verdict line for `combat/step.ts:1518-1519` |
+| R3-4 | MEDIUM | 31-04 | The stale-id drift case compares world hashes, but `hashWorld` includes the flight state's `doppelgangerId` (`src/sim/flight/state.ts:242-243`), so the case cannot pass | Codex, SubQ | Compare the world section and the forged ship's motion |
+| R3-5 | LOW | 31-04 | The new parameters of `stepShipDrift` would break the existing 3-argument callers (`tests/sim/world/ship-braking.oracle.test.ts:144`, `drift.test.ts`) | DeepSeek | Optional trailing parameters with defaults |
+| R3-6 | LOW | 31-03 | The dt guard's wording promises an unchanged state, but the sanitiser runs first, as in `stepFlight` | Codex | State the real guarantee: no pod mutation before the dt check |
+| R3-7 | LOW | 31-03 | The verdict for `sim-driver.ts:489` says the ride steps there; it steps at `:482-484` | Opus | Correct the reason |
+| R3-8 | LOW | RESEARCH | `31-RESEARCH.md:279, 512, 550` still say `> 1200`, and the sketch at `:390` still clears the ident | Opus, Fable, DeepSeek | Errata and corrections |
 
 ## Consensus Summary
 
