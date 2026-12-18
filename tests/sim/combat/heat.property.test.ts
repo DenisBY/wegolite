@@ -19,13 +19,21 @@ import { describe, expect, it } from "vitest";
 import {
   airFriction,
   isSkimming,
+  npcFuelChargeRate,
+  npcHitHeat,
   outsideTemperature,
   playerInsulation,
+  stepNpcSkim,
+  stepNpcTemperature,
   stepPlayerCabin,
   stepPlayerHeat,
   stepPlayerSkim,
 } from "../../../src/sim/combat/heat.js";
-import type { CabinStep, SkimFacts } from "../../../src/sim/combat/heat.js";
+import type {
+  CabinStep,
+  NpcTemperatureStep,
+  SkimFacts,
+} from "../../../src/sim/combat/heat.js";
 import { routeHeatDamage } from "../../../src/sim/combat/shields.js";
 import {
   createPlayerCombatState,
@@ -38,7 +46,13 @@ import { heatInsulationFor } from "../../../src/sim/player/outfitting.js";
 import { add, vec } from "../../../src/sim/math.js";
 import { airResistanceAt } from "../../../src/sim/world/atmosphere.js";
 import type { Body, SystemLayout } from "../../../src/sim/world/layout.js";
-import { MAX_FUEL_ACCUMULATOR } from "../../../src/sim/world/limits.js";
+import {
+  MAX_FUEL_ACCUMULATOR,
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+} from "../../../src/sim/world/limits.js";
 import { laveFixture } from "../../helpers/lave.js";
 
 const { layout } = laveFixture();
@@ -505,6 +519,145 @@ describe("routeHeatDamage", () => {
   });
 });
 
+describe("the NPC heat kernels, for any input (AI-16, T-30-28)", () => {
+  it("should keep a ship's temperature within its bounds", () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: MAX_SHIP_TEMPERATURE, noNaN: true }),
+        hostileStepArb,
+        (temperature, step) => {
+          const after = stepNpcTemperature(temperature, step);
+
+          expect(after).toBeGreaterThanOrEqual(0);
+          expect(after).toBeLessThanOrEqual(MAX_SHIP_TEMPERATURE);
+        },
+      ),
+      { seed: 20263071, numRuns: 5_000 },
+    );
+  });
+
+  it("should never warm a ship past 256 by a hit, nor cool it", () => {
+    fc.assert(
+      fc.property(
+        // A float32, as every temperature step stores it.
+        fc.float({ min: 0, max: MAX_SHIP_TEMPERATURE, noNaN: true }),
+        fc.record({
+          amount: hostileArb,
+          mass: hostileArb,
+          insulation: hostileArb,
+        }),
+        (temperature, hit) => {
+          const after = npcHitHeat(temperature, hit);
+
+          expect(after).toBeGreaterThanOrEqual(temperature);
+          expect(after).toBeLessThanOrEqual(Math.max(temperature, 256));
+        },
+      ),
+      { seed: 20263072, numRuns: 5_000 },
+    );
+  });
+
+  it("should give whole tenths within the tank and leave an accumulator from 0 to 1", () => {
+    fc.assert(
+      fc.property(
+        fc.nat({ max: MAX_SHIP_FUEL }),
+        fc.oneof(hostileArb, fc.float({ min: 0, max: 1, noNaN: true })),
+        fc.record({
+          speed: fc.oneof(evenSpeedArb, hostileArb),
+          chargeRate: fc.oneof(
+            fc.constant(npcFuelChargeRate(16_045.493_164_062_5)),
+            hostileArb,
+          ),
+          dt: fc.oneof(fc.constantFrom(DT, 1, 20), hostileArb),
+        }),
+        (fuel, accumulator, step) => {
+          const after = stepNpcSkim(fuel, accumulator, step);
+
+          expect(Number.isSafeInteger(after.tenths)).toBe(true);
+          expect(after.fuel).toBe(fuel + after.tenths);
+          expect(after.fuel).toBeLessThanOrEqual(Math.max(fuel, 70));
+          expect(after.accumulator).toBeGreaterThanOrEqual(0);
+          expect(after.accumulator).toBeLessThanOrEqual(MAX_FUEL_ACCUMULATOR);
+        },
+      ),
+      { seed: 20263073, numRuns: 5_000 },
+    );
+  });
+
+  it("should give a charge rate from 0.33 to 3 for any mass", () => {
+    fc.assert(
+      fc.property(hostileArb, (mass) => {
+        const rate = npcFuelChargeRate(mass);
+
+        expect(rate).toBeGreaterThanOrEqual(Math.fround(0.33));
+        expect(rate).toBeLessThanOrEqual(3);
+      }),
+      { seed: 20263074, numRuns: 2_000 },
+    );
+  });
+});
+
+describe("stepNpcTemperature against Oolite's C code", () => {
+  it("should equal the reference for plausible input, in both branches", () => {
+    const branches = { heats: 0, cools: 0 };
+    fc.assert(
+      fc.property(
+        fc.float({ min: 0, max: 1000, noNaN: true }),
+        fc.record({
+          outside: outsideArb,
+          insulation: fc.oneof(
+            fc.constantFrom(1, 2, 6, Math.fround(Math.fround(1000 / 300) + 1)),
+            fc.float({
+              min: MIN_HEAT_INSULATION,
+              max: Math.fround(MAX_HEAT_INSULATION),
+              noNaN: true,
+            }),
+          ),
+          dt: fc.constantFrom(DT, 1 / 60, 1 / 30),
+        }),
+        (temperature, step) => {
+          const after = stepNpcTemperature(temperature, step);
+
+          expect(after).toBe(referenceNpc(temperature, step));
+          if (after > temperature) branches.heats += 1;
+          if (after < temperature) branches.cools += 1;
+        },
+      ),
+      { seed: 20263075, numRuns: 20_000 },
+    );
+    // Not vacuous: the runs heated and cooled.
+    expect(Math.min(...Object.values(branches))).toBeGreaterThan(500);
+  });
+
+  it("should never end hotter with insulation 2 in a step in which insulation 1 heats the ship", () => {
+    fc.assert(
+      fc.property(
+        cabinArb,
+        fc.double({ min: 1e-3, max: 1, noNaN: true }),
+        (temperature, share) => {
+          // Above the threshold 100 of insulation 1, and above the ship.
+          const floor = Math.max(100, temperature);
+          const outside = floor + share * (1250 - floor);
+          const step = { outside, dt: DT };
+
+          const bare = stepNpcTemperature(temperature, {
+            ...step,
+            insulation: 1,
+          });
+          const shielded = stepNpcTemperature(temperature, {
+            ...step,
+            insulation: 2,
+          });
+
+          expect(bare).toBeGreaterThanOrEqual(temperature);
+          expect(shielded).toBeLessThanOrEqual(bare);
+        },
+      ),
+      { seed: 20263076, numRuns: 2_000 },
+    );
+  });
+});
+
 // Helpers
 
 /** The point `radii` sun radii from the centre of Lave's sun. */
@@ -568,4 +721,33 @@ function total({
   energy,
 }: Pick<PlayerCombatState, "fwdShield" | "aftShield" | "energy">): number {
   return fwdShield + aftShield + energy;
+}
+
+/**
+ * The NPC step of the C code (`ShipEntity.m:2256-2265`): `ship_temperature` and
+ * `heat_insulation` are floats, `external_temp` and `delta_t` doubles, and the
+ * two factors float literals; each sum is stored back into the float.
+ */
+function referenceNpc(
+  temperature: number,
+  { outside, insulation, dt }: NpcTemperatureStep,
+): number {
+  const shipTemperature = float(temperature);
+  const heatInsulation = float(insulation);
+  const heatThreshold = float(heatInsulation * float(100));
+  if (outside > heatThreshold && outside > shipTemperature) {
+    return float(
+      shipTemperature +
+        ((outside - shipTemperature) * dt * float(0.00175)) / heatInsulation,
+    );
+  }
+  if (shipTemperature > 60) {
+    const cooled = float(
+      shipTemperature +
+        ((outside - heatThreshold - shipTemperature) * dt * float(0.1)) /
+          heatInsulation,
+    );
+    return cooled < 60 ? 60 : cooled;
+  }
+  return shipTemperature;
 }

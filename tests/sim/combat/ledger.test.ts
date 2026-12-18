@@ -90,6 +90,34 @@ function energyOf(world: World, id: number): number {
   return entity.energy;
 }
 
+function temperatureOf(world: World, id: number): number {
+  const entity = world.store.get(id);
+  if (entity === undefined) throw new Error(`no entity ${id}`);
+  return entity.temperature;
+}
+
+/** `run` with the mass lookup that `resolveShots` builds from the NPC facts. */
+function hitWithMasses(
+  world: World,
+  records: readonly HitRecord[],
+  massOf: (id: number) => number,
+): void {
+  applyLedger(
+    world,
+    true,
+    player(),
+    createPlayerCombatState(),
+    records,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    massOf,
+  );
+}
+
 function run(
   world: World | undefined,
   records: readonly HitRecord[],
@@ -726,6 +754,157 @@ describe("applyLedger heat records", () => {
     );
     return { combat, events, outcome, reactions };
   }
+});
+
+describe("applyLedger laser heat on NPC ships (AI-16, ShipEntity.m:11432-11440)", () => {
+  it("should warm a ship by half the damage without a mass lookup", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should divide the heat by the ship's insulation", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+    world.store.get(id)!.heatInsulation = 6;
+
+    run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(Math.fround(60 + 50 / 6));
+  });
+
+  it("should read the mass from the lookup: a hull above 400,000 warms less", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    hitWithMasses(world, [record(id, PLAYER_ID, 100)], () => 800_000);
+
+    expect(temperatureOf(world, id)).toBe(85);
+  });
+
+  it("should take the light hull's factor for a mass of 0", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    hitWithMasses(world, [record(id, PLAYER_ID, 100)], () => 0);
+
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should stop at 256 and never go above", () => {
+    const world = createWorld(1);
+    const id = ship(world, 5_000);
+    world.store.get(id)!.temperature = 250;
+
+    run(world, [record(id, PLAYER_ID, 100), record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(256);
+  });
+
+  it("should warm a ship that the hit kills too", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal } = run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(lethal).toEqual([{ victim: id, killer: PLAYER_ID }]);
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should warm nobody with a scrape, and no pod with a laser", () => {
+    const world = createWorld(1);
+    const scraped = ship(world, 500);
+    const pod = ship(world, 500, "cargo");
+
+    run(world, [
+      record(scraped, PLAYER_ID, 100, "scrape"),
+      record(pod, PLAYER_ID, 100),
+    ]);
+
+    expect(temperatureOf(world, scraped)).toBe(60);
+    expect(temperatureOf(world, pod)).toBe(60);
+  });
+});
+
+describe("applyLedger heat records on ships (AI-16, Phase 30, D-09)", () => {
+  it("should lower the energy and post no hit while the ship holds", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [record(id, SUN_ID, 4, "heat")]);
+
+    expect(energyOf(world, id)).toBe(6);
+    expect(lethal).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("should credit nobody, whatever the record's source", () => {
+    for (const source of ["sun", "player", "ship"] as const) {
+      const world = createWorld(1);
+      const burning = ship(world, 10);
+      const shooter = ship(world, 10);
+      const id =
+        source === "sun" ? SUN_ID : source === "player" ? PLAYER_ID : shooter;
+
+      const { lethal } = run(world, [record(burning, id, 10, "heat")]);
+
+      expect(lethal, source).toEqual([{ victim: burning, killer: NO_ENTITY }]);
+    }
+  });
+
+  it("should make no reaction", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+    const reactions: HitReaction[] = [];
+
+    applyLedger(
+      world,
+      true,
+      player(),
+      createPlayerCombatState(),
+      [record(id, PLAYER_ID, 20, "heat")],
+      [],
+      undefined,
+      undefined,
+      reactions,
+    );
+
+    expect(reactions).toEqual([]);
+  });
+
+  it("should count a doomed ship once and skip a later laser on it", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [
+      record(id, SUN_ID, 20, "heat"),
+      record(id, SUN_ID, 20, "heat"),
+      record(id, PLAYER_ID, 15),
+    ]);
+
+    expect(lethal).toEqual([{ victim: id, killer: NO_ENTITY }]);
+    expect(events).toEqual([]);
+  });
+
+  it("should heat no pod, plate or wreck, and nothing on a world that was not stepped", () => {
+    const world = createWorld(1);
+    const pod = ship(world, 1, "cargo");
+    const wreck = ship(world, 1, "wreckage");
+    const cobra = ship(world, 10);
+
+    run(world, [
+      record(pod, SUN_ID, 5, "heat"),
+      record(wreck, SUN_ID, 5, "heat"),
+    ]);
+    run(world, [record(cobra, SUN_ID, 5, "heat")], { stepped: false });
+
+    expect(energyOf(world, pod)).toBe(1);
+    expect(energyOf(world, wreck)).toBe(1);
+    expect(energyOf(world, cobra)).toBe(10);
+  });
 });
 
 describe("applyLedger laser heat and the insulation (CBT-13)", () => {

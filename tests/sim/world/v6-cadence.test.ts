@@ -14,7 +14,8 @@
  *
  * The non-vacuity case shows that the hash covers what the scenario sets: the
  * same scenario with the v6 fields at rest hashes differently, while the fields
- * are still in place at the end (nothing in the step rewrote them).
+ * are still in place at the end (nothing in the step rewrote them), but for the
+ * temperature, which the NPC heat step (Phase 30, AI-16) cools.
  */
 
 import { describe, expect, it } from "vitest";
@@ -208,17 +209,36 @@ describe("the v6 entity field set replays equally at 30, 60 and 144 Hz (FOUND-21
     }
   });
 
-  it("should leave the v6 fields as they were set while the ships drift", () => {
+  it("should leave the v6 fields that nothing writes as they were set while the ships drift", () => {
     const world = reference.world;
     if (world === undefined) throw new Error("the scenario made no world");
     const [first, second] = world.store.live;
     if (first === undefined || second === undefined) {
       throw new Error("a ship is gone");
     }
-    expect(first).toMatchObject(FULL_FIELDS);
-    expect(second).toMatchObject(SOME_FIELDS);
+    // The temperature has a writer since Phase 30 (the next case).
+    expect(first).toMatchObject({
+      ...FULL_FIELDS,
+      temperature: first.temperature,
+    });
+    expect(second).toMatchObject({
+      ...SOME_FIELDS,
+      temperature: second.temperature,
+    });
     // The ships drifted: the scenario exercised the step, not a frozen world.
     expect(first.position.x).not.toBe(FAR.x + 3000);
+  });
+
+  it("should cool the ship at 212.5 degrees and leave the one at 0.25 alone, far from the sun (AI-16)", () => {
+    const world = reference.world;
+    if (world === undefined) throw new Error("the scenario made no world");
+    const [first, second] = world.store.live;
+    if (first === undefined || second === undefined) {
+      throw new Error("a ship is gone");
+    }
+    expect(first.temperature).toBeLessThan(212.5);
+    expect(first.temperature).toBeGreaterThan(60);
+    expect(second.temperature).toBe(0.25);
   });
 });
 

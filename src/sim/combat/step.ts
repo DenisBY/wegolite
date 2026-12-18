@@ -65,7 +65,12 @@ import {
   npcOnTarget,
   npcWeaponTemperature,
 } from "../npc/fire.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
+import {
+  PLAYER_COLLISION_RADIUS_M,
+  massFor,
+  npcHasScoop,
+  shipKindFor,
+} from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
@@ -120,7 +125,13 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
-import { playerInsulation, stepPlayerHeat, stepPlayerSkim } from "./heat.js";
+import {
+  playerInsulation,
+  stepPlayerHeat,
+  stepPlayerSkim,
+  stepShipHeat,
+} from "./heat.js";
+import type { NpcSkimFacts } from "./heat.js";
 import type { SkimFacts } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
@@ -637,6 +648,42 @@ function coolShips(world: World, dt: number): void {
 }
 
 /**
+ * The skim facts of a ship from the NPC step facts (AI-16), asked as
+ * `scoop.ts` asks for a ship's scoop: its kind's scoop chance rolled for the
+ * ship (`npcHasScoop`) and its mass (`massFor`). A ship whose kind has no
+ * facts has none; without the step facts nobody skims.
+ */
+function skimFactsOf(
+  world: World,
+  npc: NpcStepFacts | undefined,
+): NpcSkimFacts | undefined {
+  if (npc === undefined) return undefined;
+  return (ship) => {
+    const kind = shipKindFor(npc.system?.shipKinds, ship.specKey);
+    if (kind === undefined) return undefined;
+    return {
+      hasScoop: npcHasScoop(world.worldSeed, ship.id, kind.hasScoop),
+      mass: massFor(npc, ship.specKey),
+    };
+  };
+}
+
+/**
+ * An NPC ship's mass by its id from the NPC step facts (`massFor`), for the
+ * heat of a laser hit (AI-16); 0, the light hull's factor, without them.
+ */
+function shipMassOf(
+  world: World,
+  npc: NpcStepFacts | undefined,
+): ((id: EntityId) => number) | undefined {
+  if (npc === undefined) return undefined;
+  return (id) => {
+    const ship = world.store.get(id);
+    return ship === undefined ? 0 : massFor(npc, ship.specKey);
+  };
+}
+
+/**
  * Resolve the tick's shots against the world as the world step left it. It
  * applies no damage; its one world write is a buoy's sticky routing flag
  * (below).
@@ -664,7 +711,10 @@ function coolShips(world: World, dt: number): void {
  * recharges its energy bank (N1), each live buoy its static health and its
  * attached subentity's energy (`rechargeStatics`), and every live ship then
  * cools its forward weapon; the cooling
- * runs on every stepped tick, ahead of the empty-shot return. A shot moves its
+ * runs on every stepped tick, ahead of the empty-shot return. Before the
+ * recharge, every live ship takes its heat step (`stepShipHeat`, `./heat.ts`,
+ * AI-16): its temperature is written there, and its `"heat"` records lead the
+ * returned list, ahead of every laser record, on a tick without a shot too. A shot moves its
  * NPC shooter's `missedShots` (-1 on a hit, a static target included; +1 on a
  * miss), and an NPC shot's `laserFired`
  * carries the shooter's `specKey` (the app maps it to a shot colour; the
@@ -713,14 +763,25 @@ function resolveShotHits(
     world === undefined
       ? []
       : drainFireQueue(world, worldStepped, player, layout, options, npc);
+  // The ships' heat records lead the queue, ahead of every laser (AI-16).
+  let heatRecords: HitRecord[] = [];
   if (world !== undefined && worldStepped) {
+    // First, as Oolite's ship update heats before it recharges (E-422). The
+    // tenths skimmed are not read yet: plan 30-09 posts an AI event for each.
+    heatRecords = stepShipHeat(
+      world,
+      layout,
+      dt,
+      skimFactsOf(world, npc),
+    ).records;
     rechargeShips(world, dt);
     rechargeStatics(world, dt);
     // Before the empty-shot return below, so a tick with no shot still cools.
     coolShips(world, dt);
   }
   const all = [...shots, ...npcShots];
-  if (all.length === 0) return { events, records: [], nearMisses };
+  // A tick with no shot still burns (RESEARCH pitfall 16).
+  if (all.length === 0) return { events, records: heatRecords, nearMisses };
 
   const hulls = options?.combat?.hulls;
   const targets: HitTarget[] = [];
@@ -785,7 +846,7 @@ function resolveShotHits(
     }
   }
 
-  const records: HitRecord[] = [];
+  const records: HitRecord[] = [...heatRecords];
   for (const shot of all.sort(byShooter)) {
     const candidates = targets.filter((target) => target.id !== shot.shooter);
     const hit = firstShipHit(shot.ray, candidates, hulls);
@@ -1179,7 +1240,8 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * Resolve the tick's shots, apply the damage, destroy what reached 0 energy and
  * update the ident lock, after `stepWorld`.
  *
- * 1. `resolveShotHits` draws the beams and queues the hits.
+ * 1. `resolveShotHits` draws the beams and queues the hits, after the heat
+ *    records of the NPC ships that burn (`stepShipHeat`, AI-16).
  * 1a. With `options.combat.collisions` (the app's opt-in), a stepped world
  *    and a hull table, the collision stage (`./collide.ts`,
  *    `resolveCollisions`, CBT-18) resolves every octree contact of the tick
@@ -1355,6 +1417,7 @@ export function resolveShots(
     hitReactions,
     layout,
     playerInsulation(options?.combat?.heatInsulation),
+    world === undefined ? undefined : shipMassOf(world, npc),
   );
   if (world !== undefined && worldStepped) {
     // Hits before deaths, as in Oolite, where each hit answers at once.
