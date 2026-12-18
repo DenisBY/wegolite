@@ -41,7 +41,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 - [x] **QUAL-14**: A burnt-out wreck that explodes shows Oolite's wreckage explosion on screen, with no kill credit (todo `2026-12-02-burnt-out-wreck-visible-explosion`).
 - [x] **WORLD-30**: The torus drive's nearest surface reads the live buoys: a destroyed buoy no longer caps the torus factor and a moved buoy counts where it is (todo `2026-11-20-torus-nearest-surface-live-buoys`).
 - [x] **QUAL-15**: The altitude bar gets its first-use hint, like the other gauges (todo `2026-11-18-wire-the-hud-altitude-bar`).
-- [ ] **FOUND-22**: The unused `SaveControllerDeps.syncEconomyProbe` member is removed from the save controller and every caller (todo `2026-12-13-unused-save-controller-economy-probe-dep`).
+- [x] **FOUND-22**: The unused `SaveControllerDeps.syncEconomyProbe` member is removed from the save controller and every caller (todo `2026-12-13-unused-save-controller-economy-probe-dep`).
 
 ### Acceptance
 
@@ -99,7 +99,7 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | QUAL-15 | Phase 30 | Complete |
 | DEATH-02 | Phase 31 | Pending |
 | DEATH-09 | Phase 31 | Pending |
-| FOUND-22 | Phase 31 | Pending |
+| FOUND-22 | Phase 31 | Complete |
 | AI-10 | Phase 32 | Pending |
 | AI-17 | Phase 32 | Pending |
 | LAW-05 | Phase 32 | Pending |
