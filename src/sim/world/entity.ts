@@ -245,8 +245,8 @@ export interface Entity {
    * for every NPC, with or without injectors (`ShipEntity.m:557`,
    * `NPC_START_FUEL_ACCUMULATOR`), and burns `delta_t * afterburner_rate` while
    * the afterburner runs, wrapping from below 0 by adding 1.0 and spending one
-   * unit of `Entity.fuel` (`:5845-5852`). One value per ship, shared later by
-   * the injector burn and the sun skim (Phase 30), which needs no injectors.
+   * unit of `Entity.fuel` (`:5845-5852`). One value per ship, shared by the
+   * injector burn and the sun skim (Phase 30), which needs no injectors.
    * Hashed as `;inj:` while `hasInjectors` (above), else as the optional last
    * v6 segment `;facc:` (1 omitted).
    */
