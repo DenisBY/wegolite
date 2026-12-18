@@ -37,6 +37,10 @@ export const MESOSPHERE_DEPTH = 10 * ATMOSPHERE_DEPTH;
  * over the planet (`OOPlanetEntity.m:513-514, 568`), so 0 from 5,000 m up, 0.8
  * at 1,000 m and 1 at and below the surface. 0 for a planet that is missing, has
  * no radius or is not finite, and for a position that is not finite.
+ *
+ * Oolite takes the height from the planet's `GLfloat` fields `zero_distance`
+ * and `collision_radius` (`OOPlanetEntity.m:516`); this reads the distance and
+ * the radius in double (FIDELITY E-429).
  */
 export function airResistanceAt(
   position: Vec3,
