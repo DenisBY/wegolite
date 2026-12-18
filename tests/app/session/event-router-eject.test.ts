@@ -27,7 +27,10 @@ import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.j
 import { createBindingMap } from "../../../src/input/bindings.js";
 import { createInputState } from "../../../src/input/keyboard.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
-import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import {
+  MESSAGE_DURATION_SECONDS,
+  createMessageQueue,
+} from "../../../src/render/hud/messages.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { Command } from "../../../src/sim/commands.js";
 import {
@@ -74,6 +77,56 @@ describe("a double Escape in flight (DEATH-02, D-10)", () => {
       "EQ_FUEL_SCOOPS",
       "EQ_HEAT_SHIELD",
     ]);
+  });
+});
+
+describe("a double Escape without a working pod (D-09)", () => {
+  it("should show No escape pod fitted. once for 4 s and leave the ship in flight", () => {
+    // Arrange
+    const flight = inFlight(["EQ_CARGO_BAY"]);
+
+    // Act
+    flight.doubleEscape(100);
+    flight.step();
+    const shown = flight.hud();
+    flight.wait(MESSAGE_DURATION_SECONDS - 0.1);
+    const late = flight.hud();
+    flight.wait(0.2);
+
+    // Assert
+    expect(flight.mode()).toBe("inFlight");
+    expect(shown).toEqual(["No escape pod fitted."]);
+    expect(late).toEqual(["No escape pod fitted."]);
+    expect(flight.hud()).toEqual([]);
+  });
+
+  it("should show Escape pod damaged. once with a damaged pod, which stays in the profile", () => {
+    // Arrange
+    const flight = inFlight(["EQ_ESCAPE_POD"], ["EQ_ESCAPE_POD"]);
+
+    // Act
+    flight.doubleEscape(100);
+    flight.step();
+
+    // Assert
+    expect(flight.mode()).toBe("inFlight");
+    expect(flight.hud()).toEqual(["Escape pod damaged."]);
+    expect(flight.damaged()).toEqual(["EQ_ESCAPE_POD"]);
+  });
+
+  it("should print nothing for a single Escape", () => {
+    // Arrange
+    const flight = inFlight([]);
+
+    // Act
+    flight.singleEscape();
+    flight.step();
+
+    // Assert
+    expect(flight.events().map(({ kind }) => kind)).not.toContain(
+      "ejectRefused",
+    );
+    expect(flight.hud()).toEqual([]);
   });
 });
 

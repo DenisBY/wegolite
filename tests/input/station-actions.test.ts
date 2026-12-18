@@ -278,6 +278,17 @@ describe("the gameOver context (D-07)", () => {
   });
 });
 
+describe("the escapeSequence context (Phase 31, D-03)", () => {
+  it("lists the escapeSequence context on pause and on no other action", () => {
+    const listing = Object.entries(ACTION_CONTEXTS)
+      .filter(([, contextsOfAction]) =>
+        contextsOfAction.includes("escapeSequence"),
+      )
+      .map(([action]) => action);
+    expect(listing).toEqual(["pause"]);
+  });
+});
+
 describe("the docked screen keys on every docked screen (docked-f-keys)", () => {
   const KEYS = [
     ["F2", "saveLoad"],
