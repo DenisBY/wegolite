@@ -317,6 +317,38 @@ const EJECT_REFUSED_TEXT: Readonly<
   podDamaged: "Escape pod damaged.",
 };
 
+/**
+ * Oolite's `escape-sequence` (`descriptions.plist:538`), shown at the eject for
+ * 4.5 s (`PlayerEntity.m:5913`).
+ */
+const ESCAPE_SEQUENCE_TEXT = "Escape sequence active.";
+const ESCAPE_SEQUENCE_SECONDS = 4.5;
+
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_DAY = 86_400;
+
+/**
+ * The line the rescue shows (Phase 31, D-07, D-08): how long it took and what
+ * was lost, "Rescued after 3 days. Escape pod and hold cargo lost.". Below a
+ * day the span is in hours (the delta over 3,600, rounded), from a day on in
+ * days (the delta over 86,400, rounded; "1 day" for one). Oolite's draw gives
+ * 12 hours to about 8.4 days (`PlayerEntity.m:5830`). "Hold cargo", because
+ * the safe survives the eject (D-08). Newcomer text with no Oolite source:
+ * Oolite says nothing at the rescue (FIDELITY row of plan 31-08).
+ */
+export function rescueLine(clockDelta: number): string {
+  const span =
+    clockDelta < SECONDS_PER_DAY
+      ? countOf(Math.round(clockDelta / SECONDS_PER_HOUR), "hour")
+      : countOf(Math.round(clockDelta / SECONDS_PER_DAY), "day");
+  return `Rescued after ${span}. Escape pod and hold cargo lost.`;
+}
+
+/** "1 day", "3 days". */
+function countOf(count: number, unit: string): string {
+  return `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+}
+
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
 const FINE_SECONDS = 24 * 3600;
 
@@ -362,7 +394,8 @@ function fineReport(
 
 /**
  * launched, launchComplete and docked: the station and launch transitions;
- * escapePodLaunched: the eject's change to the profile.
+ * escapePodLaunched: the eject's change to the profile and the start of the
+ * ride (the line, the input context, the target, the pose).
  */
 export function createStationFlow(
   ctx: SessionState,
@@ -533,6 +566,13 @@ export function createStationFlow(
           messages.enqueue("Docking computers engaged", 4.5);
           ctx.station.stationMessage = "Docking computers engaged";
           renderStation();
+        } else if (event.via === "escapePod") {
+          // D-07: how long the rescue took and what was lost, on the station
+          // home until the next launch and on the message rows.
+          const line = rescueLine(event.clockDelta);
+          messages.enqueue(line, MESSAGE_DURATION_SECONDS);
+          ctx.station.stationMessage = line;
+          renderStation();
         }
         // D-09/D-15: stop any held input and collapse the interpolation window
         // onto the docked pose so the camera does not smear across the teleport.
@@ -549,13 +589,33 @@ export function createStationFlow(
         autosave();
         break;
       }
-      case "escapePodLaunched":
+      case "escapePodLaunched": {
         // DEATH-02: the eject uses up the pod. Oolite removes the item at the
         // launch (`removeEquipmentItem`, `PlayerEntity.m:5883`), so no later
         // commit, autosave or rescue keeps a pod that was used. No save here:
-        // the pod is never saved (D-12). Plan 31-06 adds the rest of the arm.
+        // the pod is never saved (D-12).
         commitProfile(withoutEscapePod(ctx.core.profile));
+        messages.enqueue(ESCAPE_SEQUENCE_TEXT, ESCAPE_SEQUENCE_SECONDS);
+        // The chart and the status overlay close as at a dock, each restoring
+        // its saved context, before the ride's context is set (D-03).
+        if (ctx.chart.chartOpen) closeChart();
+        if (ctx.flightStatus.open) closeFlightStatus();
+        ctx.runtime.input?.setContext("escapeSequence");
+        // "we're staying in this system" (`PlayerEntity.m:5886-5887`): the
+        // target and the chart's selection become the current system, as
+        // the hyperspace arrival clears the selection.
+        ctx.core.hyperspaceTargetId = ctx.core.system.id;
+        ctx.chart.chartSelectedId = undefined;
+        // The pod starts about 54 m from the ship: collapse the
+        // interpolation window onto its pose, as the docked arm does.
+        const podState = ctx.core.state;
+        if (podState !== undefined) {
+          const podPose = poseOf(podState);
+          ctx.core.previousPose = podPose;
+          ctx.core.currentPose = podPose;
+        }
         break;
+      }
     }
   };
 }

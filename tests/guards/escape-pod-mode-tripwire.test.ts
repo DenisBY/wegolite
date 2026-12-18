@@ -16,15 +16,22 @@
  * `FlightState.doppelgangerId` at the rescue. So the literal is allowed in
  * every file under `src/sim/`.
  *
- * Outside `src/sim/` it still fails, because the app readers are not reviewed
- * yet:
+ * Plan 31-06 reviewed the event router (`src/app/session/event-router.ts`),
+ * so it may name the mode too. Its `docked` arm runs unchanged for the rescue:
+ * the empty hold unloads, the import check runs, no fine is due at status 0,
+ * the world ends and the one docking autosave writes the rescued state; the
+ * rescue only adds its line. The save path needs no change: `snapshotForSave`
+ * and the save-controller skips refuse every mode but docked, so the ride is
+ * never saved.
+ *
+ * Outside those files it still fails, because the other app readers are not
+ * reviewed yet:
  *
  * - `leaveNeedsConfirm` (`src/app/leave-guard.ts`), `screenForMode`
  *   (`src/app/mode.ts`), `snapshotForSave` (`src/persistence/autosave.ts`) and
  *   the save-controller skips (`src/app/session/save-controller.ts`);
  * - the render driver's flight-only branches
- *   (`src/app/session/render-driver.ts`);
- * - the event router's `docked` arm (`src/app/session/event-router.ts`).
+ *   (`src/app/session/render-driver.ts`).
  *
  * Plan 31-07 retires this guard after that review. The guard scans
  * comment-stripped `src/**` for a quoted `escapePod` literal. It is a
@@ -42,15 +49,20 @@ const REPO_ROOT = process.cwd();
 /** The reviewed tree: the simulation may name the mode (plan 31-03). */
 const ALLOWED_PREFIX = "src/sim/";
 
+/** The reviewed app files, each with the plan that reviewed it. */
+const ALLOWED_FILES: ReadonlySet<string> = new Set([
+  // Plan 31-06: the eject's arm and the rescue's branch of the docked arm.
+  "src/app/session/event-router.ts",
+]);
+
 const LITERAL = /(["'`])escapePod\1/;
 
 const REVIEW =
   'names the "escapePod" flight mode outside src/sim. The app readers of the ' +
   "mode are reviewed in Phase 31 before they name it: leaveNeedsConfirm, " +
-  "screenForMode, snapshotForSave and the save-controller skips, the render " +
-  "driver's flight-only branches and the event router's docked arm. Plan " +
-  "31-07 retires tests/guards/escape-pod-mode-tripwire.test.ts after that " +
-  "review";
+  "screenForMode, snapshotForSave and the save-controller skips, and the " +
+  "render driver's flight-only branches. Plan 31-07 retires " +
+  "tests/guards/escape-pod-mode-tripwire.test.ts after that review";
 
 interface SourceFile {
   readonly path: string;
@@ -61,7 +73,7 @@ interface SourceFile {
 function escapePodViolations(files: readonly SourceFile[]): string[] {
   const found: string[] = [];
   for (const { path, source } of files) {
-    if (path.startsWith(ALLOWED_PREFIX)) continue;
+    if (path.startsWith(ALLOWED_PREFIX) || ALLOWED_FILES.has(path)) continue;
     withoutComments(source)
       .split("\n")
       .forEach((line, index) => {
@@ -125,7 +137,6 @@ describe("escapePodViolations", () => {
     expect(message).toContain("snapshotForSave");
     expect(message).toContain("save-controller");
     expect(message).toContain("render driver");
-    expect(message).toContain("event router");
     expect(message).toContain("31-07");
   });
 
@@ -148,6 +159,22 @@ describe("escapePodViolations", () => {
 
     // Assert
     expect(found).toEqual([]);
+  });
+
+  it("should allow the reviewed event router and no other app file", () => {
+    // Arrange
+    const source = 'if (event.via === "escapePod") rescue();\n';
+    const files: SourceFile[] = [
+      { path: "src/app/session/event-router.ts", source },
+      { path: "src/app/session/render-driver.ts", source },
+    ];
+
+    // Act
+    const found = escapePodViolations(files);
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/^src\/app\/session\/render-driver\.ts:1: /);
   });
 
   it("should ignore the word in a comment", () => {
