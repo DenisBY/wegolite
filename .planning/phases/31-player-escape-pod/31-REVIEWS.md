@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 6
+round: 7
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,11 +13,11 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 to 6)"
-  claude-fable: "NON-BLOCKING (rounds 1 to 6)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 6)"
-  opencode-subq: "NON-BLOCKING (rounds 1 to 6)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 to 6)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 7)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 7)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 7)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 7)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 7)"
   opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 to 6 (still unreachable, a one-word smoke test timed out)"
 ---
 
@@ -174,6 +174,16 @@ All five reviewers returned NON-BLOCKING. R5-1 and R5-2 are fixed, and Fable fou
 | R6-2 | MEDIUM | 31-03, 31-08 | The tick-granularity residuals are observable differences, so they need a FIDELITY row (precedent E-151, E-429). Two more residuals: a target that crossed inward by its velocity the tick before, and a target carried out and back within one tick | Opus, SubQ, Codex | One FIDELITY row, with its Key Decisions row, lists the five residuals; the todo's cause table gains two |
 | R6-3 | LOW | 31-03 | The `dt` of the velocity back-out is not plumbed | DeepSeek | Stated explicitly |
 | R6-4 | LOW | 31-03 | The new `updateIdentTarget` parameters must be optional; `tests/sim/combat/ident.test.ts:497, 762, 765` call it with five arguments, and that file may not be edited | DeepSeek | Optional trailing parameters, with the callers named |
+
+## Round 7 (the round-6 fixes, `34389503..85c9c212`)
+
+All five reviewers returned NON-BLOCKING, and R6-1 to R6-4 are fixed. DeepSeek found nothing new. Opus, Fable, Codex and SubQ each found the same leftover sentence, R7-1. The brief scoped the pod's "target-lost" rule as final: only a frame-order nuance outside the listed residuals that changes what the player sees would count, and none was raised.
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R7-1 | LOW | 31-03 | The last sentence of Task 2 step 2 still says the call at `combat/step.ts:1518-1519` "gains only the new argument". The same step and the step 8 verdict say it gains two (`dt` and `podStartPosition`) | Opus, Fable, Codex, SubQ | Corrected to the two arguments, in the commit "docs(31): fix round-7 review finding" |
 
 ## Consensus Summary
 
