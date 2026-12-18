@@ -142,7 +142,11 @@ import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import { laveInertRecords } from "../../helpers/inert-world.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { commoditiesFixture } from "../../helpers/commodities.js";
+import {
+  commoditiesFixture,
+  commodityUnits,
+} from "../../helpers/commodities.js";
+import { holdPods, holdPodsUsed } from "../../../src/sim/economy/cargo.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import type { ScoopStatus } from "../../../src/render/hud/draw.js";
@@ -3274,6 +3278,45 @@ describe("renderFrame scoop indicator (Phase 30, D-03, plan 30-05)", () => {
     };
     expect(pre(19)).toBe("ready");
     expect(pre(20)).toBe("full");
+  });
+
+  it("counts a docked manifest of mixed units as the pods the launch makes (review IN-01)", () => {
+    const commodities = commoditiesFixture();
+    const units = commodityUnits(commodities);
+    const pre = (cargo: PlayerProfile["cargo"]) => {
+      const h = harness();
+      const models: HudModel[] = [];
+      h.ctx.core.layout = layout;
+      h.ctx.core.config = config;
+      h.ctx.core.dockGeometry = laveDockGeometry();
+      h.ctx.core.scene = flyableScene(h.nebula);
+      h.ctx.runtime.hud = {
+        draw: (model: HudModel) => models.push(model),
+      } as unknown as Hud;
+      h.ctx.core.profile = { ...WITH_SCOOP, cargo };
+      h.ctx.core.combat = createPlayerCombatState();
+      // As the session loads them: the catalogue and its unit map together.
+      h.ctx.core.commodities = commodities;
+      h.ctx.core.commodityUnits = units;
+      const state = initFlightState(layout);
+      h.ctx.core.state = state;
+      h.ctx.core.previousPose = poseOf(state);
+      h.ctx.core.currentPose = poseOf(state);
+      h.preRoll.preRolling = true;
+      h.driver.renderFrame(1);
+      return models[0]?.scoop.status;
+    };
+    // 17 t of food are 17 pods and 1,500 kg of gold are 2 (Oolite keeps 499 kg
+    // in the safe and packs the rest in pods of 1,000 kg); 499,999 g of gems
+    // stay in the safe, and 500,000 g make the twentieth pod of 20.
+    const below = { food: 17, gold: 1_500, gem_stones: 499_999 };
+    const full = { food: 17, gold: 1_500, gem_stones: 500_000 };
+    expect(holdPods(below, commodities)).toHaveLength(19);
+    expect(holdPodsUsed(below, units)).toBe(19);
+    expect(holdPods(full, commodities)).toHaveLength(20);
+    expect(holdPodsUsed(full, units)).toBe(20);
+    expect(pre(below)).toBe("ready");
+    expect(pre(full)).toBe("full");
   });
 
   it("publishes the same pulse time on a paused clock: the flight time, not the wall clock", () => {
