@@ -1,7 +1,7 @@
 # Phase 31: Player Escape Pod - Context
 
 **Gathered:** 2026-12-18
-**Status:** Ready for a top-up research (see D-14), then planning
+**Status:** Ready for planning (top-up research done, appended to 31-RESEARCH.md)
 
 <domain>
 ## Phase Boundary
@@ -20,8 +20,8 @@ Out of scope (REQUIREMENTS.md): the "Life Support Failure!" game over (a tripwir
 ### The abandoned ship (owner, 2026-12-18)
 - **D-01:** The abandoned ship's explosion is **visible**. On the tick where Oolite's timer ends (`shot_time > 10.0`, the 1,201st ride tick) the doppelganger explodes in front of the pod, and the rescue docking happens only **when the explosion has faded**. The ride is therefore 10 s plus the length of the explosion effect. The pod stays in its escape state during that tail: no damage, HUD hidden, no controls except pause (D-03).
   - Divergence: in Oolite the explosion happens in the same frame as `enterDock:`, and `breakPatternHide` (`Universe.m:3514-3518`) hides the whole scene while docking, so the player never sees it. Wegolite has no docking tunnel, and the owner wants the loss of the ship shown. It needs a FIDELITY row and the reviewer models' agreement in plan or code review.
-  - The explosion is not a kill: nobody is credited, no kill or legal message, no bounty, no loot.
-  - The tail length is a fixed number of ticks derived from the explosion effect's lifetime and pinned by a test, so the rescue tick stays deterministic and independent of the frame rate. The top-up research gives the number (D-14).
+  - The explosion is not a kill: nobody is credited, no kill or legal message, no bounty, no loot. Oolite's `becomeExplosion` also throws 0-4 wrecks and 0-2 alloy plates and pushes nearby ships; all of it is hidden in Oolite, and the recommended path (`killShip` with no debris context, top-up research) drops it. The D-01 FIDELITY row says so.
+  - The tail length is a fixed number of ticks derived from the explosion effect's lifetime and pinned by a test, so the rescue tick stays deterministic and independent of the frame rate. The top-up research gives 180 ticks (the 1.5 s default ship explosion cloud): explosion on the 1,201st ride tick, rescue on the 1,381st.
 - **D-02:** With traffic off (the browser-test bundle has no NPC catalogue, so no `cobra3-player` record) the eject works without a doppelganger, as Oolite's own nil-safe branch (`if (doppelganger)`). Browser specs that check the doppelganger or its explosion use `?test=1&traffic=1`. No model prefetch for the traffic-off case.
 
 ### The ride (owner, 2026-12-18)
@@ -30,7 +30,7 @@ Out of scope (REQUIREMENTS.md): the "Life Support Failure!" game over (a tripwir
 - **D-05:** NPC beams **pass through** the pod: during the ride the player is not a shot target. No damage, no collision, no cabin heat. In Oolite a beam stops at the pod and does nothing. FIDELITY row ("the difference is a beam that goes on past a pod for at most a few seconds").
 
 ### Rescue and the station (owner, 2026-12-18)
-- **D-06:** The rescue clock jump is applied **whole on the rescue tick**, so the station screen shows the new date at once. The draw itself follows Oolite's order (at the eject, before the doppelganger's roll, from the stateless purpose `"rescue"`). In Oolite the jump runs gradually (`PlayerEntity.m:3110-3134`: 32 h per second above one day, then 2 h per second), mostly done within the ride, and the rest finishes on the station screen. Instant jumps have a precedent: the docking computer's 1,200 s. FIDELITY row, or an extension of the existing instant-jump row.
+- **D-06:** The rescue clock jump is applied **whole on the rescue tick**, so the new date is right from the first docked tick (the station screen shows no date; F2 and the next flight's HUD do). The draw itself follows Oolite's order (at the eject, before the doppelganger's roll, from the stateless purpose `"rescue"`). In Oolite the jump runs gradually (`PlayerEntity.m:3110-3134`: 32 h per second above one day, then 2 h per second), mostly done within the ride, and the rest finishes on the station screen. Instant jumps have a precedent: the docking computer's 1,200 s. FIDELITY row, or an extension of the existing instant-jump row.
 - **D-07:** **One newcomer line** after the rescue, on the station screen, for example "Rescued after N days. Cargo and escape pod lost." Oolite shows nothing. Exact words are settled in the plan and checked by the reviewers. Newcomer-text rule, FIDELITY row.
 - **D-08:** Gold, platinum and gem-stones in the safe **survive**, as in Oolite: only the cargo pods in the hold (`combat.hold`) are lost; the manifest's safe amounts stay (`cargo.ts:175-190`, Oolite `PlayerEntity.m:299-357`). The DEATH-02 wording "cargo is lost" is to be read and written as "the cargo in the hold is lost" (REQUIREMENTS.md amended in the plan that implements it).
 
@@ -41,7 +41,7 @@ Out of scope (REQUIREMENTS.md): the "Life Support Failure!" game over (a tripwir
 ### Settled before this discussion (recorded so nobody reopens them)
 - **D-11:** The pod is not a death: no `killPlayer`, no game-over flow. There is no insurance payout and no new ship (S6). The PROJECT.md Active line "continue on insurance" is reworded to the faithful behaviour in this phase (ROADMAP).
 - **D-12:** The escape state is never saved (`snapshotOrRefusal` refuses every mode but docked). The rescue arrives through one shared docked-entry helper used by the manual, computer and rescue docking, never through a second `mode = "docked"` setter. The ordinary docked path autosaves (FIDELITY row "Autosave on docking", amended to name the rescue).
-- **D-13:** New draws come only from the stateless purpose `"rescue"`, never from `"eject"`. No new hashed field and no snapshot version bump (FOUND-21); the ride timer is Oolite's forward shot timer, `combat.shotTicks.forward`. `hull-wear-tripwire` stays green with no edits (the doppelganger copies no trade-in factor), and no step name contains the token "autopilot".
+- **D-13:** New draws come only from the stateless purpose `"rescue"`, never from `"eject"`. No new hashed field and no snapshot version bump (FOUND-21); the ride timer is Oolite's forward shot timer, `combat.shotTicks.fore`. `hull-wear-tripwire` stays green with no edits (the doppelganger copies no trade-in factor), and no step name contains the token "autopilot".
 
 ### Process steps and multi-rule decisions
 - **D-14 [informational]:** A top-up research before planning, on what this discussion opened or the research left as assumptions:
