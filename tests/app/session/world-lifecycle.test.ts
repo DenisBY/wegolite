@@ -1752,7 +1752,6 @@ function loadHarness(options: { readonly hook?: boolean } = {}): LoadHarness {
     ensureSelection: () => undefined,
     updateProbe: () => undefined,
     syncSaveProbe: () => undefined,
-    syncEconomyProbe: () => undefined,
     bindTestHook: () => {
       log.push("bindTestHook");
     },

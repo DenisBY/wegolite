@@ -1338,6 +1338,7 @@ export function createWorldLifecycleFlow(ctx: SessionState): EventSubscriber {
     } else if (event.kind === "docked") {
       ctx.core.worldLifecycle?.end();
       ctx.core.scene?.explosions.clear();
+      ctx.core.scene?.shots.clear();
     }
   };
 }

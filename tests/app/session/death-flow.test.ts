@@ -243,7 +243,6 @@ function session(): Session {
     ensureSelection: () => undefined,
     updateProbe: () => undefined,
     syncSaveProbe: () => undefined,
-    syncEconomyProbe: () => undefined,
     bindTestHook: () => undefined,
   });
   // No `deathFlow` is supplied: the router must install the latch itself.

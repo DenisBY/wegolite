@@ -184,6 +184,14 @@ export interface LaserShotLayer {
    * anchored shots follow.
    */
   update(cameraWorld: Vec3, flightTime: number, player?: ShotAnchor): void;
+  /**
+   * Retire every live shot at once and hide the ribbon mesh, without waiting
+   * for the next `update`. The shots expire by the flight clock, which stands
+   * still while docked, so the dock retires them all (todo
+   * 2026-12-16-laser-shot-survives-docking). The geometry, its buffers and the
+   * material are kept; a shot added afterwards draws as before.
+   */
+  clear(): void;
   /** Free the geometry and the material. */
   dispose(): void;
 }
@@ -612,6 +620,11 @@ export function createLaserShotLayer(): LaserShotLayer {
       shapes.needsUpdate = true;
       geometry.setDrawRange(0, live * QUAD_INDICES);
       root.visible = true;
+    },
+    clear(): void {
+      if (disposed) return;
+      startTime.fill(Number.NaN);
+      hide();
     },
     dispose(): void {
       if (disposed) return;

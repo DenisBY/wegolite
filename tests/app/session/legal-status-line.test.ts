@@ -469,7 +469,6 @@ function createSession() {
     ensureSelection: none,
     updateProbe: none,
     syncSaveProbe: none,
-    syncEconomyProbe: none,
     bindTestHook: none,
   });
 

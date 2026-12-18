@@ -631,7 +631,6 @@ function session(options: SessionOptions) {
     ensureSelection: none,
     updateProbe: none,
     syncSaveProbe: none,
-    syncEconomyProbe: none,
     bindTestHook: none,
   });
   const router = createEventRouter(ctx, {
@@ -856,7 +855,6 @@ function flightSession(options: FlightSessionOptions) {
     ensureSelection: none,
     updateProbe: none,
     syncSaveProbe: none,
-    syncEconomyProbe: none,
     bindTestHook: none,
   });
   const launchSequence = createLaunchSequence(() => 0);

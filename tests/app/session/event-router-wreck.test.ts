@@ -27,6 +27,7 @@ import {
 } from "../../../src/app/session/event-router.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
 import { createExplosionLayer } from "../../../src/render/bodies/explosions.js";
+import { createLaserShotLayer } from "../../../src/render/bodies/laser-shots.js";
 import type { SystemScene } from "../../../src/render/system-scene.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -296,7 +297,7 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
   });
 });
 
-describe("docking empties the explosion layer (Phase 29 review, IN-03)", () => {
+describe("docking empties the explosion and laser shot layers (Phase 29 review, IN-03; todo 2026-12-16)", () => {
   const WRECK_EXPLODED: SimEvent = {
     kind: "wreckExploded",
     position: vec(1, 2, 3),
@@ -314,11 +315,28 @@ describe("docking empties the explosion layer (Phase 29 review, IN-03)", () => {
   };
   const DOCKED: SimEvent = { kind: "docked", via: "manual", clockDelta: 0 };
 
-  /** The rig over the real layer; `shown` draws one frame on the flight clock. */
-  function withRealLayer(): Rig & { readonly shown: () => number } {
+  const LASER_FIRED: SimEvent = {
+    kind: "laserFired",
+    shooter: 0,
+    playerShot: true,
+    from: vec(0, 0, 0),
+    to: vec(0, 0, -100),
+    laserKind: "pulse",
+  };
+
+  /**
+   * The rig over the real layers; `shown` draws one frame of the explosions on
+   * the flight clock, `shotsShown` one frame of the laser shots (the draw
+   * range in quads, as the renderer would draw it).
+   */
+  function withRealLayer(): Rig & {
+    readonly shown: () => number;
+    readonly shotsShown: () => number;
+  } {
     const built = rig();
     const explosions = createExplosionLayer(() => new THREE.Texture(), "/");
-    built.ctx.core.scene = { explosions } as unknown as SystemScene;
+    const shots = createLaserShotLayer();
+    built.ctx.core.scene = { explosions, shots } as unknown as SystemScene;
     return {
       ...built,
       shown: () => {
@@ -328,6 +346,17 @@ describe("docking empties the explosion layer (Phase 29 review, IN-03)", () => {
           built.ctx.core.state?.flightTime ?? Number.NaN,
         );
         return explosions.root.children.filter((mesh) => mesh.visible).length;
+      },
+      shotsShown: () => {
+        const state = built.ctx.core.state;
+        shots.update(
+          vec(0, 0, 0),
+          state?.flightTime ?? Number.NaN,
+          state === undefined
+            ? undefined
+            : { position: state.position, orientation: state.orientation },
+        );
+        return shots.root.visible ? shots.root.geometry.drawRange.count / 6 : 0;
       },
     };
   }
@@ -346,6 +375,21 @@ describe("docking empties the explosion layer (Phase 29 review, IN-03)", () => {
 
     dispatch([WRECK_EXPLODED]);
     expect(shown()).toBe(1);
+  });
+
+  it("shows no laser shot of the last flight at the next launch, and draws the next flight's", () => {
+    const { dispatch, shotsShown } = withRealLayer();
+    dispatch([LASER_FIRED]);
+    expect(shotsShown()).toBe(1);
+
+    // The flight clock stands still while docked, so the shot would not expire.
+    dispatch([DOCKED]);
+    expect(shotsShown()).toBe(0);
+    dispatch([{ kind: "launched" }]);
+    expect(shotsShown()).toBe(0);
+
+    dispatch([LASER_FIRED]);
+    expect(shotsShown()).toBe(1);
   });
 
   it("does nothing, and does not throw, with no scene", () => {

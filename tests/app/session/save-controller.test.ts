@@ -342,7 +342,6 @@ function harness(options: HarnessOptions = {}): Harness {
     ensureSelection: () => log.push("ensureSelection"),
     updateProbe: () => log.push("updateProbe"),
     syncSaveProbe: () => log.push("syncSaveProbe"),
-    syncEconomyProbe: () => log.push("syncEconomyProbe"),
     bindTestHook: (active: FlightState) => {
       log.push("bindTestHook");
       bound.push(active);
@@ -2028,7 +2027,6 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       ensureSelection: quiet,
       updateProbe: quiet,
       syncSaveProbe: quiet,
-      syncEconomyProbe: quiet,
       bindTestHook: quiet,
     });
     return { ctx, controller, read, entered, hullHeldAtEnter };
