@@ -550,6 +550,9 @@ export function stepFlight(
           fuelCost: snapshot.fuelCost,
         });
         state.hyperspaceTarget = null;
+        // A defensive clear the pod cannot reach today (a jump needs flight):
+        // the id names a ship of the world this jump leaves.
+        state.doppelgangerId = NO_ENTITY;
         terminalTransition = true;
         jumpedThisStep = true;
       } else {

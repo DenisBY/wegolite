@@ -108,13 +108,17 @@ export interface FlightState {
    * (`PlayerEntity.m:5806-5925`). `NO_ENTITY` when there is none, which
    * includes an ejection whose doppelganger could not spawn (pitfall 17).
    *
-   * World-boundary rule for Phase 31: `FlightState` outlives the world across
-   * hyperspace, and an entity id is unique only within the world that issued
-   * it, so Phase 31 must clear this id to `NO_ENTITY` at every world boundary
-   * (the jump, docking, death), as `combat.identTarget` is cleared
+   * World-boundary rule: `FlightState` outlives the world across hyperspace,
+   * and an entity id is unique only within the world that issued it, so this
+   * id is `NO_ENTITY` after every world boundary, as `combat.identTarget` is
    * (`../combat/ident.ts` at a jump, `dockReset` in `../combat/state.ts`,
-   * `killPlayer` in `../combat/death.ts`). Nothing clears it in Phase 27
-   * because nothing sets it.
+   * `killPlayer` in `../combat/death.ts`). The eject sets it
+   * (`ejectEscapePod`, `../player/escape-pod.ts`); the explosion on tick
+   * E+1200 (`stepSim`, `../sim.ts`), docking (`enterDocked`,
+   * `../dock/enter.ts`), the jump (`stepFlight`, `./step.ts`) and death
+   * (`killPlayer`) clear it. A reader never trusts the bare id: it asks
+   * `liveDoppelgangerId` (`../world/doppelganger.ts`), which checks the record
+   * and the owner of the ship it names.
    */
   doppelgangerId: EntityId;
 }

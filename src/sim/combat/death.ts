@@ -97,6 +97,9 @@ export function killPlayer(
   combat.energy = 0;
   combat.identEngaged = false;
   combat.identTarget = NO_ENTITY;
+  // A defensive clear the pod cannot reach today (only a ship in flight dies):
+  // the id names a ship of the world this death ends.
+  player.doppelgangerId = NO_ENTITY;
   events.push({
     kind: "playerDestroyed",
     position: { ...player.position },
