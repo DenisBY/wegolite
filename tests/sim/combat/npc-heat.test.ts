@@ -33,12 +33,14 @@ import type { FlightState } from "../../../src/sim/flight/state.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, scale, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import type { AiShipKind } from "../../../src/sim/npc/stats.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { NO_ENTITY, PLAYER_ID, SUN_ID } from "../../../src/sim/world/ids.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
+import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { FIXTURE_POD, FIXTURE_WRECKS } from "../../helpers/debris-fixture.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -49,6 +51,18 @@ const HULLS = fullHullTable();
 const OPTIONS: StepOptions = {
   npcFlight: realNpcFlightTable(),
   combat: { mounts: DEFAULT_LASER_MOUNTS, hulls: HULLS },
+};
+
+/**
+ * The options with the ship kinds' scoop chances: a Cobra Mk III trader and an
+ * Adder that always have Fuel Scoops, a Viper that never has them.
+ */
+const SCOOP_OPTIONS: StepOptions = {
+  ...OPTIONS,
+  aiSystem: {
+    ...rowSystemFacts(),
+    shipKinds: kindsWithScoops({ "cobra3-trader": 1, adder: 1, viper: 0 }),
+  },
 };
 
 /** One second of fixed steps. */
@@ -188,7 +202,119 @@ describe("a ship that a player's shot hits while it burns (AI-16, T-30-17)", () 
   });
 });
 
+describe("an NPC ship that skims the sun (AI-16)", () => {
+  it("should take a tenth on its first step and three in the first second at 300 m/s", () => {
+    // Arrange
+    const world = createWorld(30_07);
+    const cobra = spawnNear(world, 1.1, vec(0, 0, -1), { speed: 300 });
+
+    // Act
+    run(world, 1, SCOOP_OPTIONS);
+    const first = cobra.fuel;
+    run(world, SECOND - 1, SCOOP_OPTIONS);
+
+    // Assert
+    expect(first).toBe(1);
+    expect(cobra.fuel).toBe(3);
+  });
+
+  it("should fill an Adder two and a half times as fast, at its own mass's charge rate", () => {
+    const world = createWorld(30_07);
+    const adder = spawnNear(world, 1.1, vec(0, 0, -1), {
+      specKey: "adder",
+      speed: 300,
+    });
+
+    run(world, 100, SCOOP_OPTIONS);
+
+    // 250 m: 6.25 tenths at the rate 0.4, on top of the full accumulator.
+    expect(adder.fuel).toBe(7);
+  });
+
+  it("should stop at 70 tenths", () => {
+    const world = createWorld(30_07);
+    const cobra = spawnNear(world, 1.1, vec(0, 0, -1), {
+      speed: 300,
+      fuel: 69,
+    });
+
+    run(world, 2 * SECOND, SCOOP_OPTIONS);
+
+    expect(cobra.fuel).toBe(70);
+  });
+
+  it("should give nothing to a ship without scoops, nor to anyone without the step facts", () => {
+    const world = createWorld(30_07);
+    const viper = spawnNear(world, 1.1, vec(0, 0, -1), {
+      specKey: "viper",
+      speed: 300,
+    });
+    const elsewhere = createWorld(30_07);
+    const cobra = spawnNear(elsewhere, 1.1, vec(0, 0, -1), { speed: 300 });
+
+    run(world, SECOND, SCOOP_OPTIONS);
+    run(elsewhere, SECOND);
+
+    expect(viper.fuel).toBe(0);
+    expect(cobra.fuel).toBe(0);
+  });
+
+  it("should take nothing beyond 1.1547 sun radii", () => {
+    const world = createWorld(30_07);
+    const cobra = spawnNear(world, 1.16, vec(0, 0, -1), { speed: 300 });
+
+    run(world, SECOND, SCOOP_OPTIONS);
+
+    expect(cobra.fuel).toBe(0);
+  });
+});
+
+describe("a ship that hits warmed to 256 degrees (AI-16)", () => {
+  it("should take no heat damage from it", () => {
+    // Arrange
+    const { world, player, combat, ship } = shotAtBurningShip(250, 5_000);
+
+    // Act
+    shoot(world, player, combat);
+    const warmed = ship.temperature;
+    const energy = ship.energy;
+    run(world, 5 * SECOND);
+
+    // Assert
+    expect(warmed).toBe(256);
+    expect(ship.dead).toBe(false);
+    expect(ship.energy).toBeGreaterThanOrEqual(energy);
+  });
+});
+
 describe("stepShipHeat", () => {
+  it("should give the tenths each skimming ship gained, by id in store order", () => {
+    const world = createWorld(30_07);
+    const first = spawnNear(world, 1.1, vec(0, 0, -1), { speed: 300 });
+    spawnNear(world, 1.1, vec(0, 0, 1), { speed: 0 });
+    const third = spawnNear(world, 1.1, vec(0, 1, 0), { speed: 300 });
+
+    const { scooped } = stepShipHeat(world, layout, DT, () => ({
+      hasScoop: true,
+      mass: 214_737.6875,
+    }));
+
+    expect(scooped).toEqual([
+      { id: first.id, tenths: 1 },
+      { id: third.id, tenths: 1 },
+    ]);
+  });
+
+  it("should give no tenths without the scoop lookup", () => {
+    const world = createWorld(30_07);
+    const ship = spawnNear(world, 1.1, vec(0, 0, -1), { speed: 300 });
+
+    const { scooped } = stepShipHeat(world, layout, DT);
+
+    expect(scooped).toEqual([]);
+    expect(ship.fuel).toBe(0);
+  });
+
   it("should give one heat record from the sun for each ship above 256 degrees, in store order", () => {
     const world = createWorld(30_07);
     const hot = spawnNear(world, 1.1, vec(0, 0, -1), { temperature: 300 });
@@ -311,9 +437,10 @@ function spawnNear(
 function run(
   world: World,
   steps: number,
-  combat: PlayerCombatState = createPlayerCombatState(),
+  options: StepOptions = OPTIONS,
 ): SimEvent[] {
   const player = farPlayer();
+  const combat = createPlayerCombatState();
   const events: SimEvent[] = [];
   for (let step = 0; step < steps; step += 1) {
     events.push(
@@ -325,7 +452,7 @@ function run(
         ZERO_INTENT,
         [],
         DT,
-        OPTIONS,
+        options,
         combat,
       ),
     );
@@ -359,8 +486,8 @@ function runUntilDestroyed(
   throw new Error("the ship never burned");
 }
 
-/** A player 2 km behind a ship of 1 energy at `temperature`, its nose on it. */
-function shotAtBurningShip(temperature: number) {
+/** A player 2 km behind a ship of `maxEnergy` at `temperature`, its nose on it. */
+function shotAtBurningShip(temperature: number, maxEnergy = 1) {
   const world = createWorld(30_07);
   const player = farPlayer();
   const combat = createPlayerCombatState();
@@ -370,7 +497,7 @@ function shotAtBurningShip(temperature: number) {
     position: add(player.position, vec(0, 0, -2000)),
     temperature,
     bounty: 50,
-    maxEnergy: 1,
+    maxEnergy,
   });
   return { world, player, combat, ship };
 }
@@ -395,4 +522,17 @@ function destroyedIn(events: readonly SimEvent[]) {
   return events.flatMap((event) =>
     event.kind === "shipDestroyed" ? [[event.id, event.killer]] : [],
   );
+}
+
+/** The AI facts' ship kinds, each with the scoop chance `chances` gives it. */
+function kindsWithScoops(
+  chances: Readonly<Record<string, number>>,
+): AiShipKind[] {
+  const [template] = rowSystemFacts().shipKinds;
+  if (template === undefined) throw new Error("no ship kind to copy");
+  return Object.entries(chances).map(([specKey, hasScoop]) => ({
+    ...template,
+    specKey,
+    hasScoop,
+  }));
 }

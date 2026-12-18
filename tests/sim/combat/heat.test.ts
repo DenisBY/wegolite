@@ -17,8 +17,12 @@ import { describe, expect, it } from "vitest";
 import {
   airFriction,
   isCabinHeating,
+  energyDamageHeatFactor,
   isSkimming,
+  npcFuelChargeRate,
+  npcHitHeat,
   outsideTemperature,
+  stepNpcSkim,
   stepNpcTemperature,
   stepPlayerCabin,
   stepPlayerHeat,
@@ -713,6 +717,118 @@ describe("stepNpcTemperature (AI-16, Phase 30, D-09)", () => {
   );
 });
 
+describe("npcFuelChargeRate (AI-16, ShipEntity.m:104-129, 7002-7015)", () => {
+  it("should be 1 for a hull as heavy as the player's Cobra", () => {
+    expect(npcFuelChargeRate(214_737.6875)).toBe(1);
+  });
+
+  it("should be 0.4 for an Adder and 0.45 for a Viper, rounded to hundredths as float32", () => {
+    // 0.65 x 16,045.49 / 214,737.69 + 0.35 = 0.3986; 0.65 x 34,040.68 / ... = 0.4530.
+    expect(npcFuelChargeRate(16_045.493_164_062_5)).toBe(Math.fround(0.4));
+    expect(npcFuelChargeRate(34_040.679_687_5)).toBe(Math.fround(0.45));
+  });
+
+  it("should never charge more than 3 times the standard rate", () => {
+    expect(npcFuelChargeRate(2_000_000)).toBe(3);
+  });
+
+  it.each([0, -1, Number.NaN])("should be 1 for a mass of %d", (mass) => {
+    expect(npcFuelChargeRate(mass)).toBe(1);
+  });
+});
+
+describe("energyDamageHeatFactor (ShipEntity.h:67)", () => {
+  it("should be 0.5 up to a mass of 400,000", () => {
+    expect(energyDamageHeatFactor(16_045)).toBe(0.5);
+    expect(energyDamageHeatFactor(400_000)).toBe(0.5);
+    expect(energyDamageHeatFactor(0)).toBe(0.5);
+  });
+
+  it("should be 200,000 over the mass as a float32 above 400,000", () => {
+    expect(energyDamageHeatFactor(800_000)).toBe(0.25);
+    expect(energyDamageHeatFactor(1_234_567)).toBe(
+      Math.fround(200_000 / Math.fround(1_234_567)),
+    );
+  });
+});
+
+describe("npcHitHeat (ShipEntity.m:11432-11440)", () => {
+  it("should add 50 degrees for a hit of 100 units on a light hull with insulation 1", () => {
+    expect(npcHitHeat(60, { amount: 100, mass: 16_045, insulation: 1 })).toBe(
+      110,
+    );
+  });
+
+  it("should add a sixth of that with insulation 6", () => {
+    expect(npcHitHeat(60, { amount: 100, mass: 16_045, insulation: 6 })).toBe(
+      Math.fround(60 + 50 / 6),
+    );
+  });
+
+  it("should add less on a hull heavier than 400,000", () => {
+    expect(npcHitHeat(60, { amount: 100, mass: 800_000, insulation: 1 })).toBe(
+      85,
+    );
+  });
+
+  it("should end at 256 from 250 and never above", () => {
+    expect(npcHitHeat(250, { amount: 100, mass: 0, insulation: 1 })).toBe(256);
+    expect(npcHitHeat(256, { amount: 100, mass: 0, insulation: 1 })).toBe(256);
+  });
+
+  it("should leave a ship hotter than 256 as it is", () => {
+    expect(npcHitHeat(300, { amount: 100, mass: 0, insulation: 1 })).toBe(300);
+  });
+
+  it.each([
+    { name: "no damage", amount: 0, insulation: 1 },
+    { name: "a negative amount", amount: -5, insulation: 1 },
+    { name: "a NaN amount", amount: Number.NaN, insulation: 1 },
+    { name: "an insulation of 0", amount: 100, insulation: 0 },
+  ])("should leave the temperature as it is with $name", (hit) => {
+    expect(npcHitHeat(100, { ...hit, mass: 0 })).toBe(100);
+  });
+});
+
+describe("stepNpcSkim (ShipEntity.m:2243-2251)", () => {
+  it("should take the first tenth on the first step, because the accumulator starts at 1", () => {
+    const after = stepNpcSkim(0, 1, { speed: 300, chargeRate: 1, dt: DT });
+
+    expect(after.tenths).toBe(1);
+    expect(after.fuel).toBe(1);
+    expect(after.accumulator).toBe(
+      Math.fround(Math.fround(1 + Math.fround(DT * 300 * 0.01)) - 1),
+    );
+  });
+
+  it("should gain at the hull's charge rate: an Adder's 0.4 fills two and a half times as fast", () => {
+    const cobra = skimFor(0, 1, 100);
+    const adder = skimFor(0, Math.fround(0.4), 100);
+
+    // 250 m at 300 m/s: 2.5 tenths at the rate 1 and 6.25 at 0.4, on top of
+    // the full accumulator, so 3 and 7 whole tenths.
+    expect(cobra.fuel).toBe(3);
+    expect(adder).toEqual({ fuel: 7, accumulator: 0.25 });
+  });
+
+  it("should stop at 70 tenths and keep the accumulator", () => {
+    const full = skimFor(65, Math.fround(0.4), 1_200);
+
+    expect(full.fuel).toBe(70);
+    expect(stepNpcSkim(70, 0.5, { speed: 300, chargeRate: 1, dt: DT })).toEqual(
+      { fuel: 70, accumulator: 0.5, tenths: 0 },
+    );
+  });
+
+  it("should give nothing at a standstill", () => {
+    expect(stepNpcSkim(10, 0.5, { speed: 0, chargeRate: 1, dt: DT })).toEqual({
+      fuel: 10,
+      accumulator: 0.5,
+      tenths: 0,
+    });
+  });
+});
+
 // Helpers
 
 /** An NPC held `radii` sun radii from the sun's centre for `steps` steps. */
@@ -845,4 +961,22 @@ function heatAt(
   combat.cabinTemp = cabinTemp;
   const record = stepPlayerHeat(combat, player, layout, dt);
   return { record, cabinTemp: combat.cabinTemp };
+}
+
+/** `steps` skim steps at 300 m/s from `fuel` and a full accumulator. */
+function skimFor(
+  fuel: number,
+  chargeRate: number,
+  steps: number,
+): { fuel: number; accumulator: number } {
+  let state = { fuel, accumulator: 1 };
+  for (let step = 0; step < steps; step += 1) {
+    const after = stepNpcSkim(state.fuel, state.accumulator, {
+      speed: 300,
+      chargeRate,
+      dt: DT,
+    });
+    state = { fuel: after.fuel, accumulator: after.accumulator };
+  }
+  return state;
 }
