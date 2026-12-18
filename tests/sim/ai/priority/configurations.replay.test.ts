@@ -574,7 +574,7 @@ const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
   configurationSetDestinationToNearestWormhole:
     "templateWitchspaceJumpAnywhere (:6395) after conditionWormholeNearby, which is false in Wegolite (no wormhole entities; plan 23-25 cut row); cases in configurations.property.test.ts",
   configurationSetDestinationToSunskimEnd:
-    "the sun-skimming branches (:6429, :6455) after conditionReadyToSunskim, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
+    "the sun-skimming branches (:6429, :6455) after conditionReadyToSunskim, within 1.15 radii of the sun, where no recorded trader or escort flies before plan 30-10; cases in configurations.property.test.ts",
   configurationSetDestinationToSunskimStart:
     "the sun-skimming branches (:6435, :6461) after conditionSunskimPossible, which needs a ship's heat insulation, and no committed fixture records one before plan 30-10; cases in configurations.property.test.ts",
   configurationLeaveEscortGroup:

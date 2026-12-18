@@ -976,6 +976,28 @@ function dockingShipAchievedDesiredRange(ctx: AiContext): void {
 }
 
 /**
+ * `responseComponent_scooping_shipAchievedDesiredRange()` (`:6166-6169`;
+ * Phase 30, D-05): reconsider at once, at the end of the course across the
+ * sun.
+ */
+function scoopingShipAchievedDesiredRange(ctx: AiContext): void {
+  reconsiderNow(ctx);
+}
+
+/** `this.ship.fuel == 7` (`:6174`): a full tank, in tenths. */
+const FULL_TANK_TENTHS = 70;
+
+/**
+ * `responseComponent_scooping_shipScoopedFuel()` (`:6172-6178`; Phase 30,
+ * D-05): reconsider at once when the tenth just scooped filled the tank. The
+ * combat step writes the tenth before it posts the event, as Oolite does
+ * (`ShipEntity.m:2247-2249`), so the tank read here is the full one.
+ */
+function scoopingShipScoopedFuel(ctx: AiContext): void {
+  if (ctx.view.fuel(ctx.self) === FULL_TANK_TENTHS) reconsiderNow(ctx);
+}
+
+/**
  * `responseComponent_docking_shipAIFrustrated()` (`:6061-6071`): abort the
  * docking, say so, forget the station and reconsider. The stand-in keeps no
  * clearance or queue to abort (plan 23-17), so `abortDockingForShip` has
@@ -1068,10 +1090,6 @@ function cut(): void {
  * them as cut rows).
  */
 export const RESPONSE_CUTS = Object.freeze({
-  scooping_shipAchievedDesiredRange:
-    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6166-6169)",
-  scooping_shipScoopedFuel:
-    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6172-6178)",
   trackPlayer_playerWillEnterWitchspace:
     "the world is replaced at the player's jump, so no NPC follows the player into witchspace and nothing posts playerWillEnterWitchspace (:6181-6193)",
   standard_playerWillEnterWitchspace:
@@ -1142,7 +1160,7 @@ export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
     docking_shipAIFrustrated: dockingShipAIFrustrated,
     escort_helpRequestReceived: escortHelpRequestReceived,
     escort_escortDock: escortEscortDock,
-    scooping_shipAchievedDesiredRange: cut,
-    scooping_shipScoopedFuel: cut,
+    scooping_shipAchievedDesiredRange: scoopingShipAchievedDesiredRange,
+    scooping_shipScoopedFuel: scoopingShipScoopedFuel,
     expectWitchspace_shipTargetLost: cut,
   });

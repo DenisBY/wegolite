@@ -55,6 +55,9 @@ const SUNSKIM_INSULATION_SPEED = 1000;
 /** `heatInsulation >= 12` (`:2005`). */
 const SUNSKIM_INSULATION_ALWAYS = 12;
 
+/** `system.sun.radius * 1.15` (`:1959`): the skim zone's bound. */
+const READY_TO_SUNSKIM_RADII = 1.15;
+
 /** The `ws` slot's entries (`state.ts`): entry tick, destination system, wormhole. */
 const WS_DESTINATION = 1;
 const WS_WORMHOLE = 2;
@@ -197,14 +200,15 @@ export function conditionMainPlanetNearby(ctx: AiContext): boolean {
 }
 
 /**
- * `conditionReadyToSunskim` (`:1957-1960`): within 1.15 sun radii of the sun.
- * Always false: Wegolite has no NPC sun-skimming (no heat model or skimming
- * behaviour for an NPC), so no tree may route a ship to the sun's surface.
- * Plan 23-25's cut row.
+ * `conditionReadyToSunskim` (`:1957-1960`; Phase 30, D-05): nearer than 1.15
+ * sun radii to the sun's centre; false without a sun.
  */
-export const conditionReadyToSunskim: RouteCondition = () => {
-  return false;
-};
+export function conditionReadyToSunskim(ctx: AiContext): boolean {
+  const sun = ctx.view.sun();
+  const body = sun === NO_ENTITY ? undefined : ctx.view.body(sun);
+  if (body === undefined) return false;
+  return distance(ctx, sun) < body.radius * READY_TO_SUNSKIM_RADII;
+}
 
 /**
  * `conditionSelectedStationNearby` (`:1963-1971`): a selected station within

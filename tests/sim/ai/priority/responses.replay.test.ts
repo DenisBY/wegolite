@@ -1132,6 +1132,49 @@ describe("the docking responses (:6048-6078)", () => {
   });
 });
 
+describe("the scooping responses (:6166-6178)", () => {
+  it("should reconsider when it reaches the range of its course across the sun", () => {
+    // Arrange
+    const point = pointContext("escort/mother-attacked", 31, 1, "trader");
+
+    // Act
+    respond(point, "scooping_shipAchievedDesiredRange", []);
+
+    // Assert
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should reconsider when a scooped tenth fills the tank to 7 LY", () => {
+    // Arrange: the handler reads the tank after the tenth is written.
+    const point = withFuel(
+      pointContext("escort/mother-attacked", 31, 1, "trader"),
+      70,
+    );
+
+    // Act
+    respond(point, "scooping_shipScoopedFuel", []);
+
+    // Assert
+    expect(point.ai.wakeTick).toBe(tickAfter(31 / 120 + 0.6));
+  });
+
+  it("should change nothing for a scooped tenth that leaves the tank short of 7 LY", () => {
+    // Arrange
+    const point = withFuel(
+      pointContext("escort/mother-attacked", 31, 1, "trader"),
+      69,
+    );
+    const before = JSON.stringify(point.ai);
+
+    // Act
+    respond(point, "scooping_shipScoopedFuel", []);
+
+    // Assert
+    expect(JSON.stringify(point.ai)).toBe(before);
+    expect(point.calls).toEqual([]);
+  });
+});
+
 describe("the standard responses no fixture records", () => {
   it("should clear the launch station at cruise speed (shipLaunchedFromStation, :5592-5599)", () => {
     // Arrange: escort #2, top speed 370, of a group with a 350 m/s mother.
@@ -1715,6 +1758,14 @@ function respond(
   const response = Object.hasOwn(table, id) ? table[id] : undefined;
   if (response === undefined) throw new Error(`${id} is not registered`);
   response(point.ctx, args);
+}
+
+/** `point` with the actor's fuel at `tenths`; the AI state and the calls are shared. */
+function withFuel(point: Point, tenths: number): Point {
+  return {
+    ...point,
+    ctx: { ...point.ctx, view: { ...point.ctx.view, fuel: () => tenths } },
+  };
 }
 
 function setsOf(point: Point): string[] {

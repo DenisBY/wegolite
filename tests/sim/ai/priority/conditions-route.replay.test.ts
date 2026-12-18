@@ -256,7 +256,8 @@ const UNREACHED: Readonly<Partial<Record<ConditionName, string>>> = {
     "no trader or escort fixture selects a station near the planet; cases below",
   conditionInInterstellarSpace:
     "recorded by pirate fixtures only; Wegolite has no interstellar space (plan 23-25 cut row)",
-  conditionReadyToSunskim: "no sun-skimming in Wegolite (plan 23-25 cut row)",
+  conditionReadyToSunskim:
+    "within 1.15 radii of the sun, where no recorded trader or escort flies before plan 30-10; cases below",
   conditionSunskimPossible:
     "Oolite reads a ship's heat insulation, and no committed fixture records one before plan 30-10; cases below",
   conditionWormholeNearby:
@@ -590,7 +591,6 @@ describe("the conditions Wegolite's world never satisfies (plan 23-25's cut rows
 
   it.each([
     ["conditionInInterstellarSpace"],
-    ["conditionReadyToSunskim"],
     ["conditionWormholeNearby"],
   ] as const)("should answer false at every recorded think: %s", (name) => {
     // Act
@@ -602,30 +602,58 @@ describe("the conditions Wegolite's world never satisfies (plan 23-25's cut rows
     expect(answers.length).toBeGreaterThan(0);
     expect(answers.every((answer) => !answer)).toBe(true);
   });
+});
 
-  it("should answer false even beside the sun with a scoop, little fuel and insulation 6", () => {
-    // Arrange: the sun moved onto the ship, 2 LY of fuel, a fuel scoop and a
-    // courier's insulation.
-    const { fixture, at } = firstThink("trader/calm-dock", PROFITABLE);
-    const options: ReplayOptions = {
-      wrapView: (view) => ({
-        ...view,
-        fuel: () => 20,
-        equipment: () => true,
-        heatInsulation: () => 6,
-        body: (id) => {
-          const body = view.body(id);
-          return body !== undefined && id === view.sun()
-            ? { ...body, position: { x: 0, y: 0, z: -25400 } }
-            : body;
-        },
-      }),
+/** calm-dock's first think with its sun moved `radii` of its radii from the ship along +x; every other fact as recorded. */
+function sunAt(radii: number, at: IndexedEval): ReplayOptions {
+  return {
+    wrapView: (view) => ({
+      ...view,
+      body: (id) => {
+        const body = view.body(id);
+        const self = view.body(at.entry.ship);
+        if (body === undefined || self === undefined || id !== view.sun()) {
+          return body;
+        }
+        const { x, y, z } = self.position;
+        return { ...body, position: { x: x + radii * body.radius, y, z } };
+      },
+    }),
+  };
+}
+
+describe("conditionReadyToSunskim (:1957-1960)", () => {
+  const { fixture, at } = firstThink("trader/calm-dock", PROFITABLE);
+  const ready = (options: ReplayOptions): boolean =>
+    replayWith(fixture, at, "conditionReadyToSunskim", options);
+
+  it("should say yes nearer than 1.15 sun radii and no just beyond", () => {
+    expect(ready(sunAt(1.149, at))).toBe(true);
+    expect(ready(sunAt(1.151, at))).toBe(false);
+  });
+
+  it("should say yes inside the sun's radius too, as Oolite's distance test does", () => {
+    expect(ready(sunAt(0.5, at))).toBe(true);
+  });
+
+  it("should say no in a system without a sun", () => {
+    const noSun: ReplayOptions = {
+      wrapView: (view) => ({ ...view, sun: () => 0 }),
     };
+    expect(ready(noSun)).toBe(false);
+  });
 
-    // Act / Assert
-    expect(replayWith(fixture, at, "conditionReadyToSunskim", options)).toBe(
-      false,
+  it("should say no at every recorded think, all far from the sun", () => {
+    // Act
+    const answers = loadFixtures(["trader", "escort"]).flatMap((recorded) =>
+      evalsOf(recorded, PROFITABLE).map((think) =>
+        replayWith(recorded, think, "conditionReadyToSunskim"),
+      ),
     );
+
+    // Assert
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers.every((answer) => !answer)).toBe(true);
   });
 });
 

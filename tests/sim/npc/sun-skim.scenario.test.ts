@@ -7,7 +7,11 @@
  * the jump on its route, then the skim near the sun, then the flight to the
  * sun when `conditionSunskimPossible` (`:1998-2006`) says it can skim, and
  * `configurationSetDestinationToSunskimStart` (`:4662-4671`) sets the sun's
- * centre at 1.125 radii, cruise speed.
+ * centre at 1.125 radii, cruise speed. Nearer than 1.15 radii it skims
+ * across the sun (`configurationSetDestinationToSunskimEnd`, `:4648-4659`,
+ * and `behaviourSunskim`, `:3705-3712`) until a scooped tenth fills its tank
+ * (`responseComponent_scooping_shipScoopedFuel`, `:6172-6178`), and then
+ * jumps on its route.
  *
  * Setup. The populated world of g0-s17 at epoch 1 with the AI on
  * (`aiWorldTwin`), whose moray courier carries insulation 6 (plan 30-08) and
@@ -17,7 +21,7 @@
  * moray is moved along its own line to the sun to 1.35 radii, as the
  * research's short flights did (`30-RESEARCH.md` 8.3), and the world steps
  * until it is nearer than 1.15 radii, the skim condition `conditionReadyToSunskim`
- * reads (`:1957-1960`).
+ * reads (`:1957-1960`), and then on until it has left by witchspace.
  *
  * The scenario is this one courier. It says nothing about couriers in
  * general: a fast courier at a very small sun can touch it, in Oolite as
@@ -48,6 +52,16 @@ const TICKS_PER_SECOND = 120;
 const FIRST_DECISIONS_TICKS = 5 * TICKS_PER_SECOND;
 /** At most 400 s from 1.35 radii to the skim zone. */
 const APPROACH_LIMIT_TICKS = 400 * TICKS_PER_SECOND;
+/** At most 200 s from the skim zone to the jump. */
+const SKIM_LIMIT_TICKS = 200 * TICKS_PER_SECOND;
+/** A full tank, in tenths. */
+const FULL_TANK = 70;
+/**
+ * The steps from the skim zone to the jump, measured in plan 30-09 (32.8 s):
+ * the scooped tenth that fills the tank makes the courier decide again at
+ * once (`:6172-6178`), so a lost `shipScoopedFuel` shows here as a later jump.
+ */
+const SKIM_TO_JUMP_TICKS = 3934;
 
 /** `configurationSetDestinationToSunskimStart`'s range, in sun radii (`:4669`). */
 const SUNSKIM_START_RADII = 1.125;
@@ -77,11 +91,23 @@ interface CourierRun {
   /** The nearest it came, in sun radii, and its hottest temperature, during the approach. */
   readonly nearestRadii: number;
   readonly hottest: number;
-  /** Whether it came nearer than 1.15 radii, and whether it was still alive. */
+  /** Whether it came nearer than 1.15 radii, and whether it was alive then. */
   readonly reachedSkimZone: boolean;
   readonly aliveAtEnd: boolean;
   /** Every ship that had the sun at 1.125 radii as its destination without the insulation for it. */
   readonly uninsulatedSkimmers: readonly string[];
+  /**
+   * From the skim zone on: whether it jumped out, after how many steps, and
+   * its tank on the step before (the jump spends the route's fuel).
+   */
+  readonly jumpedOut: boolean;
+  readonly skimTicks: number;
+  readonly fuelBeforeJump: number;
+  /** Its nearest and hottest over the whole flight, the skim included. */
+  readonly nearestRadiiInFlight: number;
+  readonly hottestInFlight: number;
+  /** Every other ship alive from the move to the end whose tank changed. */
+  readonly otherTanksChanged: readonly string[];
 }
 
 describe("a courier short of fuel in g0-s17 at epoch 1 (Phase 30, D-05)", () => {
@@ -118,6 +144,28 @@ describe("a courier short of fuel in g0-s17 at epoch 1 (Phase 30, D-05)", () => 
   it("should never send a ship without the insulation for it to the sun", () => {
     // Assert
     expect(run.uninsulatedSkimmers).toEqual([]);
+  });
+
+  it("should fill its tank at the sun and leave by witchspace", () => {
+    // Assert
+    expect(run.jumpedOut).toBe(true);
+    expect(run.fuelBeforeJump).toBe(FULL_TANK);
+  });
+
+  it("should jump 3,934 steps after it came nearer than 1.15 radii, deciding again as soon as its tank is full", () => {
+    // Assert
+    expect(run.skimTicks).toBe(SKIM_TO_JUMP_TICKS);
+  });
+
+  it("should stay outside the sun and below 256 degrees all the way to the jump", () => {
+    // Assert
+    expect(run.nearestRadiiInFlight).toBeGreaterThan(1);
+    expect(run.hottestInFlight).toBeLessThan(BURN_TEMPERATURE);
+  });
+
+  it("should leave the tank of every other ship as it was", () => {
+    // Assert
+    expect(run.otherTanksChanged).toEqual([]);
   });
 });
 
@@ -190,6 +238,33 @@ function moveAlongItsLine(
   }
 }
 
+/** The live ships other than `self`, by id, with their tanks. */
+function otherTanks(twin: AiWorldTwin, self: Entity): Map<number, number> {
+  const tanks = new Map<number, number>();
+  for (const entity of twin.world.store.live) {
+    if (entity.dead || entity.kind !== "ship" || entity.id === self.id) {
+      continue;
+    }
+    tanks.set(entity.id, entity.fuel);
+  }
+  return tanks;
+}
+
+/** The ships of `before` still alive in `after` whose tank is not the same. */
+function changedTanks(
+  before: ReadonlyMap<number, number>,
+  after: ReadonlyMap<number, number>,
+): string[] {
+  const changed: string[] = [];
+  for (const [id, fuel] of before) {
+    const now = after.get(id);
+    if (now !== undefined && now !== fuel) {
+      changed.push(`#${String(id)}: ${String(fuel)} -> ${String(now)}`);
+    }
+  }
+  return changed;
+}
+
 /** Fly the scenario once. */
 function flyCourier(): CourierRun {
   const twin = aiWorldTwin({ epoch: EPOCH, systemId: SYSTEM_ID });
@@ -207,6 +282,7 @@ function flyCourier(): CourierRun {
   const desiredRangeAt5s = courier.nav.desiredRange;
 
   moveAlongItsLine(twin, courier, MOVED_TO_RADII);
+  const tanksAtMove = otherTanks(twin, courier);
   let nearestRadii = Infinity;
   let hottest = courier.temperature;
   let reachedSkimZone = false;
@@ -222,6 +298,31 @@ function flyCourier(): CourierRun {
     }
   }
 
+  const aliveAtZone = !courier.dead;
+  let nearestRadiiInFlight = nearestRadii;
+  let hottestInFlight = hottest;
+  let jumpedOut = false;
+  let skimTicks = 0;
+  let fuelBeforeJump = courier.fuel;
+  for (let i = 1; i <= SKIM_LIMIT_TICKS && reachedSkimZone; i += 1) {
+    fuelBeforeJump = courier.fuel;
+    const events = twin.step();
+    noteUninsulated(twin, uninsulated);
+    const radii = length(sub(courier.position, sun.position)) / sun.radius;
+    nearestRadiiInFlight = Math.min(nearestRadiiInFlight, radii);
+    hottestInFlight = Math.max(hottestInFlight, courier.temperature);
+    if (
+      events.some(
+        (event) => event.kind === "shipJumpedOut" && event.id === courier.id,
+      )
+    ) {
+      jumpedOut = true;
+      skimTicks = i;
+      break;
+    }
+    if (courier.dead) break;
+  }
+
   return {
     fuelAtStart,
     insulation: courier.heatInsulation,
@@ -232,7 +333,13 @@ function flyCourier(): CourierRun {
     nearestRadii,
     hottest,
     reachedSkimZone,
-    aliveAtEnd: !courier.dead,
+    aliveAtEnd: aliveAtZone,
     uninsulatedSkimmers: [...uninsulated],
+    jumpedOut,
+    skimTicks,
+    fuelBeforeJump,
+    nearestRadiiInFlight,
+    hottestInFlight,
+    otherTanksChanged: changedTanks(tanksAtMove, otherTanks(twin, courier)),
   };
 }
