@@ -183,6 +183,7 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     radius: 20,
     velocity: { x: 1, y: 2, z: 3 },
   },
+  escapePodLaunched: { kind: "escapePodLaunched" },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -199,7 +200,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 35 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 36 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -236,8 +237,9 @@ describe("the pinned subscriber order and routing table", () => {
       legalStatusChanged: ["hudMessages"],
       aiFaulted: ["aiFaultLog"],
       wreckExploded: ["dockFeedback"],
+      escapePodLaunched: ["stationFlow"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(35);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(36);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );

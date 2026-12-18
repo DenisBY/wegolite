@@ -78,7 +78,10 @@ import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
-import { addScoopedFuel } from "../../sim/player/outfitting.js";
+import {
+  addScoopedFuel,
+  withoutEscapePod,
+} from "../../sim/player/outfitting.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { notePlayerLaunch } from "../../sim/world/departure.js";
 import {
@@ -176,6 +179,8 @@ export const ROUTED_EVENT_KINDS = [
   "aiFaulted",
   // Phase 29 (D-05, D-12): a wreck's burn-out cloud, render-only, no credit.
   "wreckExploded",
+  // Phase 31 (DEATH-02): the eject, whose pod leaves the profile.
+  "escapePodLaunched",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -223,6 +228,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   legalStatusChanged: ["hudMessages"],
   aiFaulted: ["aiFaultLog"],
   wreckExploded: ["dockFeedback"],
+  escapePodLaunched: ["stationFlow"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -337,7 +343,10 @@ function fineReport(
   return { lines, status };
 }
 
-/** launched, launchComplete and docked: the station and launch transitions. */
+/**
+ * launched, launchComplete and docked: the station and launch transitions;
+ * escapePodLaunched: the eject's change to the profile.
+ */
 export function createStationFlow(
   ctx: SessionState,
   deps: StationFlowDeps,
@@ -523,6 +532,13 @@ export function createStationFlow(
         autosave();
         break;
       }
+      case "escapePodLaunched":
+        // DEATH-02: the eject uses up the pod. Oolite removes the item at the
+        // launch (`removeEquipmentItem`, `PlayerEntity.m:5883`), so no later
+        // commit, autosave or rescue keeps a pod that was used. No save here:
+        // the pod is never saved (D-12). Plan 31-06 adds the rest of the arm.
+        commitProfile(withoutEscapePod(ctx.core.profile));
+        break;
     }
   };
 }

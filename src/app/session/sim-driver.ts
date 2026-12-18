@@ -59,7 +59,10 @@ import type { InputFrame } from "../../sim/state.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { formatLegalStatus } from "../../ui/station-model.js";
 import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
-import { heatInsulationFor } from "../../sim/player/outfitting.js";
+import {
+  escapePodStatusFor,
+  heatInsulationFor,
+} from "../../sim/player/outfitting.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
 import { stepHeatWarning } from "../heat-warning.js";
@@ -385,6 +388,12 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // The player's heat insulation (CBT-13), read live the same way: a shield
       // damaged by one step insulates nothing in the next.
       heatInsulation: heatInsulationFor(
+        ctx.core.profile.equipment,
+        ctx.core.profile.damagedEquipment,
+      ),
+      // The escape pod (DEATH-09), read live the same way: a pod damaged by one
+      // step cannot eject in the next.
+      escapePod: escapePodStatusFor(
         ctx.core.profile.equipment,
         ctx.core.profile.damagedEquipment,
       ),

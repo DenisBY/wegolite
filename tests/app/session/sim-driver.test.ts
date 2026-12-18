@@ -810,6 +810,25 @@ describe("stepOnce, the single flight step", () => {
     expect(seen).toEqual([1, 2, 1]);
   });
 
+  it("should hand the live profile's escape pod status to the next step, until the pod is damaged (DEATH-09)", () => {
+    const seen: unknown[] = [];
+    hooks.onOptions = (options) => {
+      seen.push((options as { escapePod?: unknown }).escapePod);
+    };
+    const { ctx, driver } = harness({ mode: "inFlight" });
+
+    driver.stepOnce([], IDLE);
+    ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_ESCAPE_POD"],
+    };
+    driver.stepOnce([], IDLE);
+    ctx.core.profile = applyEquipmentDamaged(ctx.core.profile, "EQ_ESCAPE_POD");
+    driver.stepOnce([], IDLE);
+
+    expect(seen).toEqual(["none", "working", "damaged"]);
+  });
+
   it("moves the pose window forward by one step", () => {
     const { ctx, driver } = harness({ mode: "inFlight" });
     const before = ctx.core.currentPose;
