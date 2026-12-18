@@ -127,7 +127,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 - [x] **Phase 27: Snapshot v6 and Content** - Every new hashed field of the milestone arrives in one world snapshot bump (v5 to v6) with pristine-omit hashing, and the escape capsule, `has_escape_pod`, `heat_insulation` and a spawnable player Cobra Mk III are compiled with provenance; nothing plays differently, and every golden, pin and acceptance run stays unchanged (completed 2026-12-14)
 - [x] **Phase 28: Close-Range Sun** - Close to the sun the player sees Oolite's sun (corona rings pulled toward the eye, a flat opaque disc fan, star glare), matched against headless-Oolite captures; the sun-proximity tripwire is retired with the geometry; render-only, beside Phase 27 (completed 2026-12-16)
 - [x] **Phase 29: Planet and Sun Contact** - Touching the planet or the sun destroys the player and NPC ships as in Oolite, ships landing on the planet excepted, and the game-over screen names the cause; a burnt-out wreck explodes visibly, and the torus drive reads the live buoys (completed 2026-12-16)
-- [ ] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint
+- [x] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint (completed 2026-12-18)
 - [ ] **Phase 31: Player Escape Pod** - The player buys an Escape Pod at F3, ejects with a double Escape, rides 10 s while the old hull explodes, and is docked at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel, losing cargo, pod and criminal record; the unused `syncEconomyProbe` is removed
 - [ ] **Phase 32: NPC Escape Capsules and Rescue** - Losing NPC ships eject capsules by Oolite's rules, the law destroys the empty hulks, the capsules fly the shuttle AI to the station or the planet, and the player scoops them for Oolite's rescue reward on docking
 - [ ] **Phase 33: Milestone Acceptance** - Determinism holds with every new hazard, the five browser stories pass, abandonment and capsules are compared with headless Oolite, and the three acceptance runs and `verify-full` hold on the remote
@@ -339,7 +339,7 @@ Plans:
 **Pitfalls to address**: 1 (heat formulas and the insulation divisor), 2 (air friction read from the camera or from every planet), 3 and 4 (the heat kind through the one death path, nobody credited), 7 (cadence), 8 and 9 (the accumulator, integer fuel and the skim rules), 10 (the hull-wear tripwire), 24 (Heat Shielding in the damageable and repair sets)
 **Decisions to settle**: the re-pin route for the combat goldens that NPC hit heat moves (model consensus with the measured cause, unless the owner extends the v2.4 approval); whether NPC heat and the player's cabin step land in separate waves (the largest requirement set of the milestone)
 **Todos**: `2026-11-18-wire-the-hud-altitude-bar.md` (QUAL-15), `2026-12-14-player-heat-fuel-persistence.md`, `2026-12-13-hud-fuel-scoop-status-indicator.md`, `2026-12-11-repop-comparison-courier-destinations.md` (its sun half); deferred by S9 and not consumed: `2026-12-13-atmosphere-sky-tint-and-fog.md`, `2026-12-13-heat-and-damage-sparks.md`
-**Plans:** 11/11 plans executed
+**Plans:** 11/11 plans complete
 
 Plans:
 **Wave 1**
@@ -491,7 +491,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
-| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | In Progress | - |
+| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |

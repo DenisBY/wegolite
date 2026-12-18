@@ -19,11 +19,11 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 ### Stellar hazards
 
 - [x] **DEATH-03**: Contact with the planet or the sun destroys the player's ship and NPC ships as in Oolite (sphere contact, no bounce, no shield step, nobody credited, no legal change); a ship landing on the planet is exempt by the rule measured in headless Oolite; the game-over screen names the cause. *(Narrowed: the heat half moves to DEATH-07.)*
-- [ ] **DEATH-07**: The player's cabin heats near the sun by Oolite's formula and cools by its rule, overheating drains the shields and then the energy, and a heat death goes through the one player death path; the HUD's cabin temperature gauge and heat alert read the live value, and the cabin temperature first-use hint is corrected.
-- [ ] **DEATH-08**: Flying low over a planet heats the player's cabin by Oolite's atmospheric friction (below 5 km altitude, scaled by speed), through the same cabin model.
-- [ ] **CBT-13**: Player can buy Heat Shielding at F3 with Oolite's price and tech level; it adds Oolite's insulation to every heat term, and a damaged Heat Shielding stops protecting. *(Narrowed: the energy unit and shield boosters stay in Future.)*
-- [ ] **DEATH-05**: With undamaged Fuel Scoops the player refuels by skimming the sun inside Oolite's distance at its rate, shown by "Fuel scoop active." and Oolite's HUD scoop indicator; the fuel reaches the profile identically in live play and in the Node replay. *(Narrowed: atmospheric heating moves to DEATH-08.)*
-- [ ] **AI-16**: NPC ships heat up near the sun and under laser fire, take heat damage and can burn, and skim fuel at the sun when fitted with scoops, by the same rules as Oolite's `ShipEntity` update; a ship that lacks the fuel for its route and may skim flies to the sun for it, by Oolite's priority AI (owner, 2026-12-17).
+- [x] **DEATH-07**: The player's cabin heats near the sun by Oolite's formula and cools by its rule, overheating drains the shields and then the energy, and a heat death goes through the one player death path; the HUD's cabin temperature gauge and heat alert read the live value, and the cabin temperature first-use hint is corrected.
+- [x] **DEATH-08**: Flying low over a planet heats the player's cabin by Oolite's atmospheric friction (below 5 km altitude, scaled by speed), through the same cabin model.
+- [x] **CBT-13**: Player can buy Heat Shielding at F3 with Oolite's price and tech level; it adds Oolite's insulation to every heat term, and a damaged Heat Shielding stops protecting. *(Narrowed: the energy unit and shield boosters stay in Future.)*
+- [x] **DEATH-05**: With undamaged Fuel Scoops the player refuels by skimming the sun inside Oolite's distance at its rate, shown by "Fuel scoop active." and Oolite's HUD scoop indicator; the fuel reaches the profile identically in live play and in the Node replay. *(Narrowed: atmospheric heating moves to DEATH-08.)*
+- [x] **AI-16**: NPC ships heat up near the sun and under laser fire, take heat damage and can burn, and skim fuel at the sun when fitted with scoops, by the same rules as Oolite's `ShipEntity` update; a ship that lacks the fuel for its route and may skim flies to the sun for it, by Oolite's priority AI (owner, 2026-12-17).
 
 ### Player escape pod
 
@@ -40,7 +40,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 - [x] **QUAL-14**: A burnt-out wreck that explodes shows Oolite's wreckage explosion on screen, with no kill credit (todo `2026-12-02-burnt-out-wreck-visible-explosion`).
 - [x] **WORLD-30**: The torus drive's nearest surface reads the live buoys: a destroyed buoy no longer caps the torus factor and a moved buoy counts where it is (todo `2026-11-20-torus-nearest-surface-live-buoys`).
-- [ ] **QUAL-15**: The altitude bar gets its first-use hint, like the other gauges (todo `2026-11-18-wire-the-hud-altitude-bar`).
+- [x] **QUAL-15**: The altitude bar gets its first-use hint, like the other gauges (todo `2026-11-18-wire-the-hud-altitude-bar`).
 - [ ] **FOUND-22**: The unused `SaveControllerDeps.syncEconomyProbe` member is removed from the save controller and every caller (todo `2026-12-13-unused-save-controller-economy-probe-dep`).
 
 ### Acceptance
@@ -91,12 +91,12 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | DEATH-03 | Phase 29 | Complete |
 | QUAL-14 | Phase 29 | Complete |
 | WORLD-30 | Phase 29 | Complete |
-| DEATH-07 | Phase 30 | Pending |
-| DEATH-08 | Phase 30 | Pending |
-| CBT-13 | Phase 30 | Pending |
-| DEATH-05 | Phase 30 | Pending |
-| AI-16 | Phase 30 | Pending |
-| QUAL-15 | Phase 30 | Pending |
+| DEATH-07 | Phase 30 | Complete |
+| DEATH-08 | Phase 30 | Complete |
+| CBT-13 | Phase 30 | Complete |
+| DEATH-05 | Phase 30 | Complete |
+| AI-16 | Phase 30 | Complete |
+| QUAL-15 | Phase 30 | Complete |
 | DEATH-02 | Phase 31 | Pending |
 | DEATH-09 | Phase 31 | Pending |
 | FOUND-22 | Phase 31 | Pending |
