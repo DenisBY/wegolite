@@ -500,10 +500,13 @@ describe("the death flow shuts the session down around the frozen world (D-08, D
   it("makes the overheating warning ready again with the queue it empties (D-01, plan 30-06)", () => {
     const { router, ctx } = flowSession();
     ctx.core.heatWarning.armed = false;
+    ctx.core.heatWarningPending = true;
 
     router.dispatch(PLAYER_DIED);
 
     expect(ctx.core.heatWarning.armed).toBe(true);
+    // A line asked for and not yet posted goes with the queue (review WR-01).
+    expect(ctx.core.heatWarningPending).toBe(false);
   });
 
   it("a second event repeats nothing: no clear, add or context change", () => {

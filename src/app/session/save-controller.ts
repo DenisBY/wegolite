@@ -687,6 +687,7 @@ export function createSaveController(
       // keyed the same way. A fresh feedback instance drops both envelopes.
       messages.clear();
       ctx.core.heatWarning = createHeatWarningState();
+      ctx.core.heatWarningPending = false;
       ctx.core.lastScrapeMessageTime = null;
       ctx.core.lastCombatMessageTimes = createCombatMessageTimes();
       ctx.core.jettisonGuard = createJettisonGuardState();

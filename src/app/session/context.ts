@@ -218,6 +218,13 @@ export interface SessionCore {
    */
   heatWarning: HeatWarningState;
   /**
+   * A "Cabin overheating" line asked for and not yet posted (D-01, review
+   * WR-01): the sim driver sets it on the fixed step that spends
+   * `heatWarning`, and the next rendered frame posts the line once and clears
+   * it. Session state, never saved or hashed; reset with `heatWarning`.
+   */
+  heatWarningPending: boolean;
+  /**
    * The question before a launch with restricted cargo (D-07). Session state:
    * never saved or hashed; forgotten when the player leaves Home, at launch,
    * at docking and on Load.
@@ -555,6 +562,7 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
       heatWarning: createHeatWarningState(),
+      heatWarningPending: false,
       launchGuard: createLaunchGuardState(),
       announcedStatus: "clean",
       dockReport: null,

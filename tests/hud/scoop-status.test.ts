@@ -308,6 +308,24 @@ describe("the twelfth HUD element, drawScoop (D-03)", () => {
     ).toEqual([style(0), style(1), style(1), style(2), style(2)]);
   });
 
+  it("fills the ready and the pulsing sections in the colour function's colours too", () => {
+    for (const scoop of [
+      { status: "ready", time: 2.2 },
+      { status: "active", time: 2.2 },
+      { status: "active", time: Number.NaN },
+    ] satisfies HudScoop[]) {
+      const sections = scoopSections(scoop) ?? [];
+      const style = (index: number) => {
+        const section = sections[index];
+        return `rgba(${String(section?.red)}, ${String(section?.green)}, ${String(section?.blue)}, ${String(section?.alpha)})`;
+      };
+      expect(
+        scoopPolygons(modelWith(scoop)).map((polygon) => polygon.fillStyle),
+        `${scoop.status} at ${String(scoop.time)}`,
+      ).toEqual([style(0), style(1), style(1), style(2), style(2)]);
+    }
+  });
+
   it("is drawn in the lifted block with the aegis: the lift moves it up with the others", () => {
     const plain = scoopPolygons(modelWith({ status: "ready", time: 0 }), 0);
     const lifted = scoopPolygons(modelWith({ status: "ready", time: 0 }), 100);

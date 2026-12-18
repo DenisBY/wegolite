@@ -9,8 +9,9 @@
  * (FIDELITY E-420).
  *
  * The rule is pure and knows nothing of modes, the message queue or the
- * simulation: the render driver asks whether the cabin is heating
- * (`isCabinHeating`) and passes the answer in. The state is session state, kept
+ * simulation: the sim driver asks, once per fixed step, whether the cabin is
+ * heating (`isCabinHeating`) and passes the answer in, so the line does not
+ * depend on the frame rate (review WR-01). The state is session state, kept
  * nowhere else, never saved and never hashed.
  */
 

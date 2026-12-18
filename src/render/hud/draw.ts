@@ -828,6 +828,46 @@ export interface ScoopSection {
   readonly alpha: number;
 }
 
+/** The indicator's three sections, top to bottom. */
+type ScoopSections = readonly [ScoopSection, ScoopSection, ScoopSection];
+
+/** The green of the ready and the active indicator. */
+const SCOOP_GREEN = [0, 255, 0] as const;
+
+/** The ready indicator: green at `alpha`, built once. */
+const SCOOP_READY_SECTIONS: ScoopSections = (() => {
+  const [red, green, blue] = SCOOP_GREEN;
+  const section: ScoopSection = { red, green, blue, alpha: SCOOP_ALPHA };
+  return [section, section, section];
+})();
+
+/** The full indicator: dark green over red at `alpha * 0.75`, built once. */
+const SCOOP_FULL_SECTIONS: ScoopSections = (() => {
+  const alpha = SCOOP_ALPHA * 0.75;
+  const dark: ScoopSection = {
+    red: 0,
+    green: SCOOP_DARK_GREEN,
+    blue: 0,
+    alpha,
+  };
+  const [red, green, blue] = SCOOP_FULL_RED;
+  return [dark, dark, { red, green, blue, alpha }];
+})();
+
+/**
+ * The active indicator's alpha for section `k` at `time`: `alpha * alpha * 0.5
+ * * (1 + sin(8 t - k))`, at the mean of its swing for a time that is not
+ * finite.
+ */
+function scoopPulseAlpha(time: number, k: number): number {
+  return (
+    SCOOP_ALPHA *
+    SCOOP_ALPHA *
+    0.5 *
+    (1 + (Number.isFinite(time) ? Math.sin(8 * time - k) : 0))
+  );
+}
+
 /**
  * The colours of the indicator's three sections, top to bottom, or null when
  * nothing is drawn (`drawScoopStatus:`, `HeadUpDisplay.m:2879-2896`). Pure and
@@ -840,46 +880,71 @@ export interface ScoopSection {
  * - full: sections 1 and 2 dark green, section 3 red, all at `alpha * 0.75`;
  * - ready: green at `alpha`.
  */
-export function scoopSections(
-  scoop: HudScoop,
-): readonly [ScoopSection, ScoopSection, ScoopSection] | null {
+export function scoopSections(scoop: HudScoop): ScoopSections | null {
   switch (scoop.status) {
     case "none":
       return null;
     case "active": {
+      const [red, green, blue] = SCOOP_GREEN;
       const section = (k: number): ScoopSection => ({
-        red: 0,
-        green: 255,
-        blue: 0,
-        alpha:
-          SCOOP_ALPHA *
-          SCOOP_ALPHA *
-          0.5 *
-          (1 +
-            (Number.isFinite(scoop.time) ? Math.sin(8 * scoop.time - k) : 0)),
+        red,
+        green,
+        blue,
+        alpha: scoopPulseAlpha(scoop.time, k),
       });
       return [section(0), section(1), section(2)];
     }
-    case "full": {
-      const alpha = SCOOP_ALPHA * 0.75;
-      const dark: ScoopSection = {
-        red: 0,
-        green: SCOOP_DARK_GREEN,
-        blue: 0,
-        alpha,
-      };
-      const [red, green, blue] = SCOOP_FULL_RED;
-      return [dark, dark, { red, green, blue, alpha }];
-    }
-    case "ready": {
-      const green: ScoopSection = {
-        red: 0,
-        green: 255,
-        blue: 0,
-        alpha: SCOOP_ALPHA,
-      };
-      return [green, green, green];
-    }
+    case "full":
+      return SCOOP_FULL_SECTIONS;
+    case "ready":
+      return SCOOP_READY_SECTIONS;
+  }
+}
+
+/** A section's canvas fill style. */
+function scoopFill(section: ScoopSection): string {
+  return `rgba(${String(section.red)}, ${String(section.green)}, ${String(section.blue)}, ${String(section.alpha)})`;
+}
+
+/** The three fill styles of a section tuple. */
+type ScoopFills = readonly [string, string, string];
+
+const SCOOP_READY_FILLS: ScoopFills = [
+  scoopFill(SCOOP_READY_SECTIONS[0]),
+  scoopFill(SCOOP_READY_SECTIONS[1]),
+  scoopFill(SCOOP_READY_SECTIONS[2]),
+];
+
+const SCOOP_FULL_FILLS: ScoopFills = [
+  scoopFill(SCOOP_FULL_SECTIONS[0]),
+  scoopFill(SCOOP_FULL_SECTIONS[1]),
+  scoopFill(SCOOP_FULL_SECTIONS[2]),
+];
+
+/** The active fill style up to its alpha, which the pulse changes. */
+const SCOOP_PULSE_FILL_PREFIX = `rgba(${String(SCOOP_GREEN[0])}, ${String(SCOOP_GREEN[1])}, ${String(SCOOP_GREEN[2])}, `;
+
+/** The active indicator's fill styles, rewritten on each drawn frame. */
+const scoopPulseFills: [string, string, string] = ["", "", ""];
+
+/**
+ * The fill styles of `scoopSections(scoop)`, or null when nothing is drawn:
+ * the ready and full ones are constants, and the active ones are three strings
+ * a frame, one per section, with only the pulse's alpha changing.
+ */
+function scoopFills(scoop: HudScoop): ScoopFills | null {
+  switch (scoop.status) {
+    case "none":
+      return null;
+    case "active":
+      scoopPulseFills[0] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 0))})`;
+      scoopPulseFills[1] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 1))})`;
+      scoopPulseFills[2] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 2))})`;
+      return scoopPulseFills;
+    case "full":
+      return SCOOP_FULL_FILLS;
+    case "ready":
+      return SCOOP_READY_FILLS;
   }
 }
 
@@ -944,26 +1009,47 @@ const SCOOP_QUADS: ReadonlyArray<{
   },
 ];
 
+/** A canvas point in design pixels. */
+type ScoopPoint = readonly [number, number];
+
 /**
- * Oolite's `drawScoopStatus:` (`HeadUpDisplay.m:2857-2955`): three sections of
- * quads about the rectangle's centre, w = width / 8 and h = height / 8. Oolite's
- * y points up, so vertex (vx, vy) is at (x + w vx, y - h vy) on the canvas.
+ * The quads' canvas vertices, built once from the constant rectangle: w =
+ * width / 8 and h = height / 8 about its centre. Oolite's y points up, so
+ * vertex (vx, vy) is at (x + w vx, y - h vy) on the canvas.
  */
-function drawScoop(context: CanvasRenderingContext2D, scoop: HudScoop): void {
-  const sections = scoopSections(scoop);
-  if (sections === null) return;
+const SCOOP_PATHS: ReadonlyArray<{
+  readonly section: 0 | 1 | 2;
+  readonly points: readonly [ScoopPoint, ScoopPoint, ScoopPoint, ScoopPoint];
+}> = (() => {
   const rect = HUD_LAYOUT.scoop;
   const { x, y } = rectCentre(rect);
   const w = rect.width / 8;
   const h = rect.height / 8;
-  for (const quad of SCOOP_QUADS) {
-    const colour = sections[quad.section];
-    context.fillStyle = `rgba(${String(colour.red)}, ${String(colour.green)}, ${String(colour.blue)}, ${String(colour.alpha)})`;
+  const at = ([vx, vy]: readonly [number, number]): ScoopPoint => [
+    x + w * vx,
+    y - h * vy,
+  ];
+  return SCOOP_QUADS.map(({ section, corners }) => ({
+    section,
+    points: [at(corners[0]), at(corners[1]), at(corners[2]), at(corners[3])],
+  }));
+})();
+
+/**
+ * Oolite's `drawScoopStatus:` (`HeadUpDisplay.m:2857-2955`): three sections of
+ * quads about the rectangle's centre (`SCOOP_PATHS`), in the colours of
+ * `scoopSections`.
+ */
+function drawScoop(context: CanvasRenderingContext2D, scoop: HudScoop): void {
+  const fills = scoopFills(scoop);
+  if (fills === null) return;
+  for (const { section, points } of SCOOP_PATHS) {
+    context.fillStyle = fills[section];
     context.beginPath();
-    quad.corners.forEach(([vx, vy], index) => {
-      if (index === 0) context.moveTo(x + w * vx, y - h * vy);
-      else context.lineTo(x + w * vx, y - h * vy);
-    });
+    context.moveTo(points[0][0], points[0][1]);
+    context.lineTo(points[1][0], points[1][1]);
+    context.lineTo(points[2][0], points[2][1]);
+    context.lineTo(points[3][0], points[3][1]);
     context.closePath();
     context.fill();
   }

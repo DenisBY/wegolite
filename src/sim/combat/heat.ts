@@ -13,9 +13,12 @@
  * `stepNpcSkim` the NPC ship's (`ShipEntity.m:2243-2251`, AI-16).
  *
  * Oolite keeps the cabin in a C float (`ship_temperature`) and casts each term
- * it adds to one, so the player's cabin is a float32 here too: `Math.fround`
- * stands exactly where the C code stores or casts to a float, and nowhere else.
- * The outside temperature is a double there and stays one here.
+ * it adds to one, so the player's cabin is a float32 here too: the arithmetic
+ * rounds as Oolite's does, with `Math.fround` where the C code stores or casts
+ * a heat term to a float. The geometry does not: Oolite reads the sun's and the
+ * planet's `zero_distance` and `collision_radius` from `GLfloat` fields, and
+ * this file reads the distances and the radii in double (FIDELITY E-429). The
+ * outside temperature is a double there and stays one here.
  *
  * The player's cabin has no clamp at 60 and none at 256: the step that crosses
  * 60 may leave it a little below, where it stays. The rule for NPC ships
