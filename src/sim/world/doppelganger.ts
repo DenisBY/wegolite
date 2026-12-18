@@ -112,7 +112,9 @@ export function spawnDoppelganger(
       ai: null,
       maxEnergy: DOPPELGANGER_SPAWN.maxEnergy,
       energyRechargeRate: DOPPELGANGER_SPAWN.energyRechargeRate,
-      cargo: 0,
+      // The hold is left at the spawn's default, empty: only `setCargoFlag:`
+      // fills one (`ShipEntity.m:7323-7345`) and `createDoppelganger` never
+      // calls it, whatever the record's `likely_cargo` says.
       velocity,
       temperature,
       heatInsulation: DOPPELGANGER_SPAWN.heatInsulation,
