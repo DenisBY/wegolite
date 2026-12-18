@@ -226,7 +226,7 @@ Oolite has no explicit torus disengage and no explicit hyperspace-countdown canc
  [sim eject] (Oolite order) clamp speed -> doppelganger spawn (if record present)
         -> rescue draws (clock jump, roll) -> mode = "escapePod"
         -> pose offset, drift = doppel velocity + 15 up - 90 fwd, speed/rates 0
-        -> clearHyperspaceAttempt, torus reset, ident cleared
+        -> clearHyperspaceAttempt, torus reset (the ident lock is kept: Oolite clears it in `enterDock:`, `PlayerEntity.m:6271`; erratum 2026-12-18, review R2-7)
         -> combat: hold = [], legal 0, energy 25, shotTicks all 0, view forward
         -> event escapePodLaunched {clockDelta}
         |                                   \
@@ -241,10 +241,10 @@ Oolite has no explicit torus disengage and no explicit hyperspace-countdown canc
         |  (erratum 2026-12-18, review finding #3: Oolite's eject frame already adds one frame
         |  to the timer, so the plans compare the START-of-tick value with >=: explosion on
         |  tick E+1200, rescue on tick E+1380, E the eject tick; see CONTEXT D-01)
-        v  shotTicks.fore > 1200 (strict, i.e. the 1,201st ride tick): the doppelganger
+        v  shotTicks.fore >= 1200 (tick E+1200, the 1,201st ride tick): the doppelganger
         |  explodes (killShip, no credit, no debris; D-01) (corrected by the top-up: the facing
         |  key is "fore", and the rescue waits for the explosion tail)
-        v  shotTicks.fore > 1200 + 180 (the 1,381st ride tick; the tail is the default
+        v  shotTicks.fore >= 1380 (tick E+1380, the 1,381st ride tick; the tail is the default
         |  ship explosion's 1.5 s, see the top-up section) (corrected by the top-up)
  [sim rescue] -> shared enterDocked(state, "escapePod",
    clockDelta = rescue jump) -> mode docked, doppelgangerId = NO_ENTITY

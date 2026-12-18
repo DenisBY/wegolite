@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 1
+round: 2
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,12 +13,12 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: NON-BLOCKING
-  claude-fable: NON-BLOCKING
-  codex: BLOCKING
-  opencode-subq: NON-BLOCKING
-  opencode-deepseek: NON-BLOCKING
-  opencode-step5: "no report: both runs failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts)"
+  claude-opus: "NON-BLOCKING (rounds 1 and 2)"
+  claude-fable: "NON-BLOCKING (rounds 1 and 2)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed)"
+  opencode-subq: "NON-BLOCKING (rounds 1 and 2)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 and 2)"
+  opencode-step5: "no report in either round: three runs failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts)"
 ---
 
 # Phase 31 plan review
@@ -88,6 +88,38 @@ V1 to V18: AGREE from all five reviewers that reported. Two conditions: Fable ag
 | V19-D09 the refusal lines | AGREE | AGREE | AGREE | AGREE | AGREE |
 
 The owner's behaviour stands for every D item. The one OBJECT is about the FIDELITY row for D-05, not about the behaviour, and the source confirms it (#1).
+
+## Round 2 (the replan, `ec12eb54..c7013347`)
+
+The brief was narrow: is each round-1 finding fixed, can every changed acceptance line pass and fail, and did the replan bring in a new defect? Five reviewers reported. Step-5 failed again on NVIDIA connection errors.
+
+All five reviewers judged #1 to #34 fixed. The one exception is Codex, which marked #32 PARTLY (see Rejected). The orchestrator checked the new findings against the source and handed them to the planner. All fifteen are fixed in the commit that follows `c7013347` ("docs(31): fix round-2 review findings"). For R2-7 the planner chose the faithful option: the ident lock is kept at the eject and dropped by the rescue's `dockReset`, as Oolite's `enterDock:` does.
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R2-1 | HIGH | 31-07 | Browser case (a) on `clock=manual` expects the rescue autosave to raise `save.committed`. But every `advanceTicks` call goes through `markHookMutation` (`src/app/session/probe-publisher.ts:201-204`, from `sim-driver.ts:720`), which taints the session, and the autosave refuses a tainted session (`save-controller.ts:384-388`). The case can never pass | Codex | Run case (a) on the real-time clock with bounded `expect.poll`. Case (c) keeps the exact tick boundaries on the manual clock |
+| R2-2 | LOW | 31-07 | Case (a) reads the `save.committed` baseline without waiting for the pre-launch autosave to commit (`save-controller.ts:298-300`) | DeepSeek | Poll for that commit first, as `launchAndAwaitCommit` does (`tests/e2e/autosave.spec.ts:245-258`) |
+| R2-3 | LOW | 31-04 | The spawn-tick drift skip trusts the raw `player.doppelgangerId`; a stale id could skip another ship's drift | Codex | The same identity check as the explosion, and a forged stale-id case |
+| R2-4 | LOW | 31-03 | The dt check runs only on the eject tick, while the explosion and the rescue also mutate state before `stepFlight` | DeepSeek | One dt validation before every start-of-tick pod mutation |
+| R2-5 | LOW | 31-03, 31-04 | "fore at the tick's start" is ambiguous on tick E: before the eject the timer may be the saturated 12,000 | Opus | "The live `fore` read after the eject block" |
+| R2-6 | LOW | 31-03 | Gate verdicts: `sim-driver.ts:489` steps the ride (verdict "passes", not "stops"); the positive ternaries `probe-publisher.ts:590` and `control-impl.ts:287` have no verdict | Opus | Correct the first verdict; add the two ternaries as benign |
+| R2-7 | LOW | 31-03, 31-04 | The ident verdict cites `PlayerEntity.m:5886-5888` (system and dock targets). Oolite clears the ident in `enterDock:` (`:6271`), not at the eject. `setThrust:0` is at `:5842`, not `:5841` | Fable | Correct the reasons and lines; record that dropping the lock at the eject is invisible (the HUD is hidden) |
+| R2-8 | LOW | 31-08 | The second faithful D-05 row also claims no damage and no heat, but it cites only `canCollide` | Fable | Also cite `PlayerEntity.m:5609-5610` and `:2658` |
+| R2-9 | LOW | 31-08 | The excerpt-split acceptance (`>= 2`) passes with one row, because a row gives two matching lines | Opus | Count each range separately |
+| R2-10 | LOW | 31-02 | An empty `n` makes `sed -n "${n}p"` print the whole file, so the E-218 check passes vacuously | SubQ | `test -n "$n" && test -n "$m" &&` |
+| R2-11 | LOW | 31-02 | E-12 cites `src/sim/dock/step.ts:163`, the doc comment of `stepDocking`, not the latch code (`:188-201`) | DeepSeek | Re-point E-12 at the latch line in the extraction commit |
+| R2-12 | LOW | RESEARCH | The diagram at `31-RESEARCH.md:244, 247` still shows `> 1200` | DeepSeek | `>= 1200` and `>= 1380` |
+| R2-13 | LOW | 31-01 | The finder prints nine files besides `dispose.test.ts`, not eight | Fable | Correct the number |
+| R2-14 | LOW | 31-03 | The doc at `src/sim/flight/state.ts:26-31` says the mode has no producer and names the tripwire that 31-07 deletes | Fable | Rewrite it in 31-03 Task 1 |
+| R2-15 | LOW | 31-04, 31-07 | `sim.doppelganger` is true until E+1199 only if no NPC destroys the ship first | Codex | Qualify the truth; state that the timing case has no hostile NPC in reach |
+
+### Rejected
+
+| Finding | Raised by | Reason |
+|---------|-----------|--------|
+| #32 is only partly fixed: the presentation test does not drive the production render driver's explosion update | Codex | The test covers the event routing, and the layer through the tail and its clearing; the human check covers the drawn cloud. Opus and Fable judged #32 fixed. Driving the full render driver needs a WebGL scene, which is out of proportion here |
 
 ## Consensus Summary
 
