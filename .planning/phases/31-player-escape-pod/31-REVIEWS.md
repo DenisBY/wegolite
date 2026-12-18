@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 3
+round: 4
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,12 +13,12 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 to 3)"
-  claude-fable: "NON-BLOCKING (rounds 1 to 3)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (round 3)"
-  opencode-subq: "NON-BLOCKING (rounds 1 to 3)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 to 3)"
-  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in round 3 (still unreachable, a one-word smoke test timed out)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 4)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 4)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 and 4)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 4)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 4)"
+  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 and 4 (still unreachable, a one-word smoke test timed out)"
 ---
 
 # Phase 31 plan review
@@ -137,6 +137,19 @@ Five reviewers took part. Step-5 was left out: its endpoint still timed out on a
 | R3-6 | LOW | 31-03 | The dt guard's wording promises an unchanged state, but the sanitiser runs first, as in `stepFlight` | Codex | State the real guarantee: no pod mutation before the dt check |
 | R3-7 | LOW | 31-03 | The verdict for `sim-driver.ts:489` says the ride steps there; it steps at `:482-484` | Opus | Correct the reason |
 | R3-8 | LOW | RESEARCH | `31-RESEARCH.md:279, 512, 550` still say `> 1200`, and the sketch at `:390` still clears the ident | Opus, Fable, DeepSeek | Errata and corrections |
+
+## Round 4 (the round-3 fixes, `f9d3a776..4f5b41a6`)
+
+The same five reviewers took part, and all five returned NON-BLOCKING. Fable and DeepSeek found nothing. R3-1 to R3-8 are fixed, except that Codex marked R3-3 PARTLY (R4-1). No finding is blocking. The cheap fixes below are still applied, so the latest commit gets one more narrow round. The fix commit follows `4f5b41a6` ("docs(31): fix round-4 review findings").
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R4-1 | MEDIUM | 31-03 | The pod branch posts `identLost` for a target beyond scanner range, citing `PlayerEntity.m:2835-2839`. Oolite's range check reads `primaryTarget` first. That getter applies the player's `isValidTarget:` (`PlayerEntity.m:3595-3603`), which already rejects the target silently on `zero_distance`, refreshed every frame (`Entity.m:854-863`). So the message can only appear in a one-frame lag. The project recorded this in the todo `2026-12-07-target-lost-on-destroyed-or-vanished-lock` | Codex | In the pod, every lock that is no longer valid is dropped with no event; no FIDELITY row is needed |
+| R4-2 | LOW | 31-03 | The destroyed-target case does not say that ident is engaged. `identLost` is posted only when it is (`ident.ts:281`), so the mutation could pass silently | Opus | Both drop cases are set up with ident engaged |
+| R4-3 | LOW | 31-07 | `tests/e2e/station.spec.ts:817-818` is cited as the wait for home, but the wait is at `:822-823` | Opus, SubQ | The citation is corrected |
+| R4-4 | LOW | RESEARCH | `31-RESEARCH.md:355` still says "test rescue at tick 1,201" in the base sentence (the same at `:15`, noticed by the planner) | SubQ | Both sentences are rewritten for the `>=` rule |
 
 ## Consensus Summary
 
