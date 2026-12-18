@@ -40,6 +40,11 @@ import { DEFAULT_BINDINGS } from "../../input/actions.js";
 import { labelFor } from "../../input/bindings.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
+import {
+  airFriction,
+  isCabinHeating,
+  outsideTemperature,
+} from "../../sim/combat/heat.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import { isHoldLocked, isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import type { Command } from "../../sim/commands.js";
@@ -57,6 +62,7 @@ import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
 import { heatInsulationFor } from "../../sim/player/outfitting.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
+import { stepHeatWarning } from "../heat-warning.js";
 import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
 import {
   JETTISON_PROMPT_SECONDS,
@@ -410,6 +416,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       );
     }
     for (const event of events) router.dispatch(event);
+    askHeatWarning();
     // The view timeline advances on the same fixed steps as the simulation,
     // and only after the step that entered `launching` (which does not move
     // the ship either).
@@ -417,6 +424,41 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       launchSequence.advance(DT, liveState.mode === "inFlight");
     }
     ctx.core.currentPose = poseOf(liveState);
+  }
+
+  /**
+   * D-01 (FIDELITY E-420): whether this step brought the cabin to half of the
+   * CT gauge while the sun or the air heats it, asked once per fixed step on
+   * the state the step left, after its events (a death has reset the warning
+   * and left no ship in flight). Asked once per rendered frame it depended on
+   * the frame rate: a crossing that lasts fewer steps than a frame holds was
+   * missed at 30 Hz and seen at 60 (review WR-01). The question is whether the
+   * next cabin step ends hotter, with the live insulation, so the heat of
+   * laser hits alone never warns. The answer waits in
+   * `ctx.core.heatWarningPending` for the render driver, which posts the line.
+   */
+  function askHeatWarning(): void {
+    const { state, layout, combat, profile } = ctx.core;
+    if (
+      state === undefined ||
+      layout === undefined ||
+      combat === undefined ||
+      state.mode !== "inFlight"
+    ) {
+      return;
+    }
+    const heating = isCabinHeating(combat.cabinTemp, {
+      outside: outsideTemperature(state.position, layout.sun),
+      friction: airFriction(combat.airResistanceFactor),
+      speed: state.speed,
+      insulation: heatInsulationFor(
+        profile.equipment,
+        profile.damagedEquipment,
+      ),
+    });
+    if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
+      ctx.core.heatWarningPending = true;
+    }
   }
 
   /**

@@ -61,10 +61,22 @@ import {
   preRollPose,
   preRollViewTime,
 } from "../../../src/render/launch-camera.js";
-import { createStationFlow } from "../../../src/app/session/event-router.js";
+import {
+  createEventRouter,
+  createStationFlow,
+} from "../../../src/app/session/event-router.js";
+import { createSimDriver } from "../../../src/app/session/sim-driver.js";
+import type { SimDriver } from "../../../src/app/session/sim-driver.js";
+import { createGameLoop } from "../../../src/app/game-loop.js";
+import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
+import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { launchOrientation } from "../../../src/sim/flight/launch.js";
 import { interpolatePose } from "../../../src/render/sync.js";
-import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+  ZERO_INTENT,
+} from "../../../src/sim/flight/controller.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
 import { DT } from "../../../src/sim/time.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -3383,10 +3395,46 @@ describe("renderFrame fuel scoop text (Phase 30, D-02, plan 30-05)", () => {
   });
 });
 
+/**
+ * The session's own sim driver over a render harness's context and message
+ * queue, so a frame runs as the frame loop runs it: the fixed steps its delta
+ * owes, then the render. Nothing is pressed.
+ */
+function simDriverFor(h: Harness): SimDriver {
+  const idle = { pitch: 0, roll: 0, speed: 0, precision: false };
+  h.ctx.runtime.input = {
+    drainCommands: () => [],
+    frame: () => idle,
+  } as unknown as KeyboardInputSource;
+  h.ctx.runtime.loop = createGameLoop();
+  const none = () => undefined;
+  return createSimDriver(h.ctx, {
+    pending: [],
+    player: new PlayerController(),
+    scripted: new ScriptedLaunchController(),
+    launchSequence: createLaunchSequence(() => 0),
+    router: createEventRouter(h.ctx, {
+      stationFlow: none,
+      damageFlow: none,
+      hudMessages: none,
+      dockFeedback: none,
+      hyperspaceFlow: none,
+    }),
+    messages: h.messages,
+    equipmentSet: () => new Set<string>(),
+    targetSystem: () => undefined,
+    autosave: none,
+    onPreRollStart: none,
+    onLaunchWarning: none,
+    markHookMutation: none,
+  });
+}
+
 describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", () => {
   const TEXT = "Cabin overheating";
   const SKIM = "Fuel scoop active.";
   const FRAME = 1 / 60;
+  const IDLE = { pitch: 0, roll: 0, speed: 0, precision: false };
   const AT_THE_SUN = add(
     layout.sun.position,
     vec(1.12 * layout.sun.radius, 0, 0),
@@ -3394,7 +3442,10 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
   /** Far from the sun and the planet: no heat but what the cabin brings. */
   const IN_DEEP_SPACE = add(layout.sun.position, vec(1e9, 0, 0));
 
-  /** A ship with working scoops and a half empty tank in flight, with a cabin. */
+  /**
+   * A ship with working scoops and a half empty tank in flight, with a cabin,
+   * and the session's sim driver beside the render driver.
+   */
   function pilot(cabinTemp: number, position = AT_THE_SUN) {
     const h = harness();
     const models: HudModel[] = [];
@@ -3419,7 +3470,13 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
       speed: 350,
     };
     h.ctx.core.state = state;
-    return { h, models, state, combat };
+    const sim = simDriverFor(h);
+    /** One fixed step of the session, then one drawn frame. */
+    const frame = () => {
+      sim.stepOnce([], IDLE);
+      h.driver.renderFrame(0);
+    };
+    return { h, models, state, combat, sim, frame };
   }
 
   /** The texts of the last drawn model's rows, with their strength. */
@@ -3432,17 +3489,17 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
   }
 
   it("shows the line for four seconds at half of the gauge, and no second one", () => {
-    const { h, models, state } = pilot(130);
+    const { models, state, frame } = pilot(130);
     let shownAt = Number.NaN;
     let goneAt = Number.NaN;
     for (let index = 0; index < 12 * 60; index += 1) {
-      state.flightTime = 10 + index * FRAME;
-      h.driver.renderFrame(0);
+      const time = 10 + index * FRAME;
+      state.flightTime = time;
+      frame();
       const row = warningRow(models);
-      if (row !== undefined && Number.isNaN(shownAt))
-        shownAt = state.flightTime;
+      if (row !== undefined && Number.isNaN(shownAt)) shownAt = time;
       if (row === undefined && !Number.isNaN(shownAt) && Number.isNaN(goneAt)) {
-        goneAt = state.flightTime;
+        goneAt = time;
       }
       if (!Number.isNaN(goneAt)) {
         expect(row, `frame ${String(index)}`).toBeUndefined();
@@ -3454,18 +3511,25 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
     expect(goneAt - shownAt).toBeLessThan(4.1);
   });
 
-  it("shows nothing below half of the gauge", () => {
-    const { h, models, state } = pilot(127.99);
+  it("shows nothing below half of the gauge, though the sun heats the cabin", () => {
+    // The sun adds about 0.013 degrees a step here: 60 steps end near 127.76.
+    const { models, state, combat, frame } = pilot(127);
     for (let index = 0; index < 60; index += 1) {
       state.flightTime = 10 + index * FRAME;
-      h.driver.renderFrame(0);
+      frame();
     }
 
+    expect(combat.cabinTemp).toBeGreaterThan(127.5);
+    expect(combat.cabinTemp).toBeLessThan(128);
     expect(warningRow(models)).toBeUndefined();
   });
 
   it("shows the line beside the skim text and a countdown of 15 s, and all three rows can be read", () => {
-    const { h, models, state } = pilot(130);
+    const { h, models, state, sim } = pilot(130);
+    // The step raises the line; the frames below draw it without stepping, so
+    // the countdown stays where it is set.
+    state.flightTime = 10;
+    sim.stepOnce([], IDLE);
     state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
     state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
     const countdown = `Witchspace to ${system.name} in 15 s.`;
@@ -3494,46 +3558,46 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
   });
 
   it("shows no line for a cabin that lasers brought to 200 degrees in empty space", () => {
-    const { h, models, state } = pilot(200, IN_DEEP_SPACE);
+    const { models, state, frame } = pilot(200, IN_DEEP_SPACE);
     for (let index = 0; index < 60; index += 1) {
       state.flightTime = 10 + index * FRAME;
-      h.driver.renderFrame(0);
+      frame();
     }
 
     expect(warningRow(models)).toBeUndefined();
   });
 
   it("warns of the sun that heats a cabin which lasers had brought to 200 degrees", () => {
-    const { h, models, state, combat } = pilot(200, IN_DEEP_SPACE);
+    const { models, state, combat, frame } = pilot(200, IN_DEEP_SPACE);
     state.flightTime = 10;
-    h.driver.renderFrame(0);
+    frame();
     expect(warningRow(models)).toBeUndefined();
 
     state.position = AT_THE_SUN;
     combat.cabinTemp = 200.1;
     state.flightTime = 10 + FRAME;
-    h.driver.renderFrame(0);
+    frame();
 
     expect(warningRow(models)?.alpha).toBe(1);
   });
 
   it("warns again on the next approach, after the cabin fell below 120 degrees", () => {
-    const { h, models, state, combat } = pilot(130);
+    const { models, state, combat, frame } = pilot(130);
     state.flightTime = 10;
-    h.driver.renderFrame(0);
+    frame();
     expect(warningRow(models)).toBeDefined();
 
     // The first line has gone; a cabin that is still hot gets no second one.
     state.flightTime = 20;
-    h.driver.renderFrame(0);
+    frame();
     expect(warningRow(models)).toBeUndefined();
 
     combat.cabinTemp = 119;
     state.flightTime = 21;
-    h.driver.renderFrame(0);
+    frame();
     combat.cabinTemp = 130;
     state.flightTime = 22;
-    h.driver.renderFrame(0);
+    frame();
 
     expect(warningRow(models)?.alpha).toBe(1);
   });
@@ -3547,7 +3611,7 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
     );
     const bare = pilot(130, THREE_RADII);
     bare.state.flightTime = 10;
-    bare.h.driver.renderFrame(0);
+    bare.frame();
     expect(warningRow(bare.models)).toBeDefined();
 
     const shielded = pilot(130, THREE_RADII);
@@ -3556,9 +3620,94 @@ describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", (
       equipment: ["EQ_FUEL_SCOOPS", "EQ_HEAT_SHIELD"],
     };
     shielded.state.flightTime = 10;
-    shielded.h.driver.renderFrame(0);
+    shielded.frame();
     expect(warningRow(shielded.models)).toBeUndefined();
   });
+
+  it("drops a line that a step asked for when a dock ends the frame", () => {
+    const { h, models, state, sim } = pilot(130);
+    state.flightTime = 10;
+    sim.stepOnce([], IDLE);
+    // The ship docks before the frame is drawn: the docked HUD is hidden, and
+    // the line must not wait for the next launch either.
+    state.mode = "docked";
+    h.driver.renderFrame(0);
+    state.mode = "inFlight";
+    state.position = IN_DEEP_SPACE;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  /**
+   * The review's case (WR-01): a Cobra climbs straight up out of Lave's air at
+   * 350 m/s from 4,370 m with its cabin at 128.18. The first step, with no air
+   * factor yet, cools it to 127.999; the friction then lifts it to 128.001 and
+   * 128.003 on steps 2 and 3, and from step 4 on the thinner air lets it cool.
+   * Only the states after steps 2 and 3 are at 128 or more and heating: fewer
+   * steps than a 30 Hz frame holds.
+   */
+  function climb() {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    const combat = createPlayerCombatState();
+    combat.cabinTemp = 128.18;
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      // The nose of the identity pose is -z: away from the planet's centre.
+      position: add(
+        layout.planet.position,
+        vec(0, 0, -(layout.planet.radius + 4_370)),
+      ),
+      orientation: identity(),
+      speed: 350,
+      flightTime: 10,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = poseOf(state);
+    h.ctx.core.currentPose = poseOf(state);
+    return { h, models, combat, sim: simDriverFor(h) };
+  }
+
+  it("climbs through a peak of the cabin just above 128 degrees that lasts a few steps", () => {
+    const { combat, sim } = climb();
+    const cabins: number[] = [];
+    for (let step = 0; step < 12; step += 1) {
+      sim.stepOnce([], IDLE);
+      cabins.push(combat.cabinTemp);
+    }
+
+    // The precondition of the cadence case below: the cabin reaches 128 by
+    // less than a hundredth of a degree and is below it again within 12 steps.
+    expect(Math.max(...cabins)).toBeGreaterThanOrEqual(128);
+    expect(Math.max(...cabins)).toBeLessThan(128.01);
+    expect(cabins.at(-1)).toBeLessThan(128);
+  });
+
+  it.each([30, 60, 144])(
+    "shows the line exactly once for that peak at %i frames a second",
+    (hz) => {
+      const { h, models, sim } = climb();
+      let appearances = 0;
+      let showing = false;
+      for (let frame = 0; frame < 6 * hz; frame += 1) {
+        h.driver.renderFrame(sim.advanceFrame(1 / hz));
+        const shown = warningRow(models) !== undefined;
+        if (shown && !showing) appearances += 1;
+        showing = shown;
+      }
+
+      expect(appearances).toBe(1);
+    },
+  );
 });
 
 describe("renderFrame ALT hint (Phase 30, D-07, D-08, plan 30-06)", () => {

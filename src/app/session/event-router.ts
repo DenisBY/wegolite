@@ -1444,6 +1444,7 @@ export function createDeathFlow(
     ctx.runtime.input?.setContext("gameOver");
     deps.messages.clear();
     ctx.core.heatWarning = createHeatWarningState();
+    ctx.core.heatWarningPending = false;
     deps.launchSequence.reset();
     deps.hudCanvas.hidden = true;
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.

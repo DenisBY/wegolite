@@ -32,22 +32,14 @@ import {
   hostilesNearPlayer,
   planetAltitudeDial,
 } from "../../sim/combat/alert.js";
-import {
-  airFriction,
-  isCabinHeating,
-  isSkimming,
-  outsideTemperature,
-} from "../../sim/combat/heat.js";
+import { isSkimming } from "../../sim/combat/heat.js";
 import { towedToPlayer } from "../../sim/combat/scoop.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
 import { holdPods } from "../../sim/economy/cargo.js";
-import {
-  FUEL_CAPACITY,
-  heatInsulationFor,
-} from "../../sim/player/outfitting.js";
+import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
 import {
@@ -99,7 +91,6 @@ import type {
   ShadowOccluder,
 } from "../../render/shadow.js";
 import { MESSAGE_DURATION_SECONDS } from "../../render/hud/messages.js";
-import { stepHeatWarning } from "../heat-warning.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
 import {
   applyBuoyState,
@@ -873,22 +864,15 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // within a second.
     if (skimming) messages.sustain(FUEL_SCOOP_ACTIVE_TEXT, 1);
     // D-01 (FIDELITY E-420): "Cabin overheating" once per approach, when the
-    // sun or the air heats the cabin to half of the CT gauge. One call is
-    // enough: the kept row lives four seconds by itself, and no countdown or
-    // skim text writes over it (plan 30-05). The question is whether the next
-    // cabin step ends hotter, so the heat of laser hits alone never warns.
-    const combat = ctx.core.combat;
-    if (combat !== undefined && currentState.mode === "inFlight") {
-      const heating = isCabinHeating(combat.cabinTemp, {
-        outside: outsideTemperature(currentState.position, currentLayout.sun),
-        friction: airFriction(combat.airResistanceFactor),
-        speed: currentState.speed,
-        insulation: heatInsulationFor(
-          ctx.core.profile.equipment,
-          ctx.core.profile.damagedEquipment,
-        ),
-      });
-      if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
+    // sun or the air heats the cabin to half of the CT gauge. The sim driver
+    // asks once per fixed step (review WR-01) and leaves the answer pending;
+    // this frame posts it and clears it. One call is enough: the kept row
+    // lives four seconds by itself, and no countdown or skim text writes over
+    // it (plan 30-05). Only a ship in flight warns, so a line asked for by a
+    // step that a dock followed in the same frame is dropped.
+    if (ctx.core.heatWarningPending) {
+      ctx.core.heatWarningPending = false;
+      if (currentState.mode === "inFlight") {
         messages.sustain(CABIN_OVERHEATING_TEXT, MESSAGE_DURATION_SECONDS);
       }
     }

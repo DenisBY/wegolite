@@ -38,8 +38,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   second only, and also when the ship stands still.
 - The HUD warns "Cabin overheating" for four seconds when the sun or fast,
   low flight in the air heats the cabin to half of the CT gauge, once for each
-  approach, so you can still turn away. Oolite has no such line; the red alert
-  at 0.9 of the gauge is unchanged.
+  approach, so you can still turn away, and it comes the same way at every
+  frame rate. Oolite has no such line; the red alert at 0.9 of the gauge is
+  unchanged.
 - Other ships heat up near the sun too, and one that stays too close burns up
   there; nobody is paid for it. Laser hits warm other ships too, and a ship
   with Fuel Scoops can take fuel from the sun.

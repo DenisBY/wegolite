@@ -1284,6 +1284,7 @@ describe("loadFromSave order", () => {
   it("a Load makes the overheating warning ready again, so a hot flight is warned of (D-01, plan 30-06)", async () => {
     const h = harness();
     h.ctx.core.heatWarning.armed = false;
+    h.ctx.core.heatWarningPending = true;
     h.readResult.current = Promise.resolve({
       kind: "ok",
       raw: dockedBlob().raw,
@@ -1292,6 +1293,8 @@ describe("loadFromSave order", () => {
     await h.controller.loadFromSave();
 
     expect(h.ctx.core.heatWarning.armed).toBe(true);
+    // A line asked for and not yet posted goes with the queue (review WR-01).
+    expect(h.ctx.core.heatWarningPending).toBe(false);
   });
 
   it("a docked Load forgets the question before a launch with restricted cargo (D-07)", async () => {
