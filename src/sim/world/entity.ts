@@ -335,13 +335,17 @@ export interface Entity {
    * (`ShipEntity.m:2256-2261`, `:11432-11440`), read by the AI's sun-skim
    * decision (`oolite-priorityai.js:2005`). Pristine `DEFAULT_HEAT_INSULATION`
    * (1, `ShipEntity.m:697`), bounded `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`
-   * (`./limits.ts`); nothing writes it in Phase 27. Its Phase 30 writers: the
-   * record's compiled `heatInsulation` passed at spawn (plan 27-07), the
-   * courier's 6 (`oolite-populator.js:1467-1473`), an escort inheriting a
-   * higher mother value (`ShipEntity.m:1759-1760`), a station-launched ship
-   * taking the station's value (`StationEntity.m:1356`, `:1453`) and, if Phase
-   * 30 ports it, `makeSunSkimmer`'s `1000 / maxFlightSpeed + 1`
-   * (`Universe.m:8062-8071`). Debris and cargo entities keep the pristine 1;
+   * (`./limits.ts`); nothing writes it in Phase 27. Its writers (Phase 30,
+   * plan 30-08): the courier's 6 on the mother ship
+   * (`oolite-populator.js:1467`) and `makeSunSkimmer`'s
+   * `1000 / maxFlightSpeed + 1` for a sun-skimmer, launched or arriving
+   * (`Universe.m:8062-8071`, `:2676-2690`), both passed at spawn. The two
+   * inheritance rules, an escort taking a higher mother value
+   * (`ShipEntity.m:1759-1760`) and a station-launched ship taking the
+   * station's (`StationEntity.m:1356`, `:1453`), are not coming: nothing in
+   * the population reaches them (FIDELITY E-426, D-12). The record's compiled
+   * `heatInsulation` is still read by nobody, because every record holds 1.
+   * Debris and cargo entities keep the pristine 1;
    * the wreck's Oolite insulation 1e7 (`Universe.m:5515`) is not stored, it
    * stays folded into `WRECK_COOLING_PER_SECOND` (`./debris.ts`) unless Phase
    * 30 decides otherwise. Hashed as the optional `;ins:` segment (1 omitted).

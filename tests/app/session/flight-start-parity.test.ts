@@ -80,6 +80,19 @@ interface FrozenOldContinue {
 
 // The frozen record of the old in-flight Continue (D-14). Measured, never
 // derived: a change here needs the cause, as a twin re-pin does.
+//
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval, extended by
+// "Phase 30 extends the standing re-pin approval"; Node only, no browser copy):
+// the four `worldHash` values, death ram "30e2f8a7" to "b48004ad" and
+// "3b0ae2aa" to "e770c38a", Onisqu "1a6bfe3c" to "67a13a9c" and "ed6561f3" to
+// "e4d3e45b", and no other field. Cause, measured by switching the plan's two
+// insulation writes off (`kit.ts`, `traders.ts` and `spawn.ts` of the
+// population as before the task, which gives the four old values again):
+// the couriers carry Oolite's insulation 6 (`oolite-populator.js:1467`, D-05).
+// Diffing the whole input of `hashWorld` (flight, combat and world text) at
+// each of the four against that run: the two courier mother ships `e104` and
+// `e105` (`role:"trader-courier"`) gain `;ins:6.000000`; no other field or line
+// moves.
 
 const FROZEN_DEATH_RAM: FrozenOldContinue = {
   start: {
@@ -175,7 +188,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
     epoch: 0,
     worldNextId: 117,
     flightHash: "922a651e",
-    worldHash: "30e2f8a7",
+    worldHash: "b48004ad",
   },
   afterTicks: {
     state: {
@@ -210,7 +223,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "471af4af",
-    worldHash: "3b0ae2aa",
+    worldHash: "e770c38a",
   },
 };
 
@@ -309,7 +322,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
     epoch: 3,
     worldNextId: 180,
     flightHash: "2459d6a5",
-    worldHash: "1a6bfe3c",
+    worldHash: "67a13a9c",
   },
   afterTicks: {
     state: {
@@ -349,7 +362,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "047f08c4",
-    worldHash: "ed6561f3",
+    worldHash: "e4d3e45b",
   },
 };
 

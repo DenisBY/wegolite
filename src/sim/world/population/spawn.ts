@@ -113,7 +113,12 @@ import type { World } from "../world.js";
 import { planSystemGroups } from "./groups.js";
 import type { GroupPlan, PlannedPopShip, PopulationRecord } from "./groups.js";
 import { ESCORT_PRIMARY_ROLE } from "./escorts.js";
-import { autoAiOf, createPlannedShip } from "./kit.js";
+import {
+  autoAiOf,
+  createPlannedShip,
+  recordHasRole,
+  sunSkimmerInsulation,
+} from "./kit.js";
 import {
   PIRATE_FIGHTER_AI_FILE,
   PIRATE_FREIGHTER_AI_FILE,
@@ -179,7 +184,7 @@ export interface PopulateOptions {
 /** The sites of a group's placement draws. */
 type PlacementTag = Extract<
   PopulationTag,
-  "location" | "scatter" | "orient" | "cargo"
+  "location" | "scatter" | "orient" | "cargo" | "sunskim"
 >;
 
 /**
@@ -354,6 +359,12 @@ export function priorityTreeOf(
 /** The largest group index a stream can key (`streams.ts`). */
 const MAX_GROUP_INDEX = 0xfffffffe;
 
+/**
+ * The chance that a `trader` with a sunskim hull, coming out of witchspace,
+ * becomes a sun-skimmer (`randf() < 0.25`, `Universe.m:2680`).
+ */
+const ARRIVING_SUNSKIMMER_SHARE = 0.25;
+
 /** `addGroup` and `addShips` spreads of the script, in metres. */
 const SPREAD_LIGHT_HUNTERS = 2_000;
 const SPREAD_INDEPENDENT_PIRATES = 2_500;
@@ -498,6 +509,11 @@ interface PlannedShipSpawn extends Required<
   readonly cargo: number;
   readonly tree: TreeId | null;
   readonly tick: number;
+  /**
+   * The heat insulation the spawn decided, over the plan's: an arriving
+   * sun-skimmer's (`Universe.m:2676-2690`). Absent, the plan's own.
+   */
+  readonly heatInsulation?: number | undefined;
 }
 
 /**
@@ -513,6 +529,7 @@ function plannedShipInit(
   const { position, orientation, speed, ownerId, groupId, cargo, tree, tick } =
     spawn;
   const { velocity } = spawn;
+  const heatInsulation = spawn.heatInsulation ?? ship.heatInsulation;
   return {
     kind: "ship",
     specKey: record.key,
@@ -544,6 +561,7 @@ function plannedShipInit(
     destinationSystem: ship.destinationSystem,
     hasInjectors: ship.injector,
     weaponTypes: { ...ship.weaponTypes },
+    ...(heatInsulation === undefined ? {} : { heatInsulation }),
   };
 }
 
@@ -602,6 +620,7 @@ function buildGroupSpawn(
   const scatter = stream("scatter");
   const orient = stream("orient");
   const cargoStream = stream("cargo");
+  const sunskim = stream("sunskim");
 
   const entry = repopulated?.entry;
   const poses = entry?.kind === "planet" ? entry.poses : undefined;
@@ -658,6 +677,7 @@ function buildGroupSpawn(
     let orientation: Quat;
     let velocity: Vec3 | undefined;
     let speed = 0;
+    let heatInsulation: number | undefined;
     const launched = poses?.[i];
     if (launched !== undefined) {
       ({ position, orientation, velocity } = launched);
@@ -687,6 +707,20 @@ function buildGroupSpawn(
       if (leavesWitchspace(position)) {
         orientation = witchspaceExitRotation(orient);
         speed = ARRIVAL_SPEED;
+        // An arriving `trader` with a sunskim hull becomes a sun-skimmer one
+        // time in four (`Universe.m:2676-2690`). The draw is the group's own
+        // `sunskim` stream, which no arriving plan draws from, so no other
+        // ship's draws move.
+        if (
+          ship.role === "trader" &&
+          recordHasRole(record, "sunskim-trader") &&
+          rngNext(sunskim) < ARRIVING_SUNSKIMMER_SHARE
+        ) {
+          heatInsulation = sunSkimmerInsulation(
+            ship.heatInsulation,
+            record.maxFlightSpeed,
+          );
+        }
       } else {
         orientation = randomQuaternion(orient);
       }
@@ -710,6 +744,7 @@ function buildGroupSpawn(
       cargo,
       tree,
       tick,
+      heatInsulation,
       ownerId: mother >= 0 ? firstId + mother : NO_ENTITY,
       groupId:
         ship.groupRecord && ship.staticGroup !== undefined
@@ -990,9 +1025,10 @@ interface StationLaunchWrites {
  * station's group 3 when its record exists (`setGroup:[self stationGroup]`).
  * The position and the pose are placeholders `launchFromStation` replaces; the
  * AI starts at `tick` and is paused by the launch. Undefined when no record
- * carries the role or its scan class is unknown. The crew, the heat
- * insulation and the scan-class writes are cuts (the hulls the roles pick are
- * police hulls).
+ * carries the role or its scan class is unknown. The crew and the scan-class
+ * writes are cuts (the hulls the roles pick are police hulls); the heat
+ * insulation the station hands on is its own 1, so it changes nothing
+ * (FIDELITY E-426).
  */
 function stationLaunchSpawn(
   hullRole: string,

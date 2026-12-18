@@ -782,8 +782,17 @@ const POPULATED_AI_PIN_TICK = 1804;
  * with both off the hash is "f454d865" again. Diffing the world text at N
  * against the code before the task: the player's `cabin:59.967957` becomes
  * `cabin:59.929783`; no other field or line moves. The browser row follows it.
+ *
+ * Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "bef7e8f0"
+ * to "a14d03ec". Cause, measured by switching the plan's two insulation writes
+ * off (the three population files `kit.ts`, `traders.ts` and `spawn.ts` as
+ * before the task, which gives "bef7e8f0" again and all of this file green):
+ * the couriers carry Oolite's insulation 6 (`oolite-populator.js:1467`, D-05).
+ * Diffing the world text at N against that run: the two courier mother ships
+ * `e106` and `e107` (`role:"trader-courier"`) gain `;ins:6.000000`; no other
+ * field or line moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "bef7e8f0";
+const POPULATED_AI_HASH = "a14d03ec";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1277,7 +1286,12 @@ const ENTITIES_AT_KILL = 33;
 // "9107c952", both off "9c90e249"; the world text 60 ticks after the kill
 // differs only in the player's `cabin:80.575948`, now `cabin:84.000610`. The
 // browser twin follows it.
-const HASH_60_AFTER_KILL = "e7cbdb18";
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "e7cbdb18"
+// to "de08d4f8", with the same measured cause as `POPULATED_AI_HASH`: the
+// insulation writes off give "e7cbdb18" again; the world text 60 ticks after
+// the kill differs only in the two courier mother ships `e106` and `e107`,
+// which gain `;ins:6.000000`. The browser twin follows it.
+const HASH_60_AFTER_KILL = "de08d4f8";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1661,7 +1675,12 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
 // float32 cabin alone gives "0135d460", the sun's outside temperature alone
 // "f6550283", both off "62b24238"; only the player's `cabin:80.575948`, now
 // `cabin:84.000610`, differs. The browser twin follows it.
-const DAMAGE_HASH_60_AFTER_KILL = "5574ee2d";
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "5574ee2d"
+// to "364cc94d", with the same measured cause as `POPULATED_AI_HASH`: the
+// insulation writes off give "5574ee2d" again; only the two courier mother
+// ships `e106` and `e107`, which gain `;ins:6.000000`, differ. The browser
+// twin follows it.
+const DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {

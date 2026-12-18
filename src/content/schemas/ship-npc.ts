@@ -289,11 +289,12 @@ export const NpcShipSchema = z.strictObject({
   // (ShipEntity.m:10821); every value in 0..1 gives a count of 0 or 1, so the
   // passenger count is 0 (FIDELITY E-195).
   hasEscapePod: z.number().min(0).max(1),
-  // `heat_insulation` (DATA-10, plan 27-07), DATA ONLY until Phase 30: a
-  // float32 (Oolite's GLfloat), default 1.0 (ShipEntity.m:697; 2.0 only with a
-  // heat shield, which no roster ship has). The record value is what Phase 30
-  // passes as `SpawnInit.heatInsulation` (plan 27-02), hence the entity's
-  // bounds (FIDELITY E-196).
+  // `heat_insulation` (DATA-10, plan 27-07), DATA ONLY: a float32 (Oolite's
+  // GLfloat), default 1.0 (ShipEntity.m:697; 2.0 only with a heat shield,
+  // which no roster ship has), bounded as the entity is (FIDELITY E-196). Every
+  // record holds 1, so nothing reads it: the entity's writers are the
+  // courier's 6 and the sun-skimmer's `1000 / maxFlightSpeed + 1` (plan 30-08),
+  // and the two inheritance writers are not coming (FIDELITY E-426).
   heatInsulation: z
     .number()
     .min(MIN_RECORD_HEAT_INSULATION)

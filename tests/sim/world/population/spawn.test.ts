@@ -1097,6 +1097,7 @@ describe("populateSystemWorld totality (fast-check)", () => {
     weaponFacings: number,
     fuel: number,
     bounty: number,
+    maxFlightSpeed: number,
   });
   const arbitraryFacts = fc.record({
     government: number,

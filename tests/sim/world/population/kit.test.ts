@@ -768,6 +768,7 @@ describe("buildGroup totality (fast-check)", () => {
     weaponFacings: number,
     fuel: number,
     bounty: number,
+    maxFlightSpeed: number,
   });
   const arbitraryDraws = fc
     .array(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), {

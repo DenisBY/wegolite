@@ -268,6 +268,7 @@ interface CommittedNpcRecord {
   readonly weaponFacings: number;
   readonly fuel: number;
   readonly bounty: number;
+  readonly maxFlightSpeed: number;
 }
 
 /**
@@ -300,6 +301,7 @@ export function committedPopulationRecords(): readonly PopulationRecord[] {
     weaponFacings: record.weaponFacings,
     fuel: record.fuel,
     bounty: record.bounty,
+    maxFlightSpeed: record.maxFlightSpeed,
   }));
   return cachedRecords;
 }

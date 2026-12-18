@@ -46,8 +46,10 @@
 
 import { parseRoleToken } from "../populate.js";
 import {
+  DEFAULT_HEAT_INSULATION,
   MAX_ACCURACY,
   MAX_BOUNTY,
+  MAX_HEAT_INSULATION,
   MAX_SHIP_FUEL,
   MAX_SYSTEM_INDEX,
   MIN_ACCURACY,
@@ -519,6 +521,41 @@ export function createPlannedShip(
 }
 
 /**
+ * `hasRole:` of a hull's role set (`OORoleSet.m:135-138`): whether one of the
+ * record's role tokens names `role`, whatever its weight.
+ */
+export function recordHasRole(record: PopulationRecord, role: string): boolean {
+  return listOf(record.roles).some(
+    (token) =>
+      typeof token === "string" && parseRoleToken(token)?.role === role,
+  );
+}
+
+/**
+ * The heat insulation `makeSunSkimmer` leaves a ship with
+ * (`Universe.m:8066-8070`): `1000 / maxFlightSpeed + 1` as C computes it with
+ * a float speed, the quotient rounded to a float32 first and then the sum, and
+ * written only when the ship's own value (`current`, absent the pristine 1)
+ * is lower, so it is only ever raised. A top speed that is not finite or not
+ * above 0 writes nothing (T-30-19) and gives `current` back; a value past the
+ * entity's bound, which a speed below 0.0001 m/s would give, is held there.
+ */
+export function sunSkimmerInsulation(
+  current: number | undefined,
+  maxFlightSpeed: number,
+): number | undefined {
+  if (!Number.isFinite(maxFlightSpeed) || !(maxFlightSpeed > 0)) {
+    return current;
+  }
+  const speed = Math.fround(maxFlightSpeed);
+  const minimum = Math.min(
+    Math.fround(Math.fround(1000 / speed) + 1),
+    MAX_HEAT_INSULATION,
+  );
+  return (current ?? DEFAULT_HEAT_INSULATION) < minimum ? minimum : current;
+}
+
+/**
  * `_roleExists` (`oolite-populator.js:2162-2170`): whether the catalogue has a
  * record for the role (`Ship.keysForRole`). Dead with the shipped catalogue,
  * which carries every role the builders ask for; ported as written.
@@ -646,6 +683,9 @@ export function finishShips(
       ...(draft.staticGroup === undefined
         ? {}
         : { staticGroup: draft.staticGroup }),
+      ...(draft.heatInsulation === undefined
+        ? {}
+        : { heatInsulation: draft.heatInsulation }),
     }),
   );
 }
