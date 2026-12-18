@@ -56,6 +56,7 @@ import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
 import { halveOnArrival } from "../law/legal-status.js";
 import { add, dot, length, scale, sub, vec } from "../math.js";
+import type { Vec3 } from "../math.js";
 import {
   adjustMissedShots,
   coolWeapon,
@@ -1357,6 +1358,10 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view, the
  * collision stage's view and the immediate drain's view read the same system facts and ident lock as the
  * thinks. Absent, both views answer the facts' documented empty values.
+ *
+ * `podStartPosition` is the pod's position at the start of the tick, as
+ * `stepSim` copied it before the eject (Phase 31); with `dt` it goes to
+ * `updateIdentTarget`, which reads it only while the player rides the pod.
  */
 export function resolveShots(
   world: World | undefined,
@@ -1374,6 +1379,7 @@ export function resolveShots(
   stationRandom?: () => number,
   stellarRecords: readonly HitRecord[] = [],
   heatRecords: readonly HitRecord[] = [],
+  podStartPosition?: Vec3,
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1525,7 +1531,15 @@ export function resolveShots(
     for (const id of commitWorld(world))
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
-      updateIdentTarget(combat, player, world, events, layout);
+      updateIdentTarget(
+        combat,
+        player,
+        world,
+        events,
+        layout,
+        dt,
+        podStartPosition,
+      );
     world.playerDibs.length = 0;
   }
   events.push(...rewards);

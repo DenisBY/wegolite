@@ -60,6 +60,7 @@ import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import { dockFineDraw, marksForFinesOnDocking } from "./law/dock-check.js";
 import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
+import type { Vec3 } from "./math.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
 import {
@@ -201,6 +202,7 @@ export function stepSim(
   // no player to hit (Oolite updates the player before the other ships fire).
   const podEvents: SimEvent[] = [];
   let escapeRescue: FlightTickFacts["escapeRescue"];
+  let podStartPosition: Vec3 | undefined;
   const ejectAsked = commands.some(
     (command) => command.kind === "ejectEscapePod",
   );
@@ -212,6 +214,14 @@ export function stepSim(
     // pose; `stepFlight`'s sanitiser then finds nothing to repair.
     sanitizeFlightState(player, layout, config);
     requireStepDt(dt);
+    // A copy, never the reference, taken before the eject moves the pose: the
+    // position the tick's targets are measured from (`updateIdentTarget`). No
+    // field stores it (D-13).
+    podStartPosition = {
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+    };
     // One eject per tick: a second command finds the pod and is silent.
     if (ejectAsked) {
       podEvents.push(...ejectEscapePod(player, combat, world, options));
@@ -391,6 +401,7 @@ export function stepSim(
       stationRandom,
       stellarRecords,
       heatRecords,
+      podStartPosition,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {

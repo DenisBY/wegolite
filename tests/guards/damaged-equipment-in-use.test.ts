@@ -40,6 +40,13 @@
  * the same reason: its damaged-item clause (the script lowers the insulation
  * when the item is damaged, `oolite-equipment-control.js:229-239`) lives in
  * `heatInsulationFor` beside the lists and is tested there, not deferred.
+ * Plan 31-03 gave `EQ_ESCAPE_POD`, a key of the visible list that is not pinned
+ * here either, its consumer: the eject. Its damaged-item clause (a damaged
+ * item provides nothing, so `hasEscapePod` refuses the eject key,
+ * `PlayerEntityControls.m:1439`) lives in `escapePodStatusFor` beside the
+ * lists, which gives `"damaged"`, and in the eject's `podDamaged` refusal
+ * (`ejectEscapePod`, `src/sim/player/escape-pod.ts`); both are tested, not
+ * deferred.
  *
  * It keys on spelling, so it is green on the current tree and each trigger has
  * a synthetic input that fails. It is a limited tripwire, not a proof: a

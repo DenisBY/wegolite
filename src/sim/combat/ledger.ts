@@ -392,8 +392,14 @@ export function applyLedger(
       if (combat === undefined) continue;
       // Oolite's dead early returns (`PlayerEntity.m:5607`, `:5707`): a dead
       // player, or one already killed by an earlier record of this call, takes
-      // no further record.
-      if (player.mode === "dead" || outcome?.playerDeath !== undefined) {
+      // no further record. Nor does a player in the escape pod (Phase 31,
+      // D-05): Oolite's pod cannot collide (`PlayerEntity.m:2249`), so nothing
+      // hits it, and its cabin is not heated (`:2658`).
+      if (
+        player.mode === "dead" ||
+        player.mode === "escapePod" ||
+        outcome?.playerDeath !== undefined
+      ) {
         continue;
       }
       if (record.kind === "heat") {
