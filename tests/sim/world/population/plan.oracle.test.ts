@@ -231,7 +231,6 @@ describe("the entry table equals the script's registrations", () => {
       "_setMissiles",
       "EQ_ECM",
       "EQ_SHIELD_BOOSTER",
-      "heatInsulation",
     ]);
     expect(named("not-an-initial-entry")).toEqual(["scavengers", "shuttles"]);
     for (const record of POPULATOR_CUTS) {

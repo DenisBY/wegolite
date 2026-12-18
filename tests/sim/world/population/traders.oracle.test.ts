@@ -561,22 +561,23 @@ describe("courier builder: every recorded group", () => {
     expect(beyond.length).toBeGreaterThan(0);
   });
 
-  it("keeps heat insulation a cut: recorded as a cut write, in no planned field", () => {
+  it("plans the courier's heat insulation as the script wrote it, on the leader alone (plan 30-08)", () => {
     expect(
       POPULATOR_CUTS.some(
         (cut) => cut.kind === "write" && cut.name === "heatInsulation",
       ),
-    ).toBe(true);
+    ).toBe(false);
     for (const { loaded, group } of COURIERS) {
-      const leader = group.ships[0];
-      expect(
-        leader?.writes.some(
-          (write) => write.member === "heatInsulation" && write.cut === true,
-        ),
-        `${loaded.id} ${String(group.index)}`,
-      ).toBe(true);
-      const planned = replay(loaded, group).plan.ships[0];
-      expect(Object.keys(planned ?? {})).not.toContain("heatInsulation");
+      const at = `${loaded.id} ${String(group.index)}`;
+      const recorded = group.ships[0]?.writes.find(
+        (write) => write.member === "heatInsulation",
+      );
+      const planned = replay(loaded, group).plan.ships;
+      expect(recorded?.value, at).toBe(6);
+      expect(planned[0]?.heatInsulation, at).toBe(recorded?.value);
+      for (const escort of planned.slice(1)) {
+        expect(escort, at).not.toHaveProperty("heatInsulation");
+      }
     }
   });
 });

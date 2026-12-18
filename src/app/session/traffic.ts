@@ -369,6 +369,7 @@ export function populationRecordsFrom(
       weaponFacings: ship.weaponFacings,
       fuel: ship.fuel,
       bounty: ship.bounty,
+      maxFlightSpeed: ship.maxFlightSpeed,
     })),
   );
 }

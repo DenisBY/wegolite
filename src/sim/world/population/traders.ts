@@ -50,6 +50,7 @@ import {
   setFuel,
   setSkill,
   setWeapons,
+  sunSkimmerInsulation,
   systemIndexOf,
   weightedNearbyTradeSystem,
 } from "./kit.js";
@@ -78,6 +79,9 @@ const STATION_LAUNCH_FUEL = 70;
 
 /** The share of station-launched traders with a sunskim trader's hull (`StationEntity.m:1237`). */
 const SUNSKIMMER_SHARE = 0.1;
+
+/** The courier's heat insulation (`oolite-populator.js:1467`). */
+const COURIER_HEAT_INSULATION = 6;
 
 /**
  * The `addShipsRole` of a station launch's escort set-up: none. The trader
@@ -248,8 +252,8 @@ function addTradeShip(
  * - a trader's own writes (`:1258-1273`): bounty 0, plentiful cargo and full
  *   fuel when the hull has none; a sunskim trader's are `makeSunSkimmer`'s
  *   (`Universe.m:8062-8071`): the trader AI, two fuel draws, which are not
- *   taken because the freighter's fuel 7 replaces them, and heat insulation,
- *   a cut (E-321);
+ *   taken because the freighter's fuel 7 replaces them, and heat insulation
+ *   raised to `1000 / maxFlightSpeed + 1` ({@link sunSkimmerInsulation});
  * - the ship's own escort group, which it leads even alone (`:1277-1281`);
  * - its escorts (`:1283-1289`), all that its hull and the government give
  *   ({@link STATION_LAUNCH_ADD_SHIPS_ROLE}).
@@ -282,6 +286,11 @@ function launchTradeShip(
     mother.cargoKind = "plentiful";
     if (sunskimmer) {
       mother.switchedAi = "oolite-traderAI.js";
+      const insulation = sunSkimmerInsulation(
+        mother.heatInsulation,
+        mother.record.maxFlightSpeed,
+      );
+      if (insulation !== undefined) mother.heatInsulation = insulation;
     } else if (mother.fuel === 0) {
       mother.fuel = STATION_LAUNCH_FUEL;
     }
@@ -301,11 +310,12 @@ function launchTradeShip(
 
 /**
  * `_addCourier` (`oolite-populator.js:1455-1479`): a `trader-courier` (else a
- * `trader`) with bounty 0. The script's `t.escortGroup` test reads a property of
- * the returned array, never of a ship, so its loop (bounty and heat insulation
- * on the escorts) never runs and the escorts keep the bounty the engine gave
- * them; `heatInsulation = 6` is a cut (`POPULATOR_CUTS`). Then
- * `_setEscortWeapons`. With no record for either role the script's
+ * `trader`) with bounty 0 and heat insulation 6, assigned as the script does,
+ * over any value a station's sun-skimmer write gave the fallback trader. The
+ * script's `t.escortGroup` test reads a property of the returned array, never
+ * of a ship, so its loop (bounty and heat insulation on the escorts) never runs
+ * and the escorts keep the bounty and the insulation 1 the engine gave them.
+ * Then `_setEscortWeapons`. With no record for either role the script's
  * `t[0].bounty = 0` throws and nothing is planned.
  */
 function addCourier(
@@ -319,6 +329,7 @@ function addCourier(
     return undefined;
   }
   added.mother.bounty = 0;
+  added.mother.heatInsulation = COURIER_HEAT_INSULATION;
   setEscortWeapons(added.escorts, draws);
   return added;
 }

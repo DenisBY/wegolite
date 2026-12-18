@@ -140,7 +140,10 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // Follows the Node twin's re-pin in plan 30-01, from "9c90e249": the player's
 // cabin is a float32 and cools toward the sun's outside temperature (D-09), so
 // its `cabin:` value is the only difference.
-const TWIN_HASH_60_AFTER_KILL = "e7cbdb18";
+// Follows the Node twin's re-pin in plan 30-08, from "e7cbdb18": the two
+// courier mother ships carry Oolite's insulation 6 (D-05), so their
+// `;ins:6.000000` is the only difference.
+const TWIN_HASH_60_AFTER_KILL = "de08d4f8";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -178,7 +181,9 @@ const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
 // `spawn:1` of the 28 populated ships as `TWIN_HASH_60_AFTER_KILL`.
 // Follows the Node twin's re-pin in plan 30-01, from "62b24238": the same
 // `cabin:` value of the player as `TWIN_HASH_60_AFTER_KILL`.
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "5574ee2d";
+// Follows the Node twin's re-pin in plan 30-08, from "5574ee2d": the same
+// `;ins:6.000000` of the two courier mother ships as `TWIN_HASH_60_AFTER_KILL`.
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",

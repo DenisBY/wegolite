@@ -477,7 +477,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 30-01, from "f454d865": the player's
 // cabin is a float32 and cools toward the sun's outside temperature (D-09), so
 // its `cabin:` value is the only difference.
-const POPULATED_AI_HASH = "bef7e8f0";
+// Follows the Node twin's re-pin in plan 30-08, from "bef7e8f0": the two
+// courier mother ships carry Oolite's insulation 6 (D-05), so their
+// `;ins:6.000000` is the only difference.
+const POPULATED_AI_HASH = "a14d03ec";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

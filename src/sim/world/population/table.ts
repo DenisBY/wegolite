@@ -221,11 +221,6 @@ export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
   ),
   cutRecord("write", "EQ_SHIELD_BOOSTER", "no equipment model for it"),
   cutRecord(
-    "write",
-    "heatInsulation",
-    "the entity field exists since snapshot v6 (plan 27-02); the courier write is ported with NPC heat (AI-16, Phase 30)",
-  ),
-  cutRecord(
     "not-an-initial-entry",
     "scavengers",
     "not an initial-population entry: the station launches them (Phase 26)",

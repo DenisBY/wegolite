@@ -113,11 +113,27 @@ const { save: SAVE, flight: FLIGHT } = flightStartAt("Onisqu", POSE);
  * and the fourth creates the light pirate pack of gate 19 at the planet.
  */
 const FIRST_CREATED_FIRE_TICK = 8565;
-const REPOP_HASH = "647b38b4";
+/**
+ * Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval, extended by
+ * "Phase 30 extends the standing re-pin approval"), from "647b38b4" to
+ * "0ec035a1". Cause, measured by switching the plan's two insulation writes
+ * off (`kit.ts`, `traders.ts` and `spawn.ts` of the population as before the
+ * task, which gives "647b38b4" and "c38eece1" again): the courier carries
+ * Oolite's insulation 6 (`oolite-populator.js:1467`, D-05). Diffing the world
+ * text at the tick against that run: the courier mother ship `e112`
+ * (`role:"trader-courier"`) gains `;ins:6.000000`; no other field or line
+ * moves. The browser row in `repopulation.spec.ts` follows it.
+ */
+const REPOP_HASH = "0ec035a1";
 const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
-/** The same session without `repop=1` at the same tick. */
-const PLAIN_HASH = "c38eece1";
+/**
+ * The same session without `repop=1` at the same tick. Re-pinned in plan
+ * 30-08, Task 1, from "c38eece1" to "6f092112", with the cause of
+ * `REPOP_HASH`: only `e112`'s `;ins:6.000000` differs. Node only: no browser
+ * copy compares it.
+ */
+const PLAIN_HASH = "6f092112";
 
 /** The tick of the first fire of the world the save continues. */
 const FIRST_FIRE_TICK = 1362;
