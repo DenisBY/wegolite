@@ -49,6 +49,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
 import {
+  ESCAPE_CAPSULE_RADIUS_M,
   npcHasScoop,
   PLAYER_COLLISION_RADIUS_M,
   shipKindFor,
@@ -1371,7 +1372,8 @@ export function createWorldView(
  * The view every step of the simulation makes: `createWorldView` with the
  * player's compiled hull radius and a required `law`, so a new call site cannot
  * forget the player's standing (K5). `law` is undefined only in a step without
- * a combat state.
+ * a combat state. While the pod rides, the radius is the capsule's (Phase 31,
+ * DEATH-02): Oolite's `setMesh:` at the eject (`PlayerEntity.m:5856-5860`).
  */
 export function stepView(
   world: World,
@@ -1384,7 +1386,9 @@ export function stepView(
     world,
     player,
     layout,
-    PLAYER_COLLISION_RADIUS_M,
+    player.mode === "escapePod"
+      ? ESCAPE_CAPSULE_RADIUS_M
+      : PLAYER_COLLISION_RADIUS_M,
     law,
     facts,
   );
