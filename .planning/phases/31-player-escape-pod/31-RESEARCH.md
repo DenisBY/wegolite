@@ -408,7 +408,9 @@ The pose offset needs the player hull's bounding box. (corrected by the top-up) 
 | A5 | The Wegolite NPC idle step levels a roll rate like Oolite's `applySticks` for an `ai: null` ship | Pattern 4 | Doppelganger may spin forever; check the idle behaviour for AI-less ships in the top-up research. **Top-up: false (corrected by the top-up)**: an `ai: null` ship is not steered at all, so it never turns; apply no roll |
 | A6 | `tests/app/session-order.test.ts:401` builds `SaveControllerDeps` | Finding 12 | FOUND-22 test-double list one file off. **Top-up: false (corrected by the top-up)**: it is a `StationFlowDeps` double; the real list is in Finding 12 |
 
-## Open Questions for discuss-phase
+## Open Questions for discuss-phase (RESOLVED)
+
+Resolved by `31-CONTEXT.md` (2026-12-18), whose decisions rule where they differ from a recommendation below: Q1 by D-01 (the explosion is visible), Q2 by D-03, Q4 by D-04, Q5 by D-07, Q6 by D-08, Q8 by D-06, Q10 by D-05, Q11 by D-09 (a refused double press prints a line), Q13 by D-02; Q3, Q7, Q9, Q12 and Q14 under Claude's Discretion.
 
 Each is phrased in plain behaviour terms with a recommendation. Every "diverge" answer needs a FIDELITY.md row.
 

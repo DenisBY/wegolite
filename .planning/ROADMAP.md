@@ -393,7 +393,28 @@ Plans:
 **Research flag**: Medium; needs phase research: the player's body radius in the pod, the doppelganger on the rescue tick, and what the ordinary docked path autosaves today (Oolite autosaves only at launch).
 **Pitfalls to address**: 10 (the hull-wear tripwire: the doppelganger copies no trade-in factor), 14 (the pod as a death, or the game-over flow reused), 15 (the rescue bypassing or duplicating the docking path), 16 (eject edge cases: docked, launching, paused, countdown, torus, a lethal hit on the same tick), 17 (the doppelganger), 24 (the pod in the damageable and save sets), 25 (the clock advance from the wrong stream or applied as ticks)
 **Todos**: `2026-12-13-unused-save-controller-economy-probe-dep.md` (FOUND-22)
-**Plans**: TBD
+**Plans:** 8 plans
+
+Plans:
+**Wave 1**
+- [ ] 31-01-PLAN.md — the unused `SaveControllerDeps.syncEconomyProbe` member removed from the save controller and every double; the laser shot layer cleared at docking (FOUND-22, folded todos)
+- [ ] 31-02-PLAN.md — one docked entry: the manual and the computer docking moved byte-neutrally into the shared `enterDocked` helper, and a guard that nothing else sets the docked mode (D-12)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 31-03-PLAN.md — the simulation's eject, ride and rescue: the escapePod mode, Oolite's eject order and refusals, the rescue clock draw, the rescue through the shared docked-entry helper (D-01, D-05, D-06, D-08, D-09, D-11, D-12, D-13)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 31-04-PLAN.md — the abandoned ship: spawned at the eject, drifting unbraked, exploding on the 1,201st ride tick with nothing credited, its id cleared at every world boundary; the pod's radius for NPC reads (D-01, D-02, D-13)
+- [ ] 31-05-PLAN.md — the double Escape press in the input layer, the ride's input context, the pod status in every step, the refusal lines, and the Escape Pod at F3 (D-03, D-09, D-10)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 31-06-PLAN.md — the app side of the eject and the rescue: the pod leaves the profile, the ride's line and context, the rescue line on the station, the leave prompt, no save during the ride (D-03, D-07, D-08, D-11, D-12)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 31-07-PLAN.md — the ride on screen: forward camera, message rows only, the changelog line for the ride, the browser journey with and without traffic; the escape-pod-mode tripwire retired (D-04)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 31-08-PLAN.md — the close: FIDELITY rows and Key Decisions for every divergence, the insurance line and the DEATH-02 wording, the FEATURES.md correction, the Life Support Failure tripwire (D-08, D-11)
 **UI hint**: yes
 
 ### Phase 32: NPC Escape Capsules and Rescue
@@ -492,7 +513,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
-| 31. Player Escape Pod | v2.5 | 0/TBD | Not started | - |
+| 31. Player Escape Pod | v2.5 | 0/8 | Not started | - |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
 
