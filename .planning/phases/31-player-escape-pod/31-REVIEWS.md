@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 5
+round: 6
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,12 +13,12 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 to 5)"
-  claude-fable: "NON-BLOCKING (rounds 1 to 5)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 5)"
-  opencode-subq: "NON-BLOCKING (rounds 1 to 5)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 to 5)"
-  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 to 5 (still unreachable, a one-word smoke test timed out)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 6)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 6)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 6)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 6)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 6)"
+  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 to 6 (still unreachable, a one-word smoke test timed out)"
 ---
 
 # Phase 31 plan review
@@ -159,8 +159,21 @@ All five reviewers returned NON-BLOCKING, and R4-1 to R4-4 are fixed. Three revi
 
 | # | Severity | Plan | Finding | Raised by | Fix |
 |---|----------|------|---------|-----------|-----|
-| R5-1 | MEDIUM | 31-03 | The silent drop of round 4 is not what Oolite shows when the pod's own drift carries a still-valid target out of range. The player updates first (`Universe.m:6433-6439, 5086-5088`), a target's `zero_distance` is computed in its own update (`Entity.m:858`), and the pod moves before `doBookkeeping:` (`PlayerEntity.m:3222-3227`). So the getter still accepts the target and "target-lost" prints (`:2835-2839`). Only a target that leaves on its own, or is destroyed, is dropped silently | Opus, Fable, Codex | `identLost` when the target still exists and its position minus its own velocity × DT was within range of the pod's start-of-tick position; silent otherwise. So the pod's drift and the target's velocity print, while a thrust departure, a removal and a kill are silent. Drift and velocity cases with their mutations, and a paragraph with the cause table in the todo `2026-12-07-target-lost-on-destroyed-or-vanished-lock` |
+| R5-1 | MEDIUM | 31-03 | The silent drop of round 4 is not what Oolite shows when the pod's own drift carries a still-valid target out of range. The player updates first (`Universe.m:6433-6439, 5086-5088`), a target's `zero_distance` is computed in its own update (`Entity.m:858`), and the pod moves before `doBookkeeping:` (`PlayerEntity.m:3222-3227`). So the getter still accepts the target and "target-lost" prints (`:2835-2839`). Only a target that leaves on its own, or is destroyed, is dropped silently | Opus, Fable, Codex | `identLost` when the target still exists and its position minus its own velocity × dt (the tick's `dt`) was within range of the pod's start-of-tick position; silent otherwise. So the pod's drift and the target's velocity print, while a thrust departure, a removal and a kill are silent. Drift and velocity cases with their mutations, and a paragraph with the cause table in the todo `2026-12-07-target-lost-on-destroyed-or-vanished-lock` |
 | R5-2 | LOW | 31-03 (and the verification steps of every plan) | The preservation line `git diff --name-only PLAN_START..HEAD` prints nothing, and so passes, when PLAN_START was never recorded | SubQ | Guarded with `git rev-parse --verify` |
+
+## Round 6 (the round-5 fixes, `be1dab66..34389503`)
+
+All five reviewers returned NON-BLOCKING. R5-1 and R5-2 are fixed, and Fable found nothing new. Step-5 is no longer in the standing set: the owner removed it on 2026-12-18 after it failed every run of this review. The fix commit follows `34389503` ("docs(31): fix round-6 review findings").
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R6-1 | MEDIUM | 31-03 | The "teleport" case expects silence. But a position forged between ticks is not a thrust move: Oolite's stale `zero_distance` predates the forge, so its range check prints "target-lost" | SubQ (LOW from Codex: no case separates thrust from velocity) | Replaced by a real thrust departure (a steered ship whose AI never thinks, flying straight), which is silent; a mutation substitutes `shipVelocity` or `totalVelocity` |
+| R6-2 | MEDIUM | 31-03, 31-08 | The tick-granularity residuals are observable differences, so they need a FIDELITY row (precedent E-151, E-429). Two more residuals: a target that crossed inward by its velocity the tick before, and a target carried out and back within one tick | Opus, SubQ, Codex | One FIDELITY row, with its Key Decisions row, lists the five residuals; the todo's cause table gains two |
+| R6-3 | LOW | 31-03 | The `dt` of the velocity back-out is not plumbed | DeepSeek | Stated explicitly |
+| R6-4 | LOW | 31-03 | The new `updateIdentTarget` parameters must be optional; `tests/sim/combat/ident.test.ts:497, 762, 765` call it with five arguments, and that file may not be edited | DeepSeek | Optional trailing parameters, with the callers named |
 
 ## Consensus Summary
 

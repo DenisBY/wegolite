@@ -50,8 +50,12 @@ ident check in `updateTargeting` (`PlayerEntity.m:3704-3716`) tests the same old
 "target-lost" fires when the player's own move carries a still-valid target beyond scanner range. It also fires when a
 target crosses the range by its own Newtonian velocity, because Oolite runs that move after `zero_distance` is taken
 (`Entity.m:868-870`). A target that leaves by its thrust move (`ShipEntity.m:2415`, before `[super update:]` at
-2462), is removed or is destroyed is dropped silently. Plan 31-03 applies this whole rule in the escape pod, to one
-tick. The measurement in step 1 should still check it: add a lock that the player flies away from.
+2462), is removed or is destroyed is dropped silently. Because the stale `zero_distance` lags the target's own
+velocity, two edge cases also differ from a check made after the move (round 6): a target that crossed inward by its
+own velocity in the previous frame is still dropped silently on its stale `zero_distance`, and a target carried out of
+range by its own velocity and back before the next range check reads it is kept. Plan 31-03 applies this whole rule in
+the escape pod, to one tick, and plan 31-08 records its tick-granularity residuals in a FIDELITY row. The measurement
+in step 1 should still check it: add a lock that the player flies away from.
 
 Phase 24 keeps the HEAD behaviour for these cases. It only makes a scooped pod, and a pod taken by an NPC's
 scoop, leave the lock silently, because Oolite's STATUS_IN_HOLD is invalid (plans 24-07 Task 3 and 24-15
