@@ -16,6 +16,7 @@
 
 import { readFileSync } from "node:fs";
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
@@ -57,8 +58,11 @@ import {
   ScriptedLaunchController,
 } from "../../../src/sim/flight/controller.js";
 import { initFlightState, poseOf } from "../../../src/sim/flight/state.js";
-import type { FlightState } from "../../../src/sim/flight/state.js";
-import { ESCAPE_RESCUE_TICKS } from "../../../src/sim/player/escape-pod.js";
+import type { FlightMode, FlightState } from "../../../src/sim/flight/state.js";
+import {
+  ESCAPE_RESCUE_TICKS,
+  rescueDeltaForDraw,
+} from "../../../src/sim/player/escape-pod.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import { DT } from "../../../src/sim/time.js";
@@ -247,6 +251,147 @@ describe("the rescue (DEATH-02, D-07, D-08, D-12)", () => {
   });
 });
 
+describe("rescueLine (D-07)", () => {
+  it.each([
+    { delta: 43_200, span: "12 hours" },
+    { delta: 81_000, span: "23 hours" },
+    { delta: 86_400, span: "1 day" },
+    { delta: 129_600, span: "2 days" },
+    { delta: 723_600, span: "8 days" },
+    { delta: 729_000, span: "8 days" },
+  ])("should read $span for $delta s", ({ delta, span }) => {
+    // Act
+    const line = rescueLine(delta);
+
+    // Assert
+    expect(line).toBe(`Rescued after ${span}. Escape pod and hold cargo lost.`);
+  });
+
+  it("should give every delta of the rescue draw a whole span from 12 hours to 8 days", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 127 }), (k) => {
+        // Arrange
+        const delta = rescueDeltaForDraw(k / 128);
+
+        // Act
+        const match = SPAN.exec(rescueLine(delta));
+
+        // Assert
+        expect(match).not.toBeNull();
+        const count = Number(match?.[1]);
+        const unit = match?.[2];
+        expect(Number.isInteger(count)).toBe(true);
+        if (unit === "hours") {
+          expect(count).toBeGreaterThanOrEqual(12);
+          expect(count).toBeLessThanOrEqual(23);
+          expect(delta).toBeLessThan(86_400);
+        } else {
+          expect(count).toBeGreaterThanOrEqual(1);
+          expect(count).toBeLessThanOrEqual(8);
+          expect(unit).toBe(count === 1 ? "day" : "days");
+          expect(delta).toBeGreaterThanOrEqual(86_400);
+        }
+      }),
+    );
+  });
+});
+
+describe("the rescue is not a death (D-11)", () => {
+  it("should post no playerDestroyed and never latch the game over", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+
+    // Act
+    session.eject();
+    session.ride();
+
+    // Assert
+    expect(session.mode()).toBe("docked");
+    expect(session.kinds()).not.toContain("playerDestroyed");
+    expect(session.gameOver()).toBe(false);
+  });
+});
+
+describe("the legal status around the ride (D-03 of Phase 25)", () => {
+  it("should print no status line during the ride", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+
+    // Act
+    session.eject();
+    session.ride();
+
+    // Assert
+    expect(session.kinds()).toContain("legalStatusChanged");
+    expect(session.statusLinesShown()).toEqual([]);
+  });
+
+  it("should name Clean once at the next launch when the word before the eject was not clean", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    session.eject();
+    session.ride();
+
+    // Act
+    session.launch();
+    session.wait(8);
+
+    // Assert
+    expect(session.statusLinesShown()).toEqual(["Legal status: Clean"]);
+  });
+
+  it("should name nothing at the next launch when the player was clean before the eject", async () => {
+    // Arrange
+    const session = await launchedWithPod(WITH_POD, 0);
+    session.eject();
+    session.ride();
+
+    // Act
+    session.launch();
+
+    // Assert
+    expect(session.statusLinesShown()).toEqual([]);
+  });
+});
+
+describe("a rescue with nothing aboard (D-08)", () => {
+  it("should show the same line and leave an empty manifest", async () => {
+    // Arrange
+    const session = await launchedWithPod({ ...WITH_POD, cargo: emptyCargo() });
+
+    // Act
+    session.eject();
+    session.ride();
+
+    // Assert
+    const [rescue] = session.docked();
+    expect(rescue).toBeDefined();
+    if (rescue === undefined) return;
+    expect(session.stationMessage()).toBe(rescueLine(rescue.clockDelta));
+    expect({ ...session.profile().cargo }).toEqual({});
+  });
+});
+
+describe("the other dockings (D-07)", () => {
+  it.each(["manual", "computer"] as const)(
+    "should show no rescue line after a %s docking",
+    async (via) => {
+      // Arrange
+      const session = await launchedWithPod();
+      session.setMode("docked");
+
+      // Act
+      session.dispatch({ kind: "docked", via, clockDelta: 259_200 });
+
+      // Assert
+      expect(session.stationMessage()).not.toMatch(/Rescued/);
+      expect(session.hud().filter((text) => text.includes("Rescued"))).toEqual(
+        [],
+      );
+    },
+  );
+});
+
 // Helpers
 
 const lave = laveFixture();
@@ -263,6 +408,9 @@ const GALAXY = JSON.parse(
   ),
 ) as System[];
 const DISO = requireSystem("Diso");
+
+/** A rescue line's span: the count and the unit. */
+const SPAN = /^Rescued after (\d+) (hours|days?)\. /;
 
 /** The fixture's equipment, so the save never refuses the profile. */
 const ALLOW: SaveAllowLists = saveAllowLists({
@@ -471,10 +619,23 @@ function createSession() {
       .rows(state().flightTime, 10)
       .map(({ text }) => text)
       .filter((text) => text !== "");
+  /**
+   * Every line that appeared on the message rows, in order: a line counts
+   * once per appearance, on the first frame that draws it.
+   */
+  const appeared: string[] = [];
+  let lastRows: readonly string[] = [];
+  const watchStatus = (): void => {
+    const rows = hud();
+    for (const text of rows) {
+      if (!lastRows.includes(text)) appeared.push(text);
+    }
+    lastRows = rows;
+  };
   /** `n` fixed steps, then one frame. */
   const step = (n: number): void => {
     driver.advanceTicks(n);
-    hud();
+    watchStatus();
   };
   /** `seconds` of game time, at least a tick, and then one frame. */
   const wait = (seconds: number): void => {
@@ -517,8 +678,27 @@ function createSession() {
       return state().tick;
     },
     step,
+    /** Ride from tick E+1 to the rescue on tick E+1380, a frame each second. */
+    ride: (): void => {
+      for (let done = 0; done < ESCAPE_RESCUE_TICKS; done += 60) {
+        step(Math.min(60, ESCAPE_RESCUE_TICKS - done));
+      }
+    },
     wait,
     hud,
+    /** The status lines that appeared on the rows so far, in order. */
+    statusLinesShown: (): string[] =>
+      appeared.filter((text) => text.startsWith("Legal status")),
+    /** The kinds of every event so far, in order. */
+    kinds: (): string[] => seen.map(({ kind }) => kind),
+    gameOver: (): boolean => ctx.runtime.gameOver,
+    setMode: (mode: FlightMode): void => {
+      state().mode = mode;
+    },
+    dispatch: (event: SimEvent): void => {
+      seen.push(event);
+      real.dispatch(event);
+    },
     state,
     mode: () => state().mode,
     profile: () => ctx.core.profile,
