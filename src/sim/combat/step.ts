@@ -56,6 +56,7 @@ import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
 import { halveOnArrival } from "../law/legal-status.js";
 import { add, dot, length, scale, sub, vec } from "../math.js";
+import type { Vec3 } from "../math.js";
 import {
   adjustMissedShots,
   coolWeapon,
@@ -285,7 +286,8 @@ function arriveInSystem(combat: PlayerCombatState): void {
  * 5. The ident commands (R, U) and the jump clear of the ident target run
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
- * 6. While launching or in flight, bookkeeping runs after the fire path, as in
+ * 6. While launching or in flight, and in the escape pod but for the cabin's
+ *    heat step (Phase 31), bookkeeping runs after the fire path, as in
  *    Oolite: the lasers cool, the banks and the shields recharge, the Fuel
  *    Scoops skim the sun (one `fuelScooped` event for each whole tenth), then
  *    the cabin takes its heat step in `layout` (`./heat.ts`). On the tick of a
@@ -356,7 +358,13 @@ export function stepPlayerCombat(
 
   stepIdent(combat, player, commands, flightEvents, inFlightAtStart, events);
 
-  if (player.mode === "launching" || player.mode === "inFlight") {
+  // The pod runs the same bookkeeping but for the cabin heat: Oolite's escape
+  // sequence runs `doBookkeeping:` (`PlayerEntity.m:2419-2425`, `:3222-3227`),
+  // whose cabin step is skipped in it (`:2658`) and whose skim block gains
+  // nothing at speed 0. The forward shot timer `coolWeapons` advances is the
+  // ride timer.
+  const flying = player.mode === "launching" || player.mode === "inFlight";
+  if (flying || player.mode === "escapePod") {
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
     if (!jumped) {
@@ -370,14 +378,16 @@ export function stepPlayerCombat(
       for (let unit = 0; unit < scooped; unit += 1) {
         events.push({ kind: "fuelScooped" });
       }
-      const burn = stepPlayerHeat(
-        combat,
-        player,
-        layout,
-        dt,
-        playerInsulation(options?.combat?.heatInsulation),
-      );
-      if (burn !== undefined) heatRecords.push(burn);
+      if (flying) {
+        const burn = stepPlayerHeat(
+          combat,
+          player,
+          layout,
+          dt,
+          playerInsulation(options?.combat?.heatInsulation),
+        );
+        if (burn !== undefined) heatRecords.push(burn);
+      }
     }
   }
   advanceLastShotClock(combat);
@@ -1348,6 +1358,10 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view, the
  * collision stage's view and the immediate drain's view read the same system facts and ident lock as the
  * thinks. Absent, both views answer the facts' documented empty values.
+ *
+ * `podStartPosition` is the pod's position at the start of the tick, as
+ * `stepSim` copied it before the eject (Phase 31); with `dt` it goes to
+ * `updateIdentTarget`, which reads it only while the player rides the pod.
  */
 export function resolveShots(
   world: World | undefined,
@@ -1365,6 +1379,7 @@ export function resolveShots(
   stationRandom?: () => number,
   stellarRecords: readonly HitRecord[] = [],
   heatRecords: readonly HitRecord[] = [],
+  podStartPosition?: Vec3,
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1516,7 +1531,15 @@ export function resolveShots(
     for (const id of commitWorld(world))
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
-      updateIdentTarget(combat, player, world, events, layout);
+      updateIdentTarget(
+        combat,
+        player,
+        world,
+        events,
+        layout,
+        dt,
+        podStartPosition,
+      );
     world.playerDibs.length = 0;
   }
   events.push(...rewards);

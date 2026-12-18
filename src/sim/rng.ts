@@ -118,7 +118,9 @@ export function mix32(a: number, b: number): number {
  *  - "crew" (code 18): the character of a capsule's crew (Phase 32);
  *  - "rescue" (code 19): the player's ejection draws, the rescue clock advance
  *    and the doppelganger's roll (Phase 31; research pitfall 25: the rescue
- *    clock draws from this purpose, never from "eject").
+ *    clock draws from this purpose, never from "eject"). Its one consumer is
+ *    `rescueClockDelta` (`./player/escape-pod.ts`, plan 31-03), which forks it
+ *    from the world seed and the player's id and mixes in the eject tick.
  */
 export type RngPurpose =
   | "world"
@@ -154,7 +156,8 @@ export type RngPurpose =
  * per docking from the world seed and the player's id and mixed with the
  * tick (`dockFineDraw` in `./law/dock-check.ts`). The v2.5 purposes
  * "podfit", "abandon", "crew" and "rescue" are not listed either: each is
- * forked per read or per event and never stored.
+ * forked per read or per event and never stored ("rescue" per ejection,
+ * mixed with the eject tick, `rescueClockDelta` in `./player/escape-pod.ts`).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 

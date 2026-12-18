@@ -17,12 +17,23 @@
  * - (a) retired: the damage kinds have their producers, `"stellar"` since
  *   Phase 29 (`src/sim/combat/stellar.ts`) and `"heat"` since Phase 30
  *   (`src/sim/combat/heat.ts`), so neither is guarded any more;
- * - (b) a `via: "escapePod"` literal outside `src/sim/events.ts`: the rescue
- *   docking of Phase 31, whose docking consumers need a review;
+ * - (b) retired in plan 31-03, the commit of the rescue's producer: the
+ *   docking source `"escapePod"` is produced by the pod branch of `stepFlight`
+ *   (`src/sim/flight/step.ts`) through `enterDocked`. The rule's regex looked
+ *   for a `via: "escapePod"` property and never matched that positional call,
+ *   so keeping it would guard nothing. The review its message asked for: in
+ *   `src/sim/sim.ts` the docking fine roll reads only a docking by computer,
+ *   the combat step's `dockReset` gives the full shields and energy, and the
+ *   world gate does not step the world on the rescue tick (the mode after
+ *   `stepFlight` is docked); in `src/app/session/event-router.ts` the docked
+ *   arm unloads an empty hold, runs the import check, pays no fine at legal
+ *   status 0 and autosaves, and plan 31-06 adds the rescue line;
  * - (c) a `forkSeed(` call whose argument list holds `"podfit"`, `"abandon"`,
  *   `"crew"` or `"rescue"`, outside `src/sim/rng.ts`. It matches the call shape
  *   across lines, because `"crew"` is also an ordinary key literal since plan
- *   27-02 (as `"eject"` is both a purpose and an input action);
+ *   27-02 (as `"eject"` is both a purpose and an input action). Since plan
+ *   31-03 the `"rescue"` purpose has its one consumer, `rescueClockDelta` in
+ *   `src/sim/player/escape-pod.ts`, and is allowed there only;
  * - (d) a non-comment `EQ_HEAT_SHIELD` or `EQ_ESCAPE_POD` token in a `src` file
  *   other than `src/sim/player/outfitting.ts`, `src/sim/world/ids.ts` and
  *   `src/sim/world/view-impl.ts`: the first consumer of either item (Phase 30
@@ -58,24 +69,24 @@ const REPO_ROOT = process.cwd();
 const EVENTS = "src/sim/events.ts";
 const LEDGER = "src/sim/combat/ledger.ts";
 const RNG = "src/sim/rng.ts";
+/** The one consumer of the "rescue" purpose (plan 31-03). */
+const RESCUE_HOME = "src/sim/player/escape-pod.ts";
 const EQUIPMENT_HOMES: ReadonlySet<string> = new Set([
   "src/sim/player/outfitting.ts",
   "src/sim/world/ids.ts",
   "src/sim/world/view-impl.ts",
 ]);
 
-const ESCAPE_POD_DOCK_RULE =
-  'a docking via "escapePod" is produced: Phase 31 must review the docking consumers (src/app/session/event-router.ts, src/sim/sim.ts) for the rescue docking, then update this guard';
 const RESERVED_PURPOSE_RULE =
-  "forkSeed is called with a reserved v2.5 purpose (podfit, abandon, crew or rescue): the consuming phase (Phase 31 for rescue, Phase 32 for podfit, abandon and crew) must update this guard and the purpose doc in src/sim/rng.ts";
+  "forkSeed is called with a reserved v2.5 purpose (podfit, abandon, crew, or rescue outside src/sim/player/escape-pod.ts, its one consumer): the consuming phase (Phase 32 for podfit, abandon and crew) must update this guard and the purpose doc in src/sim/rng.ts";
 const EQUIPMENT_RULE =
   "EQ_HEAT_SHIELD or EQ_ESCAPE_POD is read outside outfitting.ts, world/ids.ts and world/view-impl.ts: the first consumer (Phase 30 for the heat shield, Phases 31 and 32 for the pod) must make a damaged item provide nothing (a damaged heat shield stops adding its insulation, oolite-equipment-control.js:230-239; the in-use rule, ShipEntity.m:2803-2818) and extend tests/guards/damaged-equipment-in-use.test.ts for its key";
 
-const ESCAPE_POD_DOCK_LITERAL = /\bvia\s*:\s*["'`]escapePod["'`]/;
 const EQUIPMENT_TOKEN = /\b(?:EQ_HEAT_SHIELD|EQ_ESCAPE_POD)\b/;
 /** A `forkSeed(...)` call, its arguments allowing one level of nested calls. */
 const FORK_SEED_CALL = /\bforkSeed\s*\(((?:[^()]|\([^()]*\))*)\)/g;
 const RESERVED_PURPOSE = /["'`](?:podfit|abandon|crew|rescue)["'`]/;
+const UNCONSUMED_PURPOSE = /["'`](?:podfit|abandon|crew)["'`]/;
 
 interface SourceFile {
   readonly path: string;
@@ -94,16 +105,15 @@ function seamViolations(files: readonly SourceFile[]): string[] {
     const code = withoutComments(source);
     code.split("\n").forEach((line, index) => {
       const at = `${path}:${String(index + 1)}`;
-      if (path !== EVENTS && ESCAPE_POD_DOCK_LITERAL.test(line)) {
-        found.push(`${at}: ${ESCAPE_POD_DOCK_RULE}`);
-      }
       if (!EQUIPMENT_HOMES.has(path) && EQUIPMENT_TOKEN.test(line)) {
         found.push(`${at}: ${EQUIPMENT_RULE}`);
       }
     });
     if (path === RNG) continue;
+    const reserved =
+      path === RESCUE_HOME ? UNCONSUMED_PURPOSE : RESERVED_PURPOSE;
     for (const call of code.matchAll(FORK_SEED_CALL)) {
-      if (RESERVED_PURPOSE.test(call[1] ?? "")) {
+      if (reserved.test(call[1] ?? "")) {
         found.push(
           `${path}:${String(lineAt(code, call.index))}: ${RESERVED_PURPOSE_RULE}`,
         );
@@ -172,7 +182,7 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
     expect(tree.length).toBeGreaterThanOrEqual(100);
     const paths = tree.map((file) => file.path);
-    for (const path of [EVENTS, LEDGER, RNG, ...EQUIPMENT_HOMES]) {
+    for (const path of [EVENTS, LEDGER, RNG, RESCUE_HOME, ...EQUIPMENT_HOMES]) {
       expect(paths).toContain(path);
     }
     // The scan sees the existing forkSeed calls (rule c is not vacuous).
@@ -185,7 +195,6 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
   });
 
   it("names the targets each consuming phase must finish", () => {
-    expect(ESCAPE_POD_DOCK_RULE).toContain("Phase 31");
     expect(RESERVED_PURPOSE_RULE).toContain("Phase 32");
     expect(EQUIPMENT_RULE).toContain("damaged-equipment-in-use");
   });
@@ -212,19 +221,6 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
     expect(seamViolations(withRecordOf("stellar"))).toEqual([]);
   });
 
-  it("(b) fails on a docking via escapePod outside events", () => {
-    const found = seamViolations(
-      withFile(
-        tree,
-        "src/sim/dock/rescue.ts",
-        'export const docked = { kind: "docked", via: "escapePod", clockDelta: 0 };\n',
-      ),
-    );
-    expect(found).toEqual([
-      `src/sim/dock/rescue.ts:1: ${ESCAPE_POD_DOCK_RULE}`,
-    ]);
-  });
-
   it("(c) fails on a forkSeed call with a reserved purpose, across lines", () => {
     for (const purpose of ["podfit", "abandon", "crew", "rescue"]) {
       const found = seamViolations(
@@ -247,6 +243,35 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
         `src/sim/world/rescue-clock.ts:3: ${RESERVED_PURPOSE_RULE}`,
       ]);
     }
+  });
+
+  /** A file at `path` that forks `purpose` for the player. */
+  const withForkOf = (path: string, purpose: string): SourceFile[] =>
+    withFile(
+      tree,
+      path,
+      [
+        'import { forkSeed } from "../rng.js";',
+        "export const seed = (worldSeed: number): number =>",
+        `  forkSeed(worldSeed, 100, "${purpose}");`,
+        "",
+      ].join("\n"),
+    );
+
+  it("(c) allows the rescue purpose in its one consumer, and only that purpose", () => {
+    expect(seamViolations(withForkOf(RESCUE_HOME, "rescue"))).toEqual([]);
+    for (const purpose of ["podfit", "abandon", "crew"]) {
+      expect(seamViolations(withForkOf(RESCUE_HOME, purpose)), purpose).toEqual(
+        [`${RESCUE_HOME}:3: ${RESERVED_PURPOSE_RULE}`],
+      );
+    }
+  });
+
+  it("(c) fails on the rescue purpose in any other file", () => {
+    const other = "src/sim/player/rescue-clock.ts";
+    expect(seamViolations(withForkOf(other, "rescue"))).toEqual([
+      `${other}:3: ${RESERVED_PURPOSE_RULE}`,
+    ]);
   });
 
   it('(c) does not fail on "crew" as an ordinary key literal', () => {

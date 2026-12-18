@@ -39,7 +39,7 @@
 import type { Command } from "../commands.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
-import { add, dot, lengthSquared, rotate, sub } from "../math.js";
+import { add, dot, lengthSquared, rotate, scale, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
@@ -127,6 +127,62 @@ function targetSphere(
 }
 
 /**
+ * The velocity the world step's drift stage applied this tick to the target
+ * `id` names, read the way that stage applies it: a store entity's `velocity`
+ * (`stepShipDrift` brakes and stores it, then moves the ship by it; a pod's
+ * drift moves by it unbraked), a buoy's `world.buoys[key].velocity`
+ * (`stepBuoyDrift`, the same), and zero for the main station, a layout
+ * constant. It is the Newtonian velocity only, never the thrust vector
+ * (`forward x speed`): Oolite moves a ship by its thrust before the ship's
+ * `zero_distance` is taken, and by its velocity after (see
+ * `updateIdentTarget`). Zero for an id that names no target.
+ */
+function targetDriftVelocity(world: World, id: EntityId): Vec3 {
+  const row = staticTargetById(id);
+  if (row !== undefined) {
+    return row.layoutKey === "station"
+      ? vec(0, 0, 0)
+      : world.buoys[row.layoutKey].velocity;
+  }
+  return world.store.get(id)?.velocity ?? vec(0, 0, 0);
+}
+
+/**
+ * Whether `target` lies within scanner range of `observer`, 25,600 m
+ * inclusive. Written so a non-finite distance is never within range.
+ */
+function withinScannerRange(target: Vec3, observer: Vec3): boolean {
+  return (
+    lengthSquared(sub(target, observer)) <=
+    SCANNER_MAX_RANGE * SCANNER_MAX_RANGE
+  );
+}
+
+/**
+ * Whether the target `id` names, which exists, stood within scanner range of
+ * the pod's start-of-tick position before its own Newtonian velocity moved it
+ * this tick: the test for the "target-lost" report in the pod (see
+ * `updateIdentTarget`). False for a target that is gone, and without the
+ * tick's `dt` or the start position.
+ */
+function inRangeBeforeOwnVelocity(
+  world: World,
+  layout: SystemLayout,
+  id: EntityId,
+  dt: number | undefined,
+  podStartPosition: Vec3 | undefined,
+): boolean {
+  if (dt === undefined || podStartPosition === undefined) return false;
+  const sphere = targetSphere(world, layout, id);
+  if (sphere === undefined) return false;
+  const before = sub(
+    sphere.position,
+    scale(targetDriftVelocity(world, id), dt),
+  );
+  return withinScannerRange(before, podStartPosition);
+}
+
+/**
  * Whether the locked target is still valid (`isValidTarget`): it is a target of
  * this world (a static row whose buoy is not destroyed, or a live ship, pod or
  * plate) and lies within scanner range of the player. Oolite loses a target
@@ -141,8 +197,7 @@ function isValidTarget(
 ): boolean {
   const sphere = targetSphere(world, layout, id);
   if (sphere === undefined) return false;
-  const distance2 = lengthSquared(sub(sphere.position, player.position));
-  return distance2 <= SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
+  return withinScannerRange(sphere.position, player.position);
 }
 
 /**
@@ -262,6 +317,60 @@ export function stepIdent(
  * no target and the player in flight, the target in the sights is locked and
  * `identLocked` carries its spec key: a static's compiled ident name key, or
  * the entity's spec key.
+ *
+ * In the escape pod (Phase 31, plan 31-03) the world still steps, so this half
+ * still runs, but Oolite's escape sequence runs `doBookkeeping:` and never
+ * `updateTargeting` (`PlayerEntity.m:2419-2425, 3222-3227, 3417`). So the pod
+ * acquires nothing, keeps a lock that is still valid, and drops one that is
+ * not. Whether the drop is reported follows Oolite's frame order. The player
+ * updates first in each frame (`Universe.m:6433-6439, 5086-5088`). A target
+ * takes its `zero_distance` in its own update (`Entity.m:858`), after its
+ * thrust move (`ShipEntity.m:2415` reaches `moveForward:` at `:5843`, before
+ * `[super update:]` at `:2462`) and before its Newtonian velocity move
+ * (`Entity.m:868-870`). The pod then moves (`applyVelocity:`) and runs
+ * `doBookkeeping:`, whose `primaryTarget` getter discards silently a target
+ * whose `zero_distance` is beyond range (`ShipEntity.m:8718-8723`,
+ * `PlayerEntity.m:3595-3603`) and whose range check prints "target-lost" for a
+ * target the getter still accepts (`PlayerEntity.m:2835-2839`). By the cause
+ * of the loss:
+ *
+ * | Cause                                   | Oolite        | Here        |
+ * | --------------------------------------- | ------------- | ----------- |
+ * | The pod's own move                      | "target-lost" | `identLost` |
+ * | The target's own Newtonian velocity     | "target-lost" | `identLost` |
+ * | The target's own thrust move            | silent        | silent      |
+ * | The target removed or destroyed         | silent        | silent      |
+ *
+ * The rule: `identLost` is posted, only while ident is engaged, when the
+ * target still exists and its position minus its own Newtonian velocity x `dt`
+ * (`targetDriftVelocity`) lies within scanner range of `podStartPosition`, the
+ * pod's position at the start of the tick, before the eject on the eject tick
+ * (the ship's position, from which Oolite's targets measured that frame).
+ * Every other drop is silent, as every drop is without `dt` or
+ * `podStartPosition`: only the flight callers omit them, and they never ride
+ * the pod. The position is captured by `stepSim`, not recomputed from the
+ * drift: the subtraction does not undo the addition bit for bit, a push can
+ * change the drift after the move, and the eject's offset is no part of the
+ * drift.
+ *
+ * Five residuals remain, all of tick granularity, a recorded divergence (plan
+ * 31-08's FIDELITY row on the pod's target-lost frame order; the todo
+ * `2026-12-07-target-lost-on-destroyed-or-vanished-lock` gives the same cause
+ * table for flight, which this function leaves as it is):
+ *
+ * - (a) a tick in which the pod's move and the target's own move cross the
+ *   range together;
+ * - (b) a velocity or position change after the drift stage of the same tick
+ *   (a collision's response or a blast push), after which the stored velocity
+ *   is not the one the drift applied;
+ * - (c) a target that crossed inward by its own velocity in the previous tick,
+ *   which Oolite drops silently on its stale `zero_distance` and Wegolite
+ *   keeps;
+ * - (d) a target carried out of range by its own velocity and back within
+ *   range before Oolite's next range check reads it, which Oolite keeps and
+ *   Wegolite drops with `identLost`;
+ * - (e) a position forged outside the simulation (a test or probe hook), which
+ *   Oolite would report and Wegolite reads as a move of the target's own.
  */
 export function updateIdentTarget(
   combat: PlayerCombatState,
@@ -269,9 +378,30 @@ export function updateIdentTarget(
   world: World,
   events: SimEvent[],
   layout: SystemLayout,
+  dt?: number,
+  podStartPosition?: Vec3,
 ): void {
   if (world.playerDibs.includes(combat.identTarget)) {
     combat.identTarget = NO_ENTITY;
+  }
+  if (player.mode === "escapePod") {
+    if (
+      combat.identTarget !== NO_ENTITY &&
+      !isValidTarget(world, player, combat.identTarget, layout)
+    ) {
+      const report =
+        combat.identEngaged &&
+        inRangeBeforeOwnVelocity(
+          world,
+          layout,
+          combat.identTarget,
+          dt,
+          podStartPosition,
+        );
+      combat.identTarget = NO_ENTITY;
+      if (report) events.push({ kind: "identLost" });
+    }
+    return;
   }
   if (
     combat.identTarget !== NO_ENTITY &&

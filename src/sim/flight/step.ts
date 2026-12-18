@@ -30,9 +30,11 @@ import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import type { ShipField, ShipMass } from "../world/ship-field.js";
 import { DOCK_COMPUTER_KEY, dockWithComputer } from "../dock/computer.js";
+import { enterDocked } from "../dock/enter.js";
 import type { DockLawFacts } from "../law/dock-check.js";
 import { stepDocking } from "../dock/step.js";
 import type { DockGeometry } from "../dock/geometry.js";
+import type { EscapePodStatus } from "../player/outfitting.js";
 import {
   BUOY_SUBENTITY_MASS,
   canStartJump,
@@ -72,6 +74,14 @@ export interface StepOptions {
    * profile, so a command never carries a forged ownership flag (T-04-19).
    */
   readonly equipment?: ReadonlySet<string>;
+  /**
+   * The state of the player's escape pod (Phase 31, DEATH-02, D-09). Read-only
+   * and derived from the profile each step (`escapePodStatusFor`), exactly as
+   * `equipment` is, so the payload-free `ejectEscapePod` command never carries
+   * a forged pod (T-31-04). `stepFlight` ignores it; `stepSim` hands it to
+   * `ejectEscapePod`. Absent means none.
+   */
+  readonly escapePod?: EscapePodStatus;
   /**
    * The read-only hyperspace facts (D-07). Fuel never enters `FlightState`;
    * the app derives these from the profile and the committed target each step,
@@ -183,6 +193,28 @@ export interface FlightTickFacts {
    * the law.
    */
   readonly dockLaw?: DockLawFacts;
+  /**
+   * The escape pod's rescue (Phase 31, DEATH-02): set on the one tick the ride
+   * ends, with the seconds the rescue adds to the ship clock. `stepSim` derives
+   * it from the ride timer (`combat.shotTicks.fore`) and the keyed "rescue"
+   * draw; it is never carried by a command or an option. Absent means the pod,
+   * if any, rides on.
+   */
+  readonly escapeRescue?: { readonly clockDelta: number };
+}
+
+/**
+ * The one check of a step's `dt`, shared by `stepFlight` and by `stepSim`'s
+ * pod block, which must refuse a bad step before it changes anything.
+ *
+ * @throws {Error} when `dt` is not a positive finite number.
+ */
+export function requireStepDt(dt: number): void {
+  if (!Number.isFinite(dt) || dt <= 0) {
+    throw new Error(
+      `Wegolite: stepFlight requires a positive finite dt, received ${String(dt)}.`,
+    );
+  }
 }
 
 /**
@@ -212,11 +244,7 @@ export function stepFlight(
   // position to Infinity.
   sanitizeFlightState(state, layout, config);
 
-  if (!Number.isFinite(dt) || dt <= 0) {
-    throw new Error(
-      `Wegolite: stepFlight requires a positive finite dt, received ${String(dt)}.`,
-    );
-  }
+  requireStepDt(dt);
 
   const events: SimEvent[] = [];
   const modeAtStart = state.mode;
@@ -247,8 +275,12 @@ export function stepFlight(
 
   // 1. Drain this frame's commands exactly once. Every mode-changing command
   // is gated on `modeAtStart`, so a dock and a launch drained on the same tick
-  // cannot both take effect (T-04-44).
-  for (const command of commands) {
+  // cannot both take effect (T-04-44). The pod has no controls (D-03): Oolite
+  // polls no flight control in the escape sequence
+  // (`PlayerEntityControls.m:658-663`), so a ride drains nothing.
+  const drained: readonly Command[] =
+    modeAtStart === "escapePod" ? [] : commands;
+  for (const command of drained) {
     switch (command.kind) {
       case "launch":
         if (
@@ -346,6 +378,10 @@ export function stepFlight(
         }
         break;
       }
+      case "ejectEscapePod":
+        // `stepSim` handles the eject at the tick's start (`ejectEscapePod`,
+        // `../player/escape-pod.ts`): it needs the combat state and the world.
+        break;
     }
   }
 
@@ -402,6 +438,27 @@ export function stepFlight(
         config.thrust,
         state.speed > config.maxSpeed ? state.torus.factor : 1,
       );
+    }
+  } else if (state.mode === "escapePod") {
+    if (facts.escapeRescue !== undefined) {
+      // The rescue (DEATH-02, D-12): the pod docks at the main station through
+      // the one docked entry, as Oolite's `enterDock:` at the end of the escape
+      // sequence (`PlayerEntity.m:2678-2736`). A terminal transition, like the
+      // computer dock: the rescue's advance is the tick's whole clock effect.
+      events.push(
+        ...enterDocked(
+          state,
+          layout,
+          "escapePod",
+          facts.escapeRescue.clockDelta,
+        ),
+      );
+      terminalTransition = true;
+    } else {
+      // The ride: the pod coasts on its launch velocity. No attitude, no speed
+      // step and no braking: Oolite's escape sequence runs `applyVelocity:`
+      // with the thrust at 0 (`PlayerEntity.m:3222-3227`, `:5870`).
+      state.position = add(state.position, scale(state.drift, dt));
     }
   }
 

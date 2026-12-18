@@ -756,6 +756,68 @@ describe("applyLedger heat records", () => {
   }
 });
 
+describe("applyLedger records on the player (Phase 31, D-05)", () => {
+  /** One ledger call of `records` on a ship with 3 energy and no shields. */
+  function hit(mode: FlightState["mode"], records: readonly HitRecord[]) {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    combat.aftShield = 0;
+    combat.energy = 3;
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    const before = structuredClone(combat);
+    const flight = player();
+    flight.mode = mode;
+    const events: SimEvent[] = [];
+    const reactions: HitReaction[] = [];
+    const outcome: { playerDeath?: PlayerDeathCause } = {};
+    const lethal = applyLedger(
+      createWorld(1),
+      true,
+      flight,
+      combat,
+      records,
+      events,
+      { items: [{ key: "k_ecm", damageProbability: 1 }], capacityPods: 20 },
+      outcome,
+      reactions,
+    );
+    return { combat, before, events, reactions, outcome, lethal };
+  }
+
+  const RECORDS: readonly (readonly [string, HitRecord])[] = [
+    ["laser", record(PLAYER_ID, NO_ENTITY, 600)],
+    ["scrape", record(PLAYER_ID, NO_ENTITY, 600, "scrape")],
+    ["heat", record(PLAYER_ID, SUN_ID, 600, "heat")],
+    ["stellar", record(PLAYER_ID, PLANET_ID, 0, "stellar")],
+  ];
+
+  it.each(RECORDS)(
+    "should apply no %s record to a player in the escape pod",
+    (_kind, lethalRecord) => {
+      const { combat, before, events, reactions, outcome, lethal } = hit(
+        "escapePod",
+        [lethalRecord],
+      );
+
+      expect(combat).toEqual(before);
+      expect(events).toEqual([]);
+      expect(reactions).toEqual([]);
+      expect(outcome).toEqual({});
+      expect(lethal).toEqual([]);
+    },
+  );
+
+  it.each(RECORDS)(
+    "should kill a player in flight with the same %s record",
+    (_kind, lethalRecord) => {
+      const { combat, outcome } = hit("inFlight", [lethalRecord]);
+
+      expect(combat.energy).toBe(0);
+      expect(outcome.playerDeath).toBeDefined();
+    },
+  );
+});
+
 describe("applyLedger laser heat on NPC ships (AI-16, ShipEntity.m:11432-11440)", () => {
   it("should warm a ship by half the damage without a mass lookup", () => {
     const world = createWorld(1);

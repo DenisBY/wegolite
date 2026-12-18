@@ -126,7 +126,8 @@ export type SimEvent =
   | { kind: "compassTargetChanged"; target: CompassTarget }
   /**
    * A docking. `via` is how: flown by hand, by the docking computer, or the
-   * escape pod's rescue docking (`"escapePod"`, produced from Phase 31).
+   * escape pod's rescue docking (`"escapePod"`, produced by the pod branch of
+   * `stepFlight` through `enterDocked`, Phase 31).
    */
   | {
       kind: "docked";
@@ -134,6 +135,22 @@ export type SimEvent =
       clockDelta: number;
     }
   | { kind: "dockDenied"; reason: DockDeniedReason }
+  /**
+   * The player ejected (Phase 31, DEATH-02): the flight mode is `"escapePod"`
+   * from this tick to the rescue docking. Oolite's `launchEscapeCapsule`
+   * (`PlayerEntity.m:5806-5926`), which prints "escape-sequence" for 4.5 s
+   * (`:5913`); the app owns the text.
+   */
+  | { kind: "escapePodLaunched" }
+  /**
+   * An eject command in flight without a working pod (Phase 31, D-09): none
+   * fitted, or the fitted one damaged. Oolite does not arm the key without a
+   * pod and prints nothing (`PlayerEntityControls.m:1434-1463`); the app turns
+   * the reason into a newcomer line. Every other refusal (docked, launching,
+   * dead, already in the pod) is silent, as Oolite polls the key in flight only
+   * (`PlayerEntityControls.m:658-663`).
+   */
+  | { kind: "ejectRefused"; reason: "noPod" | "podDamaged" }
   | {
       kind: "hyperspaceCountdownStarted";
       destinationId: string;

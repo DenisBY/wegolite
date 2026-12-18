@@ -47,4 +47,13 @@ export type Command =
    * D-03: bring the hold's next commodity to the eject position. Payload-free;
    * the sim owns the hold.
    */
-  | { kind: "rotateCargo" };
+  | { kind: "rotateCargo" }
+  /**
+   * DEATH-02: the eject key (a double Escape in the app). Payload-free: the
+   * pod's state travels through `StepOptions.escapePod`, derived from the
+   * profile each step, so a command can never carry a forged pod (the
+   * `dockingComputer` precedent). `stepSim` handles it at the tick's start
+   * (`ejectEscapePod`, `./player/escape-pod.ts`); `stepFlight` drains it as a
+   * no-op.
+   */
+  | { kind: "ejectEscapePod" };
