@@ -392,6 +392,10 @@ export function createSyntheticView(
         "the NPC oracle runner's view answers no locationFromCode",
       );
     },
+    heatInsulation: () => 1,
+    randomSpatial: () => {
+      throw new Error("the NPC oracle runner's view answers no randomSpatial");
+    },
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,

@@ -351,6 +351,26 @@ export interface WorldView {
    */
   locationFromCode(code: LocationCode, random: () => number): Vec3;
   /**
+   * `ship.heatInsulation` (`ShipEntity heatInsulation`) of an entity in the
+   * store: its `Entity.heatInsulation`; 1, the pristine value, for an id that
+   * is gone or was never a dynamic entity. Read by `conditionSunskimPossible`
+   * (`oolite-priorityai.js:1998-2006`; Phase 30, D-05).
+   */
+  heatInsulation(id: EntityId): number;
+  /**
+   * Oolite's `Vector3D.random()` (`OOJSVector.m:1183-1195`, the default
+   * length 1: `OOHPVectorRandomSpatial(1)`), a point in the ball of radius 1,
+   * read by `configurationSetDestinationToSunskimEnd`
+   * (`oolite-priorityai.js:4648-4659`).
+   *
+   * Oolite draws it from the engine's generator; Wegolite draws exactly once
+   * from the caller's own stream (`random`, the ship's AI stream), seeds a
+   * short-lived stream with that draw as `locationFromCode` does, and answers
+   * `randomSpatial(rng, 1)` of `./placement.ts` on it, so no other stream
+   * moves. The replay view answers the recorded vector and draws nothing.
+   */
+  randomSpatial(random: () => number): Vec3;
+  /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system
    * facts (0 without them), the use its held pods (`npcHoldCount`), the space available

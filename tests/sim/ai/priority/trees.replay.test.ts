@@ -1087,6 +1087,9 @@ interface Case {
   readonly damage: number;
   readonly travelled: number;
   readonly location: readonly [number, number, number];
+  /** The sun-skim reach's reads (Phase 30, D-05): the insulation and a `Vector3D.random()`. */
+  readonly insulation: number;
+  readonly spatial: readonly [number, number, number];
 }
 
 const idArb = fc.constantFrom<EntityId>(0, 1, 2, 100, 999);
@@ -1136,6 +1139,12 @@ const caseArb: fc.Arbitrary<Case> = fc.record({
     fc.double({ min: -1e6, max: 1e6, noNaN: true }),
     fc.double({ min: -1e6, max: 1e6, noNaN: true }),
   ),
+  insulation: fc.double({ min: 1, max: 12, noNaN: true }),
+  spatial: fc.tuple(
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+  ),
 });
 
 const LOSING = loadAiFixture("trader/losing-flees");
@@ -1164,6 +1173,11 @@ function viewOf(c: Case): WorldView {
     distanceTravelled: () => c.travelled,
     locationFromCode: () => {
       const [x, y, z] = c.location;
+      return { x, y, z };
+    },
+    heatInsulation: () => c.insulation,
+    randomSpatial: () => {
+      const [x, y, z] = c.spatial;
       return { x, y, z };
     },
   };
