@@ -41,6 +41,7 @@ import {
   checkFit,
   checkLaserFit,
   checkRepair,
+  escapePodStatusFor,
   fitPrice,
   heatInsulationFor,
   isListedForPurchase,
@@ -52,6 +53,7 @@ import {
   repairFitKey,
   repairPrice,
   repairTechLevel,
+  withoutEscapePod,
 } from "../../../src/sim/player/outfitting.js";
 import type {
   FitContext,
@@ -1765,6 +1767,92 @@ describe("heatInsulationFor (CBT-13, Oolite oolite-equipment-control.js:229-239)
     fc.assert(
       fc.property(fc.array(keys), fc.array(keys), (equipment, damaged) => {
         expect([1, 2]).toContain(heatInsulationFor(equipment, damaged));
+      }),
+    );
+  });
+});
+
+describe("escapePodStatusFor (DEATH-09, D-09)", () => {
+  it("is none for a ship without the pod", () => {
+    expect(escapePodStatusFor([], [])).toBe("none");
+    expect(escapePodStatusFor(["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"], [])).toBe(
+      "none",
+    );
+  });
+
+  it("is working with the pod fitted and not damaged, wherever the key stands", () => {
+    expect(escapePodStatusFor(["EQ_ESCAPE_POD"], [])).toBe("working");
+    expect(
+      escapePodStatusFor(
+        ["EQ_CARGO_BAY", "EQ_ESCAPE_POD", "EQ_DOCK_COMP"],
+        ["EQ_FUEL_SCOOPS"],
+      ),
+    ).toBe("working");
+  });
+
+  it("is damaged with the pod damaged, even forged into both lists", () => {
+    expect(escapePodStatusFor([], ["EQ_ESCAPE_POD"])).toBe("damaged");
+    expect(escapePodStatusFor(["EQ_ESCAPE_POD"], ["EQ_ESCAPE_POD"])).toBe(
+      "damaged",
+    );
+    expect(
+      escapePodStatusFor(["EQ_CARGO_BAY"], ["EQ_DOCK_COMP", "EQ_ESCAPE_POD"]),
+    ).toBe("damaged");
+  });
+});
+
+describe("withoutEscapePod (D-09: the pod is consumed by the eject)", () => {
+  const keys = fc.constantFrom(
+    "EQ_ESCAPE_POD",
+    "EQ_HEAT_SHIELD",
+    "EQ_FUEL_SCOOPS",
+    "EQ_DOCK_COMP",
+    "EQ_CARGO_BAY",
+  );
+
+  it("removes the pod and keeps the other items in their order", () => {
+    const profile = makeProfile({
+      equipment: ["EQ_CARGO_BAY", "EQ_ESCAPE_POD", "EQ_DOCK_COMP"],
+      damagedEquipment: ["EQ_FUEL_SCOOPS"],
+    });
+
+    const after = withoutEscapePod(profile);
+
+    expect(after).toEqual({
+      ...profile,
+      equipment: ["EQ_CARGO_BAY", "EQ_DOCK_COMP"],
+    });
+    // The profile handed in is not written.
+    expect(profile.equipment).toEqual([
+      "EQ_CARGO_BAY",
+      "EQ_ESCAPE_POD",
+      "EQ_DOCK_COMP",
+    ]);
+  });
+
+  it("returns the same profile when no pod is fitted", () => {
+    const profile = makeProfile({
+      equipment: ["EQ_CARGO_BAY"],
+      damagedEquipment: ["EQ_ESCAPE_POD"],
+    });
+
+    expect(withoutEscapePod(profile)).toBe(profile);
+  });
+
+  it("removes exactly the first pod key of any equipment list and nothing else", () => {
+    fc.assert(
+      fc.property(fc.array(keys), fc.array(keys), (equipment, damaged) => {
+        // Arrange
+        const profile = makeProfile({ equipment, damagedEquipment: damaged });
+        const first = equipment.indexOf("EQ_ESCAPE_POD");
+        const expected =
+          first < 0 ? equipment : equipment.filter((_, i) => i !== first);
+
+        // Act
+        const after = withoutEscapePod(profile);
+
+        // Assert
+        expect(after).toEqual({ ...profile, equipment: expected });
       }),
     );
   });
