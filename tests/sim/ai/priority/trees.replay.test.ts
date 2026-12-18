@@ -476,6 +476,7 @@ describe("every fixture of the replayed families replays whole", () => {
     ["trader/calm-dock", "trader"],
     ["trader/smuggler-calm-dock", "trader-smuggler"],
     ["trader/courier-transit", "trader-courier"],
+    ["trader/sun-skim", "trader-courier"],
   ])("should run %s under the %s tree its role selects", (id, tree) => {
     // Arrange
     const fixture = loadAiFixture(id);
@@ -489,6 +490,23 @@ describe("every fixture of the replayed families replays whole", () => {
     expect(result.divergence).toBeNull();
     expect(traderTreeFor(role ?? "")).toBe(tree);
     expect(ai === undefined ? null : readSlot(ai.params, "tree")).toBe(tree);
+  });
+
+  it("should replay trader/sun-skim's point across the sun in Wegolite's mirrored frame too (plan 30-10)", () => {
+    // Arrange: the cross product of configurationSetDestinationToSunskimEnd
+    // (:4648-4659) turns its sign in the mirror, so the frame's answer to
+    // Vector3D.random() is minus the mirrored vector.
+    const fixture = loadAiFixture("trader/sun-skim");
+
+    // Act
+    const result = replayTimeline(fixture, {
+      ...optionsOf(fixture),
+      frame: "wegolite",
+    });
+
+    // Assert
+    expect(divergenceLine(result)).toBe("none");
+    expect(result.compared.length).toBe(oracleThinks(fixture).length);
   });
 
   it.each(IDS)(

@@ -110,6 +110,8 @@ const REQUIRED = [
   ].map((name) => `pirate/${name}`),
   "trader/select-station-offender",
   "trader/select-station-any",
+  // plan 30-10 (Phase 30, D-05: the route to the sun)
+  "trader/sun-skim",
   // plan 25-04 (the law roles, for plans 25-06 to 25-12)
   ...[
     "offence-player",
