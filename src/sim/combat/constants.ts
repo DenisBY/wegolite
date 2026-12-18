@@ -230,6 +230,35 @@ export const SKIM_FUEL_PER_METRE = 0.01;
 /** Below or at this speed, in m/s, no fuel flows: `0.1f`, `PlayerEntity.m:2646`. */
 export const SKIM_MIN_FLOW_SPEED = 0.1;
 
+/**
+ * The tank of an NPC ship in tenths of a light year: `fuelCapacity` answers
+ * `PLAYER_MAX_FUEL` for every ship (`ShipEntity.m:6996-7000`), and `setFuel:`
+ * clamps to it, so a skimming ship stops at 70 (AI-16).
+ */
+export const NPC_FUEL_CAPACITY = 70;
+
+/**
+ * The share of an NPC ship's fuel charge rate that follows its mass:
+ * `kMassCharge`, `ShipEntity.m:106`. The rest, `kBaseCharge` (`:107`), is
+ * `1 - FUEL_MASS_CHARGE`.
+ */
+export const FUEL_MASS_CHARGE = 0.65;
+
+/** The highest fuel charge rate: `3.0f`, `ShipEntity.m:120`. */
+export const MAX_FUEL_CHARGE_RATE = 3;
+
+/** The lowest fuel charge rate: `0.33f`, `ShipEntity.m:122`. */
+export const MIN_FUEL_CHARGE_RATE = Math.fround(0.33);
+
+/**
+ * Above this mass a hit warms a ship by `HEAVY_HULL_HEAT / mass` per point of
+ * damage instead of `ENERGY_DAMAGE_TO_HEAT_FACTOR`: `ShipEntity.h:67`.
+ */
+export const HEAVY_HULL_MASS = 400_000;
+
+/** The numerator of the heavy hull's heat factor: `ShipEntity.h:67`. */
+export const HEAVY_HULL_HEAT = 200_000;
+
 // --- Ranges (RESEARCH "Also verified") --------------------------------------
 
 /** The scanner's reach in metres: `Entity.h:49`. */

@@ -126,6 +126,7 @@ import {
 import type { World } from "../world/world.js";
 import { PLAYER_HEAT_INSULATION } from "./constants.js";
 import { playerDeathCause } from "./death.js";
+import { npcHitHeat } from "./heat.js";
 import {
   internalDamageSeed,
   internalDamageWork,
@@ -312,6 +313,13 @@ function isLethal(
  * overflow divided by it (`routeDamage`); no shield, energy or damage amount
  * depends on it. The caller passes one number for the whole call, so a second
  * hit of the same step uses the insulation the step started with.
+ *
+ * `massOf` (AI-16, Phase 30) answers an NPC ship's mass by its id, for the heat
+ * that a laser hit adds to it (`npcHitHeat`, `ShipEntity.m:11432-11440`): after
+ * its energy loss the ship warms by the damage times the factor of its mass
+ * over its own insulation, rounded once, and never past 256. Without it, or for
+ * a mass of 0, the factor is the light hull's 0.5. A pod, a plate or a scrape
+ * warms nothing.
  */
 export function applyLedger(
   world: World | undefined,
@@ -325,6 +333,7 @@ export function applyLedger(
   reactions?: HitReaction[],
   layout?: SystemLayout,
   heatInsulation: number = PLAYER_HEAT_INSULATION,
+  massOf?: (id: EntityId) => number,
 ): LethalHit[] {
   const lethal = new Map<EntityId, LethalHit>();
   // Victims already flagged lethal in a reaction: the flag is once per victim.
@@ -522,6 +531,15 @@ export function applyLedger(
     const before = Number.isFinite(entity.energy) ? entity.energy : 0;
     const after = before - record.amount;
     entity.energy = Math.max(0, after);
+    if (record.kind === "laser" && entity.kind === "ship") {
+      // The hit warms the ship after its energy loss (`:11431-11440`).
+      const warmed = npcHitHeat(entity.temperature, {
+        amount: record.amount,
+        mass: massOf?.(record.target) ?? 0,
+        insulation: entity.heatInsulation,
+      });
+      if (warmed !== entity.temperature) entity.temperature = warmed;
+    }
     events.push({
       kind: "shipHit",
       target: record.target,

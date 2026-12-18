@@ -39,7 +39,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   approach, so you can still turn away. Oolite has no such line; the red alert
   at 0.9 of the gauge is unchanged.
 - Other ships heat up near the sun too, and one that stays too close burns up
-  there; nobody is paid for it.
+  there; nobody is paid for it. Laser hits warm other ships too, and a ship
+  with Fuel Scoops can take fuel from the sun.
 - A first-use hint explains the ALT bar: the first time you fly below 10 km over
   a planet it says to fly slowly there, or the ship overheats. The sun's surface
   never triggers it.
