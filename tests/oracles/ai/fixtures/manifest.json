@@ -3385,21 +3385,18 @@
       "engineCalls": [
         "hasEquipmentProviding"
       ],
-      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1998,
         2006
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionSuppliesLow": {
       "engineCalls": [
@@ -3909,21 +3906,18 @@
     },
     "configurationSetDestinationToSunskimStart": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4662,
         4671
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "configurationSetDestinationToWaypoint": {
       "engineCalls": [],

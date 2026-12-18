@@ -257,7 +257,8 @@ const UNREACHED: Readonly<Partial<Record<ConditionName, string>>> = {
   conditionInInterstellarSpace:
     "recorded by pirate fixtures only; Wegolite has no interstellar space (plan 23-25 cut row)",
   conditionReadyToSunskim: "no sun-skimming in Wegolite (plan 23-25 cut row)",
-  conditionSunskimPossible: "no sun-skimming in Wegolite (plan 23-25 cut row)",
+  conditionSunskimPossible:
+    "Oolite reads a ship's heat insulation, and no committed fixture records one before plan 30-10; cases below",
   conditionWormholeNearby:
     "Wegolite has no wormhole entities in the system (plan 23-25 cut row)",
 };
@@ -589,7 +590,6 @@ describe("the conditions Wegolite's world never satisfies (plan 23-25's cut rows
 
   it.each([
     ["conditionInInterstellarSpace"],
-    ["conditionSunskimPossible"],
     ["conditionReadyToSunskim"],
     ["conditionWormholeNearby"],
   ] as const)("should answer false at every recorded think: %s", (name) => {
@@ -603,14 +603,16 @@ describe("the conditions Wegolite's world never satisfies (plan 23-25's cut rows
     expect(answers.every((answer) => !answer)).toBe(true);
   });
 
-  it("should answer false even beside the sun with a scoop and little fuel", () => {
-    // Arrange: the sun moved onto the ship, 2 LY of fuel and a fuel scoop.
+  it("should answer false even beside the sun with a scoop, little fuel and insulation 6", () => {
+    // Arrange: the sun moved onto the ship, 2 LY of fuel, a fuel scoop and a
+    // courier's insulation.
     const { fixture, at } = firstThink("trader/calm-dock", PROFITABLE);
     const options: ReplayOptions = {
       wrapView: (view) => ({
         ...view,
         fuel: () => 20,
         equipment: () => true,
+        heatInsulation: () => 6,
         body: (id) => {
           const body = view.body(id);
           return body !== undefined && id === view.sun()
@@ -621,11 +623,106 @@ describe("the conditions Wegolite's world never satisfies (plan 23-25's cut rows
     };
 
     // Act / Assert
-    expect(replayWith(fixture, at, "conditionSunskimPossible", options)).toBe(
-      false,
-    );
     expect(replayWith(fixture, at, "conditionReadyToSunskim", options)).toBe(
       false,
     );
+  });
+});
+
+/** calm-dock's first think with the sun-skim facts the case names; every other fact as recorded. */
+function skimFacts(facts: {
+  readonly fuel?: number;
+  readonly scoop?: boolean;
+  readonly insulation?: number;
+  readonly maxSpeed?: number;
+  readonly sun?: boolean;
+}): ReplayOptions {
+  return {
+    wrapView: (view) => ({
+      ...view,
+      sun: () => (facts.sun === false ? 0 : view.sun()),
+      fuel: () => facts.fuel ?? 20,
+      equipment: (id, key) =>
+        key === "EQ_FUEL_SCOOPS"
+          ? (facts.scoop ?? true)
+          : view.equipment(id, key),
+      heatInsulation: () => facts.insulation ?? 6,
+      ship: (id) => {
+        const ship = view.ship(id);
+        return ship === undefined
+          ? undefined
+          : { ...ship, maxSpeed: facts.maxSpeed ?? 250 };
+      },
+    }),
+  };
+}
+
+describe("conditionSunskimPossible (:1998-2006)", () => {
+  // calm-dock's trader beside a sun; the base case: 2 LY of fuel, a fuel
+  // scoop, insulation 6 and a top speed of 250 m/s (1000 / 250 = 4).
+  const { fixture, at } = firstThink("trader/calm-dock", PROFITABLE);
+  const possible = (facts: Parameters<typeof skimFacts>[0]): boolean =>
+    replayWith(fixture, at, "conditionSunskimPossible", skimFacts(facts));
+
+  it("should say yes to a courier with a scoop, too little fuel and insulation 6", () => {
+    expect(possible({})).toBe(true);
+  });
+
+  it("should say yes with 69 tenths of fuel and no with 70 (fuel < 7)", () => {
+    expect(possible({ fuel: 69 })).toBe(true);
+    expect(possible({ fuel: 70 })).toBe(false);
+  });
+
+  it("should say no without a fuel scoop", () => {
+    expect(possible({ scoop: false })).toBe(false);
+  });
+
+  it("should say no to insulation of exactly 1000 / top speed, and yes just above it", () => {
+    expect(possible({ insulation: 4, maxSpeed: 250 })).toBe(false);
+    expect(possible({ insulation: 4.001, maxSpeed: 250 })).toBe(true);
+  });
+
+  it("should say yes to insulation of 12 even when 1000 / top speed is larger, and no just below", () => {
+    expect(possible({ insulation: 12, maxSpeed: 50 })).toBe(true);
+    expect(possible({ insulation: 11.999, maxSpeed: 50 })).toBe(false);
+  });
+
+  it("should say no to a top speed of 0 with insulation 6, and yes with 12", () => {
+    expect(possible({ insulation: 6, maxSpeed: 0 })).toBe(false);
+    expect(possible({ insulation: 12, maxSpeed: 0 })).toBe(true);
+  });
+
+  it("should say no in a system without a sun", () => {
+    expect(possible({ sun: false })).toBe(false);
+  });
+
+  it("should say no at every recorded think of a ship with the pristine insulation 1", () => {
+    // Arrange: every recorded trader and escort is slower than 1000 m/s, so
+    // insulation 1 never passes 1000 / top speed.
+    const fixtures = loadFixtures(["trader", "escort"]);
+    const seen: { insulation: number; maxSpeed: number; answer: boolean }[] =
+      [];
+    const watched: Condition = (ctx) => {
+      const answer = route.conditionSunskimPossible(ctx);
+      seen.push({
+        insulation: ctx.view.heatInsulation(ctx.self),
+        maxSpeed: ctx.view.ship(ctx.self)?.maxSpeed ?? 0,
+        answer,
+      });
+      return answer;
+    };
+
+    // Act
+    for (const fixture of fixtures) {
+      for (const think of evalsOf(fixture, PROFITABLE)) {
+        replayRecorded(fixture, think, watched);
+      }
+    }
+
+    // Assert
+    const pristine = seen.filter((s) => s.insulation === 1);
+    expect(pristine.length).toBeGreaterThan(0);
+    expect(pristine.every((s) => s.maxSpeed < 1000)).toBe(true);
+    expect(pristine.every((s) => !s.answer)).toBe(true);
   });
 });

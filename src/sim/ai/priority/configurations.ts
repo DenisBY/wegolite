@@ -667,16 +667,22 @@ export function configurationSetDestinationToNearestWormhole(
   ctx.ctl.setDesiredRange(ctx.self, NO_WORMHOLE_RANGE);
 }
 
+/** `system.sun.radius * 1.125` (`:4669`): the sun-skim approach range. */
+const SUNSKIM_START_RADII = 1.125;
+
 /**
- * `configurationSetDestinationToSunskimStart` (`:4662-4671`), cut: Wegolite
- * has no NPC sun-skimming (no heat model or skimming behaviour for an NPC),
- * so `conditionSunskimPossible` is false (plan 23-14) and no tree reaches
- * this; it takes Oolite's path without a sun and changes nothing. Plan
- * 23-25's cut row.
+ * `configurationSetDestinationToSunskimStart` (`:4662-4671`; Phase 30,
+ * D-05): the sun's centre at 1.125 sun radii, cruise speed; nothing without
+ * a sun.
  */
-export const configurationSetDestinationToSunskimStart: Configuration = () => {
-  // No NPC sun-skimming in Wegolite (see above).
-};
+export function configurationSetDestinationToSunskimStart(
+  ctx: AiContext,
+): void {
+  const sun = ctx.view.sun();
+  const body = sun === NO_ENTITY ? undefined : ctx.view.body(sun);
+  if (body === undefined) return;
+  headFor(ctx, body.position, body.radius * SUNSKIM_START_RADII);
+}
 
 /**
  * `configurationSetDestinationToSunskimEnd` (`:4648-4659`), cut: reached only

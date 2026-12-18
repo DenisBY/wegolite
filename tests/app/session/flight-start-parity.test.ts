@@ -93,6 +93,21 @@ interface FrozenOldContinue {
 // each of the four against that run: the two courier mother ships `e104` and
 // `e105` (`role:"trader-courier"`) gain `;ins:6.000000`; no other field or line
 // moves.
+//
+// Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval, extended by
+// "Phase 30 extends the standing re-pin approval"; Node only, no browser copy):
+// the two `worldHash` values after 240 ticks, death ram "e770c38a" to
+// "3fc856d8" and Onisqu "e4d3e45b" to "88677759", and no other field (the start
+// records do not move). Cause, measured by putting `conditions-route.ts` and
+// `configurations.ts` back as before the task (which gives both old values
+// again): a courier short of fuel flies to the sun
+// (`oolite-priorityai.js:1998-2006`, `:4662-4671`, D-05). Diffing the whole input
+// of `hashWorld` after 240 ticks against that run: only the courier mother ships
+// differ (death ram `e104` and `e105`, adders with fuel 26 tenths; Onisqu `e105`,
+// a Fer-de-Lance with 42; all `role:"trader-courier"`, `ins:6`), in `p`, `q`,
+// `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
+// 15 km) and one `__cache` slot (`friendlyStationExists`, which only the station
+// branch sets); no other line moves.
 
 const FROZEN_DEATH_RAM: FrozenOldContinue = {
   start: {
@@ -223,7 +238,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "471af4af",
-    worldHash: "e770c38a",
+    worldHash: "3fc856d8",
   },
 };
 
@@ -362,7 +377,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "047f08c4",
-    worldHash: "e4d3e45b",
+    worldHash: "88677759",
   },
 };
 

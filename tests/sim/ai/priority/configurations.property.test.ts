@@ -2,14 +2,15 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The cut configurations and the totality of every configuration (Phase 23
- * plan 23-16, threat T-23-32).
+ * The cut configurations, the sun-skimming destinations and the totality of
+ * every configuration (Phase 23 plan 23-16, threat T-23-32).
  *
- * Three configurations of the reach need a system Wegolite does not have:
- * the wormhole search (no wormhole entities in a system) and the two
- * sun-skimming destinations (no NPC sun-skimming; `conditionSunskimPossible`
- * is false, plan 23-14). Each takes Oolite's path for no candidate; plan
- * 23-25 lists them as cut rows.
+ * Two configurations of the reach need a system Wegolite does not have: the
+ * wormhole search (no wormhole entities in a system) and the destination
+ * across the sun (`conditionReadyToSunskim` is false, plan 23-14). Each takes
+ * Oolite's path for no candidate; plan 23-25 lists them as cut rows. The
+ * approach to the sun is ported (Phase 30, D-05), and no recorded fixture
+ * reaches it before plan 30-10, so its cases are here.
  *
  * Every configuration is total: over generated views (empty and full
  * scanners, a missing or dead main station, no planet or sun, empty
@@ -62,8 +63,47 @@ describe("configurationSetDestinationToNearestWormhole (:4532-4553)", () => {
   });
 });
 
-describe("the sun-skimming destinations (:4648-4671)", () => {
-  it.each([[SUNSKIM_START], [SUNSKIM_END]])(
+describe("configurationSetDestinationToSunskimStart (:4662-4671)", () => {
+  it("should head for the sun's centre at 1.125 sun radii at cruise speed", () => {
+    // Arrange: calm-dock's sun at z = -900000, radius 80 km; its trader
+    // flies alone, so its cruise speed is its top speed, 350.
+    const { fixture, at } = calmDock();
+
+    // Act
+    const run = replayRecorded(fixture, at, configurationNamed(SUNSKIM_START));
+
+    // Assert
+    expect(setsOf(run.calls)).toEqual([
+      "setDestination [0,0,-900000]",
+      "setDesiredRange 90000",
+      "setDesiredSpeed 350",
+    ]);
+    expect(run.draws).toEqual([]);
+  });
+
+  it("should change nothing in a system without a sun", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+    const noSun = {
+      wrapView: (view: WorldView): WorldView => ({ ...view, sun: () => 0 }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed(SUNSKIM_START),
+      noSun,
+    );
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(run.draws).toEqual([]);
+  });
+});
+
+describe("the sun-skimming destination across the sun (:4648-4659)", () => {
+  it.each([[SUNSKIM_END]])(
     "should leave the course and the state as they were beside a sun: %s",
     (name) => {
       // Arrange: calm-dock's system has a sun, which Oolite would head for.
@@ -101,6 +141,30 @@ describe("every configuration's totality (T-23-32)", () => {
       );
     },
   );
+
+  it("should always head for the sun's centre at a finite range, or change nothing without a sun: SunskimStart", () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        // Arrange
+        const { ctx, calls } = contextOf(c);
+        const sun = c.sun ? ctx.view.body(ctx.view.sun()) : undefined;
+
+        // Act
+        configurationNamed(SUNSKIM_START)(ctx);
+
+        // Assert
+        const destinations = calls.filter((x) => x.member === "setDestination");
+        if (sun === undefined) {
+          expect(calls).toEqual([]);
+          return;
+        }
+        expect(destinations.map((x) => x.args[1])).toEqual([sun.position]);
+        const range = calls.find((x) => x.member === "setDesiredRange");
+        expect(range?.args[1]).toBe(sun.radius * 1.125);
+      }),
+      RUNS,
+    );
+  });
 
   it("should register the three cut configurations", () => {
     expect(Object.keys(CONFIGURATIONS)).toEqual(

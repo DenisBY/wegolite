@@ -43,7 +43,10 @@ const FIRST_CREATED_FIRE_TICK = 8565;
 // Follows the Node twin's re-pin in plan 30-08, from "647b38b4": the courier
 // mother ship `e112` carries Oolite's insulation 6 (D-05), so its
 // `;ins:6.000000` is the only difference.
-const REPOP_HASH = "0ec035a1";
+// Follows the Node twin's re-pin in plan 30-09, from "0ec035a1": the courier
+// mother ship `e112` flies to the sun for fuel (D-05), so its course, pose,
+// steering and cache are the only difference.
+const REPOP_HASH = "f4955389";
 const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
 

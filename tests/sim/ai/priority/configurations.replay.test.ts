@@ -576,7 +576,7 @@ const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
   configurationSetDestinationToSunskimEnd:
     "the sun-skimming branches (:6429, :6455) after conditionReadyToSunskim, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
   configurationSetDestinationToSunskimStart:
-    "the sun-skimming branches (:6435, :6461) after conditionSunskimPossible, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
+    "the sun-skimming branches (:6435, :6461) after conditionSunskimPossible, which needs a ship's heat insulation, and no committed fixture records one before plan 30-10; cases in configurations.property.test.ts",
   configurationLeaveEscortGroup:
     "only conditionIsEscorting's left-behind branch calls it (:2653-2662), which never runs in Wegolite: a jumped leader is retired and reads as no leader (plan 23-34; the escort-release FIDELITY row of plan 23-33); cases below",
 };

@@ -89,7 +89,7 @@ const LIBRARY = [
   "{", // 36
   "\tthis.ship.performIdle();", // 37
   "}", // 38
-  "PriorityAIController.prototype.conditionSunskimPossible = function()", // 39
+  "PriorityAIController.prototype.conditionWormholeNearby = function()", // 39
   "{", // 40
   "\treturn false;", // 41
   "}", // 42
@@ -116,7 +116,7 @@ const LIBRARY = [
 
 const ROLE_SOURCES: Readonly<Record<string, string>> = {
   [AI_ROLE_FILES.trader]:
-    "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionTraderOnly, notcondition: ai.conditionSunskimPossible }]); };\n",
+    "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ condition: ai.conditionTraderOnly, notcondition: ai.conditionWormholeNearby }]); };\n",
   [AI_ROLE_FILES.pirate]:
     "this.aiStarted = function() { var ai = this.ai; ai.setPriorities([{ behaviour: ai.behaviourRob }]); };\n",
   [AI_ROLE_FILES.police]:
@@ -208,7 +208,7 @@ describe("the reachability walk (synthetic library)", () => {
   it("statuses follow the rule: any role's reach is port, a recorded cut is cut, pirate-only reach included (plan 23.1-15)", () => {
     const m = syntheticManifest();
     expect(m.functions.conditionTraderOnly?.status).toBe("port");
-    expect(m.functions.conditionSunskimPossible?.status).toBe("cut");
+    expect(m.functions.conditionWormholeNearby?.status).toBe("cut");
     expect(m.functions.behaviourRob?.status).toBe("port");
     expect(m.drawSites[`${AI_LIBRARY_FILE}:31:24`]?.status).toBe("port");
     expect(m.drawSites[`${AI_LIBRARY_FILE}:25:15`]?.status).toBe("port");
