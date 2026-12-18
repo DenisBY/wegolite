@@ -84,7 +84,6 @@ export interface SaveControllerDeps {
   /** The probe publisher's functions (G-8: the hook rebinds on a Load). */
   readonly updateProbe: () => void;
   readonly syncSaveProbe: () => void;
-  readonly syncEconomyProbe: () => void;
   readonly bindTestHook: (activeState: FlightState) => void;
 }
 

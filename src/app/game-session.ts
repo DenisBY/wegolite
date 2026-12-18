@@ -432,7 +432,6 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     ensureSelection,
     updateProbe: probePublisher.updateProbe,
     syncSaveProbe: probePublisher.syncSaveProbe,
-    syncEconomyProbe: probePublisher.syncEconomyProbe,
     bindTestHook: probePublisher.bindTestHook,
   });
   const {
