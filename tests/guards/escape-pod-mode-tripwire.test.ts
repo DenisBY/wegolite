@@ -22,14 +22,17 @@
  * the world ends and the one docking autosave writes the rescued state; the
  * rescue only adds its line. The save path needs no change: `snapshotForSave`
  * and the save-controller skips refuse every mode but docked, so the ride is
- * never saved.
+ * never saved. It also reviewed `leaveNeedsConfirm` (`src/app/leave-guard.ts`):
+ * the prompt asks during the ride as in flight (CONTEXT, Claude's Discretion),
+ * because leaving returns to the last docked save.
  *
  * Outside those files it still fails, because the other app readers are not
  * reviewed yet:
  *
- * - `leaveNeedsConfirm` (`src/app/leave-guard.ts`), `screenForMode`
- *   (`src/app/mode.ts`), `snapshotForSave` (`src/persistence/autosave.ts`) and
- *   the save-controller skips (`src/app/session/save-controller.ts`);
+ * - `screenForMode` (`src/app/mode.ts`), `snapshotForSave`
+ *   (`src/persistence/autosave.ts`) and the save-controller skips
+ *   (`src/app/session/save-controller.ts`), which refuse every mode but docked
+ *   and so need no change (plan 31-06 proves it at the session);
  * - the render driver's flight-only branches
  *   (`src/app/session/render-driver.ts`).
  *
@@ -53,15 +56,17 @@ const ALLOWED_PREFIX = "src/sim/";
 const ALLOWED_FILES: ReadonlySet<string> = new Set([
   // Plan 31-06: the eject's arm and the rescue's branch of the docked arm.
   "src/app/session/event-router.ts",
+  // Plan 31-06: the leave prompt asks during the ride as in flight.
+  "src/app/leave-guard.ts",
 ]);
 
 const LITERAL = /(["'`])escapePod\1/;
 
 const REVIEW =
   'names the "escapePod" flight mode outside src/sim. The app readers of the ' +
-  "mode are reviewed in Phase 31 before they name it: leaveNeedsConfirm, " +
-  "screenForMode, snapshotForSave and the save-controller skips, and the " +
-  "render driver's flight-only branches. Plan 31-07 retires " +
+  "mode are reviewed in Phase 31 before they name it: screenForMode, " +
+  "snapshotForSave and the save-controller skips, and the render driver's " +
+  "flight-only branches. Plan 31-07 retires " +
   "tests/guards/escape-pod-mode-tripwire.test.ts after that review";
 
 interface SourceFile {
@@ -132,7 +137,6 @@ describe("escapePodViolations", () => {
     const [message] = escapePodViolations([reader]);
 
     // Assert
-    expect(message).toContain("leaveNeedsConfirm");
     expect(message).toContain("screenForMode");
     expect(message).toContain("snapshotForSave");
     expect(message).toContain("save-controller");
@@ -161,11 +165,12 @@ describe("escapePodViolations", () => {
     expect(found).toEqual([]);
   });
 
-  it("should allow the reviewed event router and no other app file", () => {
+  it("should allow the reviewed app files and no other", () => {
     // Arrange
     const source = 'if (event.via === "escapePod") rescue();\n';
     const files: SourceFile[] = [
       { path: "src/app/session/event-router.ts", source },
+      { path: "src/app/leave-guard.ts", source },
       { path: "src/app/session/render-driver.ts", source },
     ];
 
