@@ -18,14 +18,14 @@ verdicts:
   codex: BLOCKING
   opencode-subq: NON-BLOCKING
   opencode-deepseek: NON-BLOCKING
-  opencode-step5: "no report: the first run failed on NVIDIA provider errors (connection errors, HTTP 500); rerun pending"
+  opencode-step5: "no report: both runs failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts)"
 ---
 
 # Phase 31 plan review
 
 ## Round 1 (plans at `69a7af54`)
 
-All six reviewers received the same brief. Step-5's first run produced no review: NVIDIA returned connection errors and an HTTP 500. It is being run again, and its report will be added below when it arrives. The orchestrator checked every finding below against the source. The line numbers refer to `69a7af54` and to the Oolite checkout at `7437f22`. Nothing here is fixed yet: the replan (`/gsd-plan-phase 31 --reviews`) applies these findings.
+All six reviewers received the same brief. Step-5 produced no review: both runs (11:24 and 12:03 UTC) failed on NVIDIA provider errors (connection errors, an HTTP 500, header timeouts), so this round has five reviewers. The orchestrator checked every finding below against the source. The line numbers refer to `69a7af54` and to the Oolite checkout at `7437f22`. Nothing here is fixed yet: the replan (`/gsd-plan-phase 31 --reviews`) applies these findings.
 
 ### Confirmed, to fix in the replan
 
