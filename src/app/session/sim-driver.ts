@@ -439,25 +439,25 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
    */
   function askHeatWarning(): void {
     const { state, layout, combat, profile } = ctx.core;
+    // Only a ship in flight warns. The gate is a positive comparison, so a
+    // mode added later stays out (tests/guards/dead-mode-gates.test.ts).
     if (
-      state === undefined ||
-      layout === undefined ||
-      combat === undefined ||
-      state.mode !== "inFlight"
+      state?.mode === "inFlight" &&
+      layout !== undefined &&
+      combat !== undefined
     ) {
-      return;
-    }
-    const heating = isCabinHeating(combat.cabinTemp, {
-      outside: outsideTemperature(state.position, layout.sun),
-      friction: airFriction(combat.airResistanceFactor),
-      speed: state.speed,
-      insulation: heatInsulationFor(
-        profile.equipment,
-        profile.damagedEquipment,
-      ),
-    });
-    if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
-      ctx.core.heatWarningPending = true;
+      const heating = isCabinHeating(combat.cabinTemp, {
+        outside: outsideTemperature(state.position, layout.sun),
+        friction: airFriction(combat.airResistanceFactor),
+        speed: state.speed,
+        insulation: heatInsulationFor(
+          profile.equipment,
+          profile.damagedEquipment,
+        ),
+      });
+      if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
+        ctx.core.heatWarningPending = true;
+      }
     }
   }
 
