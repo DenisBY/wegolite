@@ -22,6 +22,7 @@
  * Expected values come from the Oolite lines the cases cite, never from a run.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
@@ -47,12 +48,24 @@ import {
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
+import {
+  doppelgangerAlive,
+  explodeDoppelganger,
+  liveDoppelgangerId,
+  spawnDoppelganger,
+} from "../../../src/sim/world/doppelganger.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { NO_ENTITY, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAX_ENTITIES,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
+import { killShip } from "../../../src/sim/world/kill.js";
 import {
   hashWorld,
   serializeWorldSection,
 } from "../../../src/sim/world/serialize.js";
+import { createEntityStore } from "../../../src/sim/world/store.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
@@ -86,6 +99,21 @@ const OPTIONS: StepOptions = {
   escapePod: "working",
 };
 
+/** Traffic off: no NPC catalogue, so no `cobra3-player` row (D-02). */
+const TRAFFIC_OFF: StepOptions = {
+  dock: laveDockGeometry(),
+  combat: { mounts: DEFAULT_LASER_MOUNTS },
+  escapePod: "working",
+};
+
+/** A catalogue that lacks the player's hull: the row is the sign, not the table. */
+const NO_PLAYER_ROW: StepOptions = {
+  ...OPTIONS,
+  npcFlight: realNpcFlightTable().filter(
+    (row) => row.specKey !== "cobra3-player",
+  ),
+};
+
 /** An attitude with no axis aligned to the world's. */
 const TILTED = tilted();
 
@@ -110,6 +138,27 @@ describe("the abandoned ship at the eject (DEATH-02, PlayerEntity.m:5785-5843)",
     expect(abandoned.position).toEqual(position);
     expect(abandoned.orientation).toEqual(TILTED);
     expect(run.player.doppelgangerId).toBe(abandoned.id);
+  });
+
+  it("should carry no cargo and the cabin's temperature", () => {
+    // Arrange: `setTemperature:[self temperature]` (`PlayerEntity.m:5799`); no
+    // `setCargoFlag:` call fills its hold (`ShipEntity.m:7323-7345`)
+    const run = flyingRun({ speed: 200 });
+    run.combat.cabinTemp = 137;
+
+    // Act: the forged spawn alone, so no world step cools the hull first
+    const id = spawnDoppelganger(
+      run.world,
+      run.player,
+      vec(0, 0, -200),
+      run.combat.cabinTemp,
+      run.player.tick + 1,
+    );
+
+    // Assert
+    const abandoned = run.world.store.get(id);
+    expect(abandoned?.cargo).toBe(0);
+    expect(abandoned?.temperature).toBe(137);
   });
 
   it("should drift forward at the ship's speed with its own speed 0", () => {
@@ -293,6 +342,274 @@ describe("a stale doppelganger id before the explosion", () => {
   });
 });
 
+describe("the eject with no abandoned ship (D-02, Oolite's `if (doppelganger)`)", () => {
+  it.each<[string, StepOptions]>([
+    ["with traffic off", TRAFFIC_OFF],
+    ["with a catalogue that lacks the player's hull", NO_PLAYER_ROW],
+  ])(
+    "should spawn nothing %s, launch at 15 up and 90 back, and ride to the rescue on tick E+1380",
+    (_name, options) => {
+      // Arrange
+      const run = flyingRun({ orientation: TILTED, speed: 200 }, options);
+      const up = rotate(TILTED, vec(0, 1, 0));
+      const forward = forwardOf(TILTED);
+
+      // Act: tick E
+      const eject = stepRun(run, [EJECT], DT, options);
+
+      // Assert: the nil doppelganger's velocity is the zero vector
+      expect(ofKind(eject, "escapePodLaunched")).toHaveLength(1);
+      expect(liveEntities(run.world)).toEqual([]);
+      expect(run.player.doppelgangerId).toBe(NO_ENTITY);
+      expect(doppelgangerAlive(run.world, run.player)).toBe(false);
+      expect(dot(run.player.drift, up)).toBeCloseTo(15, 9);
+      expect(dot(run.player.drift, forward)).toBeCloseTo(-90, 9);
+
+      // Act: ticks E+1 to E+1380
+      const ride: SimEvent[] = [];
+      for (let k = 1; k <= RESCUE_TICK; k += 1) {
+        expect(run.player.mode, `tick E+${String(k)}`).toBe("escapePod");
+        ride.push(...stepRun(run, [], DT, options));
+      }
+
+      // Assert
+      expect(ofKind(ride, "shipDestroyed")).toEqual([]);
+      expect(ofKind(ride, "docked")).toHaveLength(1);
+      expect(run.player.mode).toBe("docked");
+    },
+  );
+
+  it("should eject with the nil drift, and throw nothing, when the world's store is full", () => {
+    // Arrange: MAX_ENTITIES inert ships, far from the player and each other
+    const run = flyingRun({ speed: 200 });
+    for (let index = 0; index < MAX_ENTITIES; index += 1) {
+      spawnInert(run.world, vec(-1e7, 1e5 * index, 0));
+    }
+
+    // Act
+    const events = stepRun(run, [EJECT]);
+
+    // Assert
+    expect(ofKind(events, "escapePodLaunched")).toHaveLength(1);
+    expect(run.player.mode).toBe("escapePod");
+    expect(run.player.doppelgangerId).toBe(NO_ENTITY);
+    expect(liveEntities(run.world)).toHaveLength(MAX_ENTITIES);
+    expect(run.player.drift).toEqual(vec(0, 15, 90));
+  });
+
+  it("should eject with the nil drift, and throw nothing, when the world's id range is spent", () => {
+    // Arrange
+    const flown = flyingRun({ speed: 200 });
+    const run: Run = {
+      ...flown,
+      world: {
+        ...flown.world,
+        store: createEntityStore({ nextId: 2 ** 32, entities: [] }),
+      },
+    };
+
+    // Act
+    const events = stepRun(run, [EJECT]);
+
+    // Assert
+    expect(ofKind(events, "escapePodLaunched")).toHaveLength(1);
+    expect(run.player.mode).toBe("escapePod");
+    expect(run.player.doppelgangerId).toBe(NO_ENTITY);
+    expect(liveEntities(run.world)).toEqual([]);
+    expect(run.player.drift).toEqual(vec(0, 15, 90));
+  });
+});
+
+describe("an abandoned ship another ship destroyed during the ride", () => {
+  it("should leave nothing to explode on tick E+1200 and post no second shipDestroyed", () => {
+    // Arrange: an NPC's kill of the abandoned ship after tick E+300
+    const run = flyingRun({ speed: 200 });
+    stepRun(run, [EJECT]);
+    for (let k = 1; k <= 300; k += 1) stepRun(run);
+    const id = run.player.doppelgangerId;
+    const hunter = spawnInert(run.world, add(FAR, vec(0, 9000, 0)));
+    const kill: SimEvent[] = [];
+    expect(killShip(run.world, id, hunter.id, kill)).toBe(true);
+    expect(ofKind(kill, "shipDestroyed")).toHaveLength(1);
+
+    // Act: ticks E+301 to E+1200
+    const ride: SimEvent[] = [];
+    for (let k = 301; k <= EXPLOSION_TICK; k += 1) ride.push(...stepRun(run));
+
+    // Assert: Oolite's nil `foundTarget`
+    expect(ofKind(ride, "shipDestroyed")).toEqual([]);
+    expect(run.player.doppelgangerId).toBe(NO_ENTITY);
+    expect(run.world.store.get(hunter.id)).toBe(hunter);
+  });
+});
+
+describe("the explosion is no kill (D-01, T-31-08)", () => {
+  it("should post no reward and change neither the legal status nor the kill count, even for an abandoned ship with a bounty", () => {
+    // Arrange: the start of tick E+1200 by the timer
+    const run = ridingRun();
+    const abandoned = run.world.store.get(run.player.doppelgangerId);
+    if (abandoned === undefined) throw new Error("no abandoned ship");
+    abandoned.bounty = 50;
+    run.combat.shotTicks.fore = EXPLOSION_TICK;
+    run.combat.standing.kills = 7;
+    const standing = structuredClone(run.combat.standing);
+
+    // Act
+    const events = stepRun(run);
+
+    // Assert
+    expect(ofKind(events, "shipDestroyed").map((e) => e.killer)).toEqual([
+      NO_ENTITY,
+    ]);
+    expect(ofKind(events, "killRewarded")).toEqual([]);
+    expect(ofKind(events, "legalStatusChanged")).toEqual([]);
+    expect(run.combat.standing).toEqual(standing);
+    expect(liveEntities(run.world)).toEqual([]);
+  });
+});
+
+describe("doppelgangerAlive", () => {
+  it("should read true from the end of tick E to the end of tick E+1199 and false from the end of tick E+1200", () => {
+    // Arrange
+    const run = flyingRun({ speed: 200 });
+    expect(doppelgangerAlive(run.world, run.player)).toBe(false);
+
+    // Act and assert: ticks E to E+1199
+    stepRun(run, [EJECT]);
+    expect(doppelgangerAlive(run.world, run.player)).toBe(true);
+    for (let k = 1; k < EXPLOSION_TICK; k += 1) {
+      stepRun(run);
+      expect(doppelgangerAlive(run.world, run.player), `E+${String(k)}`).toBe(
+        true,
+      );
+    }
+
+    // Act and assert: tick E+1200
+    stepRun(run);
+    expect(doppelgangerAlive(run.world, run.player)).toBe(false);
+  });
+
+  it("should read false once another ship destroyed the abandoned ship, while the id still names it", () => {
+    // Arrange
+    const run = ridingRun();
+    const id = run.player.doppelgangerId;
+    expect(doppelgangerAlive(run.world, run.player)).toBe(true);
+
+    // Act
+    killShip(run.world, id, NO_ENTITY, []);
+
+    // Assert: only the timer clears the id
+    expect(run.player.doppelgangerId).toBe(id);
+    expect(doppelgangerAlive(run.world, run.player)).toBe(false);
+  });
+
+  it.each<[string, { specKey: string; ownerId: number }]>([
+    ["another record", { specKey: "krait", ownerId: PLAYER_ID }],
+    ["another owner", { specKey: "cobra3-player", ownerId: NO_ENTITY }],
+  ])(
+    "should read false for a stale id that names a live ship of %s",
+    (_name, who) => {
+      // Arrange
+      const run = ridingRun();
+      const stranger = spawnDrifter(run, who);
+
+      // Act
+      run.player.doppelgangerId = stranger.id;
+
+      // Assert
+      expect(doppelgangerAlive(run.world, run.player)).toBe(false);
+    },
+  );
+});
+
+describe("spawnDoppelganger", () => {
+  it("should never throw, and should name the one ship it added or nothing, whatever it is given (T-31-07)", () => {
+    // Mostly values a flight can hold, so the spawn is exercised too, mixed
+    // with any double at all (NaN and the infinities included).
+    const mostly = (sane: fc.Arbitrary<number>): fc.Arbitrary<number> =>
+      fc.oneof(
+        { weight: 9, arbitrary: sane },
+        { weight: 1, arbitrary: fc.double() },
+      );
+    const metres = mostly(fc.double({ min: -1e9, max: 1e9, noNaN: true }));
+    const speed = mostly(fc.double({ min: -350, max: 350, noNaN: true }));
+    fc.assert(
+      fc.property(
+        fc.record({ x: metres, y: metres, z: metres }),
+        fc.record({ x: speed, y: speed, z: speed }),
+        mostly(fc.double({ min: 0, max: 1000, noNaN: true })),
+        mostly(fc.nat()),
+        (position, velocity, temperature, tick) => {
+          // Arrange
+          const world = createWorld(WORLD_SEED);
+
+          // Act
+          const id = spawnDoppelganger(
+            world,
+            { position, orientation: identity() },
+            velocity,
+            temperature,
+            tick,
+          );
+
+          // Assert
+          const ids = liveEntities(world).map((entity) => entity.id);
+          expect(ids).toEqual(id === NO_ENTITY ? [] : [id]);
+          expect(liveDoppelgangerId(world, id)).toBe(id);
+        },
+      ),
+    );
+  });
+});
+
+describe("explodeDoppelganger", () => {
+  it("should never destroy anything but a live cobra3-player ship the player owns, whatever id it is given (T-31-09)", () => {
+    fc.assert(
+      fc.property(
+        // The id of one of the four ships, or any number at all
+        fc.oneof(fc.nat({ max: 3 }), fc.double(), fc.integer()),
+        fc.boolean(),
+        (drawn, namesAShip) => {
+          // Arrange: one ship of ours among strangers of each kind
+          const world = createWorld(WORLD_SEED);
+          const ours = spawnDoppelganger(
+            world,
+            { position: FAR, orientation: identity() },
+            vec(0, 0, -200),
+            60,
+            1,
+          );
+          spawnInert(world, add(FAR, vec(0, 3000, 0)));
+          spawnInert(world, add(FAR, vec(0, 6000, 0)), {
+            specKey: "krait",
+            ownerId: PLAYER_ID,
+          });
+          spawnInert(world, add(FAR, vec(0, 9000, 0)), {
+            specKey: "cobra3-player",
+            ownerId: NO_ENTITY,
+          });
+          const before = liveEntities(world).map((entity) => entity.id);
+          const id = (namesAShip ? before[drawn] : undefined) ?? drawn;
+          const events: SimEvent[] = [];
+
+          // Act
+          const exploded = explodeDoppelganger(world, id, events);
+
+          // Assert
+          const gone = before.filter(
+            (other) => world.store.get(other) === undefined,
+          );
+          expect(exploded).toBe(id === ours);
+          expect(gone).toEqual(id === ours ? [ours] : []);
+          expect(ofKind(events, "shipDestroyed").map((e) => e.id)).toEqual(
+            gone,
+          );
+        },
+      ),
+    );
+  });
+});
+
 // Helpers
 
 interface Run {
@@ -381,6 +698,32 @@ function spawnDrifter(
       ...who,
     },
     run.player.tick + 1,
+  );
+  if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+  return result.entity;
+}
+
+/** A ship at rest with no AI: a Krait nobody owns unless `who` says otherwise. */
+function spawnInert(
+  world: World,
+  position: Vec3,
+  who: { specKey: string; ownerId: number } = {
+    specKey: "krait",
+    ownerId: NO_ENTITY,
+  },
+): Entity {
+  const result = spawnEntity(
+    world,
+    {
+      kind: "ship",
+      scanClass: "CLASS_NEUTRAL",
+      position,
+      orientation: identity(),
+      radius: 50,
+      ai: null,
+      ...who,
+    },
+    0,
   );
   if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
   return result.entity;

@@ -29,6 +29,7 @@ import {
   COBRA_MAX_ENERGY,
   SCANNER_MAX_RANGE,
 } from "../../src/sim/combat/constants.js";
+import { killPlayer } from "../../src/sim/combat/death.js";
 import { DEFAULT_LASER_MOUNTS, NO_LASER } from "../../src/sim/combat/mounts.js";
 import { rechargeEnergyAndShields } from "../../src/sim/combat/shields.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
@@ -1016,6 +1017,87 @@ describe("the order of the eject and the rescue in the tick", () => {
     // Assert
     expect(run.player.mode).toBe("docked");
     expect(run.combat.standing.legalStatus).toBe(0);
+  });
+});
+
+describe("FlightState.doppelgangerId at the world boundaries", () => {
+  /** A ship of the world for a forged id to name. */
+  function forgedId(run: Run): number {
+    return spawnShip(run.world, {
+      specKey: "krait",
+      position: add(run.player.position, vec(0, 5000, 0)),
+      radius: 30,
+    }).id;
+  }
+
+  /** The step of a countdown's last tick with `fuel` in the tank. */
+  function jumpOptions(fuel: number): StepOptions {
+    return {
+      ...OPTIONS,
+      hyperspace: { fuel, origin: { id: "lave", x: 0, y: 0 } },
+    };
+  }
+
+  /** A ship in flight on the last tick of a countdown, the id forged. */
+  function jumpingRun(): Run {
+    const run = flyingRun();
+    run.player.doppelgangerId = forgedId(run);
+    run.player.hyperspaceCountdown = 1;
+    run.player.hyperspaceTarget = { id: "leesti", dist: 10, fuelCost: 20 };
+    return run;
+  }
+
+  it("should hold no id after the rescue docked the pod", () => {
+    // Arrange: the ride of an eject that left an abandoned ship
+    const run = flyingRun();
+    stepRun(run, [EJECT]);
+    expect(run.player.doppelgangerId).not.toBe(NO_ENTITY);
+
+    // Act: ticks E+1 to E+1380
+    for (let k = 1; k <= RIDE_TICKS; k += 1) stepRun(run);
+
+    // Assert
+    expect(run.player.mode).toBe("docked");
+    expect(run.player.doppelgangerId).toBe(NO_ENTITY);
+  });
+
+  // The pod reaches neither the jump nor the death (it leaves only through the
+  // rescue's docking, and `killPlayer` returns outside flight), so both clears
+  // are defensive and their cases forge an id on a ship in flight.
+  it("should clear a forged id on the tick of a jump, and keep it on a refused one", () => {
+    // Arrange: the same last tick of a countdown, with and without the fuel
+    const jumps = jumpingRun();
+    const refused = jumpingRun();
+    const kept = refused.player.doppelgangerId;
+
+    // Act
+    const jumped = stepRun(jumps, [], { options: jumpOptions(70) });
+    const stayed = stepRun(refused, [], { options: jumpOptions(0) });
+
+    // Assert
+    expect(ofKind(jumped, "hyperspaceJumped")).toHaveLength(1);
+    expect(jumps.player.doppelgangerId).toBe(NO_ENTITY);
+    expect(ofKind(stayed, "hyperspaceJumped")).toEqual([]);
+    expect(refused.player.doppelgangerId).toBe(kept);
+  });
+
+  it("should clear a forged id at the player's death, and keep it where nobody dies", () => {
+    // Arrange: `killPlayer` acts in flight only
+    const dies = flyingRun();
+    const docked = dockedRun();
+    dies.player.doppelgangerId = forgedId(dies);
+    docked.player.doppelgangerId = forgedId(docked);
+    const kept = docked.player.doppelgangerId;
+
+    // Act
+    killPlayer(dies.player, dies.combat, { damage: "laser" }, []);
+    killPlayer(docked.player, docked.combat, { damage: "laser" }, []);
+
+    // Assert
+    expect(dies.player.mode).toBe("dead");
+    expect(dies.player.doppelgangerId).toBe(NO_ENTITY);
+    expect(docked.player.mode).toBe("docked");
+    expect(docked.player.doppelgangerId).toBe(kept);
   });
 });
 
