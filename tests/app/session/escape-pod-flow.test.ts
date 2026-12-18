@@ -20,6 +20,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createGameLoop } from "../../../src/app/game-loop.js";
+import { leaveNeedsConfirm } from "../../../src/app/leave-guard.js";
 import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
 import { createSessionState } from "../../../src/app/session/context.js";
 import {
@@ -29,6 +30,7 @@ import {
   rescueLine,
 } from "../../../src/app/session/event-router.js";
 import { createSaveController } from "../../../src/app/session/save-controller.js";
+import { createSettingsController } from "../../../src/app/session/settings-controller.js";
 import { createSimDriver } from "../../../src/app/session/sim-driver.js";
 import { parseTestFlags } from "../../../src/app/session/test-flags.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
@@ -392,6 +394,112 @@ describe("the other dockings (D-07)", () => {
   );
 });
 
+describe("leaving the page during the ride (D-12)", () => {
+  it("should ask before the page is left, as in flight", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+
+    // Act
+    session.eject();
+
+    // Assert
+    expect(session.leaveNeedsConfirm()).toBe(true);
+  });
+});
+
+describe("pausing during the ride (D-03)", () => {
+  it("should stop the ride while paused and dock on the same tick after the resume", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    const eject = session.eject();
+    session.step(100);
+
+    // Act
+    session.pause();
+    session.step(ESCAPE_RESCUE_TICKS);
+    const pausedTick = session.state().tick;
+    session.resume();
+    session.step(ESCAPE_RESCUE_TICKS - 101);
+    const lastRideMode = session.mode();
+    session.step(1);
+
+    // Assert
+    expect(pausedTick).toBe(eject + 100);
+    expect(lastRideMode).toBe("escapePod");
+    expect(session.mode()).toBe("docked");
+    expect(session.state().tick).toBe(eject + ESCAPE_RESCUE_TICKS);
+  });
+
+  it("should keep the ride's input context across a pause and a resume", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    session.eject();
+
+    // Act
+    session.pause();
+    session.resume();
+
+    // Assert
+    expect(session.context()).toBe("escapeSequence");
+  });
+
+  it("should pause the ride when the page loses focus", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    const eject = session.eject();
+
+    // Act
+    session.focusLost();
+    session.step(60);
+
+    // Assert
+    expect(session.paused()).toBe(true);
+    expect(session.state().tick).toBe(eject);
+  });
+});
+
+describe("saving during the ride (D-12)", () => {
+  it("should refuse a save and an autosave and leave the slot alone", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    session.eject();
+    session.step(100);
+    const baseline = await session.committedWrites();
+    const slot = session.slot();
+
+    // Act
+    session.writeManualSave();
+    const manualReason = session.skipReason();
+    session.autosave();
+
+    // Assert
+    expect(manualReason).toBe("in-flight");
+    expect(session.skipReason()).toBe("in-flight");
+    expect(await session.committedWrites()).toBe(baseline);
+    expect(session.slot()).toBe(slot);
+  });
+
+  it("should reload the last docked save, with the pod fitted, the hold as saved and the old status", async () => {
+    // Arrange
+    const session = await launchedWithPod();
+    session.eject();
+    session.step(100);
+
+    // Act
+    const reloaded = createSession();
+    await reloaded.loadRaw(session.slot());
+
+    // Assert
+    expect(reloaded.mode()).toBe("docked");
+    expect(reloaded.profile().equipment).toEqual([
+      "EQ_CARGO_BAY",
+      "EQ_ESCAPE_POD",
+    ]);
+    expect({ ...reloaded.profile().cargo }).toEqual({ food: 3, gold: 2 });
+    expect(reloaded.legalStatus()).toBe(40);
+  });
+});
+
 // Helpers
 
 const lave = laveFixture();
@@ -555,6 +663,14 @@ function createSession() {
     updateProbe: none,
     syncSaveProbe: none,
     bindTestHook: none,
+  });
+
+  const settingsController = createSettingsController(ctx, {
+    scenes: { quality: () => "standard", setQuality: none },
+    renderFrame: none,
+    syncStationNav: none,
+    refreshStationChrome: none,
+    performSwap: none,
   });
 
   const launchSequence = createLaunchSequence(() => 0);
@@ -728,5 +844,18 @@ function createSession() {
     },
     /** The bytes in the slot. */
     slot: () => stored,
+    pause: settingsController.pause,
+    resume: settingsController.resume,
+    focusLost: settingsController.focusLost,
+    paused: (): boolean => ctx.runtime.paused,
+    leaveNeedsConfirm: (): boolean =>
+      leaveNeedsConfirm(
+        ctx.core.state?.mode,
+        ctx.runtime.gameOver,
+        ctx.runtime.disposed,
+      ),
+    writeManualSave: saveController.writeManualSave,
+    autosave: saveController.autosave,
+    skipReason: (): string => ctx.save.saveSkipReason,
   };
 }

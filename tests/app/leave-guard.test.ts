@@ -16,7 +16,7 @@ import type {
 import type { FlightMode } from "../../src/sim/flight/state.js";
 
 describe("leaveNeedsConfirm", () => {
-  it.each<FlightMode>(["launching", "inFlight"])(
+  it.each<FlightMode>(["launching", "inFlight", "escapePod"])(
     "should ask while %s with the latch clear on a live session",
     (mode) => {
       expect(leaveNeedsConfirm(mode, false, false)).toBe(true);
@@ -30,7 +30,7 @@ describe("leaveNeedsConfirm", () => {
     },
   );
 
-  it.each<FlightMode>(["docked", "launching", "inFlight", "dead"])(
+  it.each<FlightMode>(["docked", "launching", "inFlight", "escapePod", "dead"])(
     "should not ask in %s once the game-over latch is set",
     (mode) => {
       expect(leaveNeedsConfirm(mode, true, false)).toBe(false);
@@ -41,6 +41,7 @@ describe("leaveNeedsConfirm", () => {
     "docked",
     "launching",
     "inFlight",
+    "escapePod",
     "dead",
     undefined,
   ])("should not ask for a disposed session (mode %s)", (mode) => {
