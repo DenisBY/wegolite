@@ -321,10 +321,12 @@ export interface Entity {
   /**
    * The ship's cabin temperature (FOUND-21, snapshot v6): Oolite's
    * `ship_temperature`, which starts at `SHIP_MIN_CABIN_TEMP` 60
-   * (`ShipEntity.m:209`), a finite number in `0..MAX_SHIP_TEMPERATURE`. No
-   * consumer until Phase 30, which heats ships near the sun and from hits
-   * (`ShipEntity.m:11432-11440`); nothing heats an NPC in ordinary play before
-   * then. Hashed as the optional `;tmp:` segment (60 omitted).
+   * (`ShipEntity.m:209`), a finite number in `0..MAX_SHIP_TEMPERATURE`. Since
+   * Phase 30 (AI-16) the heat step of a ship (`stepShipHeat`,
+   * `../combat/heat.ts`, `ShipEntity.m:2254-2265`) heats it near the sun and
+   * cools it toward 60, writing the field only when the value changes, and a
+   * ship above 256 burns. Pods, plates and wrecks keep it as it is. Hashed as
+   * the optional `;tmp:` segment (60 omitted).
    */
   temperature: number;
   /**

@@ -19,7 +19,8 @@
  * The player's cabin has no clamp at 60 and none at 256: the step that crosses
  * 60 may leave it a little below, where it stays. The rule for NPC ships
  * (`ShipEntity.m:2254-2265`) does clamp at 60 and knows no air, so it is a
- * function of its own and never this one behind a flag.
+ * function of its own (`stepNpcTemperature`) and never this one behind a flag;
+ * `stepShipHeat` runs it over the live ships (AI-16).
  *
  * Every function is total: a distance, a radius, an insulation or a time step
  * that is zero or not finite heats nothing and throws nothing.
@@ -32,6 +33,7 @@ import { airResistanceAt, MESOSPHERE_DEPTH } from "../world/atmosphere.js";
 import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
 import { MAX_FUEL_ACCUMULATOR } from "../world/limits.js";
+import type { World } from "../world/world.js";
 import { DT } from "../time.js";
 import {
   AIR_FRICTION_CUTOFF,
@@ -339,4 +341,97 @@ export function stepPlayerSkim(
   combat.fuelAccumulator =
     accumulator > 0 ? Math.min(accumulator, MAX_FUEL_ACCUMULATOR) : 0;
   return units;
+}
+
+/** What one step of an NPC ship's temperature depends on besides itself. */
+export type NpcTemperatureStep = Pick<
+  CabinStep,
+  "outside" | "insulation" | "dt"
+>;
+
+/**
+ * One step of an NPC ship's temperature (`ShipEntity.m:2254-2265`, AI-16,
+ * Phase 30, D-09). The outside heats the ship when it is hotter than both the
+ * insulation's threshold and the ship; otherwise a ship above 60 cools toward
+ * the outside minus that threshold, and never below 60. There is no air term:
+ * Oolite's NPCs take no friction. The insulation is read as the C float it is.
+ *
+ * The terms are doubles, as in the C code, and the result is stored once as a
+ * float32. A ship at or below 60 that the outside does not heat keeps its
+ * value exactly, so a pristine 60 stays 60. An insulation or a time step that
+ * is zero or not finite, or a result that is not finite, leaves the value as
+ * it is.
+ */
+export function stepNpcTemperature(
+  temperature: number,
+  { outside, insulation, dt }: NpcTemperatureStep,
+): number {
+  const ins = Math.fround(insulation);
+  if (!(ins > 0) || !(dt > 0)) return temperature;
+  const threshold = heatThreshold(ins);
+  let next: number;
+  if (outside > threshold && outside > temperature) {
+    next = Math.fround(
+      temperature + ((outside - temperature) * dt * INSULATION_FACTOR) / ins,
+    );
+  } else if (temperature > SHIP_MIN_CABIN_TEMP) {
+    next = Math.fround(
+      temperature +
+        ((outside - threshold - temperature) * dt * COOLING_FACTOR) / ins,
+    );
+    if (next < SHIP_MIN_CABIN_TEMP) next = SHIP_MIN_CABIN_TEMP;
+  } else {
+    return temperature;
+  }
+  return Number.isFinite(next) ? next : temperature;
+}
+
+/** What `stepShipHeat` gives for one step. */
+export interface ShipHeatResult {
+  /**
+   * One `"heat"` record for each ship above 256 degrees after its step, in
+   * store order, its source the sun, its amount the step's length times the
+   * new temperature. The ledger applies them (`./ledger.ts`).
+   */
+  readonly records: HitRecord[];
+}
+
+/**
+ * The heat of every live NPC ship for one step (`ShipEntity.m:2230-2272`,
+ * AI-16, Phase 30, D-09): in store order, each ship that is not dead takes one
+ * temperature step at its position, with its own insulation, and a ship that
+ * is then above 256 degrees gives one heat record (`:2271-2272`). Pods, plates
+ * and wrecks never heat, nor do the station and the buoys, which are not in
+ * the store (FIDELITY E-425).
+ *
+ * A temperature is written only when the step changes it, so a ship at rest at
+ * 60 keeps its pristine record. Oolite takes the heat damage in the ship's own
+ * update before its recharge; here the record goes through the ledger after
+ * the recharge, at most one step later (FIDELITY E-422).
+ */
+export function stepShipHeat(
+  world: World,
+  layout: SystemLayout,
+  dt: number,
+): ShipHeatResult {
+  const records: HitRecord[] = [];
+  const { sun } = layout;
+  for (const entity of world.store.live) {
+    if (entity.dead || entity.kind !== "ship") continue;
+    const temperature = stepNpcTemperature(entity.temperature, {
+      outside: outsideTemperature(entity.position, sun),
+      insulation: entity.heatInsulation,
+      dt,
+    });
+    if (temperature !== entity.temperature) entity.temperature = temperature;
+    if (!(temperature > SHIP_MAX_CABIN_TEMP)) continue;
+    records.push({
+      kind: "heat",
+      target: entity.id,
+      source: SUN_ID,
+      amount: dt * temperature,
+      sourcePosition: { ...sun.position },
+    });
+  }
+  return { records };
 }

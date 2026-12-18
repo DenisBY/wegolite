@@ -728,6 +728,84 @@ describe("applyLedger heat records", () => {
   }
 });
 
+describe("applyLedger heat records on ships (AI-16, Phase 30, D-09)", () => {
+  it("should lower the energy and post no hit while the ship holds", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [record(id, SUN_ID, 4, "heat")]);
+
+    expect(energyOf(world, id)).toBe(6);
+    expect(lethal).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("should credit nobody, whatever the record's source", () => {
+    for (const source of ["sun", "player", "ship"] as const) {
+      const world = createWorld(1);
+      const burning = ship(world, 10);
+      const shooter = ship(world, 10);
+      const id =
+        source === "sun" ? SUN_ID : source === "player" ? PLAYER_ID : shooter;
+
+      const { lethal } = run(world, [record(burning, id, 10, "heat")]);
+
+      expect(lethal, source).toEqual([{ victim: burning, killer: NO_ENTITY }]);
+    }
+  });
+
+  it("should make no reaction", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+    const reactions: HitReaction[] = [];
+
+    applyLedger(
+      world,
+      true,
+      player(),
+      createPlayerCombatState(),
+      [record(id, PLAYER_ID, 20, "heat")],
+      [],
+      undefined,
+      undefined,
+      reactions,
+    );
+
+    expect(reactions).toEqual([]);
+  });
+
+  it("should count a doomed ship once and skip a later laser on it", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [
+      record(id, SUN_ID, 20, "heat"),
+      record(id, SUN_ID, 20, "heat"),
+      record(id, PLAYER_ID, 15),
+    ]);
+
+    expect(lethal).toEqual([{ victim: id, killer: NO_ENTITY }]);
+    expect(events).toEqual([]);
+  });
+
+  it("should heat no pod, plate or wreck, and nothing on a world that was not stepped", () => {
+    const world = createWorld(1);
+    const pod = ship(world, 1, "cargo");
+    const wreck = ship(world, 1, "wreckage");
+    const cobra = ship(world, 10);
+
+    run(world, [
+      record(pod, SUN_ID, 5, "heat"),
+      record(wreck, SUN_ID, 5, "heat"),
+    ]);
+    run(world, [record(cobra, SUN_ID, 5, "heat")], { stepped: false });
+
+    expect(energyOf(world, pod)).toBe(1);
+    expect(energyOf(world, wreck)).toBe(1);
+    expect(energyOf(world, cobra)).toBe(10);
+  });
+});
+
 describe("applyLedger laser heat and the insulation (CBT-13)", () => {
   /** One laser hit that overflows a spent shield, at the given insulation. */
   function hit(insulation?: number) {

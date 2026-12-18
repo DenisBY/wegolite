@@ -19,6 +19,7 @@ import {
   isCabinHeating,
   isSkimming,
   outsideTemperature,
+  stepNpcTemperature,
   stepPlayerCabin,
   stepPlayerHeat,
   stepPlayerSkim,
@@ -642,7 +643,92 @@ describe("the partial unit of fuel in the player's combat step", () => {
   });
 });
 
+describe("stepNpcTemperature (AI-16, Phase 30, D-09)", () => {
+  it("should read 156.99 after 7,200 steps (60 s) at 1.10 sun radii from 60 with insulation 1 (Oolite 156.98)", () => {
+    expect(holdNpc(60, 1.1, 1, 7_200)).toBeCloseTo(156.99, 2);
+  });
+
+  it("should read 83.29 with the float32 insulation of a 300 m/s sun-skimmer (Oolite 83.26)", () => {
+    const skimmer = Math.fround(Math.fround(1000 / 300) + 1);
+
+    expect(holdNpc(60, 1.1, skimmer, 7_200)).toBeCloseTo(83.29, 2);
+  });
+
+  it("should cool from 200 at 4.5 sun radii to exactly 60 and stay there", () => {
+    expect(holdNpc(200, 4.5, 1, 2_400)).toBe(60);
+    expect(holdNpc(60, 4.5, 1, 2_400)).toBe(60);
+  });
+
+  it("should never take a cooling ship below 60, unlike the player's cabin", () => {
+    // 61 in cold space: one step would end far below 60.
+    const step = { outside: 0, insulation: 1, dt: 1 };
+
+    expect(stepNpcTemperature(61, step)).toBe(60);
+    expect(
+      stepPlayerCabin(61, { ...step, friction: 0, speed: 0 }),
+    ).toBeLessThan(60);
+  });
+
+  it("should leave a ship at or below 60 alone where the outside does not heat it", () => {
+    expect(
+      stepNpcTemperature(0.25, { outside: 50, insulation: 1, dt: DT }),
+    ).toBe(0.25);
+    expect(stepNpcTemperature(60, { outside: 99, insulation: 1, dt: DT })).toBe(
+      60,
+    );
+  });
+
+  it("should heat only above the threshold of 100 times the insulation", () => {
+    const at = (outside: number): number =>
+      stepNpcTemperature(60, { outside, insulation: 2, dt: DT });
+
+    expect(at(200)).toBe(60);
+    expect(at(201)).toBeGreaterThan(60);
+  });
+
+  it("should store a float32", () => {
+    const next = stepNpcTemperature(200, {
+      outside: AT_1_10_R,
+      insulation: 1,
+      dt: DT,
+    });
+
+    expect(next).toBe(Math.fround(next));
+    expect(next).toBeGreaterThan(200);
+  });
+
+  it.each([
+    { name: "an insulation of 0", insulation: 0, dt: DT },
+    { name: "a NaN insulation", insulation: Number.NaN, dt: DT },
+    { name: "an infinite insulation", insulation: Infinity, dt: DT },
+    { name: "a time step of 0", insulation: 1, dt: 0 },
+    { name: "a NaN time step", insulation: 1, dt: Number.NaN },
+  ])(
+    "should leave the temperature as it is with $name",
+    ({ insulation, dt }) => {
+      expect(
+        stepNpcTemperature(200, { outside: AT_1_10_R, insulation, dt }),
+      ).toBe(200);
+    },
+  );
+});
+
 // Helpers
+
+/** An NPC held `radii` sun radii from the sun's centre for `steps` steps. */
+function holdNpc(
+  temperature: number,
+  radii: number,
+  insulation: number,
+  steps: number,
+): number {
+  const outside = outsideTemperature(sunwards(radii), SUN);
+  let value = temperature;
+  for (let step = 0; step < steps; step += 1) {
+    value = stepNpcTemperature(value, { outside, insulation, dt: DT });
+  }
+  return value;
+}
 
 /** A working scoop and an empty tank. */
 const TANK: SkimFacts = { working: true, fuel: 0, capacity: 70 };

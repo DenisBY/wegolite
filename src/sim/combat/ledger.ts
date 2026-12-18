@@ -49,7 +49,10 @@
  * A burning cabin (kind `"heat"`, Phase 30, D-10, `./heat.ts`) is damage like
  * the others and lethal by the same test, but no hit: it posts no `shipHit`,
  * makes no reaction and rolls no internal damage (`takeHeatDamage:`,
- * `PlayerEntity.m:5755-5783`, has no such loop).
+ * `PlayerEntity.m:5755-5783`, has no such loop). On an NPC ship (AI-16,
+ * `ShipEntity.m:11678-11705`) it lowers the energy alone and, at 0 or below,
+ * collects the ship credited to `NO_ENTITY`, whatever the record's source; a
+ * pod, plate or wreck takes none.
  *
  * A hit that gets past the shield also rolls the player's internal damage
  * (CBT-08, Phase 19, `./internal-damage.ts`) when the app supplies the facts
@@ -149,7 +152,8 @@ import type { PlayerCombatState } from "./state.js";
  * which is 0. `"heat"` is the damage of a cabin above 256 degrees
  * (`takeHeatDamage:`, `PlayerEntity.m:5755-5783`, `./heat.ts`, Phase 30), its
  * `source` the planet, the sun or `NO_ENTITY`: the place the ship burns in,
- * which only the death cause reads. Only the player has one so far.
+ * which only the death cause reads. An NPC ship's comes from the sun
+ * (`stepShipHeat`, AI-16) and credits nobody.
  */
 export interface HitRecord {
   readonly kind: DamageKind;
@@ -269,6 +273,10 @@ function isLethal(
  *   test, through `routeHeatDamage`, and does nothing else: no event, no
  *   reaction, no internal damage (D-10).
  * - Any other target is skipped when the world is missing or was not stepped.
+ * - A `"heat"` record on any other target applies to a live ship only (not
+ *   doomed): it lowers the energy, floored at 0, posts no event, adds no
+ *   reaction, and at 0 or below collects the ship once, credited to
+ *   `NO_ENTITY` (AI-16).
  * - A buoy subentity (`buoySubentityTargetById`) is skipped when its buoy is
  *   destroyed or its energy is not above 0. Otherwise it writes
  *   `Math.max(0, before - amount)`, clears the buoy's routing flag when that
@@ -436,6 +444,20 @@ export function applyLedger(
     if (world === undefined || !worldStepped) continue;
     // Doomed earlier in this call: Oolite's dead early return (11420-11421).
     if (lethal.has(record.target)) continue;
+    if (record.kind === "heat") {
+      // A burning ship (`takeHeatDamage:`, `ShipEntity.m:11678-11705`): its
+      // energy alone, no shield, no hit, no reaction, and nobody credited
+      // (`getDestroyedBy:nil`), whoever shot at it (AI-16, T-30-17).
+      const burning = world.store.get(record.target);
+      if (burning?.kind !== "ship") continue;
+      const before = Number.isFinite(burning.energy) ? burning.energy : 0;
+      const after = before - record.amount;
+      burning.energy = Math.max(0, after);
+      if (after <= 0) {
+        lethal.set(record.target, { victim: record.target, killer: NO_ENTITY });
+      }
+      continue;
+    }
     const subentity = buoySubentityTargetById(record.target);
     if (subentity !== undefined) {
       // A buoy's frangible subentity (PD-01): never lethal.
