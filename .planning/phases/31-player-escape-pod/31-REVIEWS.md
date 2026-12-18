@@ -4,7 +4,7 @@ reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek, 
 reviewed_at: 2026-12-18T12:10:00Z
 plans_reviewed: [31-01-PLAN.md, 31-02-PLAN.md, 31-03-PLAN.md, 31-04-PLAN.md, 31-05-PLAN.md, 31-06-PLAN.md, 31-07-PLAN.md, 31-08-PLAN.md]
 reviewed_commit: 69a7af54
-round: 4
+round: 5
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -13,12 +13,12 @@ models:
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
   opencode-step5: "nvidia/stepfun-ai/step-5-preview (reasoning=high)"
 verdicts:
-  claude-opus: "NON-BLOCKING (rounds 1 to 4)"
-  claude-fable: "NON-BLOCKING (rounds 1 to 4)"
-  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 and 4)"
-  opencode-subq: "NON-BLOCKING (rounds 1 to 4)"
-  opencode-deepseek: "NON-BLOCKING (rounds 1 to 4)"
-  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 and 4 (still unreachable, a one-word smoke test timed out)"
+  claude-opus: "NON-BLOCKING (rounds 1 to 5)"
+  claude-fable: "NON-BLOCKING (rounds 1 to 5)"
+  codex: "BLOCKING (round 1, the D-05 row, fixed), BLOCKING (round 2, the manual-clock autosave, fixed), NON-BLOCKING (rounds 3 to 5)"
+  opencode-subq: "NON-BLOCKING (rounds 1 to 5)"
+  opencode-deepseek: "NON-BLOCKING (rounds 1 to 5)"
+  opencode-step5: "no report: three runs in rounds 1 and 2 failed on NVIDIA provider errors (connection errors, HTTP 500, header timeouts); not run in rounds 3 to 5 (still unreachable, a one-word smoke test timed out)"
 ---
 
 # Phase 31 plan review
@@ -150,6 +150,17 @@ The same five reviewers took part, and all five returned NON-BLOCKING. Fable and
 | R4-2 | LOW | 31-03 | The destroyed-target case does not say that ident is engaged. `identLost` is posted only when it is (`ident.ts:281`), so the mutation could pass silently | Opus | Both drop cases are set up with ident engaged |
 | R4-3 | LOW | 31-07 | `tests/e2e/station.spec.ts:817-818` is cited as the wait for home, but the wait is at `:822-823` | Opus, SubQ | The citation is corrected |
 | R4-4 | LOW | RESEARCH | `31-RESEARCH.md:355` still says "test rescue at tick 1,201" in the base sentence (the same at `:15`, noticed by the planner) | SubQ | Both sentences are rewritten for the `>=` rule |
+
+## Round 5 (the round-4 fixes, `4f5b41a6..be1dab66`)
+
+All five reviewers returned NON-BLOCKING, and R4-1 to R4-4 are fixed. Three reviewers (Opus, Fable, Codex) independently found that R4-1 rested on an incomplete premise (R5-1). The orchestrator checked R5-1 against `Entity.m:850-866` and `PlayerEntity.m:3222-3227`. The faithful fix was chosen over a FIDELITY row, because Oolite's behaviour is the default. The orchestrator's interim brief, "every range loss prints", was refuted by the planner: a ship's thrust move (`moveForward:` inside `processBehaviour:`, `ShipEntity.m:5843`) happens before `[super update:]` takes `zero_distance` (`ShipEntity.m:2462`), so a ship leaving under its own thrust is dropped silently. The final rule follows Oolite for all four causes, to one tick. The fix commit follows `be1dab66` ("docs(31): fix round-5 review findings").
+
+### Confirmed and fixed
+
+| # | Severity | Plan | Finding | Raised by | Fix |
+|---|----------|------|---------|-----------|-----|
+| R5-1 | MEDIUM | 31-03 | The silent drop of round 4 is not what Oolite shows when the pod's own drift carries a still-valid target out of range. The player updates first (`Universe.m:6433-6439, 5086-5088`), a target's `zero_distance` is computed in its own update (`Entity.m:858`), and the pod moves before `doBookkeeping:` (`PlayerEntity.m:3222-3227`). So the getter still accepts the target and "target-lost" prints (`:2835-2839`). Only a target that leaves on its own, or is destroyed, is dropped silently | Opus, Fable, Codex | `identLost` when the target still exists and its position minus its own velocity × DT was within range of the pod's start-of-tick position; silent otherwise. So the pod's drift and the target's velocity print, while a thrust departure, a removal and a kill are silent. Drift and velocity cases with their mutations, and a paragraph with the cause table in the todo `2026-12-07-target-lost-on-destroyed-or-vanished-lock` |
+| R5-2 | LOW | 31-03 (and the verification steps of every plan) | The preservation line `git diff --name-only PLAN_START..HEAD` prints nothing, and so passes, when PLAN_START was never recorded | SubQ | Guarded with `git rev-parse --verify` |
 
 ## Consensus Summary
 

@@ -42,6 +42,17 @@ Oolite (pin 7437f22):
 - It is not established that the range check fires in play. The `primaryTarget` it reads has already applied the
   same range through `zero_distance`.
 
+The source answers that line (Phase 31 plan review round 5, 2026-12-18). The player updates first in each frame
+(`Universe.m:6433-6439, 5086-5088`), and a target's `zero_distance` is taken in the target's own update
+(`Entity.m:850-866`, line 858), so the value the player reads is one player move old. In flight the player moves in
+`performInFlightUpdates:` (`PlayerEntity.m:3376, 3414`) before `doBookkeeping:` (`PlayerEntity.m:2430-2432`), and the
+ident check in `updateTargeting` (`PlayerEntity.m:3704-3716`) tests the same old `zero_distance`. So in flight too,
+"target-lost" fires when the player's own move carries a still-valid target beyond scanner range. It also fires when a
+target crosses the range by its own Newtonian velocity, because Oolite runs that move after `zero_distance` is taken
+(`Entity.m:868-870`). A target that leaves by its thrust move (`ShipEntity.m:2415`, before `[super update:]` at
+2462), is removed or is destroyed is dropped silently. Plan 31-03 applies this whole rule in the escape pod, to one
+tick. The measurement in step 1 should still check it: add a lock that the player flies away from.
+
 Phase 24 keeps the HEAD behaviour for these cases. It only makes a scooped pod, and a pod taken by an NPC's
 scoop, leave the lock silently, because Oolite's STATUS_IN_HOLD is invalid (plans 24-07 Task 3 and 24-15
 Task 3).
