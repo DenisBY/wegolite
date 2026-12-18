@@ -80,14 +80,17 @@ export const MAX_PASSENGER_BERTHS = 7;
  * The exact F3 set, in D-11's display order. Anything else is `notOffered`.
  * Fuel Scoops (Phase 24, CBT-11) sit right after the Large Cargo Bay, their
  * place in Oolite's `equipment.plist` order among the items F3 sells (the bay
- * at lines 26-34, the unsold E.C.M. at 35-42, Fuel Scoops at 43-51). External
- * Heat Shielding (Phase 30, CBT-13) stands last, after the two removal rows:
- * our list has its own order and claims no plist order for it.
+ * at lines 26-34, the unsold E.C.M. at 35-42, Fuel Scoops at 43-51), and the
+ * Escape Pod (Phase 31, DEATH-02) right after Fuel Scoops, its place there
+ * (lines 52-59). External Heat Shielding (Phase 30, CBT-13) stands last, after
+ * the two removal rows: our list has its own order and claims no plist order
+ * for it.
  */
 export const VISIBLE_EQUIPMENT_KEYS = [
   "EQ_FUEL",
   "EQ_CARGO_BAY",
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -103,12 +106,12 @@ export type VisibleEquipmentKey = (typeof VISIBLE_EQUIPMENT_KEYS)[number];
 
 /**
  * The eight keys that live in `profile.equipment` and are held at most once.
- * Missiles and berths are integer counts, never duplicate keys. F3 sells seven
- * of them; the escape pod and the heat shield joined in Oolite's
+ * Missiles and berths are integer counts, never duplicate keys. F3 sells all
+ * eight; the escape pod and the heat shield joined in Oolite's
  * `equipment.plist` order (D-10, Phase 27: the pod right after Fuel Scoops at
  * lines 52-59, the heat shield at 417-430). The heat shield reached the F3 sale
- * in Phase 30 and the pod follows in Phase 31, the roadmap's no-inert-sale
- * rule.
+ * in Phase 30 and the pod with its eject (Phase 31), the roadmap's
+ * no-inert-sale rule.
  */
 export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
   "EQ_CARGO_BAY",
@@ -479,8 +482,7 @@ export function fitPrice(
  *
  * The order is deliberate and differs from `canPurchase`: price is validated
  * before the tech gate, so a corrupt catalogue row can never reach arithmetic
- * (T-05-09). The seven single-instance keys F3 sells (of the eight; the escape
- * pod reaches F3 in Phase 31) delegate tech,
+ * (T-05-09). The eight single-instance keys F3 sells delegate tech,
  * ownership and affordability to `canPurchase`, keeping Phase 4's tested
  * predicate on the production path. Price and fuel are already valid by then, so its own
  * `invalidPrice` branch is unreachable here on purpose — do not drop the early
@@ -607,8 +609,7 @@ export function checkFit(
  * `checkFit` is re-run first, so an out-of-set key, a stale context or a
  * forged price is refused here too. A refusal returns the **same** profile
  * object; the caller can compare identity instead of re-reading every field.
- * The seven single-instance keys F3 sells (of the eight; the escape pod
- * reaches F3 in Phase 31) delegate their append-and-charge
+ * The eight single-instance keys F3 sells delegate their append-and-charge
  * to `purchase`, keeping exactly one implementation on the production path.
  *
  * Fuel fills to capacity, missiles and berths increment their counts, and the
