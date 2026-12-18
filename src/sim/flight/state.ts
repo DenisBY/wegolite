@@ -24,11 +24,12 @@ import type { SystemLayout } from "../world/layout.js";
  *
  * `"escapePod"` is Oolite's `STATUS_ESCAPE_SEQUENCE` (FOUND-21, plan 27-04):
  * the ride in the escape capsule after an ejection
- * (`PlayerEntity.m:5806-5925`). Only the eject command of Phase 31 will set
- * it; Phase 27 adds it to the type, the sanitiser and the hash only, with no
- * producer (`tests/guards/escape-pod-mode-tripwire.test.ts` fails on the
- * first). It must never be stepped as flight and is never saved
- * (`snapshotForSave` refuses every mode but `"docked"`).
+ * (`PlayerEntity.m:5806-5925`). Its one producer is `ejectEscapePod`
+ * (`../player/escape-pod.ts`, Phase 31), and it ends only through
+ * `enterDocked` with via `"escapePod"` (`../dock/enter.ts`). It must never be
+ * stepped as flight and is never saved (`snapshotForSave` refuses every mode
+ * but `"docked"`). `tests/guards/dead-mode-gates.test.ts` is the standing
+ * guard for a new negative comparison with it.
  */
 export type FlightMode =
   "docked" | "launching" | "inFlight" | "dead" | "escapePod";

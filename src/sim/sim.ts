@@ -52,8 +52,9 @@ import type { Command } from "./commands.js";
 import type { SimEvent } from "./events.js";
 import type { FlightConfig } from "./flight/config.js";
 import type { ControlIntent } from "./flight/controller.js";
+import { sanitizeFlightState } from "./flight/sanitize.js";
 import type { FlightState } from "./flight/state.js";
-import { stepFlight } from "./flight/step.js";
+import { requireStepDt, stepFlight } from "./flight/step.js";
 import type { FlightTickFacts, StepOptions } from "./flight/step.js";
 import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import { dockFineDraw, marksForFinesOnDocking } from "./law/dock-check.js";
@@ -61,6 +62,11 @@ import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
+import {
+  ESCAPE_RESCUE_TICKS,
+  ejectEscapePod,
+  rescueClockDelta,
+} from "./player/escape-pod.js";
 import { MAX_MISSILES } from "./player/outfitting.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
@@ -73,7 +79,8 @@ import type { World } from "./world/world.js";
 /**
  * One fixed step: `stepFlight`, then, only when a combat state is passed,
  * `stepPlayerCombat`, then, only when a world is passed, the player is
- * launching or in flight after the flight step, and the flight events hold no
+ * launching, in flight or riding the escape pod after the flight step, and the
+ * flight events hold no
  * `hyperspaceJumped`, the player's cargo keys (`stepPlayerJettison`, then
  * `rotatePlayerCargo`, with a combat state and in flight) and `stepWorld`, then
  * `resolveShots`. Returns the flight events followed by the combat and cargo
@@ -124,6 +131,14 @@ import type { World } from "./world/world.js";
  * when the world was stepped this tick, and then whether or not `combat` was
  * passed: the NPC shots, the ledger, the kills, the immediate AI drain and the
  * second `commitWorld` never depend on the player's combat state.
+ *
+ * The escape pod (Phase 31, DEATH-02): the eject command, and the end of the
+ * ride, are handled before `stepFlight`, after the tick's start reads (the
+ * fleeing inputs, the station contact, the dock law), the sanitiser and the dt
+ * check. `ejectEscapePod` (`./player/escape-pod.ts`) needs the combat state
+ * and the world, which `stepFlight` does not have. The eject's events lead the
+ * tick's events. The rescue fact goes to `stepFlight`, which docks the pod
+ * through `enterDocked`; the world is not stepped on that tick.
  *
  * Legal status (LAW-01, D-03): with a combat state, a tick after which the word
  * for the player's status differs from the word before it ends with one
@@ -178,6 +193,54 @@ export function stepSim(
       ? dockLawAtStart(combat, { player, layout, world })
       : undefined;
   const tickAtStart = player.tick;
+  // The pod block (Phase 31, DEATH-02): every start-of-tick change of the
+  // escape pod, after the tick's start reads above (Oolite's
+  // `updateAlertCondition` runs before `pollControls:`, where the eject
+  // happens, `PlayerEntity.m:2380-2440`) and before the flight, combat, world
+  // and shot stages, so another ship's shot resolved later in this tick finds
+  // no player to hit (Oolite updates the player before the other ships fire).
+  const podEvents: SimEvent[] = [];
+  let escapeRescue: FlightTickFacts["escapeRescue"];
+  const ejectAsked = commands.some(
+    (command) => command.kind === "ejectEscapePod",
+  );
+  if (ejectAsked || player.mode === "escapePod") {
+    // The shared guard, in `stepFlight`'s own order: the sanitiser, then the
+    // dt check. No change below runs before the dt check, so a bad dt throws
+    // with the flight state, the combat state and the world as they were (but
+    // for the sanitiser's own repair), and each change acts on a sanitised
+    // pose; `stepFlight`'s sanitiser then finds nothing to repair.
+    sanitizeFlightState(player, layout, config);
+    requireStepDt(dt);
+    // One eject per tick: a second command finds the pod and is silent.
+    if (ejectAsked) {
+      podEvents.push(...ejectEscapePod(player, combat, world, options));
+    }
+    // The rescue, by the live forward shot timer read after the eject. On
+    // every ride tick after the eject tick E it equals its start-of-tick value
+    // (k on tick E+k); on tick E the eject has just set it to 0, and before
+    // the eject it may be the saturated timer of a player who never fired, so
+    // it is never read before the eject. `>=` at the start of tick E+1380 is
+    // Oolite's strict test after its eject frame's bookkeeping (see
+    // `./player/escape-pod.ts`).
+    if (
+      player.mode === "escapePod" &&
+      combat !== undefined &&
+      world !== undefined &&
+      combat.shotTicks.fore >= ESCAPE_RESCUE_TICKS
+    ) {
+      // "reset legal status again! Could have changed if a previously launched
+      // missile hit a clean NPC while in the escape pod" (`PlayerEntity.m:2681-2683`).
+      combat.standing.legalStatus = 0;
+      // Keyed on the eject tick E: (E + 1380) - 1380. No field stores it (D-13).
+      escapeRescue = {
+        clockDelta: rescueClockDelta(
+          world.worldSeed,
+          tickAtStart - combat.shotTicks.fore,
+        ),
+      };
+    }
+  }
   const events = stepFlight(
     player,
     layout,
@@ -187,9 +250,15 @@ export function stepSim(
     dt,
     options,
     ships,
-    dockLaw === undefined ? flightFacts : { ...flightFacts, dockLaw },
+    {
+      ...flightFacts,
+      ...(dockLaw === undefined ? {} : { dockLaw }),
+      ...(escapeRescue === undefined ? {} : { escapeRescue }),
+    },
   );
   const flightEvents = [...events];
+  // The eject's events lead the tick's events, before the flight events.
+  events.unshift(...podEvents);
   // The fine roll of a docking by computer (LAW-03, plan 25-16), before the
   // tick's events leave, so the app's docked case finds the mark.
   if (combat !== undefined && world !== undefined) {
@@ -233,7 +302,11 @@ export function stepSim(
     world === undefined ? undefined : stationRandomFor(world, player.tick);
   if (
     world !== undefined &&
-    (player.mode === "launching" || player.mode === "inFlight") &&
+    // The world steps on while the pod rides (Phase 31): Oolite's universe
+    // updates every entity in the escape sequence too.
+    (player.mode === "launching" ||
+      player.mode === "inFlight" ||
+      player.mode === "escapePod") &&
     !jumped
   ) {
     // The dump key, then the rotate key (D-03), work in flight only: Oolite polls
@@ -516,7 +589,9 @@ function playerAlertCondition(
  * - `playerScoop` (CBT-11, plan 24-07): the player's scoop fitting
  *   (`options.combat.scoop`) with the held pods, the length of the stored hold,
  *   which the tractor reads; it does not depend on the internal-damage facts.
- *   Omitted without that fitting or without a combat state.
+ *   Omitted without that fitting or without a combat state, and while the
+ *   player rides the escape pod (`alert.player`, Phase 31): the pod has no
+ *   scoop, so nothing is towed or stowed.
  * - `playerLaw` (plan 25-03): the combat state itself, so a script's write to
  *   the player's status is read by the next ship in the same tick.
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
@@ -578,7 +653,9 @@ export function npcStepFactsFor(
             held: combat?.hold.length ?? 0,
           },
         }),
-    ...(scoop === undefined || combat === undefined
+    ...(scoop === undefined ||
+    combat === undefined ||
+    alert?.player.mode === "escapePod"
       ? {}
       : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),

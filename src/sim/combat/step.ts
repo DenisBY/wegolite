@@ -285,7 +285,8 @@ function arriveInSystem(combat: PlayerCombatState): void {
  * 5. The ident commands (R, U) and the jump clear of the ident target run
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
- * 6. While launching or in flight, bookkeeping runs after the fire path, as in
+ * 6. While launching or in flight, and in the escape pod but for the cabin's
+ *    heat step (Phase 31), bookkeeping runs after the fire path, as in
  *    Oolite: the lasers cool, the banks and the shields recharge, the Fuel
  *    Scoops skim the sun (one `fuelScooped` event for each whole tenth), then
  *    the cabin takes its heat step in `layout` (`./heat.ts`). On the tick of a
@@ -356,7 +357,13 @@ export function stepPlayerCombat(
 
   stepIdent(combat, player, commands, flightEvents, inFlightAtStart, events);
 
-  if (player.mode === "launching" || player.mode === "inFlight") {
+  // The pod runs the same bookkeeping but for the cabin heat: Oolite's escape
+  // sequence runs `doBookkeeping:` (`PlayerEntity.m:2419-2425`, `:3222-3227`),
+  // whose cabin step is skipped in it (`:2658`) and whose skim block gains
+  // nothing at speed 0. The forward shot timer `coolWeapons` advances is the
+  // ride timer.
+  const flying = player.mode === "launching" || player.mode === "inFlight";
+  if (flying || player.mode === "escapePod") {
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
     if (!jumped) {
@@ -370,14 +377,16 @@ export function stepPlayerCombat(
       for (let unit = 0; unit < scooped; unit += 1) {
         events.push({ kind: "fuelScooped" });
       }
-      const burn = stepPlayerHeat(
-        combat,
-        player,
-        layout,
-        dt,
-        playerInsulation(options?.combat?.heatInsulation),
-      );
-      if (burn !== undefined) heatRecords.push(burn);
+      if (flying) {
+        const burn = stepPlayerHeat(
+          combat,
+          player,
+          layout,
+          dt,
+          playerInsulation(options?.combat?.heatInsulation),
+        );
+        if (burn !== undefined) heatRecords.push(burn);
+      }
     }
   }
   advanceLastShotClock(combat);

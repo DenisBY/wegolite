@@ -199,6 +199,50 @@ export function heatInsulationFor(
 }
 
 /**
+ * What the eject key finds (Phase 31, DEATH-02, D-09): a working escape pod, a
+ * damaged one, or none.
+ */
+export type EscapePodStatus = "working" | "damaged" | "none";
+
+/**
+ * The state of the player's escape pod (Phase 31, DEATH-02, D-09).
+ *
+ * Oolite arms the eject key only for a ship with equipment providing
+ * `EQ_ESCAPE_POD` (`PlayerEntityControls.m:1434-1463`), and a damaged item
+ * provides nothing, as for `providesCargoScoop`. Wegolite tells "damaged" from
+ * "none" so the refusal can say which (D-09). The pod works exactly when it is
+ * fitted and not damaged; a key forged into both lists counts as damaged, as for
+ * `heatInsulationFor`. The key stays spelled in this file only (guard rule (d)
+ * of `v25-seams-tripwire`).
+ */
+export function escapePodStatusFor(
+  equipment: readonly string[],
+  damaged: readonly string[],
+): EscapePodStatus {
+  if (damaged.includes("EQ_ESCAPE_POD")) return "damaged";
+  return equipment.includes("EQ_ESCAPE_POD") ? "working" : "none";
+}
+
+/**
+ * The profile after an ejection used up its escape pod (Phase 31, DEATH-02):
+ * the first pod key is removed from `equipment`, and everything else, the order
+ * of the other keys included, is unchanged. Oolite removes the first item
+ * providing the pod (`PlayerEntity.m:5883`). The same profile comes back when
+ * no pod is fitted.
+ */
+export function withoutEscapePod(profile: PlayerProfile): PlayerProfile {
+  const index = profile.equipment.indexOf("EQ_ESCAPE_POD");
+  if (index < 0) return profile;
+  return {
+    ...profile,
+    equipment: [
+      ...profile.equipment.slice(0, index),
+      ...profile.equipment.slice(index + 1),
+    ],
+  };
+}
+
+/**
  * The profile after its Fuel Scoops skimmed one tenth of a light year (Phase 30,
  * DEATH-05, D-11): the one rule by which a `fuelScooped` event fills the tank,
  * in live play and in the Node replay. The same profile comes back when the tank

@@ -2,35 +2,33 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * Tripwire: the first producer of the escape-pod flight mode (FOUND-21, plan
+ * Tripwire: the app readers of the escape-pod flight mode (FOUND-21, plan
  * 27-04; Phase 31; pitfall 14).
  *
- * Phase 27 adds `"escapePod"` (Oolite's `STATUS_ESCAPE_SEQUENCE`) to
- * `FlightMode` in the type, the sanitiser and the hash only. Nothing sets it,
- * and every gate that decides by the flight mode was reviewed for the four
- * modes before it, not for this one. The first code that names the mode
- * outside its declaration is the eject command of Phase 31 (or a reader of the
- * mode), and before it lands the gates must be reviewed for the new member:
+ * Phase 27 added `"escapePod"` (Oolite's `STATUS_ESCAPE_SEQUENCE`) to
+ * `FlightMode` with no producer, and this guard failed on the first code that
+ * named the mode. Plan 31-03 added the producer (`ejectEscapePod`,
+ * `src/sim/player/escape-pod.ts`) and reviewed the simulation for the new
+ * member: `stepSim` handles the eject and the rescue before `stepFlight`,
+ * whose pod branch coasts and docks through `enterDocked`; the world gate and
+ * the combat bookkeeping step the ride; every negative mode gate has its
+ * verdict in `tests/guards/dead-mode-gates.test.ts`; and `enterDocked` clears
+ * `FlightState.doppelgangerId` at the rescue. So the literal is allowed in
+ * every file under `src/sim/`.
  *
- * - `stepSim` (`src/sim/sim.ts`) returns early only for `"dead"` and calls
- *   `stepFlight` for every other mode, so it would step the escape sequence as
- *   flight; its world-step gate steps the world only while the player is
- *   launching or in flight, so the world would freeze during the ride
- *   (REVIEWS items 13 and 28);
- * - the flight-mode gates pinned by `tests/guards/dead-mode-gates.test.ts`;
+ * Outside `src/sim/` it still fails, because the app readers are not reviewed
+ * yet:
+ *
  * - `leaveNeedsConfirm` (`src/app/leave-guard.ts`), `screenForMode`
  *   (`src/app/mode.ts`), `snapshotForSave` (`src/persistence/autosave.ts`) and
  *   the save-controller skips (`src/app/session/save-controller.ts`);
- * - the clearing of `FlightState.doppelgangerId` at every world boundary (the
- *   jump, docking, death), with its entry in
- *   `tests/guards/entity-id-scope.test.ts` (REVIEWS item 21).
+ * - the render driver's flight-only branches
+ *   (`src/app/session/render-driver.ts`);
+ * - the event router's `docked` arm (`src/app/session/event-router.ts`).
  *
- * The guard scans comment-stripped `src/**` for a quoted `escapePod` literal.
- * It may appear only in `src/sim/flight/state.ts` (the union) and
- * `src/sim/events.ts` (plan 27-05's `docked.via` member, a different union that
- * names the same word). Any other file fails with the review list; after the
- * review, the plan that adds the producer updates this guard. It is a
- * tripwire, not a proof: a producer that never spells the literal is not seen.
+ * Plan 31-07 retires this guard after that review. The guard scans
+ * comment-stripped `src/**` for a quoted `escapePod` literal. It is a
+ * tripwire, not a proof: a reader that never spells the literal is not seen.
  */
 
 import { readFileSync } from "node:fs";
@@ -41,25 +39,18 @@ import { listSrcFiles, withoutComments } from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
 
-/** The files that may name the mode: its union, and `docked.via`'s. */
-const ALLOWED: ReadonlySet<string> = new Set([
-  "src/sim/flight/state.ts",
-  "src/sim/events.ts",
-]);
+/** The reviewed tree: the simulation may name the mode (plan 31-03). */
+const ALLOWED_PREFIX = "src/sim/";
 
 const LITERAL = /(["'`])escapePod\1/;
 
 const REVIEW =
-  'names the "escapePod" flight mode outside its declaration. Before the ' +
-  "first producer lands (Phase 31), review for the new mode: stepSim in " +
-  "src/sim/sim.ts (it calls stepFlight for every mode but dead, so it would " +
-  "step the escape sequence as flight, and its world-step gate steps the " +
-  "world only while launching or in flight, so the world would freeze); the " +
-  "gates pinned by tests/guards/dead-mode-gates.test.ts; leaveNeedsConfirm, " +
-  "screenForMode, snapshotForSave and the save-controller skips; and the " +
-  "clearing of FlightState.doppelgangerId at every world boundary (jump, " +
-  "docking, death) with its entry in tests/guards/entity-id-scope.test.ts. " +
-  "Then update tests/guards/escape-pod-mode-tripwire.test.ts";
+  'names the "escapePod" flight mode outside src/sim. The app readers of the ' +
+  "mode are reviewed in Phase 31 before they name it: leaveNeedsConfirm, " +
+  "screenForMode, snapshotForSave and the save-controller skips, the render " +
+  "driver's flight-only branches and the event router's docked arm. Plan " +
+  "31-07 retires tests/guards/escape-pod-mode-tripwire.test.ts after that " +
+  "review";
 
 interface SourceFile {
   readonly path: string;
@@ -70,7 +61,7 @@ interface SourceFile {
 function escapePodViolations(files: readonly SourceFile[]): string[] {
   const found: string[] = [];
   for (const { path, source } of files) {
-    if (ALLOWED.has(path)) continue;
+    if (path.startsWith(ALLOWED_PREFIX)) continue;
     withoutComments(source)
       .split("\n")
       .forEach((line, index) => {
@@ -83,7 +74,7 @@ function escapePodViolations(files: readonly SourceFile[]): string[] {
 }
 
 describe("escapePodViolations", () => {
-  it("should find no producer of the escapePod mode on the tree", () => {
+  it("should find no reader of the escapePod mode outside src/sim on the tree", () => {
     // Arrange
     const files = listSrcFiles();
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
@@ -98,50 +89,53 @@ describe("escapePodViolations", () => {
 
     // Assert
     expect(found, found.join("\n")).toEqual([]);
-    // The declaration is in the scanned set, so the allow-list is not dead.
-    expect(files).toContain("src/sim/flight/state.ts");
+    // The producer is in the scanned set, so the allowed prefix is not dead.
+    expect(files).toContain("src/sim/player/escape-pod.ts");
   });
 
-  it("should fail a src file that sets the mode, naming the file and line", () => {
-    // Arrange
-    const producer: SourceFile = {
-      path: "src/sim/player/eject.ts",
-      source:
-        'export function eject(state) {\n  state.mode = "escapePod";\n}\n',
-    };
-
-    // Act
-    const found = escapePodViolations([producer]);
-
-    // Assert
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatch(/^src\/sim\/player\/eject\.ts:2: /);
-  });
-
-  it("should name stepSim, stepFlight, the dead-mode gates and the doppelganger id in its message", () => {
+  it("should fail an app file that reads the mode, naming the file and line", () => {
     // Arrange
     const reader: SourceFile = {
       path: "src/app/hud.ts",
-      source: "const riding = mode === 'escapePod';\n",
+      source:
+        "export function riding(mode) {\n  return mode === 'escapePod';\n}\n",
+    };
+
+    // Act
+    const found = escapePodViolations([reader]);
+
+    // Assert
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/^src\/app\/hud\.ts:2: /);
+  });
+
+  it("should name the app readers and the plan that retires the guard in its message", () => {
+    // Arrange
+    const reader: SourceFile = {
+      path: "src/persistence/autosave.ts",
+      source: 'const riding = state.mode === "escapePod";\n',
     };
 
     // Act
     const [message] = escapePodViolations([reader]);
 
     // Assert
-    expect(message).toContain("stepSim");
-    expect(message).toContain("stepFlight");
-    expect(message).toContain("dead-mode-gates");
-    expect(message).toContain("doppelgangerId");
+    expect(message).toContain("leaveNeedsConfirm");
+    expect(message).toContain("screenForMode");
     expect(message).toContain("snapshotForSave");
+    expect(message).toContain("save-controller");
+    expect(message).toContain("render driver");
+    expect(message).toContain("event router");
+    expect(message).toContain("31-07");
   });
 
-  it("should allow the declaration and the docked.via member", () => {
+  it("should allow a file under src/sim that sets or reads the mode", () => {
     // Arrange
-    const declarations: SourceFile[] = [
+    const simulation: SourceFile[] = [
       {
-        path: "src/sim/flight/state.ts",
-        source: 'export type FlightMode = "docked" | "escapePod";\n',
+        path: "src/sim/player/escape-pod.ts",
+        source:
+          'export function eject(state) {\n  state.mode = "escapePod";\n}\n',
       },
       {
         path: "src/sim/events.ts",
@@ -150,7 +144,7 @@ describe("escapePodViolations", () => {
     ];
 
     // Act
-    const found = escapePodViolations(declarations);
+    const found = escapePodViolations(simulation);
 
     // Assert
     expect(found).toEqual([]);
@@ -159,7 +153,7 @@ describe("escapePodViolations", () => {
   it("should ignore the word in a comment", () => {
     // Arrange
     const commented: SourceFile = {
-      path: "src/sim/sim.ts",
+      path: "src/app/session/render-driver.ts",
       source: '// Phase 31 adds "escapePod" here.\nconst a = 1;\n',
     };
 
