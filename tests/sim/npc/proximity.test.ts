@@ -15,6 +15,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
 import { identity, quat, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { behaviourAvoidCollision } from "../../../src/sim/npc/behaviours/avoid-collision.js";
@@ -34,6 +35,7 @@ import { createSteerComponent } from "../../../src/sim/npc/state.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
+import { stepView } from "../../../src/sim/world/view-impl.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
@@ -988,5 +990,80 @@ describe("the collision-chain prefilter gates every pair (AI-15, plan 22.2-04)",
     }
     expect(alerts.slice(0, onset - 1).every((id) => id === 0)).toBe(true);
     expect(alerts[onset - 1]).toBe(PLAYER_ID);
+  });
+});
+
+describe("the escape pod among the NPCs (Phase 31, DEATH-02)", () => {
+  // Oolite's `canCollide` is NO in the escape sequence
+  // (`PlayerEntity.m:2241-2255`) and the collision regions skip a body that
+  // cannot collide (`Universe.m:6726-6730`), so the pod alerts nobody; the
+  // player's mesh is the capsule's (`setMesh:`, `PlayerEntity.m:5856-5860`),
+  // so a range read sees the capsule's size.
+  const START_Z = 1001.3; // keeps the onset off a tick boundary
+  const CHAIN = 2 * (VIPER + PLAYER_COLLISION_RADIUS_M);
+
+  /**
+   * A steered Viper flying down z at full speed through the player at the
+   * origin: the alert it holds at the end of each of `ticks` ticks.
+   */
+  function alertsOfShipClosingOn(
+    mode: FlightState["mode"],
+    ticks: number,
+  ): number[] {
+    const world = createWorld(1);
+    // PD-06: this scenario is not about the witchpoint beacon (owner decision 2026-11-20)
+    world.staticHealth.witchpoint = 0;
+    const player = playerAt();
+    player.position = vec(0, 0, 0);
+    player.mode = mode;
+    const ship = spawnShip(world, {
+      specKey: "viper",
+      position: vec(0, 0, START_Z),
+      radius: VIPER,
+      speed: VIPER_SPEED,
+      steered: true,
+    });
+    flyTo(ship, vec(0, 0, -30000), VIPER_SPEED);
+    const alerts: number[] = [];
+    for (let t = 1; t <= ticks; t += 1) {
+      stepOnce(world, player, FACTS);
+      alerts.push(ship.steer.proximityAlert);
+    }
+    return alerts;
+  }
+
+  it("should alert a ship closing on the player in flight, and none closing on the pod at any tick", () => {
+    // Arrange: the onset tick in flight, and a run that flies the ship through
+    // the pod and out of the chain's reach on the far side
+    let onset = 1;
+    while (START_Z - PER_TICK * onset >= CHAIN) onset += 1;
+    const through = Math.ceil((START_Z + 2 * CHAIN) / PER_TICK);
+
+    // Act
+    const inFlight = alertsOfShipClosingOn("inFlight", onset);
+    const inPod = alertsOfShipClosingOn("escapePod", through);
+
+    // Assert
+    expect(inFlight[onset - 1]).toBe(PLAYER_ID);
+    expect(inPod).toHaveLength(through);
+    expect(inPod.filter((id) => id !== 0)).toHaveLength(0);
+  });
+
+  it("should show the NPCs the capsule's radius while the pod rides, and the Cobra's in flight", () => {
+    // Arrange
+    const world = createWorld(1);
+    const player = playerAt();
+    const radiusSeen = (): number | undefined =>
+      stepView(world, player, layout, undefined, undefined).body(PLAYER_ID)
+        ?.radius;
+
+    // Act
+    const inFlight = radiusSeen();
+    player.mode = "escapePod";
+    const inPod = radiusSeen();
+
+    // Assert
+    expect(inFlight).toBe(72.69734954833984);
+    expect(inPod).toBe(5.892836570739746);
   });
 });
