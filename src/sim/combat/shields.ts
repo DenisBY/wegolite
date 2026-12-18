@@ -7,9 +7,9 @@
  *
  * Exact ports of Oolite's `PlayerEntity.m` algorithms, in float64 but for the
  * cabin, which is a float32 whoever writes it (Phase 30, D-09). Ship-wide
- * limits that Oolite reads from the ship (`maxForwardShieldLevel`, `maxEnergy`,
- * `heatInsulation`) are the Cobra's constants from the ledger: no shield
- * boosters, no energy unit, insulation 1 (RESEARCH "Out of scope").
+ * limits that Oolite reads from the ship (`maxForwardShieldLevel`, `maxEnergy`)
+ * are the Cobra's constants: no shield boosters, no energy unit. The
+ * insulation comes in as an argument: 1, or 2 with Heat Shielding (CBT-13).
  */
 
 import {
