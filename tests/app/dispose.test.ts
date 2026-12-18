@@ -1105,6 +1105,7 @@ describe("SystemScene owns only what it created", () => {
       root,
       add: () => undefined,
       update: () => undefined,
+      clear: () => undefined,
       dispose: () => {
         disposals += 1;
       },

@@ -73,6 +73,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   into.
 - The torus drive no longer slows for a destroyed navigation buoy, and a buoy
   that was pushed counts where it is now, not where it started.
+- A laser shot fired just before docking no longer reappears at the next
+  launch.
 
 ## [0.10.0] - 2026-12-13
 
