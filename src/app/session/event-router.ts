@@ -181,6 +181,8 @@ export const ROUTED_EVENT_KINDS = [
   "wreckExploded",
   // Phase 31 (DEATH-02): the eject, whose pod leaves the profile.
   "escapePodLaunched",
+  // Phase 31 (D-09): a double press without a working pod, to the HUD.
+  "ejectRefused",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -229,6 +231,7 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   aiFaulted: ["aiFaultLog"],
   wreckExploded: ["dockFeedback"],
   escapePodLaunched: ["stationFlow"],
+  ejectRefused: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -298,6 +301,20 @@ const DOCK_DENIED_TEXT: Readonly<Record<DockDeniedReason, string>> = {
   outsideAegis: "Too far from the station to engage docking computer",
   redAlert: "Red Alert! Cannot engage docking computer.",
   denied: "Station refuses to issue docking instructions.",
+};
+
+/**
+ * The line a refused double Escape shows (Phase 31, D-09), exhaustive over the
+ * reasons, so a new reason fails to compile until it has a text. Newcomer text
+ * with no Oolite source: Oolite does not arm the key without a working pod and
+ * prints nothing (`PlayerEntityControls.m:1434-1463`; FIDELITY row of plan
+ * 31-08).
+ */
+const EJECT_REFUSED_TEXT: Readonly<
+  Record<Extract<SimEvent, { kind: "ejectRefused" }>["reason"], string>
+> = {
+  noPod: "No escape pod fitted.",
+  podDamaged: "Escape pod damaged.",
 };
 
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
@@ -767,6 +784,14 @@ export function createHudMessages(
         // D-11: fixed copy, for Oolite's 4.5 s of a docking computer
         // message (PlayerEntityControls.m:4754).
         messages.enqueue(DOCK_DENIED_TEXT[event.reason], 4.5);
+        break;
+      case "ejectRefused":
+        // D-09: only a double press reaches the simulation, so a single
+        // Escape never prints this.
+        messages.enqueue(
+          EJECT_REFUSED_TEXT[event.reason],
+          MESSAGE_DURATION_SECONDS,
+        );
         break;
       case "torusEngaged":
         messages.enqueue(
