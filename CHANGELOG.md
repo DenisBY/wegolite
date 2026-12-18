@@ -10,7 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The sun heats your cabin: the closer you fly, the faster it rises. The CT gauge
   shows it, and the alert light turns red when the cabin is close to its limit.
-  A ship that stays too close loses its shields, then its energy, and burns up.
+  A ship that stays too close loses its shields, then its energy, and burns up;
+  the game-over screen says "Burned up near the sun" or, after a fast flight
+  low over the planet, "Burned up in the atmosphere".
   Fast, low flight over the planet heats the cabin too; slower flight does not.
 - Oolite's star glare: very close to the sun, the whole view washes over in the
   sun's colour, whichever way you look.
