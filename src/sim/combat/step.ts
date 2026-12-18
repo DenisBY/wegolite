@@ -131,7 +131,7 @@ import {
   stepPlayerSkim,
   stepShipHeat,
 } from "./heat.js";
-import type { NpcSkimFacts } from "./heat.js";
+import type { NpcSkimFacts, ScoopedTenths } from "./heat.js";
 import type { SkimFacts } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
@@ -766,14 +766,10 @@ function resolveShotHits(
   // The ships' heat records lead the queue, ahead of every laser (AI-16).
   let heatRecords: HitRecord[] = [];
   if (world !== undefined && worldStepped) {
-    // First, as Oolite's ship update heats before it recharges (E-422). The
-    // tenths skimmed are not read yet: plan 30-09 posts an AI event for each.
-    heatRecords = stepShipHeat(
-      world,
-      layout,
-      dt,
-      skimFactsOf(world, npc),
-    ).records;
+    // First, as Oolite's ship update heats before it recharges (E-422).
+    const heat = stepShipHeat(world, layout, dt, skimFactsOf(world, npc));
+    heatRecords = heat.records;
+    postScoopedFuel(world, heat.scooped);
     rechargeShips(world, dt);
     rechargeStatics(world, dt);
     // Before the empty-shot return below, so a tick with no shot still cools.
@@ -1046,6 +1042,24 @@ function postCombatReactions(
     postHitReaction(context, hit);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
+}
+
+/**
+ * One `shipScoopedFuel` for each tenth a ship with an AI skimmed this step
+ * (`ShipEntity.m:2246-2250`; AI-16, Phase 30, D-05), in store order. The
+ * fuel is already written (`stepShipHeat`), so the handler reads the tank
+ * with the tenth in it, as Oolite's does.
+ */
+function postScoopedFuel(
+  world: World,
+  scooped: readonly ScoopedTenths[],
+): void {
+  for (const { id, tenths } of scooped) {
+    if (!hasAi(world, id)) continue;
+    for (let i = 0; i < tenths; i += 1) {
+      postAiEvent(world, { to: id, name: "shipScoopedFuel" });
+    }
+  }
 }
 
 /** Whether `id` is a live ship of the store with an AI. */

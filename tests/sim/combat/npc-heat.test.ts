@@ -19,6 +19,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
+import type { AiModule } from "../../../src/sim/ai/types.js";
 import { playerLaserRay } from "../../../src/sim/combat/aim.js";
 import { stepShipHeat } from "../../../src/sim/combat/heat.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
@@ -34,10 +36,11 @@ import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, scale, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import type { AiShipKind } from "../../../src/sim/npc/stats.js";
-import { stepSim } from "../../../src/sim/sim.js";
+import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { NO_ENTITY, PLAYER_ID, SUN_ID } from "../../../src/sim/world/ids.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
@@ -269,6 +272,50 @@ describe("an NPC ship that skims the sun (AI-16)", () => {
   });
 });
 
+describe("shipScoopedFuel (ShipEntity.m:2243-2250, AI-16)", () => {
+  it("should tell a skimming ship's AI once for each tenth, with the tank already written", () => {
+    // Arrange: a Cobra Mk III with Fuel Scoops at 300 m/s, three tenths a second.
+    const world = createWorld(30_07);
+    const { registry, heard } = listening();
+    const cobra = spawnNear(world, 1.1, vec(0, 0, -1), {
+      speed: 300,
+      fuel: 66,
+      ai: createTestPilotAi(0),
+    });
+
+    // Act
+    skimSteps(world, registry, 2 * SECOND);
+
+    // Assert: 66 to 70 is four tenths, one event each, seen after the write.
+    expect(cobra.fuel).toBe(70);
+    expect(heard).toEqual([
+      { to: cobra.id, name: "shipScoopedFuel", fuel: 67 },
+      { to: cobra.id, name: "shipScoopedFuel", fuel: 68 },
+      { to: cobra.id, name: "shipScoopedFuel", fuel: 69 },
+      { to: cobra.id, name: "shipScoopedFuel", fuel: 70 },
+    ]);
+  });
+
+  it("should tell nobody of a tenth taken by a ship without an AI, and nothing to a ship without scoops", () => {
+    // Arrange
+    const world = createWorld(30_07);
+    const { registry, heard } = listening();
+    const silent = spawnNear(world, 1.1, vec(0, 0, -1), { speed: 300 });
+    spawnNear(world, 1.1, vec(0, 0, 1), {
+      specKey: "viper",
+      speed: 300,
+      ai: createTestPilotAi(0),
+    });
+
+    // Act
+    skimSteps(world, registry, SECOND);
+
+    // Assert
+    expect(silent.fuel).toBeGreaterThan(0);
+    expect(heard).toEqual([]);
+  });
+});
+
 describe("a ship that hits warmed to 256 degrees (AI-16)", () => {
   it("should take no heat damage from it", () => {
     // Arrange
@@ -381,6 +428,52 @@ describe("stepShipHeat", () => {
 });
 
 // Helpers
+
+/** What a listening AI heard: the event, and the actor's tank as its handler read it. */
+interface Heard {
+  readonly to: number;
+  readonly name: string;
+  readonly fuel: number;
+}
+
+/** A registry whose test-pilot module records every event it is given. */
+function listening(): { registry: AiRegistry; heard: Heard[] } {
+  const heard: Heard[] = [];
+  const module: AiModule = {
+    think: () => undefined,
+    onEvent: (ctx, event) => {
+      heard.push({
+        to: ctx.self,
+        name: event.name,
+        fuel: ctx.view.fuel(ctx.self),
+      });
+    },
+  };
+  return { registry: { "test-pilot": module }, heard };
+}
+
+/** `steps` combat steps with the scoop facts, the AI events drained through `registry`. */
+function skimSteps(world: World, registry: AiRegistry, steps: number): void {
+  const player = farPlayer();
+  const combat = createPlayerCombatState();
+  const npc = npcStepFactsFor(SCOOP_OPTIONS, combat);
+  for (let step = 0; step < steps; step += 1) {
+    resolveShots(
+      world,
+      true,
+      player,
+      combat,
+      [],
+      SCOOP_OPTIONS,
+      DT,
+      layout,
+      registry,
+      undefined,
+      [],
+      npc,
+    );
+  }
+}
 
 /** A player in flight far from the sun, at rest. */
 function farPlayer(): FlightState {

@@ -277,6 +277,12 @@ export const ShipFactsSchema = z
      */
     distanceTravelled: z.number().nonnegative().optional(),
     /**
+     * `ship.heatInsulation` (`ShipEntity heatInsulation`), read by
+     * `conditionSunskimPossible` (`oolite-priorityai.js:1998-2006`; Phase 30,
+     * D-05); absent: the pristine 1.
+     */
+    heatInsulation: z.number().positive().optional(),
+    /**
      * `ship.markedForFines` (`being_fined`, `ShipEntity.m:12429-12440`) at the
      * start or from a change on; absent: not marked, as every ship starts. A
      * mark that a script sets lives in the host (plan 25-04).

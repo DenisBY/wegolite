@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The cut configurations and the totality of every configuration (Phase 23
- * plan 23-16, threat T-23-32).
+ * The cut configuration, the sun-skimming destinations and the totality of
+ * every configuration (Phase 23 plan 23-16, threat T-23-32).
  *
- * Three configurations of the reach need a system Wegolite does not have:
- * the wormhole search (no wormhole entities in a system) and the two
- * sun-skimming destinations (no NPC sun-skimming; `conditionSunskimPossible`
- * is false, plan 23-14). Each takes Oolite's path for no candidate; plan
- * 23-25 lists them as cut rows.
+ * One configuration of the reach needs a system Wegolite does not have: the
+ * wormhole search (no wormhole entities in a system). It takes Oolite's path
+ * for no candidate; plan 23-25 lists it as a cut row. The approach to the sun
+ * and the course across it are ported (Phase 30, D-05, plan 30-09), and no
+ * recorded fixture reaches them before plan 30-10, so their cases are here.
  *
  * Every configuration is total: over generated views (empty and full
  * scanners, a missing or dead main station, no planet or sun, empty
@@ -21,6 +21,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
+import { add, cross, scale, sub } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import { CONFIGURATIONS } from "../../../../src/sim/ai/priority/configurations.js";
 import { PRIORITY_PARAM_KEYS } from "../../../../src/sim/ai/priority/state.js";
@@ -31,6 +32,7 @@ import type {
   ParamValue,
 } from "../../../../src/sim/ai/types.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
+import { randomSpatialFrom } from "../../../../src/sim/world/view-impl.js";
 import type { WorldView } from "../../../../src/sim/world/view.js";
 import { evalsOf, replayRecorded } from "./eval-replay.js";
 import { fakeView, loadAiFixture, recordingControl } from "./replay.js";
@@ -62,24 +64,98 @@ describe("configurationSetDestinationToNearestWormhole (:4532-4553)", () => {
   });
 });
 
-describe("the sun-skimming destinations (:4648-4671)", () => {
-  it.each([[SUNSKIM_START], [SUNSKIM_END]])(
-    "should leave the course and the state as they were beside a sun: %s",
-    (name) => {
-      // Arrange: calm-dock's system has a sun, which Oolite would head for.
-      const { fixture, at } = calmDock();
-      expect(fixture.facts.sun).not.toBeNull();
+describe("configurationSetDestinationToSunskimStart (:4662-4671)", () => {
+  it("should head for the sun's centre at 1.125 sun radii at cruise speed", () => {
+    // Arrange: calm-dock's sun at z = -900000, radius 80 km; its trader
+    // flies alone, so its cruise speed is its top speed, 350.
+    const { fixture, at } = calmDock();
 
-      // Act
-      const run = replayRecorded(fixture, at, configurationNamed(name));
+    // Act
+    const run = replayRecorded(fixture, at, configurationNamed(SUNSKIM_START));
 
-      // Assert: no control call, no draw (SunskimEnd's Vector3D.random()
-      // included), no state change.
-      expect(run.calls).toEqual([]);
-      expect(run.draws).toEqual([]);
-      expect(run.after).toEqual(run.before);
-    },
-  );
+    // Assert
+    expect(setsOf(run.calls)).toEqual([
+      "setDestination [0,0,-900000]",
+      "setDesiredRange 90000",
+      "setDesiredSpeed 350",
+    ]);
+    expect(run.draws).toEqual([]);
+  });
+
+  it("should change nothing in a system without a sun", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+    const noSun = {
+      wrapView: (view: WorldView): WorldView => ({ ...view, sun: () => 0 }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed(SUNSKIM_START),
+      noSun,
+    );
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(run.draws).toEqual([]);
+  });
+});
+
+describe("configurationSetDestinationToSunskimEnd (:4648-4659)", () => {
+  it("should head across the sun, 2 km times the missing light years of the random vector crossed with the sun's radius, at range 0 and top speed", () => {
+    // Arrange: calm-dock's trader at z = -25400 with 2 LY of fuel, its sun at
+    // z = -900000; Vector3D.random() answers (0.5, 0, 0). The cross product
+    // with (0, 0, 874600) is (0, -437300, 0), times 2000 x (7 - 2).
+    const { fixture, at } = calmDock();
+    const options = {
+      wrapView: (view: WorldView): WorldView => ({
+        ...view,
+        fuel: () => 20,
+        randomSpatial: (random: () => number) => {
+          random();
+          return { x: 0.5, y: 0, z: 0 };
+        },
+      }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed(SUNSKIM_END),
+      options,
+    );
+
+    // Assert
+    expect(setsOf(run.calls)).toEqual([
+      "setDestination [0,-4373000000,-25400]",
+      "setDesiredRange 0",
+      "setDesiredSpeed 350",
+    ]);
+    expect(run.draws).toHaveLength(1);
+  });
+
+  it("should change nothing and draw nothing in a system without a sun", () => {
+    // Arrange
+    const { fixture, at } = calmDock();
+    const noSun = {
+      wrapView: (view: WorldView): WorldView => ({ ...view, sun: () => 0 }),
+    };
+
+    // Act
+    const run = replayRecorded(
+      fixture,
+      at,
+      configurationNamed(SUNSKIM_END),
+      noSun,
+    );
+
+    // Assert
+    expect(run.calls).toEqual([]);
+    expect(run.draws).toEqual([]);
+  });
 });
 
 describe("every configuration's totality (T-23-32)", () => {
@@ -102,7 +178,77 @@ describe("every configuration's totality (T-23-32)", () => {
     },
   );
 
-  it("should register the three cut configurations", () => {
+  it("should always head for the sun's centre at a finite range, or change nothing without a sun: SunskimStart", () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        // Arrange
+        const { ctx, calls } = contextOf(c);
+        const sun = c.sun ? ctx.view.body(ctx.view.sun()) : undefined;
+
+        // Act
+        configurationNamed(SUNSKIM_START)(ctx);
+
+        // Assert
+        const destinations = calls.filter((x) => x.member === "setDestination");
+        if (sun === undefined) {
+          expect(calls).toEqual([]);
+          return;
+        }
+        expect(destinations.map((x) => x.args[1])).toEqual([sun.position]);
+        const range = calls.find((x) => x.member === "setDesiredRange");
+        expect(range?.args[1]).toBe(sun.radius * 1.125);
+      }),
+      RUNS,
+    );
+  });
+
+  it("should always draw once and head across the sun at range 0 and top speed, or change nothing and draw nothing without a sun: SunskimEnd", () => {
+    fc.assert(
+      fc.property(caseArb, (c) => {
+        // Arrange
+        const { ctx, calls, drawn } = contextOf(c);
+        const sun = c.sun ? ctx.view.body(ctx.view.sun()) : undefined;
+        const self = ctx.view.body(ctx.self);
+        const top = ctx.view.ship(ctx.self)?.maxSpeed;
+
+        // Act
+        configurationNamed(SUNSKIM_END)(ctx);
+
+        // Assert
+        if (sun === undefined || self === undefined) {
+          expect(calls).toEqual([]);
+          expect(drawn()).toBe(0);
+          return;
+        }
+        expect(drawn()).toBe(1);
+        const [destination] = calls
+          .filter((x) => x.member === "setDestination")
+          .map((x) => x.args[1]);
+        if (!isVec3(destination)) throw new Error("no destination set");
+        const radial = sub(self.position, sun.position);
+        const across = sub(destination, self.position);
+        // At right angles to the sun's radius, finite, and as far as the
+        // generator's vector says (one draw, replayed).
+        const replayed = randomSpatialFrom(() => c.draws[0] ?? 0);
+        expect(destination).toEqual(
+          add(
+            self.position,
+            scale(cross(replayed, radial), 2000 * (7 - c.fuel / 10)),
+          ),
+        );
+        expect(Number.isFinite(across.x + across.y + across.z)).toBe(true);
+        expect(calls.find((x) => x.member === "setDesiredRange")?.args[1]).toBe(
+          0,
+        );
+        expect(calls.find((x) => x.member === "setDesiredSpeed")?.args[1]).toBe(
+          top,
+        );
+      }),
+      RUNS,
+    );
+  });
+
+  it("should register the wormhole cut and both sun-skimming configurations", () => {
     expect(Object.keys(CONFIGURATIONS)).toEqual(
       expect.arrayContaining([WORMHOLE, SUNSKIM_START, SUNSKIM_END]),
     );
@@ -241,6 +387,7 @@ function viewOf(c: Case): WorldView {
     },
     scanner: () => c.scanner,
     mainStation: () => c.mainStation,
+    randomSpatial: (random) => randomSpatialFrom(random),
     mainPlanet: () => (c.planet ? view.mainPlanet() : 0),
     sun: () => (c.sun ? view.sun() : 0),
     systemsInRange: () => c.inRange,
@@ -267,10 +414,11 @@ function componentOf(c: Case): AiComponent {
   return ai;
 }
 
-/** The case's context with a control that records every call. */
+/** The case's context with a control that records every call, and its draw count. */
 function contextOf(c: Case): {
   readonly ctx: AiContext;
   readonly calls: readonly ReplayCall[];
+  readonly drawn: () => number;
 } {
   const control = recordingControl(FORMATION, { ship: 0x7ffffffe, tick: 0 });
   let next = 0;
@@ -287,5 +435,6 @@ function contextOf(c: Case): {
       },
     },
     calls: control.calls,
+    drawn: () => next,
   };
 }

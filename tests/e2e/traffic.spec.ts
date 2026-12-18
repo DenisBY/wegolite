@@ -480,7 +480,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 30-08, from "bef7e8f0": the two
 // courier mother ships carry Oolite's insulation 6 (D-05), so their
 // `;ins:6.000000` is the only difference.
-const POPULATED_AI_HASH = "a14d03ec";
+// Follows the Node twin's re-pin in plan 30-09, from "a14d03ec": the two
+// courier mother ships fly to the sun for fuel (D-05), so their course, pose,
+// steering and one cache slot are the only difference.
+const POPULATED_AI_HASH = "885ccf0a";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

@@ -1552,8 +1552,11 @@
       "handlers": [
         "responseComponent_scooping_shipScoopedFuel"
       ],
-      "owner": "cut: no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
-      "producer": "none",
+      "note": "Oolite posts it for each tenth a ship scoops from the sun (ShipEntity.m:2246-2250); Wegolite's combat step posts it after the heat step wrote the tenths",
+      "owner": "plan 30-09 (Phase 30, D-05)",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "pirateFreighter",
@@ -2248,21 +2251,18 @@
       "engineCalls": [
         "performFlyToRangeFromDestination"
       ],
-      "fidelity": "E-321",
       "kind": "behaviour",
       "lines": [
         3705,
         3712
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "broadcastAttackMessage": {
       "engineCalls": [],
@@ -3099,21 +3099,18 @@
     },
     "conditionReadyToSunskim": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1957,
         1960
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionScannerContainsCleanShip": {
       "engineCalls": [],
@@ -3385,21 +3382,18 @@
       "engineCalls": [
         "hasEquipmentProviding"
       ],
-      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1998,
         2006
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionSuppliesLow": {
       "engineCalls": [
@@ -3891,39 +3885,33 @@
     },
     "configurationSetDestinationToSunskimEnd": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4648,
         4659
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "configurationSetDestinationToSunskimStart": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4662,
         4671
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "configurationSetDestinationToWaypoint": {
       "engineCalls": [],
@@ -4622,39 +4610,33 @@
     },
     "responseComponent_scooping_shipAchievedDesiredRange": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6166,
         6169
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_scooping_shipScoopedFuel": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6172,
         6178
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_standard_approachingPlanetSurface": {
       "engineCalls": [
@@ -5461,21 +5443,18 @@
     },
     "responsesAddScooping": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         4942,
         4946
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responsesAddStandard": {
       "engineCalls": [],

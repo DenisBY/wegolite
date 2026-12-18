@@ -81,12 +81,10 @@ describe("RESPONSES", () => {
 });
 
 describe("RESPONSE_CUTS", () => {
-  it("should cut exactly the scooping, player-tracking and pursuit responses, each with its reason", () => {
+  it("should cut exactly the player-tracking and pursuit responses, each with its reason", () => {
     // Assert
     expect(Object.keys(RESPONSE_CUTS).sort()).toEqual([
       "expectWitchspace_shipTargetLost",
-      "scooping_shipAchievedDesiredRange",
-      "scooping_shipScoopedFuel",
       "standard_playerWillEnterWitchspace",
       "trackPlayer_playerWillEnterWitchspace",
     ]);

@@ -77,7 +77,7 @@ import type { SystemLayout } from "./layout.js";
 import { MAX_ENTITY_CARGO } from "./limits.js";
 import { routeFromSystem } from "./neighbourhood.js";
 import { currentHold, npcHoldCount } from "./npc-hold.js";
-import { locationByCode } from "./placement.js";
+import { locationByCode, randomSpatial } from "./placement.js";
 import type { LocationCode } from "./placement.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
@@ -460,6 +460,17 @@ export function locationFromLayout(
 ): Vec3 {
   const rng = createRngState(Math.floor(random() * 4_294_967_296));
   return locationByCode(rng, bodies ? code : "WITCHPOINT", layout).position;
+}
+
+/**
+ * `Vector3D.random()` (`OOJSVector.m:1183-1195`): one draw from `random`
+ * seeds a mulberry32 stream exactly as `locationFromLayout` does, and
+ * `randomSpatial(rng, 1)` samples the unit ball on it. A capped rejection
+ * loop's fallback point is answered as is (`MAX_PLACEMENT_TRIES`).
+ */
+export function randomSpatialFrom(random: () => number): Vec3 {
+  const rng = createRngState(Math.floor(random() * 4_294_967_296));
+  return randomSpatial(rng, 1).position;
 }
 
 /**
@@ -1142,6 +1153,12 @@ export function createWorldView(
       // Every Wegolite system has a planet and a sun (PLANET_ID and SUN_ID
       // are fixed statics; no sun goes nova), so the code's own region.
       return locationFromLayout(layout, true, code, random);
+    },
+    heatInsulation(id: EntityId): number {
+      return world.store.get(id)?.heatInsulation ?? 1;
+    },
+    randomSpatial(random: () => number): Vec3 {
+      return randomSpatialFrom(random);
     },
     cargoSpace(id: EntityId): CargoSpaceView {
       if (id === PLAYER_ID) return playerHoldOf(facts?.playerHold);

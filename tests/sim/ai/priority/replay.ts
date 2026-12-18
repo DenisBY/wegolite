@@ -633,6 +633,28 @@ export function fakeView(
     return vec3(point);
   };
 
+  /**
+   * Phase 30 (D-05): `heatInsulation` is the ship's recorded
+   * `heatInsulation` fact, else 1, the pristine value every entity starts
+   * with (no committed fixture records one before plan 30-10, and Oolite's
+   * `conditionSunskimPossible` is false at 1).
+   */
+  const heatInsulation = (id: EntityId): number =>
+    ship(id)?.heatInsulation ?? 1;
+
+  /**
+   * Phase 30 (D-05): `randomSpatial` stands for Oolite's `Vector3D.random()`,
+   * which draws from the engine's generator, not the AI's `Math.random`. No
+   * committed fixture records its answer yet (plan 30-10 records the first),
+   * so a read throws, naming the fixture, as an unanswered location code
+   * does, and never calls `random`.
+   */
+  const randomSpatial = (): Vec3 => {
+    throw new Error(
+      `fakeView(${fixture.scenario.id}): no recorded Vector3D.random() answer`,
+    );
+  };
+
   const isUnpowered = (id: EntityId): boolean => {
     const scanClass = body(id)?.scanClass;
     return scanClass === "CLASS_CARGO" || scanClass === "CLASS_ROCK";
@@ -788,6 +810,8 @@ export function fakeView(
     damageAssessment,
     distanceTravelled,
     locationFromCode,
+    heatInsulation,
+    randomSpatial,
     hyperspaceMotor: (id) => ship(id)?.hasHyperspaceMotor ?? false,
     wormhole: () => undefined,
     cargoSpace: (id): CargoSpaceView => {
@@ -1942,6 +1966,7 @@ function timelineView(
     },
     locationFromCode: (code, random) =>
       mirror(view.locationFromCode(code, random)),
+    randomSpatial: (random) => mirror(view.randomSpatial(random)),
     safeCourse: (self, destination, range) => {
       const course = view.safeCourse(self, mirror(destination), range);
       return course === undefined ? undefined : mirror(course);

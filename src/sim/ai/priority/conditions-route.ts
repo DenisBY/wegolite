@@ -46,6 +46,18 @@ const HOSTILE_STATION_RANGE = 51200;
 /** `system.mainPlanet.radius * 4`: "near the main planet" (`:1937`, `:1981`). */
 const PLANET_RADII = 4;
 
+/** `this.ship.fuel < 7` (`:2003`): a full tank in light years. */
+const SUNSKIM_FUEL_LY = 7;
+
+/** `heatInsulation > 1000/this.ship.maxSpeed` (`:2005`). */
+const SUNSKIM_INSULATION_SPEED = 1000;
+
+/** `heatInsulation >= 12` (`:2005`). */
+const SUNSKIM_INSULATION_ALWAYS = 12;
+
+/** `system.sun.radius * 1.15` (`:1959`): the skim zone's bound. */
+const READY_TO_SUNSKIM_RADII = 1.15;
+
 /** The `ws` slot's entries (`state.ts`): entry tick, destination system, wormhole. */
 const WS_DESTINATION = 1;
 const WS_WORMHOLE = 2;
@@ -188,14 +200,15 @@ export function conditionMainPlanetNearby(ctx: AiContext): boolean {
 }
 
 /**
- * `conditionReadyToSunskim` (`:1957-1960`): within 1.15 sun radii of the sun.
- * Always false: Wegolite has no NPC sun-skimming (no heat model or skimming
- * behaviour for an NPC), so no tree may route a ship to the sun's surface.
- * Plan 23-25's cut row.
+ * `conditionReadyToSunskim` (`:1957-1960`; Phase 30, D-05): nearer than 1.15
+ * sun radii to the sun's centre; false without a sun.
  */
-export const conditionReadyToSunskim: RouteCondition = () => {
-  return false;
-};
+export function conditionReadyToSunskim(ctx: AiContext): boolean {
+  const sun = ctx.view.sun();
+  const body = sun === NO_ENTITY ? undefined : ctx.view.body(sun);
+  if (body === undefined) return false;
+  return distance(ctx, sun) < body.radius * READY_TO_SUNSKIM_RADII;
+}
 
 /**
  * `conditionSelectedStationNearby` (`:1963-1971`): a selected station within
@@ -226,14 +239,24 @@ export function conditionSelectedStationNearMainPlanet(
 }
 
 /**
- * `conditionSunskimPossible` (`:1998-2006`): a sun, fuel under 7 LY, a fuel
- * scoop and enough heat insulation. Always false: no NPC sun-skimming until
- * AI-16, Phase 30 (see `conditionReadyToSunskim`), while every entity carries
- * `Entity.heatInsulation` from snapshot v6 (plan 27-02). Plan 23-25's cut row.
+ * `conditionSunskimPossible` (`:1998-2006`; Phase 30, D-05): a sun, fuel
+ * under 7 LY (70 tenths), a fuel scoop (`EQ_FUEL_SCOOPS`), and heat
+ * insulation above `1000 / maxSpeed` or at least 12. No Wegolite sun goes
+ * nova, so the two nova arms always pass. A top speed of 0 gives infinity,
+ * so the first arm fails and only insulation of at least 12 says yes.
  */
-export const conditionSunskimPossible: RouteCondition = () => {
-  return false;
-};
+export function conditionSunskimPossible(ctx: AiContext): boolean {
+  const sun = ctx.view.sun();
+  if (sun === NO_ENTITY || ctx.view.body(sun) === undefined) return false;
+  if (fuelLy(ctx) >= SUNSKIM_FUEL_LY) return false;
+  if (!ctx.view.equipment(ctx.self, "EQ_FUEL_SCOOPS")) return false;
+  const insulation = ctx.view.heatInsulation(ctx.self);
+  const maxSpeed = ctx.view.ship(ctx.self)?.maxSpeed ?? 0;
+  return (
+    insulation > SUNSKIM_INSULATION_SPEED / maxSpeed ||
+    insulation >= SUNSKIM_INSULATION_ALWAYS
+  );
+}
 
 /**
  * `conditionWitchspaceEntryRequested` (`:2710-2713`): a wormhole was

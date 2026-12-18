@@ -348,7 +348,7 @@ describe("the route, flight and help behaviours against the oracle (Task 2)", ()
     expect(found).toEqual([]);
   });
 
-  it("should register Sunskim as a recorded cut that applies the scooping set and flies to range", () => {
+  it("should apply the standard and scooping sets and fly to range: behaviourSunskim (:3705-3712)", () => {
     // Arrange
     expect(Object.keys(BEHAVIOURS)).toContain("behaviourSunskim");
     const [calm] = behaviourEvals(

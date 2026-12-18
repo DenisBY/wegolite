@@ -791,8 +791,21 @@ const POPULATED_AI_PIN_TICK = 1804;
  * Diffing the world text at N against that run: the two courier mother ships
  * `e106` and `e107` (`role:"trader-courier"`) gain `;ins:6.000000`; no other
  * field or line moves. The browser row follows it.
+ *
+ * Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval), from "a14d03ec"
+ * to "885ccf0a". Cause, measured by putting `conditions-route.ts` and
+ * `configurations.ts` back as before the task (which gives "a14d03ec" again and
+ * all of this file green): a courier short of fuel flies to the sun
+ * (`conditionSunskimPossible` and `configurationSetDestinationToSunskimStart`,
+ * `oolite-priorityai.js:1998-2006`, `:4662-4671`, D-05). Diffing the world text
+ * at N against that run: only the two courier mother ships `e106` and `e107`
+ * (`role:"trader-courier"`, fuel 34 tenths, `ins:6`) differ, in `p`, `q`,
+ * `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
+ * 15 km) and one `__cache` slot (`friendlyStationExists`, which the station
+ * branch had set and the sun branch never reads); no other line moves. The
+ * browser row follows it.
  */
-const POPULATED_AI_HASH = "a14d03ec";
+const POPULATED_AI_HASH = "885ccf0a";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.

@@ -288,6 +288,10 @@ function fakeView(spec: FakeSpec): WorldView {
     locationFromCode: () => {
       throw new Error("the test-pilot test view answers no locationFromCode");
     },
+    heatInsulation: () => 1,
+    randomSpatial: () => {
+      throw new Error("the test-pilot test view answers no randomSpatial");
+    },
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],
     hyperspaceMotor: () => false,

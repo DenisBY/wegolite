@@ -496,11 +496,6 @@ const CAPSULE_SCAN: Cut = {
   owner: "AI-10 (deferred)",
   fidelity: "E-368",
 };
-const SUNSKIM: Cut = {
-  reason:
-    "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
-  owner: "after v2.4 (no sun-skimming requirement)",
-};
 const WORMHOLE_SEARCH: Cut = {
   reason:
     "no wormhole entity is visible to third parties (the D-02 jump stand-in leaves no wormhole object)",
@@ -557,14 +552,6 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   responseComponent_standard_shipFiredMissile: MISSILES,
   responseComponent_standard_shipLaunchedEscapePod: ESCAPE_PODS,
   conditionScannerContainsEscapePods: CAPSULE_SCAN,
-  conditionSunskimPossible: SUNSKIM,
-  conditionReadyToSunskim: SUNSKIM,
-  behaviourSunskim: SUNSKIM,
-  responsesAddScooping: SUNSKIM,
-  responseComponent_scooping_shipAchievedDesiredRange: SUNSKIM,
-  responseComponent_scooping_shipScoopedFuel: SUNSKIM,
-  configurationSetDestinationToSunskimStart: SUNSKIM,
-  configurationSetDestinationToSunskimEnd: SUNSKIM,
   conditionWormholeNearby: WORMHOLE_SEARCH,
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
   conditionInInterstellarSpace: INTERSTELLAR,
@@ -756,7 +743,11 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
     producer: ["src/sim/world/departure.ts"],
     owner: PLAN("18"),
   },
-  shipScoopedFuel: { producer: "none", owner: `cut: ${SUNSKIM.reason}` },
+  shipScoopedFuel: {
+    producer: ["src/sim/combat/step.ts"],
+    owner: "plan 30-09 (Phase 30, D-05)",
+    note: "Oolite posts it for each tenth a ship scoops from the sun (ShipEntity.m:2246-2250); Wegolite's combat step posts it after the heat step wrote the tenths",
+  },
   shipScoopedOther: {
     producer: "none",
     owner: "Phase 24 (salvage and scooping); pirate reach only (Phase 23.1)",

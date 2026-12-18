@@ -73,6 +73,7 @@ import {
 import {
   LANE_WIDTH,
   locationByCode,
+  randomSpatial,
 } from "../../../src/sim/world/placement.js";
 import type { LocationCode } from "../../../src/sim/world/placement.js";
 import { createRngState } from "../../../src/sim/rng.js";
@@ -118,6 +119,8 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   damageAssessment: true,
   distanceTravelled: true,
   locationFromCode: true,
+  heatInsulation: true,
+  randomSpatial: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -2566,6 +2569,94 @@ describe("WorldView.locationFromCode (Oolite's system.locationFromCode, plan 23.
         code,
       ).toEqual(sampled(code, 0.625));
     }
+  });
+});
+
+describe("WorldView.heatInsulation (Oolite's ship.heatInsulation, Phase 30 D-05)", () => {
+  it("should answer the entity's own insulation", () => {
+    // Arrange
+    const world = createWorld(1);
+    const courier = spawnOk(world, { heatInsulation: 6 });
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.heatInsulation(courier.id)).toBe(6);
+  });
+
+  it("should answer the pristine 1 for a ship spawned without one and for an id that is gone", () => {
+    // Arrange
+    const world = createWorld(1);
+    const plain = spawnOk(world);
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.heatInsulation(plain.id)).toBe(1);
+    expect(view.heatInsulation(9_999)).toBe(1);
+  });
+});
+
+describe("WorldView.randomSpatial (Oolite's Vector3D.random(), Phase 30 D-05)", () => {
+  /** A draw source answering `u` and counting its calls. */
+  function counting(u: number): { random: () => number; calls: () => number } {
+    let calls = 0;
+    return {
+      random: () => {
+        calls += 1;
+        return u;
+      },
+      calls: () => calls,
+    };
+  }
+
+  it("should answer randomSpatial(rng, 1) on the stream that exactly one caller draw seeds", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+    const source = counting(0.375);
+    const expected = randomSpatial(
+      createRngState(Math.floor(0.375 * 4_294_967_296)),
+      1,
+    ).position;
+
+    // Act
+    const v = view.randomSpatial(source.random);
+
+    // Assert
+    expect(v).toEqual(expected);
+    expect(source.calls()).toBe(1);
+  });
+
+  it("should answer another vector for another draw, and the same for the same draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    // Act
+    const first = view.randomSpatial(() => 0.25);
+    const again = view.randomSpatial(() => 0.25);
+    const other = view.randomSpatial(() => 0.75);
+
+    // Assert
+    expect(again).toEqual(first);
+    expect(other).not.toEqual(first);
+  });
+
+  it("should always answer a finite vector in the unit ball from exactly one draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4_294_967_295 }), (k) => {
+        const source = counting(k / 4_294_967_296);
+
+        // Act
+        const v = view.randomSpatial(source.random);
+
+        // Assert
+        expect(Number.isFinite(v.x + v.y + v.z)).toBe(true);
+        expect(Math.hypot(v.x, v.y, v.z)).toBeLessThanOrEqual(1 + 1e-12);
+        expect(source.calls()).toBe(1);
+      }),
+      { numRuns: 200 },
+    );
   });
 });
 

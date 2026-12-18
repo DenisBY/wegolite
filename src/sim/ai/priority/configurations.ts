@@ -14,6 +14,7 @@
  * inline during the call; every value read after a call is read again.
  */
 
+import { add, cross, scale, sub } from "../../math.js";
 import type { Vec3 } from "../../math.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { EntityId } from "../../world/ids.js";
@@ -667,26 +668,64 @@ export function configurationSetDestinationToNearestWormhole(
   ctx.ctl.setDesiredRange(ctx.self, NO_WORMHOLE_RANGE);
 }
 
-/**
- * `configurationSetDestinationToSunskimStart` (`:4662-4671`), cut: Wegolite
- * has no NPC sun-skimming (no heat model or skimming behaviour for an NPC),
- * so `conditionSunskimPossible` is false (plan 23-14) and no tree reaches
- * this; it takes Oolite's path without a sun and changes nothing. Plan
- * 23-25's cut row.
- */
-export const configurationSetDestinationToSunskimStart: Configuration = () => {
-  // No NPC sun-skimming in Wegolite (see above).
-};
+// ---------------------------------------------------------------------------
+// Sun-skimming (Phase 30, D-05)
+
+/** `system.sun.radius * 1.125` (`:4669`): the sun-skim approach range. */
+const SUNSKIM_START_RADII = 1.125;
+
+/** `2000*(7-this.ship.fuel)` (`:4655`): metres per light year missing. */
+const SUNSKIM_END_METRES_PER_LY = 2000;
+
+/** `7-this.ship.fuel` (`:4655`): a full tank in light years. */
+const SUNSKIM_FULL_LY = 7;
 
 /**
- * `configurationSetDestinationToSunskimEnd` (`:4648-4659`), cut: reached only
- * after `conditionReadyToSunskim`, which is false (plan 23-14); it takes
- * Oolite's path without a sun, so neither the course nor `Vector3D.random()`
- * is touched. Plan 23-25's cut row.
+ * `configurationSetDestinationToSunskimStart` (`:4662-4671`; Phase 30,
+ * D-05): the sun's centre at 1.125 sun radii, cruise speed; nothing without
+ * a sun.
  */
-export const configurationSetDestinationToSunskimEnd: Configuration = () => {
-  // No NPC sun-skimming in Wegolite (see above).
-};
+export function configurationSetDestinationToSunskimStart(
+  ctx: AiContext,
+): void {
+  const sun = ctx.view.sun();
+  const body = sun === NO_ENTITY ? undefined : ctx.view.body(sun);
+  if (body === undefined) return;
+  headFor(ctx, body.position, body.radius * SUNSKIM_START_RADII);
+}
+
+/**
+ * `configurationSetDestinationToSunskimEnd` (`:4648-4659`; Phase 30, D-05):
+ * across the sun. `Vector3D.random()` (the view's `randomSpatial`, one draw
+ * of the ship's own stream) crossed with the ship's offset from the sun's
+ * centre, times 2000 x the light years missing from a full tank, from the
+ * ship's position; range 0, top speed. The offset is not normalised, as in
+ * Oolite, so the point lies far beyond the 2 km a light year its comment
+ * names; only its direction, at right angles to the sun's radius, steers
+ * (FIDELITY E-427). Nothing, and no draw, without a sun.
+ */
+export function configurationSetDestinationToSunskimEnd(ctx: AiContext): void {
+  const sun = ctx.view.sun();
+  const body = sun === NO_ENTITY ? undefined : ctx.view.body(sun);
+  const here = ctx.view.body(ctx.self)?.position;
+  if (body === undefined || here === undefined) return;
+  const direction = cross(
+    ctx.view.randomSpatial(ctx.random),
+    sub(here, body.position),
+  );
+  ctx.ctl.setDestination(
+    ctx.self,
+    add(
+      here,
+      scale(
+        direction,
+        SUNSKIM_END_METRES_PER_LY * (SUNSKIM_FULL_LY - fuelLy(ctx)),
+      ),
+    ),
+  );
+  ctx.ctl.setDesiredRange(ctx.self, 0);
+  ctx.ctl.setDesiredSpeed(ctx.self, ctx.view.ship(ctx.self)?.maxSpeed ?? 0);
+}
 
 /**
  * The configurations by Oolite name (the reachability guard of plan 23-25

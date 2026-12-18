@@ -900,22 +900,24 @@ describe("each reachability rule fails on a synthetic input", () => {
   });
 
   it("fails when a cut names no FIDELITY row or a row that does not exist", () => {
-    const sunskim = REAL.manifest.functions["behaviourSunskim"];
-    if (sunskim?.status !== "cut")
-      throw new Error("behaviourSunskim is not cut");
-    const bare: typeof sunskim = { ...sunskim };
+    const wormhole = REAL.manifest.functions["conditionWormholeNearby"];
+    if (wormhole?.status !== "cut")
+      throw new Error("conditionWormholeNearby is not cut");
+    const bare: typeof wormhole = { ...wormhole };
     delete bare.fidelity;
 
-    const none = reachabilityViolations(withFunction("behaviourSunskim", bare));
+    const none = reachabilityViolations(
+      withFunction("conditionWormholeNearby", bare),
+    );
     const unknown = reachabilityViolations(
-      withFunction("behaviourSunskim", { ...bare, fidelity: "E-999" }),
+      withFunction("conditionWormholeNearby", { ...bare, fidelity: "E-999" }),
     );
 
     expect(none).toContain(
-      "functions.behaviourSunskim: cut with no FIDELITY row",
+      "functions.conditionWormholeNearby: cut with no FIDELITY row",
     );
     expect(unknown).toContain(
-      "functions.behaviourSunskim: cut with FIDELITY row E-999, which does not exist",
+      "functions.conditionWormholeNearby: cut with FIDELITY row E-999, which does not exist",
     );
   });
 
