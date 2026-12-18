@@ -105,6 +105,7 @@ const berth = item("EQ_PASSENGER_BERTH");
 const berthRemoval = item("EQ_PASSENGER_BERTH_REMOVAL");
 const missileRemoval = item("EQ_MISSILE_REMOVAL");
 const heatShield = item("EQ_HEAT_SHIELD");
+const escapePod = item("EQ_ESCAPE_POD");
 
 describe("the D-11 visible set", () => {
   it("is exactly the ordered peaceful set", () => {
@@ -112,6 +113,7 @@ describe("the D-11 visible set", () => {
       "EQ_FUEL",
       "EQ_CARGO_BAY",
       "EQ_FUEL_SCOOPS",
+      "EQ_ESCAPE_POD",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -145,7 +147,6 @@ describe("notOffered", () => {
       "EQ_ECM",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_SHIELD_BOOSTER",
-      "EQ_ESCAPE_POD",
       "EQ_FUEL_INJECTION",
     ]) {
       expect(checkFit(profile, item(key), makeContext())).toEqual({
@@ -1727,6 +1728,73 @@ describe("External Heat Shielding (Phase 30, CBT-13)", () => {
     expect(
       heatInsulationFor(repaired.equipment, repaired.damagedEquipment),
     ).toBe(2);
+  });
+});
+
+describe("the Escape Pod (Phase 31, DEATH-02)", () => {
+  const rich = (overrides: Partial<PlayerProfile> = {}) =>
+    makeProfile({ credits: 1_000_000, ...overrides });
+
+  it("carries Oolite's price and tech level (equipment.plist:52-59)", () => {
+    expect(escapePod.price).toBe(10_000);
+    expect(escapePod.techLevel).toBe(6);
+    expect(escapePod.damageProbability).toBe(1);
+  });
+
+  it("is on sale from raw tech level 6, equality allowed, and not at 5", () => {
+    expect(
+      checkFit(rich(), escapePod, makeContext({ techLevelRaw: 6 })),
+    ).toEqual({ ok: true });
+    expect(
+      checkFit(rich(), escapePod, makeContext({ techLevelRaw: 5 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+  });
+
+  it("is bought with exactly 10,000 decicredits and not with one less", () => {
+    const ctx = makeContext({ techLevelRaw: 6 });
+    const exact = rich({ credits: 10_000 });
+    const bought = applyFit(exact, escapePod, ctx);
+    expect(bought.equipment).toEqual(["EQ_ESCAPE_POD"]);
+    expect(bought.credits).toBe(0);
+    expect(escapePodStatusFor(bought.equipment, bought.damagedEquipment)).toBe(
+      "working",
+    );
+
+    const short = rich({ credits: 9_999 });
+    expect(checkFit(short, escapePod, ctx)).toEqual({
+      ok: false,
+      reason: "insufficientCredits",
+    });
+    expect(applyFit(short, escapePod, ctx)).toBe(short);
+  });
+
+  it("is bought once and refused a second time as owned", () => {
+    const ctx = makeContext({ techLevelRaw: 6 });
+    const bought = applyFit(rich(), escapePod, ctx);
+    expect(checkFit(bought, escapePod, ctx)).toEqual({
+      ok: false,
+      reason: "owned",
+    });
+    expect(applyFit(bought, escapePod, ctx)).toBe(bought);
+  });
+
+  it("is repaired at half price from raw tech level 5 and works again", () => {
+    const damaged = rich({ damagedEquipment: ["EQ_ESCAPE_POD"] });
+    expect(
+      checkRepair(damaged, escapePod, makeContext({ techLevelRaw: 4 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+    expect(
+      checkRepair(damaged, escapePod, makeContext({ techLevelRaw: 5 })),
+    ).toEqual({ ok: true });
+    const repaired = applyRepair(
+      damaged,
+      escapePod,
+      makeContext({ techLevelRaw: 5 }),
+    );
+    expect(repaired.credits).toBe(1_000_000 - 5_000);
+    expect(
+      escapePodStatusFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe("working");
   });
 });
 
