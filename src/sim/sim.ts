@@ -65,10 +65,12 @@ import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
 import {
   ESCAPE_RESCUE_TICKS,
+  ESCAPE_SEQUENCE_TICKS,
   ejectEscapePod,
   rescueClockDelta,
 } from "./player/escape-pod.js";
 import { MAX_MISSILES } from "./player/outfitting.js";
+import { explodeDoppelganger } from "./world/doppelganger.js";
 import { NO_ENTITY } from "./world/ids.js";
 import type { SystemLayout } from "./world/layout.js";
 import type { BlastPush } from "./world/debris.js";
@@ -139,7 +141,9 @@ import type { World } from "./world/world.js";
  * check. `ejectEscapePod` (`./player/escape-pod.ts`) needs the combat state
  * and the world, which `stepFlight` does not have. The eject's events lead the
  * tick's events. The rescue fact goes to `stepFlight`, which docks the pod
- * through `enterDocked`; the world is not stepped on that tick.
+ * through `enterDocked`; the world is not stepped on that tick. The abandoned
+ * ship (`./world/doppelganger.ts`) is spawned by the eject and explodes in the
+ * same block on tick E+1200, before the world step of that tick.
  *
  * Legal status (LAW-01, D-03): with a combat state, a tick after which the word
  * for the player's status differs from the word before it ends with one
@@ -224,7 +228,23 @@ export function stepSim(
     };
     // One eject per tick: a second command finds the pod and is silent.
     if (ejectAsked) {
-      podEvents.push(...ejectEscapePod(player, combat, world, options));
+      podEvents.push(...ejectEscapePod(player, combat, world, options, config));
+    }
+    // The abandoned ship's explosion (D-01), by the same live timer as the
+    // rescue below and with the same `>=`: tick E+1200, Oolite's
+    // `shot_time > ESCAPE_SEQUENCE_TIME` (`PlayerEntity.m:2678`, `:2717`). It
+    // is resolved here, before the world step of the tick. The id is cleared
+    // whether or not anything exploded (an NPC may have destroyed the ship, or
+    // the id may be stale), so no later tick tries again.
+    if (
+      player.mode === "escapePod" &&
+      combat !== undefined &&
+      world !== undefined &&
+      player.doppelgangerId !== NO_ENTITY &&
+      combat.shotTicks.fore >= ESCAPE_SEQUENCE_TICKS
+    ) {
+      explodeDoppelganger(world, player.doppelgangerId, podEvents);
+      player.doppelgangerId = NO_ENTITY;
     }
     // The rescue, by the live forward shot timer read after the eject. On
     // every ride tick after the eject tick E it equals its start-of-tick value

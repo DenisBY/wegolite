@@ -43,6 +43,8 @@ import { hasCutThrustToLand } from "../npc/behaviours/land.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import type { BuoyState, Entity } from "./entity.js";
+import { NO_ENTITY } from "./ids.js";
+import type { EntityId } from "./ids.js";
 import {
   MAX_BUOY_OFFSET,
   MAX_ENTITY_MAGNITUDE,
@@ -200,11 +202,22 @@ export function brakeShipDrift(
  * kind's thrust (`statsFor`, Oolite's default for a kind with no row) and then
  * moved by the braked velocity. A ship at rest is never written; cargo and
  * wreckage keep their own debris drift (`stepDebris`).
+ *
+ * The player's abandoned ship (Phase 31, DEATH-02): `doppelgangerId` names it,
+ * already through the identity check (`liveDoppelgangerId`, `./doppelganger.ts`),
+ * or is `NO_ENTITY`. That one ship is never braked (Oolite's `setThrust:0`,
+ * `PlayerEntity.m:5842`), and it is left unmoved in the pass whose `tick` equals
+ * its `spawnTick`: Oolite's frame copies its entity list before the player's
+ * update adds the doppelganger (`Universe.m:6432-6440`), so the new ship first
+ * moves on the next frame. With `tick` absent there is no such hold. With both
+ * left out no ship's drift differs from the pass before Phase 31.
  */
 export function stepShipDrift(
   world: World,
   dt: number,
   npc?: NpcStepFacts,
+  doppelgangerId: EntityId = NO_ENTITY,
+  tick?: number,
 ): void {
   const live = world.store.live;
   const n = live.length;
@@ -214,12 +227,16 @@ export function stepShipDrift(
     const v: unknown = entity.velocity;
     if (typeof v !== "object" || v === null) continue;
     if (isZero(entity.velocity)) continue;
+    const abandoned =
+      doppelgangerId !== NO_ENTITY && entity.id === doppelgangerId;
+    if (abandoned && tick !== undefined && entity.spawnTick === tick) continue;
     // A landing ship backing into the planet has cut its thrust
     // (`thrust = 0.0`, ShipEntity.m:4991), so its drift is not braked
-    // (`if (thrust)`, :5816; plan 23-19, D-03).
-    const thrust = hasCutThrustToLand(entity)
-      ? 0
-      : statsFor(npc?.flight, entity.specKey).thrust;
+    // (`if (thrust)`, :5816; plan 23-19, D-03). Nor is the abandoned ship's.
+    const thrust =
+      abandoned || hasCutThrustToLand(entity)
+        ? 0
+        : statsFor(npc?.flight, entity.specKey).thrust;
     const next = clampVelocity(brakeShipDrift(entity.velocity, thrust, dt));
     entity.velocity = next;
     if (isZero(next)) continue;

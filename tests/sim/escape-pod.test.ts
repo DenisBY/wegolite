@@ -111,6 +111,13 @@ const BASE: StepOptions = {
 /** The options with a working pod fitted. */
 const OPTIONS: StepOptions = { ...BASE, escapePod: "working" };
 
+/** A working pod with no NPC catalogue loaded: no `cobra3-player` row (D-02). */
+const TRAFFIC_OFF: StepOptions = {
+  dock: laveDockGeometry(),
+  combat: { mounts: DEFAULT_LASER_MOUNTS },
+  escapePod: "working",
+};
+
 /** The Viper's forward weapon as `ships-npc.json` carries it. */
 const VIPER_BEAM: NpcWeapon = {
   laser: "EQ_WEAPON_BEAM_LASER",
@@ -281,7 +288,13 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
   it("should post one escapePodLaunched and no countdown cancel", () => {
     const run = busyRun();
 
-    const events = ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    const events = ejectEscapePod(
+      run.player,
+      run.combat,
+      run.world,
+      OPTIONS,
+      config,
+    );
 
     expect(events).toEqual([{ kind: "escapePodLaunched" }]);
     expect(run.player.mode).toBe("escapePod");
@@ -294,7 +307,7 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
     const axes = axesOf(run.player);
 
     // Act
-    ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    ejectEscapePod(run.player, run.combat, run.world, OPTIONS, config);
 
     // Assert: the move, measured along the ship's axes before the eject
     const moved = sub(before, run.player.position);
@@ -306,7 +319,7 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
   it("should stop the ship, switch the torus off and clear a running countdown", () => {
     const run = busyRun();
 
-    ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    ejectEscapePod(run.player, run.combat, run.world, OPTIONS, config);
 
     expect(run.player.speed).toBe(0);
     expect(run.player.pitchRate).toBe(0);
@@ -318,13 +331,14 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
     expect(run.player.hyperspaceTarget).toBeNull();
   });
 
-  it("should launch at 15 m/s up and 90 m/s back, replacing the ship's drift", () => {
-    // Arrange
+  it("should launch at 15 m/s up and 90 m/s back with no abandoned ship, replacing the ship's drift", () => {
+    // Arrange: traffic off, so nothing is spawned (D-02); the abandoned ship's
+    // share of the drift is `tests/sim/world/doppelganger.test.ts`'s.
     const run = busyRun();
     const axes = axesOf(run.player);
 
     // Act
-    ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    ejectEscapePod(run.player, run.combat, run.world, TRAFFIC_OFF, config);
 
     // Assert
     expect(dot(run.player.drift, axes.up)).toBeCloseTo(15, 9);
@@ -335,7 +349,7 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
   it("should empty the hold, clear the legal status, leave 25 energy, zero the four shot timers and look forward", () => {
     const run = busyRun();
 
-    ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    ejectEscapePod(run.player, run.combat, run.world, OPTIONS, config);
 
     expect(run.combat.hold).toEqual([]);
     expect(run.combat.standing.legalStatus).toBe(0);
@@ -352,7 +366,7 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
   it("should keep the clock of the last shot and the ident lock with its target", () => {
     const run = busyRun();
 
-    ejectEscapePod(run.player, run.combat, run.world, OPTIONS);
+    ejectEscapePod(run.player, run.combat, run.world, OPTIONS, config);
 
     expect(run.combat.lastShotTicks).toBe(5);
     expect(run.combat.identEngaged).toBe(true);

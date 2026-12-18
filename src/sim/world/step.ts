@@ -74,6 +74,7 @@ import {
 import type { DockingPort, ExitFacts } from "./departure.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
+import { liveDoppelgangerId } from "./doppelganger.js";
 import { stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
@@ -248,7 +249,15 @@ export function stepWorld(
   // debris drift (D-01, D16-19): every live cargo or wreckage piece moves by
   // its velocity, and wreckage burns down (D16-11); a wreck that burns out
   // explodes with a blast when the step has debris content (plan 23-29).
-  stepShipDrift(world, dt, npc);
+  // The player's abandoned ship drifts unbraked from the tick after its spawn
+  // (Phase 31); a stale id that names another ship reaches the pass as none.
+  stepShipDrift(
+    world,
+    dt,
+    npc,
+    liveDoppelgangerId(world, player.doppelgangerId),
+    tick,
+  );
   stepBuoyDrift(world, dt);
   stepDebris(
     world,
