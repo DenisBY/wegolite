@@ -30,12 +30,17 @@
 import { FACINGS } from "../combat/mounts.js";
 import type { PlayerCombatState } from "../combat/state.js";
 import type { SimEvent } from "../events.js";
+import type { FlightConfig } from "../flight/config.js";
 import { clearHyperspaceAttempt } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { add, rotate, scale, sub, vec } from "../math.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
-import { PLAYER_ID } from "../world/ids.js";
+import {
+  DOPPELGANGER_SPEC_KEY,
+  spawnDoppelganger,
+} from "../world/doppelganger.js";
+import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { World } from "../world/world.js";
 
 /** Oolite's `ESCAPE_SEQUENCE_TIME`, 10.0 s, at 120 ticks a second. */
@@ -110,6 +115,14 @@ export function rescueClockDelta(worldSeed: number, ejectTick: number): number {
  * `ejectRefused` with reason `noPod`, a damaged pod `podDamaged`, and a working
  * pod ejects:
  *
+ * - the abandoned ship is spawned first, at the ship's own pose, before the
+ *   mode switch and the pose offset (`:5833-5843`): its velocity is the ship's
+ *   forward axis times its speed, the speed held to `config.maxSpeed`
+ *   (`fmin(flightSpeed, maxFlightSpeed)`, `:5833`), and its temperature the
+ *   cabin's. It exists only when the step's flight table holds its record
+ *   (traffic content loaded, D-02) and the world accepts the spawn; otherwise
+ *   the eject goes on without it, as Oolite's `if (doppelganger)`.
+ *   `player.doppelgangerId` names it, or stays `NO_ENTITY`;
  * - the mode becomes `"escapePod"`;
  * - the pose moves down by the hull's height and back by half its depth, along
  *   the ship's own up and forward axes (`:5850-5853`);
@@ -117,8 +130,8 @@ export function rescueClockDelta(worldSeed: number, ejectTick: number): number {
  *   drive is off and a hyperspace countdown is cleared with no cancel event
  *   (`:5865-5870`; the status change ends Oolite's countdown status);
  * - the drift is the launch impulse, 15 m/s up and 90 m/s back (`:5877-5880`),
- *   added to the abandoned ship's velocity, which is zero while no doppelganger
- *   exists (Oolite's nil `doppelganger`);
+ *   added to the abandoned ship's velocity, which is zero when there is no
+ *   abandoned ship (Oolite's nil `doppelganger`);
  * - the hold is emptied, never the manifest's safe (`:5910`, D-08), the legal
  *   status is 0 (`:5893-5894`), the energy is 25 (`:5912`), the four shot
  *   timers are 0 (`:5918-5921`; `lastShotTicks` is not one of them) and the
@@ -137,6 +150,7 @@ export function ejectEscapePod(
   combat: PlayerCombatState | undefined,
   world: World | undefined,
   options: StepOptions | undefined,
+  config: FlightConfig,
 ): SimEvent[] {
   const hull = options?.dock?.ship;
   if (
@@ -153,9 +167,29 @@ export function ejectEscapePod(
     return [{ kind: "ejectRefused", reason: "podDamaged" }];
   }
 
-  player.mode = "escapePod";
   const up = rotate(player.orientation, LOCAL_UP);
   const forward = rotate(player.orientation, LOCAL_FORWARD);
+  // The abandoned ship, before the mode switch and the pose offset, so it
+  // stands where the ship stood. Its spawn tick is the tick this tick's world
+  // step reads: the flight step, which runs after the eject, adds one first.
+  const abandonedVelocity = scale(
+    forward,
+    Math.min(player.speed, config.maxSpeed),
+  );
+  const trafficLoaded =
+    options?.npcFlight?.some((row) => row.specKey === DOPPELGANGER_SPEC_KEY) ??
+    false;
+  player.doppelgangerId = trafficLoaded
+    ? spawnDoppelganger(
+        world,
+        player,
+        abandonedVelocity,
+        combat.cabinTemp,
+        player.tick + 1,
+      )
+    : NO_ENTITY;
+
+  player.mode = "escapePod";
   const height = hull.max.y - hull.min.y;
   const depth = hull.max.z - hull.min.z;
   player.position = sub(
@@ -173,10 +207,15 @@ export function ejectEscapePod(
     lastFactor: 1,
   };
   clearHyperspaceAttempt(player);
-  player.drift = add(
+  const launch = add(
     scale(up, LAUNCH_UP_SPEED),
     scale(forward, -LAUNCH_BACK_SPEED),
   );
+  // `[doppelganger velocity]` is the zero vector for a nil doppelganger.
+  player.drift =
+    player.doppelgangerId === NO_ENTITY
+      ? launch
+      : add(abandonedVelocity, launch);
 
   combat.hold = [];
   combat.standing.legalStatus = 0;

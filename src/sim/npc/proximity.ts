@@ -372,8 +372,12 @@ function chainsOf(
   if (stationBody !== undefined)
     bodies.push({ ...stationBody, canCollide: true });
   for (const buoy of buoyBodies) bodies.push({ ...buoy, canCollide: true });
+  // The pod stays in the list and cannot collide, as Oolite's `canCollide` is
+  // NO in the escape sequence (`PlayerEntity.m:2241-2255`): the chains then
+  // eliminate it (`Universe.m:6726-6730`) and no pair with it is tested.
+  const inPod = player.mode === "escapePod";
   if (player.mode !== "docked")
-    bodies.push({ ...playerBody, canCollide: true });
+    bodies.push({ ...playerBody, canCollide: !inPod });
   for (const entity of world.store.live) {
     if (entity.dead) continue;
     bodies.push({

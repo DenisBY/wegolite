@@ -24,6 +24,13 @@
  * commit as a Key Decisions row that states how the holder is cleared or
  * re-keyed at every world boundary (RESEARCH "Per-world id scope" holder
  * table).
+ *
+ * Phase 31 (DEATH-02) changes no rule here. The abandoned ship's id is held
+ * inside `src/sim` only, in `FlightState.doppelgangerId`, which is cleared at
+ * the explosion and at every world boundary (docking, the jump, death;
+ * `tests/sim/escape-pod.test.ts`) and is read only through the identity check
+ * of `src/sim/world/doppelganger.ts`. The app gets the boolean
+ * `doppelgangerAlive`, never the id.
  */
 
 import { readdirSync, readFileSync } from "node:fs";

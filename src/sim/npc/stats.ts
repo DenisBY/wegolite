@@ -563,6 +563,17 @@ export interface NpcStepFacts {
  */
 export const PLAYER_COLLISION_RADIUS_M = 72.69734954833984;
 
+/**
+ * The escape capsule's collision radius in metres: the size the player has for
+ * the NPCs while the pod rides (Phase 31, DEATH-02). Oolite puts the capsule's
+ * mesh on the player at the eject (`setMesh:`, `PlayerEntity.m:5856-5860`), so
+ * every range read of the player sees the capsule. A compiled constant for the
+ * reason `PLAYER_COLLISION_RADIUS_M` is one;
+ * `tests/contract/doppelganger-record.test.ts` pins it to the compiled
+ * capsule's row.
+ */
+export const ESCAPE_CAPSULE_RADIUS_M = 5.892836570739746;
+
 /** The fields of a compiled NPC record the flight table reads. */
 export interface FlightRecord {
   readonly key: string;
