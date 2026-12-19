@@ -46,7 +46,12 @@ export interface Hud {
    * Oolite hides the HUD but keeps the message area.
    */
   drawMessages(rows: readonly MessageRow[]): void;
-  /** The elements the last draw drew: every HUD element, or the rows alone. */
+  /**
+   * The elements the last draw drew: every HUD element, or the rows alone.
+   * While the canvas is hidden (docked, dead) no draw runs and it reads every
+   * HUD element, as it did before the pod's rows-only draw, so a docking after
+   * the rescue reads as any other docking.
+   */
   readonly elements: readonly string[];
   readonly designScale: number;
   readonly letterbox: readonly [number, number];
@@ -202,7 +207,7 @@ export function createHud(canvas: HTMLCanvasElement): Hud {
     draw,
     drawMessages,
     get elements(): readonly string[] {
-      return elements;
+      return canvas.hidden ? HUD_ELEMENTS : elements;
     },
     get designScale(): number {
       return scale;

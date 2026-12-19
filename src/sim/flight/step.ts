@@ -205,14 +205,19 @@ export interface FlightTickFacts {
 
 /**
  * The one check of a step's `dt`, shared by `stepFlight` and by `stepSim`'s
- * pod block, which must refuse a bad step before it changes anything.
+ * pod block, which must refuse a bad step before it changes anything. `caller`
+ * names the step in the message, so a throw from the pod block, which runs
+ * before `stepFlight`, does not blame `stepFlight`.
  *
  * @throws {Error} when `dt` is not a positive finite number.
  */
-export function requireStepDt(dt: number): void {
+export function requireStepDt(
+  dt: number,
+  caller: "stepFlight" | "stepSim",
+): void {
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new Error(
-      `Wegolite: stepFlight requires a positive finite dt, received ${String(dt)}.`,
+      `Wegolite: ${caller} requires a positive finite dt, received ${String(dt)}.`,
     );
   }
 }
@@ -244,7 +249,7 @@ export function stepFlight(
   // position to Infinity.
   sanitizeFlightState(state, layout, config);
 
-  requireStepDt(dt);
+  requireStepDt(dt, "stepFlight");
 
   const events: SimEvent[] = [];
   const modeAtStart = state.mode;

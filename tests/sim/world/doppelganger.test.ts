@@ -161,6 +161,25 @@ describe("the abandoned ship at the eject (DEATH-02, PlayerEntity.m:5785-5843)",
     expect(abandoned?.temperature).toBe(137);
   });
 
+  it("should keep the cabin's temperature through its spawn tick and cool from the next", () => {
+    // Arrange: far from the sun a hull at 137 degrees cools on every update.
+    // Oolite's frame copies its entity list before the player's update adds
+    // the doppelganger (`Universe.m:6432-6440`), so its first update, the
+    // temperature step with it (`ShipEntity.m:2230-2272`), is on tick E+1
+    const run = flyingRun({ speed: 200 });
+    run.combat.cabinTemp = 137;
+
+    // Act: tick E, then tick E+1
+    stepRun(run, [EJECT]);
+    const atEndOfE = only(liveShips(run.world)).temperature;
+    stepRun(run);
+    const atEndOfE1 = only(liveShips(run.world)).temperature;
+
+    // Assert
+    expect(atEndOfE).toBe(137);
+    expect(atEndOfE1).toBeLessThan(137);
+  });
+
   it("should drift forward at the ship's speed with its own speed 0", () => {
     // Arrange
     const run = flyingRun({ orientation: TILTED, speed: 200 });

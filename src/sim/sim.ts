@@ -35,6 +35,7 @@ import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
+import type { PodTickFacts } from "./combat/ident.js";
 import { rotatePlayerCargo, stepPlayerJettison } from "./combat/jettison.js";
 import type { HitRecord } from "./combat/ledger.js";
 import { cabinTempGauge } from "./combat/shields.js";
@@ -60,7 +61,6 @@ import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import { dockFineDraw, marksForFinesOnDocking } from "./law/dock-check.js";
 import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
-import type { Vec3 } from "./math.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
 import {
@@ -206,7 +206,7 @@ export function stepSim(
   // no player to hit (Oolite updates the player before the other ships fire).
   const podEvents: SimEvent[] = [];
   let escapeRescue: FlightTickFacts["escapeRescue"];
-  let podStartPosition: Vec3 | undefined;
+  let podTick: PodTickFacts | undefined;
   const ejectAsked = commands.some(
     (command) => command.kind === "ejectEscapePod",
   );
@@ -217,14 +217,17 @@ export function stepSim(
     // for the sanitiser's own repair), and each change acts on a sanitised
     // pose; `stepFlight`'s sanitiser then finds nothing to repair.
     sanitizeFlightState(player, layout, config);
-    requireStepDt(dt);
+    requireStepDt(dt, "stepSim");
     // A copy, never the reference, taken before the eject moves the pose: the
     // position the tick's targets are measured from (`updateIdentTarget`). No
     // field stores it (D-13).
-    podStartPosition = {
-      x: player.position.x,
-      y: player.position.y,
-      z: player.position.z,
+    podTick = {
+      dt,
+      startPosition: {
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+      },
     };
     // One eject per tick: a second command finds the pod and is silent.
     if (ejectAsked) {
@@ -421,7 +424,7 @@ export function stepSim(
       stationRandom,
       stellarRecords,
       heatRecords,
-      podStartPosition,
+      podTick,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {
@@ -620,9 +623,11 @@ function playerAlertCondition(
  * - `playerScoop` (CBT-11, plan 24-07): the player's scoop fitting
  *   (`options.combat.scoop`) with the held pods, the length of the stored hold,
  *   which the tractor reads; it does not depend on the internal-damage facts.
- *   Omitted without that fitting or without a combat state, and while the
- *   player rides the escape pod (`alert.player`, Phase 31): the pod has no
- *   scoop, so nothing is towed or stowed.
+ *   Omitted without that fitting or without a combat state. Kept while the
+ *   player rides the escape pod (Phase 31): Oolite removes only the pod from
+ *   the equipment, so a pod in tow at the eject is still pulled, released or
+ *   scooped by the towed pod's own update (`ShipEntity.m:3729-3803`), and the
+ *   pod takes no new one, as it has no collider.
  * - `playerLaw` (plan 25-03): the combat state itself, so a script's write to
  *   the player's status is read by the next ship in the same tick.
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
@@ -684,9 +689,7 @@ export function npcStepFactsFor(
             held: combat?.hold.length ?? 0,
           },
         }),
-    ...(scoop === undefined ||
-    combat === undefined ||
-    alert?.player.mode === "escapePod"
+    ...(scoop === undefined || combat === undefined
       ? {}
       : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),

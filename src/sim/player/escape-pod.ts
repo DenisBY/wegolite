@@ -48,7 +48,9 @@ export const ESCAPE_SEQUENCE_TICKS = 1200;
 
 /**
  * The explosion's fading tail (D-01): the 1.5 s of
- * `oolite-default-ship-explosion`. A literal because `src/sim` may not import
+ * `oolite-default-ship-explosion`. The cloud is added at the end of tick
+ * E+1200, so the rescue on tick E+1380 docks on the last tick of its fade,
+ * with under 1 % of its alpha left. A literal because `src/sim` may not import
  * content; `tests/contract/escape-explosion-tail.test.ts` pins it to the
  * compiled effect.
  */

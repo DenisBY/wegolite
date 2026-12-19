@@ -11,7 +11,7 @@
  * over the real explosion layer, and one layer frame is drawn per tick on the
  * flight clock. Oolite's doppelganger explodes when the sequence's 10 s end
  * (`PlayerEntity.m:2717`), with the ordinary ship explosion (research top-up
- * T1); the rescue docks once the cloud has faded (D-01), and the docking
+ * T1); the rescue docks on the last tick of the cloud's fade (D-01), and the docking
  * empties the layer.
  *
  * Tick counting (plan 31-03): E is the eject tick; the explosion is on tick

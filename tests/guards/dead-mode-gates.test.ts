@@ -209,6 +209,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   "src/sim/flight/step.ts": 4,
   "src/sim/hyperspace/arrival.ts": 0,
   "src/sim/npc/proximity.ts": 1,
+  // The player's collision radius (Phase 31 review, WR-01): the capsule's
+  // only for "escapePod", the Cobra's for every other mode; a "docked" or
+  // "dead" player is no NPC's body anyway, and a later mode fails toward the
+  // Cobra's size, as before the pod. New file; reviewed 2026-12-19.
+  "src/sim/npc/stats.ts": 0,
   // The eject (plan 31-03) acts only when "inFlight", so "docked", "launching",
   // "dead" and the pod itself fail closed (no eject, no event). New file.
   "src/sim/player/escape-pod.ts": 0,

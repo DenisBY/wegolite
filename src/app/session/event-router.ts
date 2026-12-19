@@ -847,7 +847,11 @@ export function createHudMessages(
         break;
       case "ejectRefused":
         // D-09: only a double press reaches the simulation, so a single
-        // Escape never prints this.
+        // Escape never prints this. It clears the last message first, as
+        // Oolite's refusals of a jump do (`PlayerEntity.m:6584-6586`), so a
+        // second double press prints the line again within the queue's 6 s
+        // repeat window (FIDELITY E-434).
+        messages.clearPrevious();
         messages.enqueue(
           EJECT_REFUSED_TEXT[event.reason],
           MESSAGE_DURATION_SECONDS,

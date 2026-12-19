@@ -21,7 +21,8 @@
  *    `PROXIMITY_MIN_MASS`, `ShipEntity.m:6107`; a destroyed buoy is absent from
  *    the view and so neither a candidate nor a body an alert resolves to) and
  *    the player (the compiled `PLAYER_COLLISION_RADIUS_M`, never the lazily
- *    loaded hull table, so the pass does not depend on asset-load timing); the
+ *    loaded hull table, so the pass does not depend on asset-load timing; the
+ *    compiled `ESCAPE_CAPSULE_RADIUS_M` while the pod rides, Phase 31); the
  *    planet and the sun are not candidates;
  *  - a buoy never holds an alert: it has no pilot (`ShipEntity.m:6116`) and the
  *    pass writes alerts only on steered ships;
@@ -80,7 +81,7 @@ import {
 } from "./constants.js";
 import { chainsPair, collisionChains } from "./collision-chain.js";
 import type { ChainBody, CollisionChains } from "./collision-chain.js";
-import { massFor, PLAYER_COLLISION_RADIUS_M, statsFor } from "./stats.js";
+import { massFor, playerCollisionRadius, statsFor } from "./stats.js";
 import type { NpcStepFacts } from "./stats.js";
 
 /**
@@ -296,7 +297,9 @@ export function runProximityPass(
   const playerBody: ProximityBody = {
     id: view.playerId,
     position: player.position,
-    radius: PLAYER_COLLISION_RADIUS_M,
+    // The view's radius (`stepView`): the capsule's while the pod rides, so
+    // the alert comparison and the chains see the size the steering sees.
+    radius: playerCollisionRadius(player.mode),
   };
   const lookup: AlertLookup = (id) => {
     if (stationBody !== undefined && id === stationBody.id) return stationBody;

@@ -3,7 +3,7 @@
 
 /**
  * The escape pod's wait for the abandoned ship's explosion (Phase 31, CONTEXT
- * D-01): the rescue comes when the explosion has faded, the duration of
+ * D-01): the rescue comes on the last tick of the explosion's fade, the duration of
  * `oolite-default-ship-explosion` after Oolite's `ESCAPE_SEQUENCE_TIME`.
  * `src/sim` may not import content, so `ESCAPE_EXPLOSION_TAIL_TICKS` is a
  * literal, pinned here to the compiled effect: a change of the effect's

@@ -159,27 +159,36 @@ function withinScannerRange(target: Vec3, observer: Vec3): boolean {
 }
 
 /**
+ * What a tick of the pod tells the ident step (Phase 31): the tick's `dt` and
+ * the pod's position at the start of the tick, before the eject on the eject
+ * tick. One value, so a caller passes both or neither.
+ */
+export interface PodTickFacts {
+  readonly dt: number;
+  readonly startPosition: Vec3;
+}
+
+/**
  * Whether the target `id` names, which exists, stood within scanner range of
  * the pod's start-of-tick position before its own Newtonian velocity moved it
  * this tick: the test for the "target-lost" report in the pod (see
- * `updateIdentTarget`). False for a target that is gone, and without the
- * tick's `dt` or the start position.
+ * `updateIdentTarget`). False for a target that is gone, and without the pod's
+ * tick facts.
  */
 function inRangeBeforeOwnVelocity(
   world: World,
   layout: SystemLayout,
   id: EntityId,
-  dt: number | undefined,
-  podStartPosition: Vec3 | undefined,
+  pod: PodTickFacts | undefined,
 ): boolean {
-  if (dt === undefined || podStartPosition === undefined) return false;
+  if (pod === undefined) return false;
   const sphere = targetSphere(world, layout, id);
   if (sphere === undefined) return false;
   const before = sub(
     sphere.position,
-    scale(targetDriftVelocity(world, id), dt),
+    scale(targetDriftVelocity(world, id), pod.dt),
   );
-  return withinScannerRange(before, podStartPosition);
+  return withinScannerRange(before, pod.startPosition);
 }
 
 /**
@@ -343,12 +352,11 @@ export function stepIdent(
  *
  * The rule: `identLost` is posted, only while ident is engaged, when the
  * target still exists and its position minus its own Newtonian velocity x `dt`
- * (`targetDriftVelocity`) lies within scanner range of `podStartPosition`, the
- * pod's position at the start of the tick, before the eject on the eject tick
- * (the ship's position, from which Oolite's targets measured that frame).
- * Every other drop is silent, as every drop is without `dt` or
- * `podStartPosition`: only the flight callers omit them, and they never ride
- * the pod. The position is captured by `stepSim`, not recomputed from the
+ * (`targetDriftVelocity`) lies within scanner range of `pod.startPosition`,
+ * the pod's position at the start of the tick, before the eject on the eject
+ * tick (the ship's position, from which Oolite's targets measured that
+ * frame). Every other drop is silent, as every drop is without `pod`: only the
+ * flight callers omit it, and they never ride the pod. The position is captured by `stepSim`, not recomputed from the
  * drift: the subtraction does not undo the addition bit for bit, a push can
  * change the drift after the move, and the eject's offset is no part of the
  * drift.
@@ -378,8 +386,7 @@ export function updateIdentTarget(
   world: World,
   events: SimEvent[],
   layout: SystemLayout,
-  dt?: number,
-  podStartPosition?: Vec3,
+  pod?: PodTickFacts,
 ): void {
   if (world.playerDibs.includes(combat.identTarget)) {
     combat.identTarget = NO_ENTITY;
@@ -391,13 +398,7 @@ export function updateIdentTarget(
     ) {
       const report =
         combat.identEngaged &&
-        inRangeBeforeOwnVelocity(
-          world,
-          layout,
-          combat.identTarget,
-          dt,
-          podStartPosition,
-        );
+        inRangeBeforeOwnVelocity(world, layout, combat.identTarget, pod);
       combat.identTarget = NO_ENTITY;
       if (report) events.push({ kind: "identLost" });
     }
