@@ -44,7 +44,10 @@ import {
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { avoidCollision } from "../../../src/sim/npc/avoid.js";
 import { enterBehaviour } from "../../../src/sim/npc/enter.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../../../src/sim/npc/stats.js";
+import {
+  ESCAPE_CAPSULE_RADIUS_M,
+  PLAYER_COLLISION_RADIUS_M,
+} from "../../../src/sim/npc/stats.js";
 import { createRngState } from "../../../src/sim/rng.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
@@ -592,6 +595,26 @@ describe("stellarContacts", () => {
         String(radius),
       ).toEqual([]);
     }
+  });
+
+  it("should give the player the capsule's sphere in the pod and the hull's in flight (setMesh:)", () => {
+    // 1 m inside the hull's reach of the sun, far outside the capsule's.
+    const flying = flyingAt(outside("sun", -1));
+    const riding = flyingAt(outside("sun", -1));
+    riding.mode = "escapePod";
+    // 1 m inside the capsule's reach.
+    const touching = flyingAt(
+      outside("sun", ESCAPE_CAPSULE_RADIUS_M - PLAYER_COLLISION_RADIUS_M - 1),
+    );
+    touching.mode = "escapePod";
+
+    expect(
+      stellarContacts(undefined, false, flying, layout).map((r) => r.target),
+    ).toEqual([PLAYER_ID]);
+    expect(stellarContacts(undefined, false, riding, layout)).toEqual([]);
+    expect(
+      stellarContacts(undefined, false, touching, layout).map((r) => r.target),
+    ).toEqual([PLAYER_ID]);
   });
 
   it("should carry a copy of the body's position, never the layout's own", () => {
