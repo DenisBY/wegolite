@@ -128,7 +128,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 - [x] **Phase 28: Close-Range Sun** - Close to the sun the player sees Oolite's sun (corona rings pulled toward the eye, a flat opaque disc fan, star glare), matched against headless-Oolite captures; the sun-proximity tripwire is retired with the geometry; render-only, beside Phase 27 (completed 2026-12-16)
 - [x] **Phase 29: Planet and Sun Contact** - Touching the planet or the sun destroys the player and NPC ships as in Oolite, ships landing on the planet excepted, and the game-over screen names the cause; a burnt-out wreck explodes visibly, and the torus drive reads the live buoys (completed 2026-12-16)
 - [x] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint (completed 2026-12-18)
-- [ ] **Phase 31: Player Escape Pod** - The player buys an Escape Pod at F3, ejects with a double Escape, rides 10 s while the old hull explodes, and is docked at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel, losing cargo, pod and criminal record; the unused `syncEconomyProbe` is removed
+- [x] **Phase 31: Player Escape Pod** - The player buys an Escape Pod at F3, ejects with a double Escape, rides 10 s while the old hull explodes, and is docked at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel, losing cargo, pod and criminal record; the unused `syncEconomyProbe` is removed (completed 2026-12-19)
 - [ ] **Phase 32: NPC Escape Capsules and Rescue** - Losing NPC ships eject capsules by Oolite's rules, the law destroys the empty hulks, the capsules fly the shuttle AI to the station or the planet, and the player scoops them for Oolite's rescue reward on docking
 - [ ] **Phase 33: Milestone Acceptance** - Determinism holds with every new hazard, the five browser stories pass, abandonment and capsules are compared with headless Oolite, and the three acceptance runs and `verify-full` hold on the remote
 
@@ -393,7 +393,7 @@ Plans:
 **Research flag**: Medium; needs phase research: the player's body radius in the pod, the doppelganger on the rescue tick, and what the ordinary docked path autosaves today (Oolite autosaves only at launch).
 **Pitfalls to address**: 10 (the hull-wear tripwire: the doppelganger copies no trade-in factor), 14 (the pod as a death, or the game-over flow reused), 15 (the rescue bypassing or duplicating the docking path), 16 (eject edge cases: docked, launching, paused, countdown, torus, a lethal hit on the same tick), 17 (the doppelganger), 24 (the pod in the damageable and save sets), 25 (the clock advance from the wrong stream or applied as ticks)
 **Todos**: `2026-12-13-unused-save-controller-economy-probe-dep.md` (FOUND-22)
-**Plans:** 8/8 plans executed
+**Plans:** 8/8 plans complete
 
 Plans:
 **Wave 1**
@@ -513,7 +513,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
-| 31. Player Escape Pod | v2.5 | 8/8 | In Progress | - |
+| 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 0/TBD | Not started | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
 

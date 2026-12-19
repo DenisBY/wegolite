@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.5
 milestone_name: Sun, Planet and Pod
-current_phase: 31
-current_phase_name: Player Escape Pod
-status: executing
-stopped_at: Phase 31 context gathered
-last_updated: "2026-12-18T19:02:37.794Z"
-last_activity: 2026-12-18
-last_activity_desc: Phase 31 execution started
-state_head: 1d4b84fc3c9f26648f59cb7f0dee6d4af57c9f60
+current_phase: 32
+current_phase_name: NPC Escape Capsules and Rescue
+status: planning
+stopped_at: Phase 31 complete, ready to plan Phase 32
+last_updated: "2026-12-19T06:53:23.848Z"
+last_activity: 2026-12-19
+last_activity_desc: Phase 31 complete, transitioned to Phase 32
+state_head: d2277a252257958c00a6cda6530b7b0cd3e0f250
 progress:
   total_phases: 7
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 40
-  completed_plans: 32
-  percent: 57
+  completed_plans: 40
+  percent: 71
 ---
 
 # Project State
@@ -29,18 +29,18 @@ See: .planning/PROJECT.md (updated 2026-12-16)
 
 ## Current Position
 
-Phase: 31 (Player Escape Pod) — EXECUTING
-Plan: 1 of 8
-Status: Executing Phase 31
-Last activity: 2026-12-18 — Phase 31 execution started
+Phase: 32 — NPC Escape Capsules and Rescue
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-19 — Phase 31 complete, transitioned to Phase 32
 
-Progress: [██████░░░░] 57%
+Progress: [███████░░░] 71%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 455
+- Total plans completed: 463
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -82,6 +82,7 @@ Progress: [██████░░░░] 57%
 | 28 | 8 | - | - |
 | 29 | 3 | - | - |
 | 30 | 11 | - | - |
+| 31 | 8 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -917,7 +918,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-18T09:48:10.284Z
-Stopped at: Phase 31 context gathered
+Stopped at: Phase 31 complete, ready to plan Phase 32
 Resume file: .planning/phases/31-player-escape-pod/31-CONTEXT.md
 
 ## Operator Next Steps
