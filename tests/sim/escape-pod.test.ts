@@ -297,7 +297,9 @@ describe("ejectEscapePod, in Oolite's order (DEATH-02, PlayerEntity.m:5806-5926)
       config,
     );
 
-    expect(events).toEqual([{ kind: "escapePodLaunched" }]);
+    expect(events).toEqual([
+      { kind: "escapePodLaunched", holdCargoLost: true },
+    ]);
     expect(run.player.mode).toBe("escapePod");
   });
 
@@ -392,7 +394,10 @@ describe("the end of the eject tick E", () => {
     const events = stepRun(run, [EJECT]);
 
     // Assert
-    expect(events[0]).toEqual({ kind: "escapePodLaunched" });
+    expect(events[0]).toEqual({
+      kind: "escapePodLaunched",
+      holdCargoLost: false,
+    });
     expect(ofKind(events, "escapePodLaunched")).toHaveLength(1);
     expect(run.combat.shotTicks).toEqual({
       fore: 1,

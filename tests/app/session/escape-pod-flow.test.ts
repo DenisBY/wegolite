@@ -188,7 +188,10 @@ describe("the rescue (DEATH-02, D-07, D-08, D-12)", () => {
     const [rescue] = session.docked();
     expect(rescue).toBeDefined();
     if (rescue === undefined) return;
-    const line = rescueLine(rescue.clockDelta);
+    const line = rescueLine({
+      clockDelta: rescue.clockDelta,
+      holdCargoLost: true,
+    });
     expect(line).toMatch(
       /^Rescued after \d+ (hours|days?)\. Escape pod and hold cargo lost\.$/,
     );
@@ -263,10 +266,18 @@ describe("rescueLine (D-07)", () => {
     { delta: 729_000, span: "8 days" },
   ])("should read $span for $delta s", ({ delta, span }) => {
     // Act
-    const line = rescueLine(delta);
+    const line = rescueLine({ clockDelta: delta, holdCargoLost: true });
 
     // Assert
     expect(line).toBe(`Rescued after ${span}. Escape pod and hold cargo lost.`);
+  });
+
+  it("should name only the pod when the eject emptied no hold cargo", () => {
+    // Act
+    const line = rescueLine({ clockDelta: 259_200, holdCargoLost: false });
+
+    // Assert
+    expect(line).toBe("Rescued after 3 days. Escape pod lost.");
   });
 
   it("should give every delta of the rescue draw a whole span from 12 hours to 8 days", () => {
@@ -276,7 +287,9 @@ describe("rescueLine (D-07)", () => {
         const delta = rescueDeltaForDraw(k / 128);
 
         // Act
-        const match = SPAN.exec(rescueLine(delta));
+        const match = SPAN.exec(
+          rescueLine({ clockDelta: delta, holdCargoLost: true }),
+        );
 
         // Assert
         expect(match).not.toBeNull();
@@ -356,8 +369,8 @@ describe("the legal status around the ride (D-03 of Phase 25)", () => {
   });
 });
 
-describe("a rescue with nothing aboard (D-08)", () => {
-  it("should show the same line and leave an empty manifest", async () => {
+describe("a rescue with nothing in the hold (D-07, D-08)", () => {
+  it("should name only the lost pod and leave an empty manifest when nothing was aboard", async () => {
     // Arrange
     const session = await launchedWithPod({ ...WITH_POD, cargo: emptyCargo() });
 
@@ -366,11 +379,28 @@ describe("a rescue with nothing aboard (D-08)", () => {
     session.ride();
 
     // Assert
-    const [rescue] = session.docked();
-    expect(rescue).toBeDefined();
-    if (rescue === undefined) return;
-    expect(session.stationMessage()).toBe(rescueLine(rescue.clockDelta));
+    expect(session.stationMessage()).toMatch(
+      /^Rescued after \d+ (hours|days?)\. Escape pod lost\.$/,
+    );
     expect({ ...session.profile().cargo }).toEqual({});
+  });
+
+  it("should name only the lost pod when the safe alone was aboard, and keep the safe", async () => {
+    // Arrange
+    const session = await launchedWithPod({
+      ...WITH_POD,
+      cargo: setCargo(emptyCargo(), "gold", 2),
+    });
+
+    // Act
+    session.eject();
+    session.ride();
+
+    // Assert
+    expect(session.stationMessage()).toMatch(
+      /^Rescued after \d+ (hours|days?)\. Escape pod lost\.$/,
+    );
+    expect({ ...session.profile().cargo }).toEqual({ gold: 2 });
   });
 });
 

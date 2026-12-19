@@ -329,19 +329,32 @@ const SECONDS_PER_DAY = 86_400;
 
 /**
  * The line the rescue shows (Phase 31, D-07, D-08): how long it took and what
- * was lost, "Rescued after 3 days. Escape pod and hold cargo lost.". Below a
- * day the span is in hours (the delta over 3,600, rounded), from a day on in
- * days (the delta over 86,400, rounded; "1 day" for one). Oolite's draw gives
- * 12 hours to about 8.4 days (`PlayerEntity.m:5830`). "Hold cargo", because
- * the safe survives the eject (D-08). Newcomer text with no Oolite source:
- * Oolite says nothing at the rescue (FIDELITY row of plan 31-08).
+ * was lost, "Rescued after 3 days. Escape pod and hold cargo lost.", or
+ * "Rescued after 3 days. Escape pod lost." when the hold was empty at the
+ * eject. Below a day the span is in hours (the delta over 3,600, rounded),
+ * from a day on in days (the delta over 86,400, rounded; "1 day" for one).
+ * Oolite's draw gives 12 hours to about 8.4 days (`PlayerEntity.m:5830`).
+ * "Hold cargo", because the safe survives the eject (D-08). The clause follows
+ * the eject, not the hold at the rescue: a pod the scoops were already pulling
+ * in may be scooped during the ride and reaches the manifest (EX-01). Newcomer
+ * text with no Oolite source: Oolite says nothing at the rescue (FIDELITY
+ * E-433).
  */
-export function rescueLine(clockDelta: number): string {
+export function rescueLine({
+  clockDelta,
+  holdCargoLost,
+}: {
+  clockDelta: number;
+  holdCargoLost: boolean;
+}): string {
   const span =
     clockDelta < SECONDS_PER_DAY
       ? countOf(Math.round(clockDelta / SECONDS_PER_HOUR), "hour")
       : countOf(Math.round(clockDelta / SECONDS_PER_DAY), "day");
-  return `Rescued after ${span}. Escape pod and hold cargo lost.`;
+  const lost = holdCargoLost
+    ? "Escape pod and hold cargo lost."
+    : "Escape pod lost.";
+  return `Rescued after ${span}. ${lost}`;
 }
 
 /** "1 day", "3 days". */
@@ -417,6 +430,12 @@ export function createStationFlow(
     closeFlightStatus,
   } = deps;
   const commsRandom = deps.commsRandom ?? Math.random;
+  /**
+   * Whether the last eject emptied a hold that held cargo, for the rescue
+   * line (D-07). Set at `escapePodLaunched`, read at the rescue's docking. The
+   * ride is never saved (D-12), so neither is this.
+   */
+  let ejectLostHoldCargo = false;
   /**
    * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
    * whole hold becomes the ordered pod list of the combat state, and the
@@ -569,7 +588,11 @@ export function createStationFlow(
         } else if (event.via === "escapePod") {
           // D-07: how long the rescue took and what was lost, on the station
           // home until the next launch and on the message rows.
-          const line = rescueLine(event.clockDelta);
+          const line = rescueLine({
+            clockDelta: event.clockDelta,
+            holdCargoLost: ejectLostHoldCargo,
+          });
+          ejectLostHoldCargo = false;
           messages.enqueue(line, MESSAGE_DURATION_SECONDS);
           ctx.station.stationMessage = line;
           renderStation();
@@ -595,6 +618,7 @@ export function createStationFlow(
         // commit, autosave or rescue keeps a pod that was used. No save here:
         // the pod is never saved (D-12).
         commitProfile(withoutEscapePod(ctx.core.profile));
+        ejectLostHoldCargo = event.holdCargoLost;
         messages.enqueue(ESCAPE_SEQUENCE_TEXT, ESCAPE_SEQUENCE_SECONDS);
         // The chart and the status overlay close as at a dock, each restoring
         // its saved context, before the ride's context is set (D-03).
