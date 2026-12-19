@@ -45,8 +45,11 @@ import {
 import {
   MAIN_STATION_ID,
   MAX_ENTITIES,
+  NO_ENTITY,
   STATION_NAV_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
+import { spawnDoppelganger } from "../../../src/sim/world/doppelganger.js";
+import { killShip } from "../../../src/sim/world/kill.js";
 import type { Hud } from "../../../src/render/hud/hud.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
@@ -239,6 +242,72 @@ describe("probe.sim.aiFaults (quick 261212-dnv)", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("probe.sim.doppelganger (Phase 31, DEATH-02)", () => {
+  /** A session with a world; `riding` names a live abandoned ship in it. */
+  function session() {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = { ...initFlightState(layout), mode: "inFlight" };
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    lifecycle.begin(12_345);
+    ctx.core.worldLifecycle = lifecycle;
+    const world = lifecycle.world;
+    if (world === undefined) throw new Error("no world");
+    return { ctx, probe, publisher, world };
+  }
+
+  it("should publish false with no world", () => {
+    // Arrange
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    // Act
+    publisher.updateProbe();
+
+    // Assert
+    expect(probe.sim?.doppelganger).toBe(false);
+  });
+
+  it("should publish false in flight, where no abandoned ship is named", () => {
+    // Arrange
+    const { probe, publisher } = session();
+
+    // Act
+    publisher.updateProbe();
+
+    // Assert
+    expect(probe.sim?.doppelganger).toBe(false);
+  });
+
+  it("should publish true while the named abandoned ship lives, and false once it is destroyed", () => {
+    // Arrange
+    const { ctx, probe, publisher, world } = session();
+    const state = ctx.core.state;
+    if (state === undefined) throw new Error("no state");
+    const id = spawnDoppelganger(
+      world,
+      { position: vec(0, 0, 20_000), orientation: identity() },
+      vec(0, 0, -200),
+      createPlayerCombatState().cabinTemp,
+      state.tick,
+    );
+    expect(id).not.toBe(NO_ENTITY);
+    state.mode = "escapePod";
+    state.doppelgangerId = id;
+
+    // Act
+    publisher.updateProbe();
+    const alive = probe.sim?.doppelganger;
+    killShip(world, id, NO_ENTITY, []);
+    publisher.updateProbe();
+
+    // Assert
+    expect(alive).toBe(true);
+    expect(probe.sim?.doppelganger).toBe(false);
   });
 });
 

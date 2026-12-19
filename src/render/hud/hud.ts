@@ -20,12 +20,17 @@
 
 import {
   drawHud,
+  drawHudMessages,
   HUD_DESIGN_HEIGHT,
   HUD_DESIGN_WIDTH,
   HUD_ELEMENTS,
   HUD_LAYOUT,
 } from "./draw.js";
-import type { HudModel } from "./draw.js";
+import type { HudElementId, HudModel } from "./draw.js";
+import type { MessageRow } from "./messages.js";
+
+/** What `drawMessages` draws: the message rows and nothing else (D-04). */
+const MESSAGE_ELEMENTS: readonly HudElementId[] = ["message"];
 
 const MAX_DEVICE_PIXEL_RATIO = 2;
 
@@ -36,6 +41,12 @@ export type HudBounds = Readonly<
 export interface Hud {
   resize(): void;
   draw(model: HudModel): void;
+  /**
+   * Draw the message rows alone (Phase 31, D-04): the escape pod's ride, where
+   * Oolite hides the HUD but keeps the message area.
+   */
+  drawMessages(rows: readonly MessageRow[]): void;
+  /** The elements the last draw drew: every HUD element, or the rows alone. */
   readonly elements: readonly string[];
   readonly designScale: number;
   readonly letterbox: readonly [number, number];
@@ -113,6 +124,7 @@ export function createHud(canvas: HTMLCanvasElement): Hud {
   let offsetY = 0;
   let lift = 0;
   let drawn = false;
+  let elements: readonly HudElementId[] = HUD_ELEMENTS;
   let watchedDpr = 0;
   let dprQuery: MediaQueryList | undefined;
 
@@ -165,6 +177,15 @@ export function createHud(canvas: HTMLCanvasElement): Hud {
     if (canvas.width === 0 || canvas.height === 0) return;
     applyTransform();
     drawHud(context, model, lift);
+    elements = HUD_ELEMENTS;
+    drawn = true;
+  }
+
+  function drawMessages(rows: readonly MessageRow[]): void {
+    if (canvas.width === 0 || canvas.height === 0) return;
+    applyTransform();
+    drawHudMessages(context, rows, lift);
+    elements = MESSAGE_ELEMENTS;
     drawn = true;
   }
 
@@ -179,8 +200,9 @@ export function createHud(canvas: HTMLCanvasElement): Hud {
   return {
     resize,
     draw,
+    drawMessages,
     get elements(): readonly string[] {
-      return HUD_ELEMENTS;
+      return elements;
     },
     get designScale(): number {
       return scale;

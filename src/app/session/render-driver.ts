@@ -535,9 +535,15 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         viewPose.orientation,
         viewTime,
       );
-    } else if (currentState.mode === "inFlight") {
+    } else if (
+      currentState.mode === "inFlight" ||
+      currentState.mode === "escapePod"
+    ) {
       // CBT-04: the camera follows the sim's current view (also the weapon
-      // facing); a missing combat state is the fore view.
+      // facing); a missing combat state is the fore view. The escape pod's
+      // ride uses the same camera from the pod's pose: the eject sets the view
+      // fore, so the player watches the abandoned ship drift away ahead
+      // (Phase 31, D-04).
       camera = computeViewCamera(
         pose.position,
         pose.orientation,
@@ -940,7 +946,14 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
           scoop: scoopFacts(skimming),
         },
       );
-      currentHud.draw(model);
+      // D-04: during the escape pod's ride Oolite skips the HUD and still
+      // draws the message area (`Universe.m:4718-4736`). The model is still
+      // built and kept, so the HUD probe reads fresh rows and contacts.
+      if (currentState.mode === "escapePod") {
+        currentHud.drawMessages(model.messageRows);
+      } else {
+        currentHud.draw(model);
+      }
       ctx.core.lastModel = model;
     }
     // Hints read the live sim state on purpose, never the pre-roll copy

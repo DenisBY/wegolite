@@ -288,6 +288,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -525,6 +526,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -762,6 +764,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -999,6 +1002,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -1236,6 +1240,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -1493,6 +1498,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",

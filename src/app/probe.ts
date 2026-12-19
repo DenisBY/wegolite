@@ -438,6 +438,13 @@ export interface WegoliteSimProbe {
    * none was printed.
    */
   aiFaults: number;
+  /**
+   * The abandoned ship of the escape pod is live in the current world (Phase
+   * 31, DEATH-02): true from the end of the eject tick until it explodes or
+   * is destroyed, false with no world. A boolean, so no entity id leaves the
+   * sim (T-13-28, T-31-19).
+   */
+  doppelganger: boolean;
 }
 
 /** The two sim members the `?test=1` hook gains (plan 08-16). */

@@ -1940,6 +1940,7 @@ describe("probe.sim", () => {
       traffic: true,
       clock: "manual",
       aiFaults: 0,
+      doppelganger: false,
     });
     expect(typeof sim.entities).toBe("number");
     for (const value of Object.values(sim)) {
@@ -1958,6 +1959,7 @@ describe("probe.sim", () => {
       traffic: false,
       clock: "realtime",
       aiFaults: -1,
+      doppelganger: false,
     };
     expect(liveEntityCount(world)).toBe(1);
     expect(s.probe.test?.worldHash()).toBe(hashBefore);
@@ -1974,6 +1976,7 @@ describe("probe.sim", () => {
       traffic: false,
       clock: "realtime",
       aiFaults: 0,
+      doppelganger: false,
     });
 
     const plain = session("?clock=manual&traffic=0");

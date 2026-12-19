@@ -55,6 +55,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   picked up and docked at the main station of the system, with the same ship,
   equipment and credits; the cargo in the hold and the pod are lost. A line on
   the station says how long the rescue took.
+- During the escape pod's ride the flight HUD is hidden except for the message
+  lines, and the view looks ahead from the pod: you watch the abandoned ship
+  drifting away and exploding before the rescue.
 
 ### Changed
 
