@@ -149,6 +149,7 @@ Requirements: FOUND-21, DATA-10. Phase 28 (render-only) may run beside this phas
 ## Deferred Ideas
 
 - The traffic-off capsule prefetch trigger (the player owns `EQ_ESCAPE_POD`) is built in Phase 31, its first consumer (D-05).
+  - Obsolete (2026-12-18, Phase 31 D-02): no traffic-off capsule prefetch is built; a traffic-off session has no abandoned ship to draw.
 
 ### Reviewed Todos (not folded)
 All 61 pending todos were sorted against this phase (owner rule 2026-12-01):

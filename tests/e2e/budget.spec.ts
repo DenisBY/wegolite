@@ -513,8 +513,9 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
   // record and GLB, so it cannot fail while that check passes. Its value is the
   // vacuity assertion (the capsule GLB and at least one capsule texture are in
   // the set that check forbids, so dropping the capsule from that set fails
-  // loudly) and the named message. The traffic-off prefetch for a player who
-  // owns EQ_ESCAPE_POD is built in Phase 31.
+  // loudly) and the named message. Phase 31 decided that no traffic-off
+  // prefetch is built for a player who owns EQ_ESCAPE_POD (D-02): a
+  // traffic-off session has no abandoned ship to draw.
   const capsule = npcRecordAssetPaths("escape-capsule");
   const capsuleTextures = capsule.textures.filter(
     (path) => !firstLoadTextures.has(path),
@@ -533,7 +534,7 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
   ).toEqual([]);
   expect(
     requested.filter((path) => capsulePaths.includes(path)),
-    "escape capsule model or textures requested on a traffic-off cold start (D-05: none; the traffic-off trigger for a pod owner is built in Phase 31)",
+    "escape capsule model or textures requested on a traffic-off cold start (D-05: none; Phase 31 D-02 decided no traffic-off trigger for a pod owner)",
   ).toEqual([]);
   // Phase 16 (success criterion 4): no debris model, debris texture or
   // particle texture before the first in-flight frame.
