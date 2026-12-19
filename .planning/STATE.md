@@ -5,11 +5,11 @@ milestone_name: Sun, Planet and Pod
 current_phase: 32
 current_phase_name: NPC Escape Capsules and Rescue
 status: planning
-stopped_at: Phase 31 complete, ready to plan Phase 32
-last_updated: "2026-12-19T06:53:23.848Z"
+stopped_at: Phase 32 context gathered
+last_updated: "2026-12-19T14:04:49.342Z"
 last_activity: 2026-12-19
 last_activity_desc: Phase 31 complete, transitioned to Phase 32
-state_head: d2277a252257958c00a6cda6530b7b0cd3e0f250
+state_head: "0bc0ba6a3e9625e6fd0bb2a29a1dc0156886daa5"
 progress:
   total_phases: 7
   completed_phases: 5
@@ -918,9 +918,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-19T07:10:00.000Z
-Stopped at: Phase 31 complete, ready to plan Phase 32
-Resume file: None
+Last session: 2026-12-19T14:04:47.824Z
+Stopped at: Phase 32 context gathered
+Resume file: .planning/phases/32-npc-escape-capsules-and-rescue/32-CONTEXT.md
 
 ## Operator Next Steps
 
