@@ -6,8 +6,13 @@
 
 ## User Constraints
 
-**No CONTEXT.md exists yet.** The owner's order is research, then discuss, then a top-up research, then plan. Nothing below is a locked
-decision of this phase. The constraints that already bind it come from the roadmap, the requirements and the project rules:
+**Update 2026-12-19 (top-up):** `32-CONTEXT.md` now exists and its decisions D-01 to D-16 are locked; it governs over anything in this
+file. The planner reads it in full (its Decisions, Claude's Discretion, Folded Todos and Deferred sections), and the section "Top-up
+research" below lists where a finding bears on a decision (T2 needs an owner answer on D-06/D-07).
+
+*Original text (first pass, before the discussion):* **No CONTEXT.md exists yet.** The owner's order is research, then discuss, then a
+top-up research, then plan. Nothing below is a locked decision of this phase. The constraints that already bind it come from the
+roadmap, the requirements and the project rules:
 
 - Scope (ROADMAP Phase 32, `.planning/ROADMAP.md:420-475`): an NPC that loses a fight may eject a capsule; the abandoned ship becomes a
   hulk that leaves the priority set; the capsule flies the shuttle AI and docks or lands; the player can scoop it and is paid insurance
@@ -50,9 +55,10 @@ Passenger capsules; WORLD-13 faithful station queue; station salvager and scaven
 - Content is compiled from Oolite configs at build time; never hand-edit generated data. New descriptions keys go through
   `tools/oolite-ingest` and the drift check.
 - No database; saves in IndexedDB. No OXP support.
-- Licensing: any new vendored Oolite file needs `NOTICE`, `ASSETS.md`, `CHECKSUMS.sha256` rows. This phase needs none if the explosion
-  look is "flash only" (F10); the capsule model and textures are already vendored and compiled (`public/models/escape-capsule.glb`,
-  `ASSETS.md:73, 143-145, 253`).
+- Licensing: any new vendored Oolite file needs `NOTICE`, `ASSETS.md`, `CHECKSUMS.sha256` rows. ~~This phase needs none if the explosion
+  look is "flash only" (F10)~~ (superseded: the owner chose Oolite's bursts, D-06/D-07; T2 lists three textures,
+  `oolite-particle-blur.png`, `-fragments.png`, `-fragments2.png`); the capsule model and textures are already vendored and compiled
+  (`public/models/escape-capsule.glb`, `ASSETS.md:73, 143-145, 253`).
 - Surgical changes; English documentation; CHANGELOG `[Unreleased]` entries in the same commit as a user-visible change.
 - Acceptance runs (20-seed, collisions, traffic) are in no gate but must be rerun by hand after changes under `src/sim/npc/**`,
   `src/sim/world/**`, `src/sim/combat/**`; thresholds and detectors are frozen (owner trailer needed to change them).
@@ -93,6 +99,11 @@ capsule through a crew branch of `ejectPod`, port the crew character exactly fro
 `unloadHold`, draw the capsule's explosion as one flash (FIDELITY row beside E-173), and keep one phase of about 9 plans with a single
 "ejection on" switch flipped in the last plan; split along the roadmap's 32a/32b line only if planning grows past about 11 plans.
 
+**Top-up update (2026-12-19):** the flash-only look and the 9-plan count are superseded. The owner chose Oolite's bursts (D-06), which
+need `oolite-particle-blur.png` and the burst particle model (T2, owner question); the wreck gate goes to the debris gate (T1, measured,
+faithful); the jettison restores a fresh shuttle AI with no new state (T3); the crew port must replay the name's draws (T4). About 11
+plans, one phase.
+
 ## Architectural Responsibility Map
 
 | Capability | Primary Tier | Secondary Tier | Rationale |
@@ -105,6 +116,323 @@ capsule through a crew branch of `ejectPod`, port the crew character exactly fro
 | Scoop, tractor, hold crew carry | Sim (`src/sim/combat/scoop.ts`, hold copies) | UI (scoop message) | Hold is sim state |
 | Dock settlement (credits, slaves, offender) | Sim (pure function called from the docked arm) | App (`event-router.ts` docked arm), UI (report lines) | Credits and manifest are state; text is UI |
 | Capsule model and explosion look | Render (`src/render/bodies/explosions.ts`) | App (`shipDestroyed` arm) | Visual only |
+
+## Top-up research (post-discuss, 2026-12-19)
+
+Answers the questions `32-CONTEXT.md` D-14 opened. Tags: `[VERIFIED: path:lines]` read this session, `[MEASURED: how]` from a
+scratch harness run this session (deleted afterwards, nothing committed), `[CITED: file]` from a planning file, `[ASSUMED]` otherwise.
+Each finding ends with its **CONTEXT impact**.
+
+### T1. The wreck gate in busy systems (D-04, D-05): drop the separate gate
+
+**Measurement.** A scratch Vitest harness under `/tmp/p32-topup` (mounted into the `test` container) built `aiWorldTwin({ systemId,
+epoch, repop: true })`, parked the player at the 26-13 far point, killed the lowest-id pirate group leader every 120 s through
+`killShip` with the step's debris context (the 26-13 injector, `tests/measure/repop-soak.measure.ts:828-856`
+`[VERIFIED: read this session]`), and swapped the body of `wreckAdmitted` (`src/sim/world/debris.ts:475-479`) through a Vite transform
+for a hook. 20 simulated minutes per run (144,000 steps); three runs in parallel in local Docker, 15 to 19 min wall each, so the
+timings are comparative only (no remote wrapper, other load on the host) `[MEASURED]`.
+
+| Reading | Dizaoner, gate 128 (today) | Dizaoner, option (a) | Onisqu, option (a) |
+|---|---|---|---|
+| Live at start / min / peak | 134 / 124 / 168 | 134 / 129 / 170 | 119 / 110 / 120 |
+| Wreck attempts / admitted | 15 / **0** | 14 / 14 | 11 / 11 |
+| Wreck attempts at the debris cap | 0 | 0 | 0 |
+| Live wrecks: peak / mean over all ticks | 0 / 0 | **4 / 0.0036** | 3 / 0.0033 |
+| Ticks at `DEBRIS_ENTITY_LIMIT` / at `MAX_ENTITIES` | 0 / 0 | 0 / 0 | 0 / 0 |
+| `shipDestroyed` events (10 injected) | 16 | 15 | 16 |
+| Repop gates: created / cut / ceiling-skipped | 11 / 9 / 4 | 10 / 9 / 5 | 3 / 5 / 0 (3 cap-skipped) |
+| `twin.step` ms: mean / p50 / p99 | 7.89 / 7.65 / 14.85 | 7.82 / 7.61 / 14.99 | 6.16 / 5.80 / 11.98 |
+
+The gate-128 run reproduces the todo (all wrecks refused in Dizaoner) `[MEASURED]`. Under option (a) every wreck spawned, the entity
+peak moved by 2 (170 against 168, inside the run-to-run divergence that starts at the first admitted wreck), no tick reached the debris
+cap or the store cap, and the step cost did not move.
+
+**Why wrecks never accumulate.** A wreck's energy is its lifetime, `lifetime / 2 = 375 u + 125 i + 50`, so 50 to 675
+(`src/sim/world/debris.ts:63-64, 300-310`), and it loses `dt x (1000 - 10 x age)` per step while hotter than 256
+(`wreckHeatDrain`, `debris.ts:332-378`; `stepDebris`, `src/sim/world/step.ts:516-530`) `[VERIFIED: read this session]`, so it burns out
+in about `energy / 1000` s: 0.05 to 0.7 s. Oolite is the same: `takeHeatDamage:delta_t * ship_temperature` while above
+`SHIP_MAX_CABIN_TEMP` (`ShipEntity.m:2270-2272`), `energy -= amount` and `getDestroyedBy:nil` at 0 (`ShipEntity.m:11678-11697`), lifetime
+`750.0 * randf() + 250.0 * i + 100.0` passed as `lifetime / 2` (`ShipEntity.m:8063-8064`) `[VERIFIED: read this session]`. The measured
+mean of 0.0036 live wrecks over 1,200 s for 14 wrecks is about 0.31 s per wreck.
+
+**Option (b) is moot.** A separate limit on live wrecks never binds above 3 (one explosion throws at most `MAX_WRECKS = 3`,
+`debris.ts:301`, and they are gone in under a second; the measured peak of 4 needs two explosions inside the same second, presumably a natural kill beside an injected one `[ASSUMED]`); a limit below 3
+would cut Oolite's own per-explosion count. It would be dead code or a new divergence.
+
+**Recommendation: option (a).** `wreckAdmitted` becomes the debris gate (`liveEntityCount(world) < DEBRIS_ENTITY_LIMIT`), still tested
+per piece; delete `WRECKAGE_ENTITY_LIMIT` or keep it equal to `DEBRIS_ENTITY_LIMIT` with the reason. Observable Oolite behaviour: a
+stock system never reaches 1,024 entities, so Oolite throws wrecks whenever its debris gate admits debris
+`[CITED: .planning/todos/pending/2026-12-11-wrecks-never-spawn-in-busy-systems.md, "Oolite behaviour"; not re-measured in Oolite here]`.
+Option (a) gives exactly that: wrecks whenever the debris cap allows. It **does not** diverge from Oolite's observable behaviour; it
+stops scaling one of Oolite's two constants. E-74 is rewritten in the same commit: "Oolite's `0.50 * UNIVERSE_MAX_ENTITIES` (1,024) is not
+scaled to the 256 cap: no stock Oolite system reaches it, and scaled to 128 it refused every wreck in a busy system (Dizaoner, 15 of 15 in
+20 simulated minutes, 57 of 57 in the 26-13 hour); a wreck is admitted while the debris gate admits a piece, tested per piece". The
+PROJECT.md row quoted by E-74 ("wreckage below 0.50 x 256") is amended with it.
+
+**Debris reserve (A1).** `POPULATION_DEBRIS_RESERVE = roundup8(13 + POPULATION_RESERVE_KILLS x W)` with `POPULATION_RESERVE_KILLS = 4`
+and `W = 21` (`src/sim/world/limits.ts:383-410`) `[VERIFIED: read this session]`. The measurement test kills each record in an otherwise
+empty world, where the 128 gate never bound, so option (a) leaves W at 21. Counting the capsule of an abandoned ship as one more entity
+per kill gives W = 22: `13 + 88 = 101`, rounded up to 104, unchanged; only W of 23 or more (105 and up) would move it to 112
+`[VERIFIED: arithmetic on limits.ts:384-410]`. Rerun `tests/sim/world/population/debris-reserve.test.ts` in the plan that changes the
+gate, as D-05 asks; expect 21 and 104.
+
+**Capsules and hulks in the budget (A2, A6, Open Question 1).** The harness also replayed every NPC `shipHit` against the target's
+energy before the step and counted Oolite's abandonment condition on pod-fitted hulls (podfit drawn from the record's `hasEscapePod`,
+1-in-4 roll, the doppelganger excluded): **0 qualifying hits in 60 simulated minutes over the three runs**; 0 or 1 pod-carrying ship
+died per run outside the injector `[MEASURED]`. NPC-on-NPC fights in these worlds rarely bring a pod carrier (traders, pirate
+freighters, Vipers) to 1/8 energy: pirates rob traders more than they kill them, and the injector kills outright. Abandonment will
+come mostly from the player's own fights, one capsule and one hulk at a time. Bound: even if every natural kill of a run (5 or 6 per
+20 minutes) were an abandonment instead, the peak would rise by at most 12 (capsule plus surviving hulk), 182 against the debris gate
+at 243 `[MEASURED + arithmetic]`. The traffic run's R6/R7 after the switch-on stays the real check (A2 stays open until then).
+
+**CONTEXT impact:** none for D-04/D-05: option (a) matches Oolite's observable behaviour, so D-05's re-ask is not triggered. The
+planner records it with E-74 and the PROJECT.md row; it is a `src/sim/world/**` change, so the 20-seed, collisions and traffic runs are
+rerun by hand after it (AGENTS.md).
+
+### T2. The fragment explosions (D-06, D-07, D-08): the capsule needs a different texture
+
+**What the capsule's three builtins draw.** `becomeExplosion` maps the three builtin names to entity classes, not to
+`explosions.plist` settings (`ShipEntity.m:7966-7980`) `[VERIFIED: read this session]`:
+
+```objc
+if ([explosionKey isEqualToString:@"oolite-builtin-flash"]) {
+    [UNIVERSE addEntity:[OOFlashEffectEntity explosionFlashFromEntity:self]];
+} else if ([explosionKey isEqualToString:@"oolite-builtin-slowcloud"]) {
+    [UNIVERSE addEntity:[OOBigFragmentBurstEntity fragmentBurstFromEntity:self]];
+} else if ([explosionKey isEqualToString:@"oolite-builtin-fastspark"]) {
+    [UNIVERSE addEntity:[OOSmallFragmentBurstEntity fragmentBurstFromEntity:self]];
+} else {
+    explosion = [UNIVERSE explosionSetting:explosionKey];
+    [UNIVERSE addEntity:[OOExplosionCloudEntity explosionCloudFromEntity:self withSettings:explosion]];
+}
+```
+
+Both burst classes are `OOParticleSystem`s whose texture is `[OOLightParticleEntity defaultParticleTexture]`
+(`OOParticleSystem.m:230-233`), which is `oolite-particle-blur.png` (`OOLightParticleEntity.m:287-304`) `[VERIFIED: read this session]`.
+**Neither uses `oolite-particle-fragments.png` or `-fragments2.png`.** Their model, from `OOParticleSystem.m:48-85, 244-353`
+`[VERIFIED]`:
+
+| | Small burst (`fastspark`) | Big burst (`slowcloud`) |
+|---|---|---|
+| Count | `(unsigned)(0.4 r) \| 12`, at most 64 | `(unsigned)(0.2 r) \| 3`, at most 16 |
+| Speed | 100 to 400, `min + 0.5 (u + u)(max - min)` | `1 + r/2` to 4 times that |
+| Colour | hue `0.12 + 0.08 u`, s 1, v 1; per particle `base x 0.1 (9.5 + u)` per channel, then `vector_normal` (unit length) | base `{1, 1, 0.5}`, same jitter and normalisation |
+| Size | `32 x 100 / speed`, fixed | `(1 + t) x 2r` |
+| Alpha | per particle `1 - t / (0.5 + (32 - i) / 32)` | per particle `1 - t / (duration (0.5 + i / (count - 1)))` |
+| Life, drift | 1.5 s, 1x the ship's velocity | 1.0 s, 0.85x |
+| Blend | `GL_SRC_ALPHA, GL_ONE`, blur texture | same |
+
+For the capsule (`radius` 5.8928, compiled `ships-npc.json`) that is 14 small particles (`2 | 12`) and 3 big ones (`1 | 3`), plus one
+flash `[VERIFIED: ships-npc.json, arithmetic]`. Wegolite's layer already has `kind: "small" | "big"` with these speed ranges, lives and
+sizes, but with the cloud's count (at most `EXPLOSION_MAX_PARTICLES = 10` per slot), the cloud's colours and whole-cloud fade, and the
+cloud texture (`src/render/bodies/explosions.ts:140-145, 170-276`) `[VERIFIED]`; FIDELITY row "The player's explosion ..."
+(`FIDELITY.md:215`) lists exactly these four remaining differences (the "particle form": per-particle fade, colours, counts, blur
+texture) `[VERIFIED: read this session]`. A faithful capsule explosion is therefore: vendor `oolite-particle-blur.png` (512 x 512 8-bit
+greyscale, 19,914 bytes in the pinned tree) and port the burst model above as a new add kind of the layer.
+
+**What the fragment textures are for.** `oolite-fragment-explosion` and `-b` (`explosions.plist:24-43`) are ordinary
+`OOExplosionCloudEntity` settings with another texture (`ShipEntity.m:7976-7978`), the model the layer already draws. They are used by the
+wreck models (`shipdata.plist:4232, 4564-4583`), by the wreckage chunks and by the hull sparks (`explosions.plist:57-98`), never by
+the capsule `[VERIFIED: read this session]`. So D-07's two textures deliver D-08 (and later the heat-and-damage sparks todo), not D-06.
+
+**The compiled schema already carries what the fragment settings need.** `ExplosionRecordSchema` has `alpha` (0..1), `spread`,
+`count` (1..25), `texture` matching `/^oolite-particle-[a-z0-9-]+\.png$/` (`src/content/schemas/explosion.ts:55-69`)
+`[VERIFIED]`. What is missing is only the whitelist: `EXPLOSION_KEYS = ["oolite-default-ship-explosion", "oolite-wreckage-explosion"]`
+(`tools/oolite-ingest/convert/explosions.ts:48-51`) and `PARTICLE_TEXTURES = ["oolite-particle-cloud2.png",
+"oolite-particle-flash.png"]` (`tools/oolite-ingest/convert/textures.ts:434-437`) `[VERIFIED]`, plus `scripts/vendor-oolite.sh`'s file
+list (`:144-145` name the two vendored particle textures). The wreck models' `explosion_type` is not compiled anywhere
+(`src/content/generated/ships-debris.json` has `glb, key, mass, maxFlightPitch, maxFlightRoll, model, radius, role` only), and the
+render-only `wreckExploded` event carries `position, radius, velocity` and no model key (`src/sim/events.ts:430-434`) `[VERIFIED]`. D-08
+needs both: an `explosionType` list on the debris wreck records and a `specKey` on `wreckExploded` (an event, not hashed).
+
+**Texture formats (pitfall).** `oolite-particle-fragments.png` is 8-bit **RGB**, `-fragments2.png` 8-bit **RGBA**, `-blur.png` and
+`-cloud2.png` greyscale `[VERIFIED: file(1) on the pinned tree]`. Oolite's `kOOTextureAlphaMask` has "No effect for multi-channel
+textures." (`src/Core/Materials/OOTexture.h:60`), so with fixed-function `GL_MODULATE` the fragment sprites add `colour x texRGB x alpha` (x texA for
+fragments2). The layer's material is `MeshBasicMaterial` with `AdditiveBlending`, which three 0.187 maps to `blendFuncSeparate(SRC_ALPHA,
+ONE, ONE, ONE)` for non-premultiplied alpha (`node_modules/three/src/renderers/webgl/WebGLState.js:678-680`) `[VERIFIED: read in the
+container]`, the instance colour carries `c x alpha`, and the map multiplies RGB and supplies alpha: the same product for all three
+formats. Keep `colorSpace = NoColorSpace` (raw texel values, as Oolite's non-sRGB load); the "greyscale mask" wording of the layer's header
+must be widened to colour sprites.
+
+**Multi-texture cost.** The layer is two `InstancedMesh`es over one quad: the cloud (`EXPLOSION_POOL x EXPLOSION_MAX_PARTICLES = 160`
+instances) and the flash, so two draw calls while anything is live (`explosions.ts:4-25, 455-510`) `[VERIFIED]`. Recommended: one
+cloud `InstancedMesh` per particle texture (cloud2, blur, fragments, fragments2), created on the first add that names the texture, with
+`count = 0` and `visible = false` while unused, the instance buffers filled per texture in `update`. Worst case 4 + 1 = 5 calls when all
+four textures are live at once, typically 1 to 3; no per-frame allocation (the threejs-performance skill: one call per visible
+InstancedMesh, instancing keeps repeats at one call). The anarchy scene measured 42 calls after a kill against `DRAW_CALL_BUDGET = 80`
+(`tests/e2e/helpers/budgets.ts:16-25`) `[VERIFIED]`, so +3 fits. An atlas or a `DataArrayTexture` would make it one call but needs a
+custom shader and a generated atlas asset; not worth it for at most three extra calls. The small burst needs up to 64 particles per slot
+(the capsule 14), so the per-slot capacity of the new burst kind is its own constant, not `EXPLOSION_MAX_PARTICLES`. Textures load on
+the first add, never at cold start, so the 9 MiB first-load ceiling is untouched. Measure with `window.__wegolite.calls` in the browser
+spec (`tests/e2e/combat.spec.ts:316-321` reads it) `[VERIFIED]`.
+
+**Per-model mapping for D-08** (`shipdata.plist:4232, 4564, 4570, 4576, 4582`) `[VERIFIED]`: `wreckage-component` `[wreckage-explosion,
+fragment-explosion]`, `more-wreckage2` `[wreckage-explosion, fragment-explosion-b]`, `more-wreckage3` `[wreckage-explosion]`,
+`more-wreckage4` `[fragment-explosion]`, `more-wreckage5` `[fragment-explosion-b]`; none flashes. FIDELITY E-150's divergence clause
+(`FIDELITY.md:126`) goes; E-84's "no fragment sprites" is narrowed.
+
+**Licensing rows.** Three files, not two: `oolite-particle-blur.png`, `-fragments.png`, `-fragments2.png`. Each needs a
+`third_party/oolite/Textures/` copy through `scripts/vendor-oolite.sh`, a `CHECKSUMS.sha256` line, two `ASSETS.md` rows (vendored input
+and the byte-identical `public/textures/` copy, as `ASSETS.md:102-103, 313-314` do for cloud2 and flash) and the `NOTICE` sentence
+(`NOTICE:73-74`) extended `[VERIFIED: read this session]`.
+
+**Plan size.** Two plans, not one: (E1) content and assets: vendor the three textures, the licence rows, compile the two fragment
+settings, compile the wreck records' `explosionType`, add `specKey` to `wreckExploded`; (E2) render: one mesh per texture, the burst
+model, the capsule wiring (`shipDestroyed` with `specKey` `escape-capsule` reads the compiled `explosionType` and adds big, small and
+flash with no default cloud), the five wreck models, the tripwire (D-09), the FIDELITY rows, a browser spec on the probe's draw calls.
+D-08's own share is small (two settings, one event field, one lookup: well under one plan); the growth comes from D-06's blur texture
+and burst model.
+
+**CONTEXT impact (owner question needed):**
+1. **D-06/D-07 rest on a wrong premise.** The capsule's Oolite look needs `oolite-particle-blur.png` and the burst particle model, not
+   the fragment sprites. Faithful D-06 means vendoring a third Oolite texture. That texture is the one the pending todo
+   `2026-12-09-light-mask-oolite-particle-blur` is about (the owner wanted the flasher mask chosen by look); vendoring it for explosions
+   does not decide the flashers. Ask: vendor `oolite-particle-blur.png` for the capsule's bursts (recommended, faithful), or draw the
+   capsule's bursts with the cloud texture (a FIDELITY row, as the player's explosion does today)?
+2. **The player's own explosion** uses the same two burst kinds with the cloud stand-in (owner decision 2026-11-22, FIDELITY row 215).
+   Once the faithful burst exists, switching the player's explosion to it is a few lines and closes most of that row, but it changes a
+   look the owner approved. Recommended: not in this phase (scope minimum); a todo. Ask only if the owner wants it now.
+3. **D-08 escalation clause:** D-08's own cost is under one plan, but D-06 + D-07 + D-08 together are two plans (E1, E2).
+
+### T3. Jettisoning a scooped capsule and the tow's AI (D-10, Open Question 3)
+
+**Oolite restores a fresh shuttle AI, not a suspended one.** `getTractoredBy:` calls `[self setAITo:@"nullAI.plist"]`
+(`ShipEntity.m:11211-11233`); `setAITo:` with a plist pushes the current state machine and **replaces the JS AI script** with a new
+`oolite-nullAI.js` instance (`ShipEntityAI.m:245-282`: `setStateMachine:aiString withJSScript:@"oolite-nullAI.js"` then
+`setAIScript:`). Escaping the tow (`behaviour_tractored:`, `ShipEntity.m:3783-3793`) and `dumpItem:` for previously scooped cargo
+(`ShipEntity.m:10977-10983`: `if ([jettoAI hasSuspendedStateMachines]) { [jetto setThrust:[jetto maxThrust]]; [jetto setOwner:jetto];
+[jettoAI exitStateMachineWithMessage:nil]; }`) both call `exitStateMachineWithMessage:` → `restorePreviousStateMachine`, which ends with
+`[[self owner] setAIScript:[preservedMachine jsScript]]` (`AI.m:237-262`), and `setAIScript:` builds a **new** script object from the
+file name with `aiScriptWakeTime = 0; haveStartedJSAI = NO` (`ShipEntityAI.m:265-282`) `[VERIFIED: read this session]`. So the
+shuttle AI comes back from scratch (its `oolite_selectedStation`/`Planet` parameters are gone and it re-chooses a destination); only the
+ship's own fields survive.
+
+**Consequence for Wegolite: no stored AI slot, no snapshot change.** The AI to restore is always the shuttle tree (the capsule's role is
+`escape-capsule`), so: on tow start set `ai = null` and `nav.behaviour = "TRACTORED"`; on tow escape and on relaunch from a hold create
+a fresh `createPriorityAi(<shuttle tree>, dueTick)` (`src/sim/ai/priority.ts:98-112`) `[VERIFIED]`. `ai` is already a hashed, saved
+field; v6 does not bump `[VERIFIED: F12 and snapshot.ts holdScooped/crew below]`.
+
+**What exists today.**
+- The tow handles `kind: "cargo"` only: `stepDebris` skips every other kind before `towPod` (`src/sim/world/step.ts:516-524`), and
+  `releaseTow` just sets `IDLE` and clears the target (`src/sim/combat/scoop.ts:237-240`) `[VERIFIED]`. A ship-kind TRACTORED is not
+  ported: the NPC dispatcher runs the idle fallback for it ("moves TRACTORED ships by its own rule (2505-2507); this fallback reproduces
+  neither", `src/sim/npc/dispatch.ts:46-51`) `[VERIFIED]`. Plan 4 must move a capsule in tow with `tractorStep` (the pod rule is the same
+  code in Oolite) and keep its AI from thinking, and must restore the AI in `releaseTow` for a capsule.
+- The player's jettison takes `combat.hold[0]` and calls `ejectPod` with the `{ kind: "player" }` dumper, then `combat.hold.shift()`
+  (`src/sim/combat/jettison.ts:98-127`) `[VERIFIED]`. `ejectPod` always spawns cargo with a tumble from the `eject` stream and broadcasts
+  the dump (`src/sim/world/eject.ts:197-245`) `[VERIFIED]`. A pod with `crew` takes the crew branch: `kind: "ship"`, `escape-capsule`,
+  `slaves` x1 with the crew record, a fresh shuttle AI, `quaternion_rotation_between(v_eject_normal, kBasisZVector)` with no tumble draws,
+  eject speed 100 (the 20 m/s case is only a pod whose crew **is the player**, `ShipEntity.m:10920`). Unlike the NPC ejection, the
+  player's jettison goes through `dumpCargoItem:`, which **does** broadcast `CARGO_DUMPED` and `cargoDumpedNearby` for the capsule
+  (`ShipEntity.m:10891-10900`) `[VERIFIED]`, so the broadcast stays for the jettison and is skipped only for `launchPodWithCrew`.
+- The holds: the player's `combat.hold` is `HoldPod[]` with optional `crew` (`src/sim/economy/cargo.ts:101-111`); `stowCaptures` writes
+  `{ commodity, amount }` only (`scoop.ts:384-401`); `npcHoldScoop` copies `{ commodity: pod.commodity, amount: pod.amount }` and drops
+  the crew (`src/sim/world/npc-hold.ts:86-90`); the NPC hold's hash and snapshot already carry `crew` (`src/sim/world/serialize.ts:266-275`,
+  `src/sim/world/snapshot.ts:812-824`); internal damage splices the stored hold itself, so a destroyed capsule pod takes its crew with
+  it, as Oolite's `removeObjectAtIndex` does (`src/sim/combat/ledger.ts:440-455`); the probe copy drops `crew` and needs none
+  (`src/app/session/probe-publisher.ts:182-185`) `[VERIFIED: read this session]`. Fix: `stowCaptures` and `npcHoldScoop` carry `crew`; the
+  scoop capture record (`scoopUp`, `scoop.ts:363-376`) carries the capsule's crew; NPC dumps (`dumpOneNpcPod` → `ejectPod`) take the same
+  crew branch, so a pirate that salvaged a capsule and dumps it relaunches it as Oolite does.
+
+**CONTEXT impact:** none; D-10 is confirmed and cheaper than feared (no AI slot). Plan 4 grows by the ship-kind tow; the jettison and
+dump crew branch is about half a plan of its own.
+
+### T4. The rescue lines and the crew-name text inputs (D-11, D-12)
+
+**Where the list goes.** The docked arm sets the message line (`ctx.station.stationMessage`, the viewport line `docked-message` of
+`index.html:2186-2191`) for the docking computer and Phase 31's rescue line (`src/app/session/event-router.ts:551-598`), and a docked
+first-use hint overwrites it (`src/app/session/render-driver.ts:1063-1066`) `[VERIFIED]`. A list does not fit there. Home already has a
+multi-line block for exactly Oolite's docking report: `ctx.core.dockReport` (a `FineReport { lines, status }`), set by `payFine` and
+cleared at launch and on load (`event-router.ts:377-410, 492-509`; `save-controller.ts:694`), drawn by `docked.ts:78-150` into the
+`home-report` card above the dashboard (`index.html:1797-1810`, header "GalCop Fine", a legal-status tag, `home-report-lines`)
+`[VERIFIED]`. Oolite puts the rescue lines and the fine into one report, rescue lines first (`PlayerEntity.m:6333-6369`:
+`processEscapePods` → `addMessageToReport`, then `unloadCargoPods`, the import check, then `getFined`) `[VERIFIED]`. Recommended:
+widen `dockReport` to a docking report `{ rescue: string[]; fine: FineReport | null }`, show the card when either part is present, a
+neutral header ("Docking Report") with the legal-status tag only when a fine was paid. Phase 31's line stays on the message row: it
+never meets a rescue list (the player's ejection loses the hold, `ejectLostHoldCargo`).
+
+**The docked arm order.** `unloadHold()` is the first statement of `case "docked"`, then `checkManifest("import")`, then `payFine()`
+(`event-router.ts:551-558`) `[VERIFIED]`: the settlement goes before `unloadHold()`, and its slave tonnes must reach the manifest that
+`checkManifest("import")` reads. `legality_import = 0` for slaves (D-12) is CONTEXT's citation; not re-read here.
+
+**Text inputs to compile** (`descriptions.plist`, pinned checkout) `[VERIFIED: read this session]`: `nom` (`:935-939`) and every key it
+reaches (`nom1`, `nom11`, `nom2`, `enom2`, `nomvowelie`, `nomvowelar`, `nomvowelur`, `nomvoweliy`, `:940-1069`); `character-generic-description`
+`"a [species] from [planet]"` (`:2122`); `rescue-reward-for-@@-@-credits`, `capture-reward-for-@@-@-credits` and their two `-@-alt` arrays
+(`:2126-2135`); `scoop-captured-character`, `scoop-rescued-character` (`[characterName]`), `scoop-got-slave` (`:541-543`). The comms
+converter compiles a root list plus the closure of bracketed keys and records every other bracketed name and percent code as a runtime
+variable (`tools/oolite-ingest/convert/comms.ts:1-33, 55-69`) `[VERIFIED]`, so adding the roots to `COMMS_ROOT_KEYS` is the ingest path;
+`[species]`, `[planet]` and `[characterName]` become variables (no plist key of those names exists `[VERIFIED: rg]`). The digram table is
+already compiled (`comms.json` `digrams`, 88 characters, `A’` at offset 54, reachable since `& 0x3e` reads offsets 0..62).
+
+**Two facts that change F4** (crew character port) `[VERIFIED: OOCharacter.m:150-216, OOStringExpander.m:43, 158-200, 535, 717,
+1075-1083, 1134-1150]`:
+1. **Legal status and insurance depend on the name's draws.** `basicSetUp` seeds `gen_rnd_number` (`seed_RNG_only_for_planet_description`),
+   expands the first name (`%R`) and the surname (`[nom]`) from that same global stream, then draws `legalIndex` and the insurance from
+   it. The expander never reseeds (`OOExpandDescriptionString` only saves the state for `kOOExpandReseedRNG`); every array choice draws
+   once, even a one-element array (`OO_EXPANDER_RANDOM % [value count]` when `count > 0`, `:717`); `%R` is replaced once per expansion,
+   at the end (`OldRandomDigrams`: `gen_rnd_number() & 3`, then `len + 1` draws of `& 0x3e`). So the sim cannot compute the legal status
+   from the seed alone: it must replay the name expansion's draws, which needs the `nom*` tables' shape (array sizes and nested keys) in
+   the sim's inputs. The order of the two `stringWithFormat` arguments does not matter for the count, only for which part gets which
+   draws (UI). Recommended: one pure walker in the sim (`src/sim/world/crew.ts` or beside it) that advances the state over the compiled
+   tables and returns the string; the sim discards the string, the UI calls the same function. Content reaches the sim only through the
+   step options (`tests/guards/content-boundary.test.ts`: "src/sim must not import the ship catalogue") `[VERIFIED]`, as the debris content
+   does.
+2. **The origin system's government** (`criminalTendency = government ^ 7`) is needed for every origin 0..255 of the galaxy, but the sim
+   receives only the current system's government (`src/sim/sim.ts:301, 515-519`) `[VERIFIED]`. The crew content fact must carry the 256
+   governments of the current galaxy.
+3. **`%H` is the current system's name at expansion time** (`GetSystemName`: `[UNIVERSE getSystemName:[PLAYER systemID]]`,
+   `OOStringExpander.m:1075-1083`), and `nom1` has a `"%H[nom2]"` choice. Oolite fixes the name at creation; Wegolite expands it in the UI,
+   so a name with `%H` changes if the player jumps with the capsule in the hold. Draw counts are unaffected (`%H` draws nothing). FIDELITY
+   row; no state for it.
+
+**CONTEXT impact:** D-11 is satisfied by the existing report card (planner's choice of header text; no owner question). Plan order
+changes: the content plan (names, texts, governments) must land before the crew port.
+
+### T5. The first-use hint (D-13)
+
+The mechanism is `src/app/hints.ts`: `createHintController({ seen, onSeen })`, `maybeShow(context: HintContext)` once per frame from
+`showHint` in `render-driver.ts:1035-1067`, one hint at a time on the message line (or the station message while docked); "fact" hints
+are marked seen as soon as they are shown (`aegis`, the gauge hints, `hints.ts:280-300`) `[VERIFIED]`. The ids are the `HintId` union and
+`HINT_IDS` in `src/settings/schema.ts:39-75`; seen ids persist in the `localStorage` settings blob `wegolite.settings`
+(`src/settings/store.ts:5-8`) under `hintsSeen`, at most `MAX_HINTS_SEEN = 16` (12 used), and an unknown id in an old blob is dropped while
+a new id is simply not seen yet (`schema.ts:53-61`) `[VERIFIED]`. So the hint is one new `HintId` (for example `"escapeCapsule"`), one
+`hintText` case, one `HintContext` field and one "fact" branch that marks it seen when shown.
+
+**Trigger.** A read-only sim helper in the style of `towedToPlayer` (`scoop.ts:160-178`: reads `world.store.live`, keeps ids inside the
+sim) `[VERIFIED]`: true when a live, non-dead `kind: "ship"` entity of the capsule kind (not a hulk) is within `SCANNER_RANGE` (25,600 m,
+`src/sim/ai/priority/helpers.ts:83`) of the player. `showHint` passes it in `HintContext`. The helper is the first `src` reader of the
+capsule key, so it ships in or after the commit that updates `tests/guards/capsule-explosion-tripwire.test.ts` (D-09). Settings is not a
+save; adding an id needs no migration.
+
+**CONTEXT impact:** none.
+
+### T6. Assumptions A1-A6 and Open Questions 1-3
+
+- **A1** resolved: the reserve stays 104 (T1, arithmetic and the empty-world measurement).
+- **A2** partly resolved: NPC-only abandonment is rare (T1, 0 qualifying hits in 60 simulated minutes); the traffic run after the
+  switch-on remains the check.
+- **A3** unchanged (names only).
+- **A4** refuted: station launches and escorts get their crew through `setSingleCrewWithRole:`, whose origin is `[self homeSystem]`
+  (`ShipEntity.m:6870-6877`), and `home_system` defaults to the current system at setup (`ShipEntity.m:714`); escorts use pilot role
+  `police` for a police mother, else `bounty ? pirate : hunter` (`ShipEntity.m:1692-1697, 1716-1718`). Only ships added by
+  `addShips`-style population (`Universe.m:1991-1995, 2557-2560, 2642-2646`) use `Ranrot() & 255` `[VERIFIED: read this session]`.
+  Wegolite's entity has `homeSystem` (`src/sim/world/entity.ts:231`); use it for station launches and escorts.
+- **A5** still `[ASSUMED]`: GNUstep's `capitalizedString` is believed to upper-case the first character after whitespace and lower-case
+  the rest, treating `’` as part of the word ("A’Er" → "A’er"). The GNUstep source is not available here. Mitigation: one name vector
+  with the `A’` digram from the reference container (`tools/oolite-reference/run-remote.sh`) in the name plan, or a FIDELITY note.
+- **A6** see A2.
+- **Open Question 1** answered as far as NPC-only traffic goes (T1); the player's fights are the main source.
+- **Open Question 2** answered (`OOCharacter.m:218-283`) `[VERIFIED]`: `pirate*` legal `(0x08 | (a & b)) & 0x7f`, insurance kept from
+  `basicSetUp`, no draw; `trader*` legal 0, insurance `[0, 125, 250, 500][gen_rnd_number() & 3]`; `hunter*` legal 0, insurance 500 only
+  when `gen_rnd_number() & 3 == 3`, **otherwise the `basicSetUp` insurance is kept**; `police*` legal 0, insurance 125; `miner` (exact
+  match) legal 0, insurance 25; `passenger` legal 0, `[25, 125, 250, 500][draw & 3]`; `slave` 0 and 0; `thargoid` legal 100; any other
+  role (for example `escort`, `wingman`) keeps `basicSetUp`'s values. The draws after `basicSetUp` come from the restored global stream
+  (Wegolite: the `crew` stream).
+- **Open Question 3** answered (T3): no seam; `ai = null` while towed and a fresh shuttle AI on release, no new field.
+
+### T7. Plan estimate after the folds
+
+See "Plan Estimate and Split" below: **11 plans**, one phase (at, not past, CONTEXT's split threshold of about 11).
 
 ## Findings on the research flags
 
@@ -248,6 +576,13 @@ option here). So inside `[nom]` the array choices draw first and the context's s
 `src/ui/comms-text.ts` expands `%R` with the UI random, which is fine for comms but wrong for a name that must be stable: write a
 separate deterministic expander.
 
+**Correction (top-up T4, T6).** The `...` elided above hides a dependency: the name expansions (`%R` and `[nom]`) draw from the same
+`gen_rnd_number` stream **before** `legalIndex` and the insurance, so the legal status and insurance are not a function of the seed
+alone; the sim must replay the name's draws over the compiled `nom*` tables (one shared walker for sim and UI) and needs the
+governments of all 256 systems of the galaxy for `criminalTendency`. Escorts and station launches take their origin from
+`homeSystem`, not from a draw (A4 refuted). `castInRole` is read in full in T6. `%H` in a surname is the system at expansion time
+(FIDELITY row).
+
 **Recommendation.** Create the crew lazily at abandonment (not at spawn, so no population stream or fixture moves): seed bytes from the
 `crew` stream keyed by the ship, origin `draw & 255` (escorts: the home system, as Oolite), role from the ship's spawn role (escort rule
 above), `basicSetUp` legal and insurance exactly from the seed, `castInRole` draws from the `crew` stream, then the legal OR with the
@@ -335,7 +670,9 @@ check, so an unclean slave import may mark the player as Oolite does. The dockin
   ("You captured [characterName].") when legal, `scoop-rescued-character` when insured, else `scoop-got-slave` ("You captured a
   slave."), 4.5 s (`descriptions.plist:540-543`) `[VERIFIED]`.
 - `getTractoredBy` (`ShipEntity.m:3720-3800`) switches the towed ship to `nullAI.plist` and `BEHAVIOUR_TRACTORED`; escaping the tow
-  restores the AI. Wegolite's `releaseTow` returns a pod to IDLE: a capsule needs its AI suspended and restored.
+  restores the AI. Wegolite's `releaseTow` returns a pod to IDLE: a capsule needs its AI suspended and restored. (Top-up T3: the
+  "restore" builds a **fresh** shuttle script from its file name, so Wegolite sets `ai = null` in tow and creates a new shuttle AI on
+  release or relaunch; no stored AI slot. The tow itself is cargo-only today and must be extended to the ship-kind capsule.)
 - Wegolite `canScoop` (`src/sim/combat/scoop.ts:139-155`) `[VERIFIED]` refuses it today: `if (pod.kind !== "cargo" || pod.scanClass !==
   "CLASS_CARGO") return false; if (pod.podCommodity === "" || pod.podAmount <= 0) return false;`. Widen to `kind: "ship"` with role
   `escape-capsule`, CLASS_CARGO, `podCommodity` `slaves`, `podAmount` 1. A hulk stays unscoopable (no commodity), as in Oolite.
@@ -364,19 +701,23 @@ default cloud. Debris: `n_alloys = sqrtf(sqrtf(mass / 6000))` ≈ 0.567 for 618.
 
 Wegolite draws the default cloud and flash for every hull (`event-router.ts:1160-1173`, the `shipDestroyed` arm). The burst kinds
 `"small" | "big"` exist (`src/render/bodies/explosions.ts:243`) for the player's explosion, but fragment sprites are not vendored (todo
-`2026-12-16-explosion-fragment-sprites`). **Recommendation (Open Owner Decision 2):** flash only for the capsule, FIDELITY row beside
-E-173, no new asset; update `tests/guards/capsule-explosion-tripwire.test.ts` and close todo `2026-12-13-capsule-explosion-type` in the
-same commit. The alternative (the player's small and big bursts as stand-ins) is cheap but draws the default cloud texture Oolite does not
-draw for a capsule.
+`2026-12-16-explosion-fragment-sprites`). ~~**Recommendation (Open Owner Decision 2):** flash only for the capsule, FIDELITY row beside
+E-173, no new asset~~ (superseded: the owner chose Oolite's bursts, CONTEXT D-06). **Correction (top-up T2):** the capsule's
+`slowcloud`/`fastspark` are `OOBigFragmentBurstEntity`/`OOSmallFragmentBurstEntity`, drawn with `oolite-particle-blur.png`, not with the
+fragment sprites the todo names; the fragment sprites are the wreck models' (D-08). Update `tests/guards/capsule-explosion-tripwire.test.ts`
+and close todo `2026-12-13-capsule-explosion-type` in the same commit (D-09). The debris note above changes with T1: under the recommended
+gate the capsule's 0 to 2 wrecks spawn whenever the debris gate admits a piece.
 
 ### F11. Entity budget
 
 Each abandonment adds one entity (the capsule); the hulk is the existing ship. `POPULATION_DEBRIS_RESERVE = 104`
 (`src/sim/world/limits.ts:410`) is `roundup8(13 + 4 * W)` with `W = 21` measured by
 `tests/sim/world/population/debris-reserve.test.ts`. The worst kill now has one capsule more (a hulk killed after its capsule launched):
-W = 22 → 101 → still 104 after rounding `[ASSUMED until the measurement test is rerun]`. Hulks persist until killed (except police
-self-destruct) and capsules leave by docking or landing; the traffic run's R6/R7 rules watch the total. Rerun the measurement test and the
-three acceptance runs after the switch-on.
+W = 22 → 101 → still 104 after rounding ~~`[ASSUMED until the measurement test is rerun]`~~ (top-up T1: verified by the formula, and W
+itself stays 21 under the recommended wreck gate because the measurement kills in an empty world). Hulks persist until killed (except
+police self-destruct) and capsules leave by docking or landing; the traffic run's R6/R7 rules watch the total. T1 measured 0 qualifying
+abandonment hits in 60 simulated minutes of NPC-only traffic. Rerun the measurement test and the three acceptance runs after the
+switch-on.
 
 ### F12. Save and hash
 
@@ -563,8 +904,9 @@ export function genRndNumber(s: { a: number; b: number; c: number; d: number }):
 |------|--------|--------|
 | `2026-12-13-capsule-explosion-type` | Must include | the tripwire fails on the first `"escape-capsule"` literal in `src`; resolves_phase 32 |
 | `2026-12-16-approaching-planet-surface-event` | Must include | "Take it with the next plan that edits `stepLandings` or the priority AI's planet behaviours"; the shuttle tree is the first tree with `allowPlanetaryLanding` |
-| `2026-12-16-explosion-fragment-sprites` | Worth including (ask owner) | only if the owner wants Oolite's fragment bursts for the capsule; it vendors two textures and changes the explosion layer |
-| `2026-12-11-wrecks-never-spawn-in-busy-systems` | Worth including (ask owner) | a capsule's death wrecks share the 128-live gate; the fix needs its own choice and measurement, so it can also wait |
+| `2026-12-16-explosion-fragment-sprites` | Worth including (ask owner) → **folded (CONTEXT D-07)** | only if the owner wants Oolite's fragment bursts for the capsule; it vendors two textures and changes the explosion layer. Top-up T2: the sprites serve the wreck models (D-08); the capsule's bursts need the blur texture |
+| `2026-12-11-wrecks-never-spawn-in-busy-systems` | Worth including (ask owner) → **folded (CONTEXT D-04)** | a capsule's death wrecks share the 128-live gate; top-up T1 measured it and recommends dropping the separate gate |
+| `2026-12-09-light-mask-oolite-particle-blur` | Can wait (top-up note) | vendoring the blur texture for the capsule's bursts (T2) does not decide the flashers' mask, which the owner wants chosen by look |
 | `2026-12-16-comms-from-a-ship-that-dies-this-tick` | Can wait | abandonment is not a death; `oolite_eject` has no template |
 | `2026-12-13-world-13-faithful-station-queue` | Can wait | capsules dock through the stand-in (S10) |
 | `2026-12-09-station-salvager-with-scavengers` | Can wait | the station salvage condition sees capsules; test only |
@@ -574,7 +916,38 @@ export function genRndNumber(s: { a: number; b: number; c: number; d: number }):
 
 ## Plan Estimate and Split
 
-About **9 plans** in one phase:
+**Updated after the discussion and the top-up (2026-12-19): about 11 plans, one phase.** CONTEXT's threshold is "split along the roadmap
+line only if planning grows past about 11 plans"; this estimate sits at it, not past it. Order changed so content lands before the crew
+port (T4), and the explosion work is two plans (T2):
+
+1. **Content (names, texts, explosions, assets):** vendor `oolite-particle-blur.png`, `-fragments.png`, `-fragments2.png` with the licence
+   rows (subject to the owner's answer on T2); compile `nom*`, `character-generic-description`, the rescue, capture and scoop texts (and
+   `-alt` arrays) through `COMMS_ROOT_KEYS`; compile `oolite-fragment-explosion` and `-b`; compile `explosionType` on the wreck records;
+   the galaxy's 256 governments and the `nom*` table shape as a crew content fact for the step options.
+2. **Crew character port (sim):** `gen_rnd_number`, `basicSetUp` with the shared name walker replaying the name's draws, `castInRole`
+   (T6 branches), `makeCrew` from the `crew` stream, origin `homeSystem` for escorts and station launches; vectors computed from the
+   Oolite source; `%H` FIDELITY row. Name and short-description strings for the UI from the same walker.
+3. **Wreck gate (sim, small):** `wreckAdmitted` on the debris gate, E-74 rewrite, PROJECT.md row, debris-reserve rerun (expect W 21,
+   reserve 104). Can fold into plan 4 if the planner prefers; listed alone because it is a `src/sim/world/**` change with its own reruns.
+4. **Abandonment and hulk (sim):** as before (F1, F5, F6, F13 rows 1-2 and 9, kill-reward fix). Ejection gated off by one switch.
+5. **Scoop, tow and hold crew (sim):** `canScoop` widening, ship-kind TRACTORED with `tractorStep`, `ai = null` in tow and a fresh shuttle
+   AI on escape (T3), `HoldPod.crew` through `scoopUp`, `stowCaptures` and `npcHoldScoop`.
+6. **Jettison and NPC dump of a crew pod (sim):** the crew branch of `ejectPod` (capsule entity, crew, fresh shuttle AI, eject speed 100,
+   crew orientation, no tumble draws; broadcast kept for the player's jettison, D-10).
+7. **Settlement and docking report (sim + app):** `settleRescuees`, purpose code 20, before `unloadHold()`, the widened `dockReport` with
+   the rescue list (T4), scoop HUD messages from the compiled texts; the first-use hint (T5); browser spec.
+8. **Explosion render layer (render):** one mesh per particle texture, the burst model, capsule wiring (no default cloud), the five wreck
+   models, `specKey` on `wreckExploded`, tripwire update and todo close (D-09), FIDELITY rows (E-150, E-84, the capsule), draw-call spec.
+   (The content half of the explosion work sits in plan 1.)
+9. **Shuttle tree:** unchanged (approaching-planet-surface todo, oracle fixtures, reachability).
+10. **Police self-destruct:** unchanged.
+11. **Switch-on and closure:** unchanged (FIDELITY sweep, acceptance reruns, CHANGELOG).
+
+Dependencies: 1 → 2 → 4 → 5 → 6, 7; 1 → 8; 3 independent of 2; 9 and 10 after 4; 11 last. If the owner answers T2 with "cloud texture
+for the bursts", plan 8 shrinks by the burst model and plan 1 by one texture; the count stays 11. If the planner folds 3 into 4, the count
+is 10.
+
+*Original estimate (first pass, before the discussion), kept for the record:* About **9 plans** in one phase:
 
 1. Crew character port (sim): `gen_rnd_number`, `basicSetUp`, `castInRole`, `makeCrew` from the `crew` stream; vectors hand-computed
    from the Oolite source; FIDELITY row.
@@ -595,6 +968,12 @@ Roadmap split if wanted: 32a = plans 1-6 (ejection off in play, scripted capsule
 
 ## Open Owner Decisions
 
+**Update 2026-12-19:** items 1-5 below were answered in the discussion (CONTEXT D-01, D-06/D-07, the one-phase choice, D-10, D-04/D-05).
+One new question from the top-up (T2): the capsule's bursts need `oolite-particle-blur.png`, not the fragment sprites D-07 names; vendor
+it (recommended) or draw the bursts with the cloud texture? And leave the player's own explosion as it is (recommended)?
+
+*First-pass list:*
+
 1. **SC1/AI-10 wording.** Oolite: an abandoned police or police-class defender blows up its own hull after 10 s; other hulks stay.
    Recommendation: reword SC1 to that, port it as is.
 2. **Capsule explosion look.** Recommendation: one flash (no fragment sprites, no new asset), FIDELITY row. Alternative: vendor the
@@ -608,19 +987,25 @@ Roadmap split if wanted: 32a = plans 1-6 (ejection off in play, scripted capsule
 
 | # | Claim | Section | Risk if Wrong |
 |---|-------|---------|---------------|
-| A1 | W rises to 22 and the reserve stays 104 | F11 | the reserve constant and the limit change; one test rerun shows it |
-| A2 | Hulks do not accumulate enough in 300 s to breach R6/R7 | F11 | acceptance failure; measured at switch-on |
+| A1 | ~~W rises to 22 and the reserve stays 104~~ **Resolved (T1):** W stays 21 under the recommended gate; even W = 22 keeps 104 | F11 | — |
+| A2 | Hulks do not accumulate enough in 300 s to breach R6/R7. **Partly resolved (T1):** 0 qualifying hits in 60 simulated NPC-only minutes; bound +12 entities | F11 | acceptance failure; measured at switch-on |
 | A3 | New module names (`abandon.ts`, `rescue.ts`, `crew-name.ts`, `"settle"`) | Architecture | naming only |
-| A4 | Station-launched ships' crew origin can use the same `draw & 255` rule | F4 | a hidden difference in names and legal for station traffic; FIDELITY note |
-| A5 | GNUstep `capitalizedString` on digrams with the apostrophe matches a simple first-letter capitalisation | F4 | a few names differ in case; test vectors |
-| A6 | Abandonment frequency in play is plausible (no measurement) | F1 | Phase 33 measures it against headless Oolite |
+| A4 | ~~Station-launched ships' crew origin can use the same `draw & 255` rule~~ **Refuted (T6):** escorts and station launches use `homeSystem` | F4 | — |
+| A5 | GNUstep `capitalizedString` on digrams with the apostrophe matches a simple first-letter capitalisation (still unverified; one reference-container vector suggested, T6) | F4 | a few names differ in case; test vectors |
+| A6 | Abandonment frequency in play is plausible. **Partly resolved (T1):** rare in NPC-only traffic; the player's fights are the main source | F1 | Phase 33 measures it against headless Oolite |
+| A7 | (top-up) A stock Oolite system never reaches 1,024 entities, so Oolite's wreck gate never binds there (cited from the todo, not re-measured) | T1 | if wrong, option (a) gives wrecks where Oolite would not; Phase 33's reference runs can read `n_entities` |
+| A8 | (top-up) GNUstep evaluates nothing in `capitalizedString` that changes draw counts (true by construction: it runs after the draws) | T4 | none for legal/insurance; name case only (A5) |
 
 ## Open Questions
 
-1. How often will ships abandon in the traffic run? Unmeasured; read after the switch-on, compared in Phase 33.
-2. The `hunter*`, `police*`, `miner` branches of `castInRole` beyond the lines quoted: read in full when writing plan 1.
-3. Does the existing tow code have a seam for an AI suspend and restore, or does it need a stored AI slot? Read `scoop.ts` tow code in
-   plan 4.
+1. ~~How often will ships abandon in the traffic run? Unmeasured; read after the switch-on, compared in Phase 33.~~ Top-up T1: rare in
+   NPC-only traffic (0 qualifying hits in 60 simulated minutes); the traffic run after the switch-on and Phase 33 still read it.
+2. ~~The `hunter*`, `police*`, `miner` branches of `castInRole`~~ Answered in T6 (hunter keeps the `basicSetUp` insurance unless the draw
+   is 3).
+3. ~~Does the existing tow code have a seam for an AI suspend and restore?~~ Answered in T3: no seam and none needed; `ai = null` in tow,
+   a fresh shuttle AI on release, as Oolite's restore builds a fresh script.
+4. (top-up, owner) D-06/D-07: vendor `oolite-particle-blur.png` for the capsule's bursts (faithful) or draw them with the cloud texture
+   (FIDELITY row)? And keep the player's explosion as it is (recommended) or move it to the faithful bursts too? (T2)
 
 ## Environment Availability
 
@@ -629,7 +1014,7 @@ Roadmap split if wanted: 32a = plans 1-6 (ejection off in play, scripted capsule
 | Docker Compose services (`test`, `lint`, `typecheck`, `verify`) | all plans | yes (project standard) | — |
 | Remote test machine and wrapper | full suite, `verify-full`, acceptance runs | yes (per project memory) | — |
 | Pinned Oolite tree (7437f22) for `ai-record.ts` and `test:oolite-src` | plan 7, phase close | checkout at `/home/opencode/git/oolite` | — |
-| Oolite reference container | not needed | — | Phase 33 |
+| Oolite reference container | optional: one name vector with the `A’` digram (A5) | `tools/oolite-reference/run-remote.sh` (remote) | FIDELITY note instead |
 
 ## Validation Architecture
 
@@ -655,9 +1040,16 @@ Roadmap split if wanted: 32a = plans 1-6 (ejection off in play, scripted capsule
 | LAW-05 | hulk kill pays full bounty, counted; capsule pays 0 | unit | `npx vitest run tests/sim/law/bounty.test.ts` | ✅ (extend) |
 | crew | `basicSetUp` vectors from the Oolite source | unit | `npx vitest run tests/sim/world/crew.test.ts` | ✅ (extend) |
 | names | name and description from seed are stable | unit | `npx vitest run tests/ui/crew-name.test.ts` | ❌ |
-| render | capsule drawn, its explosion is a flash | browser | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test <spec>"` | ❌ |
-| docking report | several rescue lines shown | browser | same | ❌ |
-| budget | debris reserve W remeasured | unit | `npx vitest run tests/sim/world/population/debris-reserve.test.ts` | ✅ |
+| render | capsule drawn; its explosion is the big and small bursts plus the flash, no default cloud; draw calls of the layer at most 5 (probe `calls`) | browser | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test <spec>"` | ❌ |
+| render | burst model (counts `0.4r\|12`, `0.2r\|3`, per-particle fade, colours) and one mesh per texture | unit | `npx vitest run tests/render/explosion-layer.test.ts` | ✅ (extend) |
+| render | the five wreck models draw their own setting list (T2 table) | unit | same | ✅ (extend) |
+| content | the two fragment settings and the wreck records' `explosionType` compile; three particle textures copied byte-identical | unit | `npx vitest run tools/oolite-ingest/convert/explosions.test.ts tools/oolite-ingest/convert/textures.test.ts`, `docker compose run --rm assets npm run assets:check` | ✅ (extend) |
+| docking report | several rescue lines shown in the report card, before the fine | browser | same | ❌ |
+| jettison | a jettisoned crew pod relaunches as a capsule with its crew and a fresh shuttle AI; the tow nulls and restores the AI | unit | `npx vitest run tests/sim/combat/jettison.test.ts tests/sim/combat/scoop.test.ts` | ✅ (extend) |
+| crew | legal status and insurance follow the name's draws (vectors computed from the Oolite source with the `nom*` tables) | unit | `npx vitest run tests/sim/world/crew.test.ts` | ✅ (extend) |
+| hint | the capsule hint shows once when a capsule enters scanner range and is marked seen | unit | `npx vitest run tests/app/hints.test.ts` | ✅ (extend) |
+| wreck gate | a wreck spawns above 128 live entities while the debris gate admits it (E-74 rewritten) | unit | `npx vitest run tests/sim/world/debris.test.ts` | ✅ (extend) |
+| budget | debris reserve W remeasured (expect 21, reserve 104) | unit | `npx vitest run tests/sim/world/population/debris-reserve.test.ts` | ✅ |
 | guards | capsule-explosion tripwire updated; docked entry; v25 seams | guard | `npx vitest run tests/guards` | ✅ (update) |
 | acceptance | 20-seed, collisions, traffic after switch-on | acceptance | `npm run test:acceptance`, `:collisions`, `:traffic` (remote) | ✅ |
 
@@ -686,11 +1078,16 @@ arbitrary credits at the dock; mitigate by validating `legalStatus` (0..255) and
   `oolite-defenseShipAI.js`, `nullAI.plist`, `descriptions.plist`.
 - Wegolite source and planning files cited inline.
 
+- Top-up (2026-12-19): `OOParticleSystem.m`, `OOLightParticleEntity.m`, `OOTexture.h`, `AI.m`, `ShipEntityAI.m`, `explosions.plist`,
+  `shipdata.plist` (explosion types), `PlayerEntity.m` dock order; three 0.187 `WebGLState.js` blend factors (read in the `test`
+  container); the scratch wreck-gate harness (three 20-minute runs, deleted).
+
 ### Secondary / Tertiary
 - None (no web sources needed).
 
 ## Metadata
 
-**Confidence:** Oolite behaviour HIGH; Wegolite insertion points MEDIUM; budget and frequency LOW until measured.
+**Confidence:** Oolite behaviour HIGH; Wegolite insertion points MEDIUM; budget MEDIUM after the top-up measurement (20 simulated
+minutes per world, local timings comparative only); abandonment frequency in play LOW (player fights unmeasured).
 **Research date:** 2026-12-19. **Valid until:** the next change to the combat ledger or the priority AI (about 30 days otherwise).
-**Skills read:** codebase-memory, context7-mcp, threejs-performance, render-skills-pointer.
+**Skills read:** codebase-memory, context7-mcp, threejs-performance, render-skills-pointer (first pass and top-up).
