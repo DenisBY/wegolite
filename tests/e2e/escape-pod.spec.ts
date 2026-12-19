@@ -357,8 +357,8 @@ test("a pod bought at F3 at Diso carries the commander through the ride to the r
 
   // The next launch draws the full HUD again. While docked the HUD canvas is
   // hidden and `hud.elements` reports every element without a draw, so the
-  // poll reads the mode with it: only an in-flight frame, whose canvas shows
-  // and whose elements are the last draw's, can pass.
+  // poll reads the mode and the canvas's visibility with it: only an in-flight
+  // frame, whose canvas shows and whose elements are the last draw's, can pass.
   await goHome(page);
   await page.click('button[data-action="launch"]');
   await expect
@@ -366,11 +366,13 @@ test("a pod bought at F3 at Diso carries the commander through the ride to the r
       () =>
         page.evaluate(() => ({
           mode: window.__wegolite?.mode,
+          shown:
+            document.querySelector<HTMLCanvasElement>("#hud")?.hidden === false,
           elements: window.__wegolite?.hud.elements,
         })),
       { timeout: FIRST_LAUNCH_WAIT_MS },
     )
-    .toEqual({ mode: "inFlight", elements: [...HUD_ELEMENTS] });
+    .toEqual({ mode: "inFlight", shown: true, elements: [...HUD_ELEMENTS] });
 
   expectClean(network, consoleProblems);
 });
