@@ -1,0 +1,255 @@
+---
+phase: 32
+reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
+reviewed_at: 2026-12-19T23:20:00Z
+plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
+reviewed_commit: c0fdc90c
+round: 1
+models:
+  claude-opus: "claude-opus-5-5"
+  claude-fable: "claude-fable-5-2"
+  codex: "gpt-6.3-astra (reasoning=high)"
+  opencode-subq: "opencode-go/subq-savant-1.4-free"
+  opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
+verdicts:
+  claude-opus: "BLOCKING (round 1)"
+  claude-fable: "BLOCKING (round 1)"
+  codex: "BLOCKING (round 1)"
+  opencode-subq: "BLOCKING (round 1)"
+  opencode-deepseek: "BLOCKING (round 1)"
+---
+
+# Phase 32 plan review
+
+<!-- gsd:plan-revision-conflicts:begin -->
+## Plan-Revision Conflicts
+
+<!-- gsd:plan-revision-conflicts:end -->
+
+## Round 1 (plans at `c0fdc90c`)
+
+All five reviewers received the same brief (`.review-diagnostics/20261219-round1/brief.md`); their reports are in the same
+folder. Codex ran `gpt-6.3-astra` at `high` for the first time (owner request, 2026-12-18): it took about 51 % of the Codex
+5-hour window and 8 % of the weekly one, about ten times what `gpt-6.2-sol` at `high` took in Phase 31, and it found the most
+(37 findings, most of them confirmed, several found by no one else).
+
+Two independent Opus verifiers checked every distinct finding against the plans at `c0fdc90c`, the Wegolite source and the
+Oolite checkout at `7437f22`. Line numbers refer to those. `O/` is `/home/opencode/git/oolite`. Nothing here is fixed yet: the
+replan (`/gsd-plan-phase 32 --reviews`) applies these findings. Every row below is CONFIRMED unless its verdict says PARTLY,
+NEW (found by a verifier) or REFUTED.
+
+No finding revises an owner decision (D-01 to D-13) or touches a frozen acceptance threshold, detector or pinned harness file.
+
+### Decisions taken by the orchestrator for the replan
+
+- **SC2 evidence (R1-81):** keep ROADMAP SC2 as written and add the non-frozen companion ejection run designed at the end of
+  this round. The verification report states that the traffic-run clause of SC2 holds trivially on its own and that the
+  companion run carries the evidence. No roadmap wording change, so no owner question.
+- **Name order (R1-6, R1-77):** settle it by measurement in 32-02 with the headless reference container (`ship.setCrew`, see
+  "Crew oracle" below), not by assumption. If the measurement cannot be made in the phase, the 32-13 row says that the order
+  decides legal status and insurance for about 45 % of human seeds (Fable's measurement) and records first-name-first as an
+  assumption.
+- **HUD scan class (R1-78):** in scope. Capsules and hulks are CLASS_CARGO and Oolite draws them in the cargo colour; D-13 and
+  the planned hint row rely on that. The planner places it (the capsule exists from 32-04, the hulk from 32-07).
+- **V14 hint words:** kept ("Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station."): four of five
+  agree; Codex's objection (the slave branch pays no money) is refuted on the evidence, since the player still gets one tonne
+  of Slaves (`O/src/Core/Entities/PlayerEntityContracts.m:131-134`).
+- **V16 one phase of 14 plans:** kept by majority (four of five agree). DeepSeek objected that STATE.md's note is not an owner
+  waiver; the split is under Claude's Discretion in CONTEXT, so it is reported to the owner, not asked.
+
+### Votes
+
+| Vote | Opus | Fable | Codex | SubQ | DeepSeek | Result |
+|------|------|-------|-------|------|----------|--------|
+| V1 explosionType allow list in 32-01 | AGREE | AGREE | AGREE | AGREE | AGREE | agreed (plus R1-14 for 32-05) |
+| V2 name order "only which part takes which draws" | OBJECT | OBJECT | OBJECT | OBJECT | OBJECT | rejected: R1-6 |
+| V3 `MAX_CREW_LEGAL_STATUS = MAX_BOUNTY`, insurance set | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V4 `capitalizedString` by oracle or assumption | AGREE | AGREE | AGREE | AGREE | OBJECT (oracle empty) | agreed, with R1-5 |
+| V5 D-05 option (a) | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V6 D-06a "Collapse" divergence row | AGREE | AGREE | AGREE | AGREE | AGREE | **agreed: the fidelity rule's reviewer agreement is given** |
+| V7 collapse drifts with the capsule | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V8 seed from the event position | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V9 fixed `TEST_CAPSULE_CREWS` | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V10 no `approachingPlanetSurface` handler | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V11 populator shuttles unchanged, todo | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V12 "Docking Report", fine tag only with a fine | AGREE | AGREE | AGREE | AGREE | AGREE | agreed |
+| V13 second `settle` draw for `-alt` | AGREE | AGREE | AGREE | AGREE | AGREE | agreed (record carries both amounts, R1-67) |
+| V14 hint words and three rows | AGREE (row 3 must change) | AGREE / OBJECT row 3 | OBJECT | AGREE | AGREE | words and rows 1-2 agreed; row 3 per R1-77 |
+| V15 only the traffic run sees ejection | OBJECT | OBJECT | OBJECT | OBJECT | OBJECT | rejected: R1-81 |
+| V16 one phase of 14 plans | AGREE | AGREE | AGREE | AGREE | OBJECT | kept by majority |
+
+### Confirmed findings, to fix in the replan
+
+#### 32-01
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-1 | HIGH | The comms schema rejects the `nom` tables, so the content build fails | Fable, Codex | `src/content/schemas/comms.ts:46` (`MAX_COMMS_ALTERNATIVES` = 32), `:80` (`min(1)` on every list item); `descriptions.plist:940-978` nom1 has 36 alternatives, `:1010-1012` nom2[0] is `""`; `tools/oolite-ingest/convert/comms.ts:210` safeParse; the schema is not in files_modified and 32-01:62 says "stop and report" | Add `src/content/schemas/comms.ts` (and its test) to Task 1: allow `""` inside lists only (single strings stay `min(1)`), raise the bound to at least 36 (for example 64), update the schema doc; assert `nom2[0] === ""` and `nom1.length === 36`; 32-02's walker test covers the empty alternative |
+| R1-2 | HIGH | Content goldens, exact content tests and the ASSETS digest are not updated, and the preservation gate forbids the golden change | Codex F02, DeepSeek | `tests/content/ai-map.test.ts:292-293, 352-360`, `tests/content/explosions.test.ts:84-115` (exactly two records), `tests/content/ships-debris.test.ts:102-116`; `ASSETS.md:436` comms.json digest checked by `tests/compliance-assets.test.ts:267-280`; 32-01 verification step 3 forbids `tests/golden`; no task runs `tests/content` | In each regenerating task update `tests/golden/content/{comms,explosions,ships-debris}.json`, the three `tests/content/*.test.ts` files and the `ASSETS.md:436` row (and manifest entries); narrow the gate to allow exactly `tests/golden/content`; add `tests/content` and `tests/compliance-assets.test.ts` to each task's verify. These are content regenerations, not sim re-pins |
+| R1-3 | MEDIUM | Barrel and alloy inherit builtin explosion keys, so 32-05's contract fails (spans 32-01/32-05) | SubQ, Fable, Codex F11 | `shipdata.plist:179, 609` list `oolite-builtin-slowcloud/fastspark`; 32-01:121 "Oolite's list or null"; 32-05:131 | 32-01 compiles and pins the barrel and alloy lists verbatim; 32-05 restricts the contract to `role: "wreck"` records and asserts every other key starts with `oolite-builtin-` |
+| R1-4 | MEDIUM | Mandatory 20-seed and traffic reruns missing (32-01 changes `src/sim/world/kill.ts`; 32-02 world modules; 32-13 `capsule.ts`) | Codex F36, Opus | `ROADMAP.md:192`, `32-CONTEXT.md:140-143`, AGENTS.md | Add the remote `test:acceptance` and `test:acceptance:traffic` runs to 32-01, 32-02 and 32-13 (R1-80) verifications and VALIDATION rows, results in the SUMMARY |
+
+#### 32-02
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-5 | HIGH | The description oracle selects zero systems and fails its own `> 200` floor | Fable, Codex F03, SubQ, DeepSeek | `planetinfo.plist` sets `description` for all 256 galaxy-0 systems (galaxy 1 from `:11029`); `tools/oolite-ingest/convert/systems.ts:315` compiles them | Compare all 256 galaxy-0 compiled descriptions with the generator run from each `random_seed`; keep mismatches in a pinned, counted exception list with a floor (for example at least 240 matching) |
+| R1-6 | MEDIUM | False claim that the name order cannot change legal status or insurance (also 32-13:154, 32-RESEARCH:375) | all five | One seeded state (`O/src/Core/OOCharacter.m:168-171`); `%R` draws `1 + (gen & 3) + 1` values (`OOStringExpander.m:1134-1146`), array choices `% count` (`:716`); legal and insurance draws follow (`OOCharacter.m:184-205`); Fable measured 45.4 % of 200,000 human seeds differ | Correct 32-02:63 and the 32-13 row 3; settle the order with the crew oracle below; otherwise the row says payouts differ for some seeds |
+| R1-7 | MEDIUM | The snapshot loader does not use `isCrewRecord`, so insurance 1000 still loads; existing generators turn red | Codex F05 | `src/sim/world/snapshot.ts:2136-2170` (`parseCrew`, `MAX_CREW_INSURANCE` = 1e6, `limits.ts:541`); `tests/sim/world/capsule-records.test.ts:87-99`, `tests/sim/world/crew.test.ts:45, 143`; only `combat/state.ts:495, 516` use `isCrewRecord` | Add `snapshot.ts` to Task 3: `parseCrew` requires membership in `CREW_INSURANCE_VALUES`, with a codec case for 1000; switch the arbitraries in both tests to `fc.constantFrom(...CREW_INSURANCE_VALUES)` |
+| R1-8 | LOW | The legal loop draws before it tests; `+` operand order is unspecified in C | Opus | `OOCharacter.m:185-187, 189` | State "draw, then test" with a unit case (index 3 still consumes one draw); record left-to-right as an assumption and include it in the crew oracle |
+| R1-9 | LOW | The test-only expander lacks the deferred `%R` pass and the `\x7F` rule | SubQ | `OOStringExpander.m:195-198, 300-307`; `descriptions.plist:207` | Name both rules in Task 2 |
+| R1-10 | LOW | `castInRole` draws from the restored global state in Oolite (PARTLY) | SubQ | `OOCharacter.m:213-215, 229, 248, 262` | Name `castInRole`'s draw mapping explicitly in 32-07's FIDELITY row 1 |
+| R1-11 / R1-75 | MEDIUM | `CrewContent.systems` has no `name`, so the origin name is unavailable to the rescue lines | DeepSeek | 32-02:117; `OOCharacter.m:159-160, 181`; 32-12:125 `rescueLines(records, content, systemName)` | Add `name` to `CrewContent.systems`, filled by the content builder; drop the separate `systemNames` parameter |
+
+#### 32-03
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-12 | MEDIUM | "Or as the very next commit" breaks D-05's same commit and the changelog rule | Fable, Opus, Codex F07 | 32-03 Task 2 action vs its truth `:26`; `32-CONTEXT.md:46-49` | One commit: code, tests, E-74, PROJECT row, CHANGELOG line and todo move; add a `git log -1 --name-only` criterion |
+| R1-13 | MEDIUM | The gate boundary is off by one | Codex F06, DeepSeek | `src/sim/world/debris.ts:282` (243.2), `:469-470` (strict `<`); `tests/sim/world/debris-cap.test.ts:131-160` | 243 admitted, 244 refused; replace the 127/128 wreck cases (`:229-244`) with 243/244 with unchanged draws; threat note "at most 244 live" |
+
+#### 32-04
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-15 | MEDIUM | The echo ring's end time contradicts the mockup | Opus, Codex F08 | `32-EXPLOSION-MOCKUP.md:767` (PINCH 0.085), `:794`, `:820-825`: the echo lives until t0 + 0.785 s; 32-04:126 says gone at 0.75 | Assert present at t0 + 0.78 and gone at t0 + 0.79, derived from PINCH + 0.7; never move the port to fit the test |
+| R1-16 | LOW | Performance checks only bound from above (PARTLY) | Codex F09 | spec bound and identity check as described | Unit test asserts `mesh.visible` and instance count > 0 at t0 + 0.1 s and 0 at 1.7 s; the spec asserts one post-kill frame shows the collapse's call; "no allocation in update" is a code-review item |
+| R1-17 | LOW | The capsule's own wrecks (0-2) can break the spec's "+1 call" bound | Fable | `debris.ts:486-490, 1313-1317`; `kill.ts:233-236` | Bound against `DRAW_CALL_BUDGET` plus the positive collapse check, or pin a fixture where the probe shows no wreck and say so |
+| R1-18 | LOW | The `rg ... \| wc -l` criterion also counts comments | SubQ | the tripwire strips comments (`withoutComments`, `:153`) | Name the key in docs only in backticks without quotes, or skip comment lines in the criterion |
+
+#### 32-05
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-14 | HIGH | The tripwire rewritten in 32-04 forbids the `explosionType` read 32-05's router adds | Codex F10, SubQ | `tests/guards/capsule-explosion-tripwire.test.ts:149-169`; 32-04 step 5 (`:140`) keeps two schemas; 32-05:109/116 reads it in `event-router.ts`; the tripwire is not in 32-05's files | 32-05 Task 1 adds the tripwire to its files and allows `src/app/session/event-router.ts` (and any other real consumer) in the same commit, asserting the router reads it and keeping a synthetic third file failing |
+| R1-19 | LOW | The visible wreck change and its CHANGELOG line are in different commits | Codex F37 | 32-05:109 vs `:151-159`; AGENTS.md | CHANGELOG line with Task 1 |
+
+#### 32-06
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-20 | HIGH | The AI zone cannot import `world/capsule.js`, and spelling the literal fails the tripwire (also 32-10:137, R1-62) | SubQ | `eslint.config.js:254` (depth 2: only `world/{ids,view,control}.js`), `:242` (depth 1), enforced at `:558`; tripwire rule (a) | Expose an `escapeCapsule` fact on the ship view, set in `view-impl.ts` with `isEscapeCapsule`; the shuttle start's comms role (32-06) and the police capsule scan (32-10) read it; nothing in the AI zone imports `capsule.ts` |
+| R1-21 | MEDIUM | `TREE_CONSTANTS` not in scope; `allowPlanetaryLanding` reds the cut-flag property until Task 3; the constructor preamble is unnamed | Codex F12, DeepSeek | `src/sim/ai/priority/flags.ts:168, 265-278`; `trees.ts:1327-1331`; `tests/sim/ai/priority/eval-replay.ts:139-148`; `responses.property.test.ts:118-125` | Add `flags.ts` to Task 1 with the `shuttle` entry (sendsDistressCalls, allowPlanetaryLanding, friendly `["oolite-pirate-victim"]`); move the `CUT_FLAGS` removal and the property update into Task 1; the start calls `playerRoleAssessment` and `setPlayerRoleKnown(false)` |
+| R1-22 | MEDIUM | `createShuttleAi` sidesteps the `priority-ai-unspawned` guard | Fable | `tests/guards/priority-ai-unspawned.test.ts:49-56, 76-80` scan only `createPriorityAi(` | 32-06 extends the guard with a `createShuttleAi(` rule; 32-07, 32-08 and 32-11 each add their caller file with its flag story (`combat.ejection` or a `?test=1` capsule) |
+| R1-23 | LOW | No capsule landing journey through `stepSim`; distress needs an attack stimulus; the 5 → 4 radius mutation may survive (PARTLY) | Codex F13 | `O/Resources/Scripts/oolite-priorityai.js:5379-5381`; `src/sim/world/departure.ts:725-733` | Add a planet → `retireShip("landed")` stepSim case; the flee fixture delivers `shipBeingAttacked`; one select scenario at about 4.5 main-planet radii |
+
+#### 32-07
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-24 | MEDIUM | The escort release clears the new capsule's owner | Codex F14 | `src/sim/world/escort-order.ts:49-61` (escort = live ship with `ownerId === mother`); Oolite keeps the pod's owner (`ShipEntity.m:2061`) and walks `escortArray` (`:11609-11620`) | Take `escortIdsOf` before `launchCapsule`; exclude escape capsules from `escortsOf` (check `view.ts:801-815`, `npc/escort.ts:74-89`); test a capsule owned by a live mother is not an escort |
+| R1-25 | MEDIUM | Crew role wrong for `defense_ship`; the claim that launched police cannot be told apart is false | Fable, Opus, Codex F17 | `O/src/Core/Entities/StationEntity.m:1345-1346, 1429-1435, 1690-1692`; `castInRole` has no `defense_ship` branch (`OOCharacter.m:218-283`); `src/sim/world/population/spawn.ts:937, 964-969`; the tree is readable (`flags.ts:266`) before `ai = null` | `crewRuleOf` reads the AI tree before the hand-off: `defense-ship` gives `police` if CLASS_POLICE else `hunter`, origin home; `police-station-patrol` gives `police`, origin home; drop the divergence sentence; one test per launch kind |
+| R1-26 | LOW | Escort pilot role read at abandonment, Oolite fixes it at set-up | Fable, Opus | `ShipEntity.m:1693-1699, 1716-1718` | Escort known by its own role (`wingman` → police, `spawn.ts:231-233`) with home origin; pirate/hunter uses the mother's bounty while she lives, else the escort's own; the row records the remaining timing divergence |
+| R1-27 | LOW | The mother "police" test should be the scan class only | Opus | `ShipEntity.m:6332-6336` | Drop the role-prefix clause |
+| R1-28 | LOW | A hit by the victim's owner skips the abandonment test | Fable, Codex F15 | `src/sim/combat/step.ts:1121-1123`; `ShipEntity.m:11454-11465, 11556-11572` | Test abandonment independently of the owner return (no `shipAttacked` for an owner hit); add a case |
+| R1-29 | MEDIUM | Inline `shipAttacked` before the admission check contradicts "the queued path runs as before" on refusal; earlier failed-roll reactions are dropped | Opus, Codex F16 | Task 1 step 4 vs Task 2's refusal edge; `src/sim/world/step.ts:1146-1147` drops queued events to a null AI; Oolite answers each hit inline (`ShipEntity.m:11481-11483`) | Check the capsule model and `debrisAdmitted` inside `shouldAbandon` before choosing inline delivery, so a refusal stays exactly the old queued path; on a win, deliver that victim's earlier queued events of the call first; test fail-then-win order and that a refusal gives exactly one `shipAttacked`. Keep `shouldAbandon` an exported function that `step.ts` imports from `abandon.ts` (the companion run mocks it) |
+| R1-30 | MEDIUM | Task 1 commits red: `HitReaction.amount` breaks strict comparisons and the producer guard flags the new event | Codex F18 | `tests/sim/combat/hit-reaction.test.ts:150-210`; `tests/guards/ai-reachability.test.ts:1028-1046`; `tools/ai-harness/ai-reach.ts:737-740` | Move the `hit-reaction.test.ts` update and the ai-reach entry with the manifest regeneration into Task 1 |
+| R1-31 | LOW | "No reaction" after a later hit on the hulk is overstated; qualify-then-lethal in one tick untested | Fable, Opus | `ShipEntity.m:2692-2694, 12289`; `step.ts:1131-1133, 1495, 1518-1528` | Expect `shipAttackedOther` to the aggressor, no offence, no second capsule; add the qualifying-then-lethal case |
+| R1-32 | LOW | Capsule orientation: Oolite +Z vs Wegolite −Z forward; the test pins nothing | Fable | `ShipEntity.m:10958-10961`; `src/sim/combat/ledger.ts:232` | State in Wegolite terms which axis lies along the eject normal and assert it; pin the antiparallel fallback |
+| R1-33 | LOW | Group-leave order differs from Oolite (PARTLY) | Opus | `ShipEntity.m:11605-11620`; `group-members.ts:225-228` | Snapshot the escort ids, remove the ship from its group, then the escorts |
+| R1-34 | LOW | The FIDELITY row omits `podfit` | SubQ | `ShipEntity.m:340` | Name `podfit` in row 1 |
+
+#### 32-08
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-50 | MEDIUM | `crewContentOf(ctx)` cannot reach the 256 systems (also 32-12, 32-14) | Codex F20, DeepSeek, Fable | `src/app/session/context.ts:469-476, 500`; `event-router.ts:264-290`; `sim-driver.ts:212, 224`; `game-session.ts:224`; `src/main.ts:450` | `crewContentOf(comms, galaxy)`, pure, memoised on both inputs' identity; pass `deps.galaxy` into the router and sim driver deps; `undefined` unless 256 systems; test it; list the wiring files in 32-08, 32-12, 32-14 |
+| R1-51 | MEDIUM | The tow could move a capsule twice per tick | Codex F19, DeepSeek | `src/sim/world/drift.ts:215-245` (via `step.ts:258`); `step.ts:516-528` | One dedicated pass for towed ship-kind capsules that runs only `towPod`, before `stepShipDrift`; `stepDebris` keeps skipping ships; test one tow step moves the capsule by exactly velocity × dt |
+| R1-52 | LOW | Release leaves a stale owner (PARTLY: tow half not needed) | Codex F21 | `scoop.ts:191-192`; Oolite `ShipEntity.m:3787`; `escort-order.ts:55-59` | `releaseTow` sets a capsule's `ownerId = NO_ENTITY` (Wegolite's self-owner, `formation.ts:51`); test a capsule whose `ownerId` names a live hulk |
+| R1-53 | LOW | NEW: a towed capsule loses its forward speed; Oolite keeps it | verifier | `ShipEntity.m:3799-3802, 5810, 5843`; `step.ts:204-213, 239` | Integrate the forward speed of a towed capsule in the new tow pass, or zero `speed` at `scoopIn` with a FIDELITY row; test either way |
+| R1-54 | LOW | `probe-publisher.ts:182` hold copy (PARTLY: no change needed) | SubQ | the probe maps commodity and amount only; internal damage destroys the pod | The 32-08 SUMMARY closes the STATE follow-up (`STATE.md:706`) with this reason |
+
+#### 32-09
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-55 | MEDIUM | Hulk coast numbers omit the ×5 thrust factor | Codex F22, DeepSeek | `src/sim/npc/flight.ts:212`, `constants.ts:27`; `O/.../ShipEntity.h:46`, `.m:5810` | 25 m/s², 200 m/s stops after 8 s (960 ticks); record thrust 6 gives 15 m/s²; the drift brake also 25 m/s² |
+| R1-56 | LOW | REFUTED as a defect: a police ship abandoning while launching gets no timer, as in Oolite | Codex F23 | Oolite's JS AI starts only at launch end (`ShipEntity.m:2355-2362`), empty handlers until the first reconsider (`oolite-priorityai.js:567-579, 255-293`); Wegolite's paused AI has no handlers (`departure.ts:1119-1125`, `engine.ts:464-469`) | Add a test pinning "abandoned while launching → no `selfDestructTick`" as Oolite's behaviour, with one doc line; do not add a timer |
+| R1-57 | LOW | The planned test expects the wrong load behaviour for a non-hulk timer | Codex F24 | `snapshot.ts:2420-2425` rejects; `sanitize.ts:949-954` repairs live state | Two cases: decoder rejection, live-state repair |
+| R1-58 | LOW | "Its AI said `oolite_eject`" cannot be observed | DeepSeek | no template; `src/sim/ai/priority/comms.ts:268` | Assert the timer and that no comms event was sent |
+| R1-59 | MEDIUM | NEW: a steered hulk runs `refreshEscorts`, re-aiming a capsule it owns every tick | verifier | `step.ts:239-247`; `npc/escort.ts:72-89`; Oolite releases escorts at abandonment (`ShipEntity.m:11609-11632`) | Skip `refreshEscorts` for a hulk; test a hulk next to a capsule it owns |
+
+#### 32-10
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-60 | MEDIUM | Removing `SHIPS_ARE_CREWED` breaks an existing test | Codex F25 | `tests/sim/npc/proximity.test.ts:23, 191` | Add the file; replace the assertion with behaviour cases (an ordinary ship is alerted, a crewless hulk is not) |
+| R1-61 | MEDIUM | The reach manifest keeps two obsolete cuts (PARTLY) | Codex F26 | `tools/ai-harness/ai-reach.ts:487-498, 553-554`; `ai-reach.test.ts:242`; `tests/oracles/ai/fixtures/manifest.json:3128-3138, 5063-5075`; `ai-reachability.test.ts:451-466, 486-493` | 32-09 reclassifies `ESCAPE_PODS` and 32-10 `CAPSULE_SCAN` as `port` in `ai-reach.ts`, updates `ai-reach.test.ts` and regenerates the manifest in the same commit; allow `manifest.json` in 32-10's gate |
+| R1-62 | MEDIUM | The police capsule scan cannot use `ESCAPE_CAPSULE_KEY` from the AI zone | SubQ | see R1-20; `oolite-priorityai.js:2183-2184` | Use the `escapeCapsule` view fact of R1-20 |
+
+#### 32-11
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-63 | MEDIUM | A salvager's death turns its captured capsules into barrels | Codex F27 | `src/sim/world/kill.ts:234-236`; `debris.ts:910-912, 1287-1303`; Oolite releases the capsule itself (`ShipEntity.m:7842-7872`) | In `releaseDebris`, a surviving entry with a crew spawns through the shared capsule launch (copied crew, fresh shuttle AI, no owner, CLASS_CARGO) with the same scatter draws; without a capsule model it stays a barrel; test a salvager killed while holding a capsule |
+| R1-64 | LOW | "Refused with the existing reason" conflates two cases | Codex F28 | `src/sim/combat/jettison.ts:111-113, 121-123` | Missing model: no event; gate: `jettisonRefused("cap")`; the entry stays in the hold in both |
+| R1-65 | LOW | "No owner" vs Oolite's `setOwner:jetto` (PARTLY) | SubQ, DeepSeek | `ShipEntity.m:10977-10983`; `formation.ts:51` | Reword: "no owner (Wegolite's equivalent of Oolite's self-owner)"; no FIDELITY row |
+
+#### 32-12
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-66 | MEDIUM | The currency sign is doubled | Codex F29, SubQ, DeepSeek | `src/sim/player/profile.ts:137-142`; `descriptions.plist:2126-2135`; `PlayerEntityContracts.m:102-128` (`OOStringFromDeciCredits(..., YES, NO)`) | Number-only formatter (grouped digits plus `.d`); templates verbatim, including the unitless `%@` in capture-alt[0]; test every key and alternative |
+| R1-67 | MEDIUM | The settlement record carries one amount; the `-alt` texts need two | SubQ, DeepSeek | `PlayerEntityContracts.m:103-112` | Record `{ kind, paid, other?, variant, crew }` |
+| R1-68 | LOW | The `"rescue"` branch name conflicts with the plan's own grep gate | Fable, SubQ, Codex F30 | 32-12:119 vs :135 | Kinds `insurance`, `bounty`, `slave` (Oolite's `playerRescuedEscapePod` types, `PlayerEntityContracts.m:107-131`); the gate forbids `forkSeed(...)` with `"rescue"` in `rescue.ts` |
+| R1-69 | MEDIUM | The report model change breaks `dock-fine.test.ts`; Task 1's rescue-only report shows a tag | Codex F30 | `src/ui/station-model.ts:1395-1410, 1618-1630`; `tests/app/session/dock-fine.test.ts:218-222, 702-706` | Introduce `DockingReport` in Task 1 (or merge Tasks 1 and 2); add `dock-fine.test.ts` |
+| R1-70 | LOW | "Gov 7: capture for any draw" is false | Codex F31 | 32-12:184 vs :34 | Pin gov 7, legal 1, insurance 500, `draw & 7 == 7` → rescue paying 4,988, and its neighbour `== 6` |
+| R1-71 | LOW | The probe has no government; "full hold" tested with 10 lines | Codex F32 | `src/app/probe.ts:304-305, 407, 667`; `tests/e2e/law-docking.spec.ts:164-175` | Resolve the government from committed galaxy data in the spec; a unit case with 35 lines |
+| R1-72 | LOW | A failed profile commit is not handled | Fable | `profile.ts:252-258`; `station-controller.ts:855-865` | One `commitProfile` for credits and slave tonnes; remove the crewed entries and set the report only on success |
+| R1-73 | LOW | The `settle` keyed draw has no FIDELITY row | SubQ | `FIDELITY.md:378, 433` | Add the row; remove `FIDELITY.md` from the gate |
+| R1-74 | LOW | "The docking tick the fine uses" does not exist | SubQ | `event-router.ts:494-504` | Name the sources: `ctx.core.state.tick` at the docked event, the world seed from the live world |
+| R1-76 | LOW | CHANGELOG same-commit rule for the header rename | Codex F37 | `index.html:1804`; `AGENTS.md:153` | A "Changed" line in Task 2's commit; remove `CHANGELOG.md` from the gate |
+
+#### 32-13
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-77 | MEDIUM | FIDELITY row (3) says the order "decides only which part takes which draws" | all five | see R1-6 | The row records the measured order (crew oracle) or says the order decides legal status and insurance for about 45 % of human seeds |
+| R1-78 | MEDIUM | Capsules and hulks show as ship blips, not cargo blips | Codex F33 | `src/sim/world/contacts.ts:67-84`; `src/app/hud-model.ts:155-159, 180-190`; Oolite `ShipEntity.m:5654-5657` | Map ship-kind CLASS_CARGO contacts to a cargo kind in `npcContacts` and draw them in the cargo colour; update the probe shape and e2e contact assertions if they change |
+| R1-79 | LOW | REFUTED (minor): the hint promises a reward when nothing is paid | Codex V14 | the player still gets a tonne of Slaves (`PlayerEntityContracts.m:131-134`) | Keep the words |
+| R1-80 | LOW | The mandatory acceptance reruns are missing | Codex F36 | `ROADMAP.md:192` | Add the 20-seed and traffic reruns |
+
+#### 32-14
+
+| # | Sev | Finding | Raised by | Evidence | Fix |
+|---|-----|---------|-----------|----------|-----|
+| R1-81 | HIGH | SC2 holds vacuously: no run is likely to see an ejection | all five | 32-14:62; `tests/acceptance/detectors.ts:1136-1149`, `collisions-run.ts:56-80`; `32-RESEARCH.md:179-184` (0 qualifying hits in 60 min); `thresholds-traffic.ts:129` (300 s per seed); `traffic-run.ts:294-311` (no abandonment count) | Add the companion run below; in Task 3 also record `readings.shipsPerTree.shuttle` from the `TRAFFIC-SEED` logs (`traffic.traffic.ts:37`) |
+| R1-82 | MEDIUM | The switch-on test depends on a natural abandonment found by search (PARTLY) | Fable | 32-14:112 | Stage the victim's energy and the attacker, still build options with `buildStepOptions`, search only over the 1-in-4 roll; feed `sampleTrafficStep` into a `TrafficObserver` after the launch and assert R1, R3, R4 clean |
+| R1-83 | LOW | The reserve case is arithmetic, not live pressure (PARTLY) | Codex F35 | `limits.ts:383-410`; `debris-reserve.test.ts:111-136` | Keep the `W + 1` case; record peak live entities and debris-gate refusals in the companion run |
+
+### Companion ejection run (R1-81, design for the replan)
+
+- Imports only: `tests/acceptance/traffic-run.ts` exports `TrafficObserver`, `sampleTrafficStep`, `occupiedRoom`, `seedBreaches`,
+  `trafficTwin`, `TrafficSeed` (`:150, 163, 344, 675, 769`); the pinned `aiWorldTwin`, `placePlayerNear`, `treeOf` are only
+  called. No frozen file changes.
+- Files: `tests/measure/ejection-soak.measure.ts` and `tests/measure/ejection-soak-rules.ts` (horizon and floors, committed before
+  the first run), under `vitest.measure.config.ts` (in no gate), as `repop-soak` does. Command:
+  `~/.claude/scripts/wegolite-remote-run.sh run --rm test npx vitest run --config vitest.measure.config.ts tests/measure/ejection-soak.measure.ts`.
+- Staging on the real step path: a `vi.mock` wrapper of `src/sim/world/abandon.js` whose `shouldAbandon` calls the real function
+  with the hit's remaining energy set to 1 (podfit, the 1-in-4 roll, the keyed streams, the inline events and the hulk hand-off
+  stay real); if a class is still missing by 30 s, inject it with the exported `abandonShip`; classes: trader mother with escorts,
+  escort, pirate, police or patrol ship, CLASS_POLICE defender. For retirement within the horizon, move two new capsules to about
+  3 km from the station and one to about 3 km from the planet surface at a step boundary.
+- Worlds: busy anarchy `g0-s166` at epoch 2 and Lave `g0-s7`, 72,000 ticks each, each run twice for R8.
+- Assertions: `seedBreaches` empty for R1-R8 (frozen limits); at least 8 abandonments with at least one per class; at least one
+  capsule docks and one lands; every police or defender hulk dies at exactly its abandonment tick + 1,200 with no kill credit or
+  bounty event; every other hulk survives at least 21,601 ticks unless killed, with no R5 breach; no live untowed capsule has
+  `ai === null`. Readings: peak live entities, debris-gate refusals of capsules, `shipsPerTree.shuttle`.
+- Cost: about 288,000 ticks, roughly 8 to 12 minutes on the remote. A new task in 32-14 after the switch-on, result in the SUMMARY;
+  32-14 adds the run to the AGENTS.md hand-run list (rerun after changes to `abandon.ts`, `capsule.ts`, the crew branch of
+  `eject.ts`, the shuttle tree, the tow or the self-destruct).
+
+### Crew oracle (R1-6, R1-8, V4)
+
+The route exists at `7437f22`: `ship.setCrew({ origin, random_seed })` (`O/src/Core/Scripting/OOJSShip.m:548, 2866-2898`) →
+`OOCharacter characterWithDictionary:` → `setCharacterFromDictionary` (`O/src/Core/OOCharacter.m:111-116, 397-441`, then
+`basicSetUp`; `castInRole` only with a `role` key) and back through `ship.crew` (`OOJSShip.m:352, 720-721`,
+`ShipEntity.m:6879-6891`, `OOCharacter.m:327-337`: name, description, species, legalStatus, insuranceCredits, homeSystem).
+Conditions: the reference container runs 1.93.1-255, 14 commits past `7437f22`, none touching `OOCharacter.m`,
+`OOStringExpander.m`, `legacy_random.c` or `OOJSShip.m`, and the one `descriptions.plist` change leaves the nom, digram,
+character and rescue keys alone; record results as "measured on 1.93.1-255 (Linux build)". Omit `role` (or use only draw-free
+roles: police, miner, slave, pirate), since `castInRole`'s other draws come from the restored global state. Use a piloted ship
+(`setCrew` refuses unpiloted ones, `OOJSShip.m:2884`). The probe OXP is a world script kept outside the repository and passed with
+`--addons` (tools/oolite-reference README, "Writing a measurement OXP"); only a steps file is committed. A few hundred human seeds
+over origin governments 0-7, compared with both name orders, settle the order, `capitalizedString` (A5) and the `+` operand
+order (R1-8). A committed fixture of Oolite output needs the provenance treatment the AI oracle fixtures have.
