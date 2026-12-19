@@ -26,15 +26,18 @@
  * the prompt asks during the ride as in flight (CONTEXT, Claude's Discretion),
  * because leaving returns to the last docked save.
  *
+ * Plan 31-07 reviewed the render driver (`src/app/session/render-driver.ts`):
+ * the in-flight camera branch and the messages-only HUD draw serve the pod,
+ * and `hudHidden`, the skim, the heat warning and the hints stay gated on
+ * flight or docked, so each is off during the ride.
+ *
  * Outside those files it still fails, because the other app readers are not
  * reviewed yet:
  *
  * - `screenForMode` (`src/app/mode.ts`), `snapshotForSave`
  *   (`src/persistence/autosave.ts`) and the save-controller skips
  *   (`src/app/session/save-controller.ts`), which refuse every mode but docked
- *   and so need no change (plan 31-06 proves it at the session);
- * - the render driver's flight-only branches
- *   (`src/app/session/render-driver.ts`).
+ *   and so need no change (plan 31-06 proves it at the session).
  *
  * Plan 31-07 retires this guard after that review. The guard scans
  * comment-stripped `src/**` for a quoted `escapePod` literal. It is a
@@ -58,6 +61,8 @@ const ALLOWED_FILES: ReadonlySet<string> = new Set([
   "src/app/session/event-router.ts",
   // Plan 31-06: the leave prompt asks during the ride as in flight.
   "src/app/leave-guard.ts",
+  // Plan 31-07: the pod's camera and the messages-only HUD draw (D-04).
+  "src/app/session/render-driver.ts",
 ]);
 
 const LITERAL = /(["'`])escapePod\1/;
@@ -65,8 +70,7 @@ const LITERAL = /(["'`])escapePod\1/;
 const REVIEW =
   'names the "escapePod" flight mode outside src/sim. The app readers of the ' +
   "mode are reviewed in Phase 31 before they name it: screenForMode, " +
-  "snapshotForSave and the save-controller skips, and the render driver's " +
-  "flight-only branches. Plan 31-07 retires " +
+  "snapshotForSave and the save-controller skips. Plan 31-07 retires " +
   "tests/guards/escape-pod-mode-tripwire.test.ts after that review";
 
 interface SourceFile {
@@ -140,7 +144,6 @@ describe("escapePodViolations", () => {
     expect(message).toContain("screenForMode");
     expect(message).toContain("snapshotForSave");
     expect(message).toContain("save-controller");
-    expect(message).toContain("render driver");
     expect(message).toContain("31-07");
   });
 
@@ -172,6 +175,7 @@ describe("escapePodViolations", () => {
       { path: "src/app/session/event-router.ts", source },
       { path: "src/app/leave-guard.ts", source },
       { path: "src/app/session/render-driver.ts", source },
+      { path: "src/app/mode.ts", source },
     ];
 
     // Act
@@ -179,7 +183,7 @@ describe("escapePodViolations", () => {
 
     // Assert
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatch(/^src\/app\/session\/render-driver\.ts:1: /);
+    expect(found[0]).toMatch(/^src\/app\/mode\.ts:1: /);
   });
 
   it("should ignore the word in a comment", () => {

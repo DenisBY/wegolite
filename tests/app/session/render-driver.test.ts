@@ -3855,3 +3855,119 @@ describe("renderFrame ALT hint (Phase 30, D-07, D-08, plan 30-06)", () => {
     expect(high.shown).toEqual([]);
   });
 });
+
+describe("renderFrame escape pod ride (Phase 31, D-04)", () => {
+  const R = layout.sun.radius;
+  const OUTWARD = normalizeVec(
+    sub(layout.planet.position, layout.sun.position),
+  );
+  /** 10 sun radii from the sun, looking at it: the glare is above 0 there. */
+  const EYE = add(layout.sun.position, scale(OUTWARD, 10 * R));
+  const TO_SUN = scale(OUTWARD, -1);
+  const ORIENTATION = quatFromUnitVectors(vec(0, 0, -1), TO_SUN);
+  /** The pod moved 40 m along its forward between the two poses. */
+  const STEP = scale(TO_SUN, 40);
+
+  /** A session in `mode` with recording doubles for the HUD, the glare and the explosions. */
+  function riding(mode: FlightState["mode"]) {
+    const h = harness();
+    const draws: HudModel[] = [];
+    const messageDraws: (readonly unknown[])[] = [];
+    const cameras: unknown[] = [];
+    const glare: number[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    const scene = flyableScene(h.nebula, undefined, (cameraWorld) => {
+      cameras.push(cameraWorld);
+    });
+    Object.assign(scene, {
+      sun: { ...scene.sun, setGlare: (alpha: number) => glare.push(alpha) },
+    });
+    h.ctx.core.scene = scene;
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => draws.push(model),
+      drawMessages: (rows: readonly unknown[]) => messageDraws.push(rows),
+    } as unknown as Hud;
+    const combat = createPlayerCombatState();
+    // The eject sets the view fore (`PlayerEntity.m:5813`).
+    combat.view = "fore";
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode,
+      position: EYE,
+      orientation: ORIENTATION,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = {
+      ...poseOf(state),
+      position: sub(EYE, STEP),
+    };
+    h.ctx.core.currentPose = poseOf(state);
+    return { h, scene, draws, messageDraws, cameras, glare };
+  }
+
+  it("should draw the message rows alone, never the full HUD, and keep the HUD canvas shown", () => {
+    // Arrange
+    const { h, draws, messageDraws } = riding("escapePod");
+    h.messages.enqueue("Escape sequence active.", 4.5);
+
+    // Act
+    h.driver.renderFrame(0.5);
+
+    // Assert
+    expect(draws).toHaveLength(0);
+    expect(messageDraws).toHaveLength(1);
+    const model = h.ctx.core.lastModel;
+    expect(model).toBeDefined();
+    expect(messageDraws[0]).toBe(model?.messageRows);
+    expect(model?.messageRows.at(-1)).toEqual({
+      text: "Escape sequence active.",
+      alpha: 1,
+    });
+    expect(h.hudCanvas.hidden).toBe(false);
+    expect(h.hudCanvas.attributes.has("data-dead")).toBe(false);
+  });
+
+  it("should draw the full HUD once back in flight", () => {
+    // Arrange
+    const { h, draws, messageDraws } = riding("inFlight");
+
+    // Act
+    h.driver.renderFrame(0.5);
+
+    // Assert
+    expect(draws).toHaveLength(1);
+    expect(messageDraws).toHaveLength(0);
+  });
+
+  it("should look forward from the pod's interpolated pose, with the sun glare of that view", () => {
+    // Arrange
+    const pod = riding("escapePod");
+    const flight = riding("inFlight");
+    const pose = interpolatePose(
+      pod.h.ctx.core.previousPose,
+      pod.h.ctx.core.currentPose,
+      0.5,
+    );
+    const expected = computeViewCamera(pose.position, pose.orientation, "fore");
+
+    // Act
+    pod.h.driver.renderFrame(0.5);
+    flight.h.driver.renderFrame(0.5);
+
+    // Assert
+    const camera = pod.cameras[0] as Vec3;
+    expect(camera.x).toBeCloseTo(expected.position.x, 6);
+    expect(camera.y).toBeCloseTo(expected.position.y, 6);
+    expect(camera.z).toBeCloseTo(expected.position.z, 6);
+    const drawn = pod.scene.camera.quaternion;
+    expect(drawn.x).toBeCloseTo(expected.quaternion.x, 12);
+    expect(drawn.y).toBeCloseTo(expected.quaternion.y, 12);
+    expect(drawn.z).toBeCloseTo(expected.quaternion.z, 12);
+    expect(drawn.w).toBeCloseTo(expected.quaternion.w, 12);
+    // The glare is the view's, as in flight (a view with no camera draws 0).
+    expect(pod.glare[0]).toBeGreaterThan(0);
+    expect(pod.glare).toEqual(flight.glare);
+  });
+});

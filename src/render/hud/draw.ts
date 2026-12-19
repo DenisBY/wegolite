@@ -1534,6 +1534,23 @@ function drawMessageRows(
 }
 
 /**
+ * Clear the design space and draw the message rows alone, under the same lift
+ * as `drawHud` (Phase 31, D-04): Oolite skips the HUD in the escape sequence
+ * but draws the message area on every screen (`Universe.m:4718-4736`).
+ */
+export function drawHudMessages(
+  context: CanvasRenderingContext2D,
+  rows: readonly MessageRow[],
+  lift = 0,
+): void {
+  context.clearRect(0, 0, HUD_DESIGN_WIDTH, HUD_DESIGN_HEIGHT);
+  context.save();
+  if (Number.isFinite(lift) && lift > 0) context.translate(0, -lift);
+  drawMessageRows(context, rows);
+  context.restore();
+}
+
+/**
  * Clear the design space and draw the model.
  *
  * @param lift The HUD-ANCHOR lift in design px (option B, owner 2026-11-18):
