@@ -198,15 +198,17 @@ describe("Hud.drawMessages and the elements it reports (Phase 31, D-04)", () => 
   function hudOver(width: number): {
     readonly hud: Hud;
     readonly recording: Recording;
+    readonly canvas: HTMLCanvasElement;
   } {
     const { context, recording } = recorder();
     Object.assign(context, { setTransform: vi.fn() });
     const canvas = {
       width,
       height: width === 0 ? 0 : HUD_DESIGN_HEIGHT,
+      hidden: false,
       getContext: () => context,
     } as unknown as HTMLCanvasElement;
-    return { hud: createHud(canvas), recording };
+    return { hud: createHud(canvas), canvas, recording };
   }
 
   function model() {
@@ -242,6 +244,21 @@ describe("Hud.drawMessages and the elements it reports (Phase 31, D-04)", () => 
     expect(hud.elements).toEqual(HUD_ELEMENTS);
     expect(hud.drawn).toBe(true);
     expect(ridingTexts).toBeGreaterThan(0);
+  });
+
+  it("should report every element while the canvas is hidden after the ride, as after any docking", () => {
+    // Arrange: the ride draws the rows alone, then the rescue docks and the
+    // render driver hides the canvas, so no draw runs
+    const { hud, canvas } = hudOver(HUD_DESIGN_WIDTH);
+    hud.drawMessages(ROWS);
+    const riding = [...hud.elements];
+
+    // Act
+    canvas.hidden = true;
+
+    // Assert
+    expect(riding).toEqual(["message"]);
+    expect(hud.elements).toEqual(HUD_ELEMENTS);
   });
 
   it("should skip drawMessages on a 0x0 canvas, as draw does", () => {
