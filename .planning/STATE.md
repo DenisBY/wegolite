@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-16)
+See: .planning/PROJECT.md (updated 2026-12-19)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 31 — Player Escape Pod
+**Current focus:** Phase 32 — NPC Escape Capsules and Rescue
 
 ## Current Position
 
@@ -263,6 +263,7 @@ Progress: [███████░░░] 71%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Phase 31, 2026-12-19]: The player's escape pod follows Oolite's `launchEscapeCapsule` and the end of the escape sequence: F3 sells the pod (1,000 Cr, TL6); a double Escape in flight ejects; the abandoned ship explodes in front of the pod on tick E+1200 with nobody credited and the rescue docks on E+1380 through the shared `enterDocked` path, keeping ship, equipment, credits, fuel and the safe and losing the hold, the pod and the legal status; the escape sequence is never saved. Five owner divergences (D-01, D-03, D-06, D-07, D-09) and the tick-order rows are FIDELITY E-430 to E-445. Code review in three rounds, all 18 findings fixed (31-REVIEW-DISPOSITION.md); a pod in tow at the eject keeps being pulled and may be scooped (Oolite), and the rescue line names the hold cargo only when the eject lost some.
 - [Phase 29, 2026-12-16]: The planet and the sun destroy every ship and pod that touches them, through one `"stellar"` ledger record and the one player death path, with nobody credited; the planet spares a landing ship (owner, D-01) and one that broke off its landing only to dodge another ship (owner, D-01a), the sun spares nobody. The game-over line names the body, a burnt-out wreck shows its wreckage cloud, the torus drive reads the live buoys. The soak has a class of its own for these deaths (vote 3:0); its one failure is the known `d28OutsideShape` of Phase 25. `verify-full` exit 0 at 92a9694c.
 - [Phase 28, 2026-12-16]: Close to the sun the player sees Oolite's sun: one mesh with a flat disc and corona rings pulled toward the eye, Oolite's shimmer (owner, D-03) and the star glare; the comparison rule was pinned before the port, the sun-proximity tripwire went with the geometry, and the capture replay runs as a second, uncovered stage of `npm test`. Render-only: no `src/sim/` change. All review findings closed but IN-06 (todo 2026-12-16-paused-frame-draws-the-previous-tick); `verify-full` exit 0 at f8c45b51.
 - [Phase 27, 2026-12-14]: World snapshot v6 holds every v2.5 hashed field (pristine-omit, so a world that sets none hashes as v5); every golden, pin, twin hash and the three acceptance runs stayed byte-identical (baseline, round 1, round 2); the NPC catalogue compiles `has_escape_pod` and `heat_insulation`, and the escape capsule and `cobra3-player` records, models and wreckage explosion exist; nothing plays differently (no production path sets a v6 field; F3 sells neither new key). Code review WR-01/WR-02 fixed after execution; IN-01 deferred to Phase 30.
@@ -917,9 +918,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-18T09:48:10.284Z
+Last session: 2026-12-19T07:10:00.000Z
 Stopped at: Phase 31 complete, ready to plan Phase 32
-Resume file: .planning/phases/31-player-escape-pod/31-CONTEXT.md
+Resume file: None
 
 ## Operator Next Steps
 
