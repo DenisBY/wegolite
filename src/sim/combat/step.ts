@@ -75,6 +75,7 @@ import {
 import type { NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
+import { liveDoppelgangerId } from "../world/doppelganger.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
@@ -658,6 +659,19 @@ function coolShips(world: World, dt: number): void {
 }
 
 /**
+ * The player's abandoned ship on the tick the eject spawned it, or
+ * `NO_ENTITY`: its spawn tick is the tick the world step reads, the player's
+ * tick after the flight step (`ejectEscapePod`). Its first ship update comes
+ * on the next tick, as its drift's (`stepShipDrift`).
+ */
+function abandonedOnItsSpawnTick(world: World, player: FlightState): EntityId {
+  const id = liveDoppelgangerId(world, player.doppelgangerId);
+  return id !== NO_ENTITY && world.store.get(id)?.spawnTick === player.tick
+    ? id
+    : NO_ENTITY;
+}
+
+/**
  * The skim facts of a ship from the NPC step facts (AI-16), asked as
  * `scoop.ts` asks for a ship's scoop: its kind's scoop chance rolled for the
  * ship (`npcHasScoop`) and its mass (`massFor`). A ship whose kind has no
@@ -777,7 +791,13 @@ function resolveShotHits(
   let heatRecords: HitRecord[] = [];
   if (world !== undefined && worldStepped) {
     // First, as Oolite's ship update heats before it recharges (E-422).
-    const heat = stepShipHeat(world, layout, dt, skimFactsOf(world, npc));
+    const heat = stepShipHeat(
+      world,
+      layout,
+      dt,
+      skimFactsOf(world, npc),
+      abandonedOnItsSpawnTick(world, player),
+    );
     heatRecords = heat.records;
     postScoopedFuel(world, heat.scooped);
     rechargeShips(world, dt);

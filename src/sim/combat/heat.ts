@@ -573,18 +573,26 @@ export interface ShipHeatResult {
  * keeps its pristine record. Oolite takes the heat damage in the ship's own
  * update before its recharge; here the record goes through the ledger after
  * the recharge, at most one step later (FIDELITY E-422).
+ *
+ * `held` is a ship whose first update is still to come, left out of the step:
+ * the player's abandoned ship on the tick the eject spawns it (Phase 31), as
+ * Oolite's frame copies its entity list before the player's update adds the
+ * doppelganger (`Universe.m:6432-6440`), so it neither skims nor changes its
+ * temperature before the next tick.
  */
 export function stepShipHeat(
   world: World,
   layout: SystemLayout,
   dt: number,
   skim?: NpcSkimFacts,
+  held: EntityId = NO_ENTITY,
 ): ShipHeatResult {
   const records: HitRecord[] = [];
   const scooped: ScoopedTenths[] = [];
   const { sun } = layout;
   for (const entity of world.store.live) {
     if (entity.dead || entity.kind !== "ship") continue;
+    if (held !== NO_ENTITY && entity.id === held) continue;
     const proximity = sunProximity(entity.position, sun);
     if (
       skim !== undefined &&
