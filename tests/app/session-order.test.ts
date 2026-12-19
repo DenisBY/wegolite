@@ -555,6 +555,26 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
     expect(ctx.station.stationMessage).toBe("Docking computers engaged");
   });
 
+  it("docked (escape pod): shows the rescue line and renders a second time before the pose and autosave (D-07)", () => {
+    const { ctx, log, router } = harness();
+    router.dispatch({ kind: "docked", via: "escapePod", clockDelta: 259_200 });
+    expect(log).toEqual([
+      "launchSequence.reset",
+      "input.setContext dockHome screen=home page=1 pending=null notice= message=",
+      "docked.show Lave",
+      "ensureSelection",
+      "renderStation message=",
+      "syncStationNav",
+      "messages.enqueue Rescued after 3 days. Escape pod and hold cargo lost. for 4",
+      "renderStation message=Rescued after 3 days. Escape pod and hold cargo lost.",
+      "input.clearAll",
+      "autosave poseSet=true clockDelta=259200",
+    ]);
+    expect(ctx.station.stationMessage).toBe(
+      "Rescued after 3 days. Escape pod and hold cargo lost.",
+    );
+  });
+
   it("docked with a pod and a fine due: the hold is unloaded, the fine charged, the station rendered, the autosave last (LAW-02)", () => {
     const { ctx, log, router } = harness();
     const combat = createPlayerCombatState();

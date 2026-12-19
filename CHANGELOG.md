@@ -49,6 +49,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A first-use hint explains the ALT bar: the first time you fly below 10 km over
   a planet it says to fly slowly there, or the ship overheats. The sun's surface
   never triggers it.
+- The Escape Pod can be bought at F3 for 1,000 credits where the tech level
+  allows it. Pressing Escape twice quickly in flight ejects in it, as in
+  Oolite. After the ten-second escape sequence the pod is
+  picked up and docked at the main station of the system, with the same ship,
+  equipment and credits; the cargo in the hold and the pod are lost. A line on
+  the station says how long the rescue took.
 
 ### Changed
 

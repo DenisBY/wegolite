@@ -10,8 +10,10 @@
  * decision and the listener, with no window access (the target is injected).
  * No custom text is possible or wanted: the browser shows its own wording.
  *
- * The prompt is armed only while there is a flight to lose: "launching" and
- * "inFlight" with the game-over latch clear on a live session. Docked, on the
+ * The prompt is armed only while there is a flight to lose: "launching",
+ * "inFlight" and the ride in the escape pod (Phase 31: the ride is
+ * never saved either, so leaving it returns to the last docked save) with the
+ * game-over latch clear on a live session. Docked, on the
  * title, dead (the death never saves), after the game is over (its exit
  * reloads on purpose) and behind a failure surface that asks for a reload it
  * asks nothing, so it cannot trap a player who has nothing to lose.
@@ -44,7 +46,7 @@ export function leaveNeedsConfirm(
   disposed: boolean,
 ): boolean {
   if (disposed || gameOver) return false;
-  return mode === "launching" || mode === "inFlight";
+  return mode === "launching" || mode === "inFlight" || mode === "escapePod";
 }
 
 /**
