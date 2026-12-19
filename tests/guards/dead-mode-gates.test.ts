@@ -98,7 +98,7 @@ function countComparisons(source: string): Counts {
  * - `src/app/hints.ts:246` passes: it marks the launch hint seen, which a
  *   player who launched has seen. `:256` and `:260` stop: no in-flight hints
  *   with the HUD hidden (D-04).
- * - `src/sim/npc/proximity.ts:375` is "rewrite": the pod passes the gate, and
+ * - `src/sim/npc/proximity.ts:379` is "rewrite": the pod passes the gate, and
  *   plan 31-04 pushes its body with `canCollide: false` through a positive pod
  *   comparison (Oolite's collision filter, `Universe.m:6726-6730`).
  * - `src/app/session/station-controller.ts:875`, `:1036`, `:1088`, `:1113`,
