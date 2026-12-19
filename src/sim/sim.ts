@@ -35,6 +35,7 @@ import type { LaserMounts } from "./combat/mounts.js";
 import { dockScrapeRecords } from "./combat/dock-scrape.js";
 import { isPlayerFleeing, stepFleeing } from "./combat/fleeing.js";
 import type { FleeingInputs } from "./combat/fleeing.js";
+import type { PodTickFacts } from "./combat/ident.js";
 import { rotatePlayerCargo, stepPlayerJettison } from "./combat/jettison.js";
 import type { HitRecord } from "./combat/ledger.js";
 import { cabinTempGauge } from "./combat/shields.js";
@@ -60,7 +61,6 @@ import { massLocked as bodyMassLocked } from "./flight/torus.js";
 import { dockFineDraw, marksForFinesOnDocking } from "./law/dock-check.js";
 import type { DockLawFacts } from "./law/dock-check.js";
 import { legalStatusWord } from "./law/legal-status.js";
-import type { Vec3 } from "./math.js";
 import type { NpcStepFacts, PlayerThreatFacts } from "./npc/stats.js";
 import { mountRange } from "./npc/weapons.js";
 import {
@@ -206,7 +206,7 @@ export function stepSim(
   // no player to hit (Oolite updates the player before the other ships fire).
   const podEvents: SimEvent[] = [];
   let escapeRescue: FlightTickFacts["escapeRescue"];
-  let podStartPosition: Vec3 | undefined;
+  let podTick: PodTickFacts | undefined;
   const ejectAsked = commands.some(
     (command) => command.kind === "ejectEscapePod",
   );
@@ -221,10 +221,13 @@ export function stepSim(
     // A copy, never the reference, taken before the eject moves the pose: the
     // position the tick's targets are measured from (`updateIdentTarget`). No
     // field stores it (D-13).
-    podStartPosition = {
-      x: player.position.x,
-      y: player.position.y,
-      z: player.position.z,
+    podTick = {
+      dt,
+      startPosition: {
+        x: player.position.x,
+        y: player.position.y,
+        z: player.position.z,
+      },
     };
     // One eject per tick: a second command finds the pod and is silent.
     if (ejectAsked) {
@@ -421,7 +424,7 @@ export function stepSim(
       stationRandom,
       stellarRecords,
       heatRecords,
-      podStartPosition,
+      podTick,
     ),
   );
   if (combat !== undefined && wordBefore !== undefined) {
