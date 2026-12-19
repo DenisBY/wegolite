@@ -27,8 +27,8 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Player escape pod
 
-- [ ] **DEATH-02**: Player can buy an Escape Pod at F3 and eject with Escape (double press) in flight; after Oolite's 10 s ride, in which the abandoned ship drifts away and explodes, the player is docked at the main station, keeping ship, equipment (damaged items stay damaged), credits and fuel, losing the cargo in the hold and the pod, with the legal status cleared and the clock advanced by Oolite's rule (tested at its boundaries). Oolite pays no insurance money and gives no new ship.
-- [ ] **DEATH-09**: Ejecting is refused where Oolite refuses it (docked, dead, no pod) and cancels a running hyperspace countdown; an Escape press that closes a screen never counts as the first press; the escape sequence is never saved and the rescue goes through the ordinary docking path.
+- [x] **DEATH-02**: Player can buy an Escape Pod at F3 and eject with Escape (double press) in flight; after Oolite's 10 s ride, in which the abandoned ship drifts away and explodes, the player is docked at the main station, keeping ship, equipment (damaged items stay damaged), credits and fuel, losing the cargo in the hold and the pod, with the legal status cleared and the clock advanced by Oolite's rule (tested at its boundaries). Oolite pays no insurance money and gives no new ship.
+- [x] **DEATH-09**: Ejecting is refused where Oolite refuses it (docked, dead, no pod) and cancels a running hyperspace countdown; an Escape press that closes a screen never counts as the first press; the escape sequence is never saved and the rescue goes through the ordinary docking path.
 
 ### NPC escape capsules and rescue
 
@@ -97,8 +97,8 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | DEATH-05 | Phase 30 | Complete |
 | AI-16 | Phase 30 | Complete |
 | QUAL-15 | Phase 30 | Complete |
-| DEATH-02 | Phase 31 | Pending |
-| DEATH-09 | Phase 31 | Pending |
+| DEATH-02 | Phase 31 | Complete |
+| DEATH-09 | Phase 31 | Complete |
 | FOUND-22 | Phase 31 | Complete |
 | AI-10 | Phase 32 | Pending |
 | AI-17 | Phase 32 | Pending |
