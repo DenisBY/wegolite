@@ -22,6 +22,7 @@ import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
+import type { FlightMode } from "../flight/state.js";
 import type { PlayerLaw } from "../law/legal-status.js";
 import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
@@ -573,6 +574,18 @@ export const PLAYER_COLLISION_RADIUS_M = 72.69734954833984;
  * capsule's row.
  */
 export const ESCAPE_CAPSULE_RADIUS_M = 5.892836570739746;
+
+/**
+ * The player's collision radius in flight `mode`: the capsule's while the pod
+ * rides, the Cobra's otherwise. The one source of the player's size for the
+ * NPCs (the step's view, the proximity pass and the tractor's range), so no
+ * reader can see the hull while another sees the capsule.
+ */
+export function playerCollisionRadius(mode: FlightMode): number {
+  return mode === "escapePod"
+    ? ESCAPE_CAPSULE_RADIUS_M
+    : PLAYER_COLLISION_RADIUS_M;
+}
 
 /** The fields of a compiled NPC record the flight table reads. */
 export interface FlightRecord {

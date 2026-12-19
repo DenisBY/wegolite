@@ -49,9 +49,8 @@ import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
 import {
-  ESCAPE_CAPSULE_RADIUS_M,
   npcHasScoop,
-  PLAYER_COLLISION_RADIUS_M,
+  playerCollisionRadius,
   shipKindFor,
   statsFor,
 } from "../npc/stats.js";
@@ -1386,9 +1385,7 @@ export function stepView(
     world,
     player,
     layout,
-    player.mode === "escapePod"
-      ? ESCAPE_CAPSULE_RADIUS_M
-      : PLAYER_COLLISION_RADIUS_M,
+    playerCollisionRadius(player.mode),
     law,
     facts,
   );
