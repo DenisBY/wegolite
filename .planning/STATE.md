@@ -4,16 +4,16 @@ milestone: v2.5
 milestone_name: Sun, Planet and Pod
 current_phase: 32
 current_phase_name: NPC Escape Capsules and Rescue
-status: planning
+status: executing
 stopped_at: Phase 32 context gathered
-last_updated: "2026-12-19T14:04:49.342Z"
+last_updated: "2026-12-19T22:25:11.639Z"
 last_activity: 2026-12-19
 last_activity_desc: Phase 31 complete, transitioned to Phase 32
-state_head: "0bc0ba6a3e9625e6fd0bb2a29a1dc0156886daa5"
+state_head: 56beaa048a6ded7fe0e7e1520cde4de832400cac
 progress:
   total_phases: 7
   completed_phases: 5
-  total_plans: 40
+  total_plans: 54
   completed_plans: 40
   percent: 71
 ---
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-12-19)
 
 ## Current Position
 
-Phase: 32 — NPC Escape Capsules and Rescue
+Phase: 32 (NPC Escape Capsules and Rescue) — READY TO EXECUTE
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-19 — Phase 31 complete, transitioned to Phase 32
 
 Progress: [███████░░░] 71%
@@ -639,6 +639,7 @@ Recent decisions affecting current work:
 - Phase 18 UAT (2026-11-20): all 3 items passed; seven divergence todos opened for later discussion (no fix decided) (E-131, E-135, E-147, E-150, E-138, D-08, E-126), E-151/E-152/E-133 accepted, collisions-on acceptance variant deferred, traffic-off raw ident key accepted.
 - [Phase 19]: 19-01: damage probability is 0 for a missile or mine (authored is_external_store, else _MISSILE/_MINE suffix; explicit no overrides the suffix), else authored damage_probability, else 1; malformed values fail the build with SCHEMA
 - [Phase 22.2]: E-135 ported (the main station is a collider and the prime of every pair; subentity contacts answered from both sides; z collision-chain prefilter on every NPC pair class); E-131 kept by the owner on a real-Oolite measurement; DOCK-09 taken up (D-05): with both hulls loaded the player's station contact is collideWithShip with the station's mass, the box and bounce only while a hull is missing; slot band damage 5 x dt x speed. Full log in PROJECT.md Key Decisions.
+- [Phase 32]: Planned as one phase with 14 plans, past the "about 11 plans" split trigger of CONTEXT (Claude's Discretion), on purpose: the three extra plans come from owner additions after the research count (the "Collapse" capsule explosion, the wreck fragments, the capsule hint) and from context-budget splits, and the single `combat.ejection` switch still flips only in 32-14; the 32a/32b line does not cut the plan graph cleanly (plan checker, 2026-12-19).
 
 ### Pending Todos
 

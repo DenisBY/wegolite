@@ -439,7 +439,6 @@ Plans:
 **Plans**: 14 plans
 
 Plans:
-
 **Wave 1**
 - [ ] 32-01-PLAN.md — the content: crew, scoop and rescue texts in the comms, the blur and fragment textures vendored with licence rows, the two fragment explosions compiled, `explosionType` on the wreck records
 - [ ] 32-03-PLAN.md — the wreck gate in busy systems: wrecks share the debris gate (D-04, D-05 option a), E-74 rewritten, the debris reserve remeasured

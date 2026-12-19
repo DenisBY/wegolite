@@ -89,7 +89,7 @@ decisions on top of it.
   mesh, one cloud mesh per texture, the capsule and wreck wiring, the tripwire, the FIDELITY rows, the browser spec).
 - **D-09:** Update `tests/guards/capsule-explosion-tripwire.test.ts` and close the todo `2026-12-13-capsule-explosion-type` in the
   same commit as the capsule explosion.
-- **D-09a:** Designs 3 "Fireball" (also shown with bloom, panel "3+") and 4 "Decompression" from the same page are kept for later
+- **D-09a [informational]:** Designs 3 "Fireball" (also shown with bloom, panel "3+") and 4 "Decompression" from the same page are kept for later
   explosion work, possibly for other ships' explosions: todo `2026-12-19-explosion-designs-for-later`, source in
   `32-EXPLOSION-MOCKUP.md` (`createFireball`, `createDecompression`).
 
