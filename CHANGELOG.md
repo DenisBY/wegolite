@@ -51,13 +51,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   never triggers it.
 - The Escape Pod can be bought at F3 for 1,000 credits where the tech level
   allows it. Pressing Escape twice quickly in flight ejects in it, as in
-  Oolite. After the ten-second escape sequence the pod is
-  picked up and docked at the main station of the system, with the same ship,
-  equipment and credits; the cargo in the hold and the pod are lost. A line on
-  the station says how long the rescue took.
+  Oolite. Ten seconds after the eject the abandoned ship explodes, and a second
+  and a half later, as the explosion fades, the pod is picked up and docked at
+  the main station of the system, with the same ship, equipment and credits;
+  the cargo in the hold and the pod are lost, though a cargo pod the scoops
+  were already pulling in may still be scooped on the way, as in Oolite. A
+  line on the station says how long the rescue took.
+- The eject wipes your legal status, as in Oolite: a fugitive who ejects
+  arrives at the station clean.
+- Pressing Escape twice quickly without an escape pod says "No escape pod
+  fitted.", and with a damaged one "Escape pod damaged."; the ship flies on.
 - During the escape pod's ride the flight HUD is hidden except for the message
   lines, and the view looks ahead from the pod: you watch the abandoned ship
-  drifting away and exploding before the rescue.
+  drifting away and exploding before the rescue. The ride can be paused, as
+  flight can.
 
 ### Changed
 
