@@ -52,6 +52,7 @@ import {
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { portQuaternion } from "../../sim/dock/port-frame.js";
 import { hashWorld } from "../../sim/world/serialize.js";
+import { doppelgangerAlive } from "../../sim/world/doppelganger.js";
 import { liveEntityCount } from "../../sim/world/world.js";
 import { maxRelativeMagnitude } from "../../render/sync.js";
 import { frameCounts } from "../../render/frame-counters.js";
@@ -601,6 +602,9 @@ export function createProbePublisher(
         traffic: ctx.runtime.testFlags.traffic,
         clock: ctx.runtime.testFlags.manualClock ? "manual" : "realtime",
         aiFaults: ctx.runtime.aiFaults,
+        doppelganger:
+          lifecycle?.world !== undefined &&
+          doppelgangerAlive(lifecycle.world, currentState),
       };
     } else {
       delete probe.sim;
