@@ -116,11 +116,12 @@ export function mix32(a: number, b: number): number {
  *  - "abandon" (code 17): the abandonment draws of an NPC losing a fight
  *    (Phase 32);
  *  - "crew" (code 18): the character of a capsule's crew (Phase 32);
- *  - "rescue" (code 19): the player's ejection draws, the rescue clock advance
- *    and the doppelganger's roll (Phase 31; research pitfall 25: the rescue
- *    clock draws from this purpose, never from "eject"). Its one consumer is
- *    `rescueClockDelta` (`./player/escape-pod.ts`, plan 31-03), which forks it
- *    from the world seed and the player's id and mixes in the eject tick.
+ *  - "rescue" (code 19): the player's ejection draws, which are the rescue
+ *    clock advance alone (Phase 31; research pitfall 25: the rescue clock
+ *    draws from this purpose, never from "eject"; the doppelganger's roll is
+ *    not drawn, FIDELITY E-430). Its one consumer is `rescueClockDelta`
+ *    (`./player/escape-pod.ts`, plan 31-03), which forks it from the world
+ *    seed and the player's id and mixes in the eject tick.
  */
 export type RngPurpose =
   | "world"
