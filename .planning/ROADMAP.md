@@ -436,7 +436,41 @@ Plans:
 **Pitfalls to address**: 18 (the frozen acceptance runs), 19 (ejection inline in the ledger), 20 (crew, legal status and reward computed the easy way), 21 (capsules modelled as plain pods or plain ships), 22 (the entity budget and the debris reserve), 23 (stale "nothing ejects" assumptions)
 **Decisions to settle**: the capsule explosion look (the flash only, its fragment bursts recorded beside E-173, as the research recommends); the split above
 **Todos**: candidate at triage: `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (the wreck gate and the debris reserve share the entity-budget recompute)
-**Plans**: TBD
+**Plans**: 14 plans
+
+Plans:
+
+**Wave 1**
+- [ ] 32-01-PLAN.md — the content: crew, scoop and rescue texts in the comms, the blur and fragment textures vendored with licence rows, the two fragment explosions compiled, `explosionType` on the wreck records
+- [ ] 32-03-PLAN.md — the wreck gate in busy systems: wrecks share the debris gate (D-04, D-05 option a), E-74 rewritten, the debris reserve remeasured
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 32-02-PLAN.md — the crew character: Oolite's legacy random walk, `basicSetUp` and `castInRole` from a keyed `crew` stream, the shared name and description walker, the tightened crew record
+- [ ] 32-04-PLAN.md — the escape capsule as a ship and its "Collapse" explosion (D-06), the capsule test hook, the capsule tripwire rewritten
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 32-05-PLAN.md — the wreck fragments: the Phase 29 wreck models burst with Oolite's fragment explosions, one cloud mesh per texture (D-07, D-08)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 32-06-PLAN.md — the shuttle AI tree with its oracle fixtures, the shuttle destination, the approaching-surface event no longer posted (Oolite's effective behaviour)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 32-07-PLAN.md — the abandonment behind `combat.ejection`: Oolite's trigger, the pod fitting, the crew draw, the capsule launch, the hulk hand-off in Oolite's order (AI-10)
+- [ ] 32-08-PLAN.md — scooping and towing a capsule, the crew carried through the hold, the three scoop messages, the app's crew tables
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 32-09-PLAN.md — the police and defender self-destruct of a hulk after 10 s, the hulk's coast, ROADMAP SC1 and AI-10 reworded (D-01, D-02)
+- [ ] 32-11-PLAN.md — a jettisoned or NPC-dumped crewed pod launches a capsule with a fresh shuttle AI (D-10)
+- [ ] 32-12-PLAN.md — the rescue settlement on docking by Oolite's rules and the docking report with the rescue lines first (LAW-05, D-11, D-12), with a browser journey
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 32-10-PLAN.md — the hulk's consequences: full bounty and a counted kill (D-03), derelict for the AI, the pod in the world view, no proximity alert
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 32-13-PLAN.md — the first-use capsule hint (D-13) and the FIDELITY rows for the hint and the crew names
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 32-14-PLAN.md — the switch-on: ejection in every AI-on step, E-195 closed, the pod decision amended, the changelog, the acceptance runs and `test:oolite-src`
 **UI hint**: yes
 
 ### Phase 33: Milestone Acceptance
