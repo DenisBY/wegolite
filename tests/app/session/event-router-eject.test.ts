@@ -100,6 +100,26 @@ describe("a double Escape without a working pod (D-09)", () => {
     expect(flight.hud()).toEqual([]);
   });
 
+  it("should show the line again for a second double Escape after the first line has gone", () => {
+    // Arrange: the first line has gone after 4 s, 1 s before the queue's 6 s
+    // repeat window would let the same text through on its own
+    const flight = inFlight(["EQ_CARGO_BAY"]);
+    flight.doubleEscape(100);
+    flight.step();
+    const first = flight.hud();
+    flight.wait(MESSAGE_DURATION_SECONDS + 1);
+    const between = flight.hud();
+
+    // Act
+    flight.doubleEscape(100);
+    flight.step();
+
+    // Assert
+    expect(first).toEqual(["No escape pod fitted."]);
+    expect(between).toEqual([]);
+    expect(flight.hud()).toEqual(["No escape pod fitted."]);
+  });
+
   it("should show Escape pod damaged. once with a damaged pod, which stays in the profile", () => {
     // Arrange
     const flight = inFlight(["EQ_ESCAPE_POD"], ["EQ_ESCAPE_POD"]);
