@@ -1,7 +1,7 @@
 # Phase 32: NPC Escape Capsules and Rescue - Context
 
 **Gathered:** 2026-12-19
-**Status:** Ready for planning (after the top-up research, D-14)
+**Status:** Ready for planning (top-up research done, 2026-12-19; explosion look amended by the owner, 2026-12-19)
 
 <domain>
 ## Phase Boundary
@@ -43,27 +43,64 @@ decisions on top of it.
   The research recommends one option. If the recommended option diverges from Oolite's observable behaviour (wrecks in a stock system
   whenever the debris cap allows), **ask the owner again** before planning it. Whatever is chosen, E-74 is rewritten in the same commit
   and the debris-reserve measurement (`tests/sim/world/population/debris-reserve.test.ts`) is rerun with capsules and hulks.
+- **D-05 resolved (top-up research T1, 2026-12-19):** option (a), drop the separate wreck gate. Measured: Dizaoner 0 of 15 wrecks today,
+  14 of 14 with (a), entity peak 170, no tick at the debris cap, step p99 14.99 ms against 14.85; Onisqu 11 of 11. This matches
+  Oolite's observable behaviour, so no re-ask. E-74 and the PROJECT.md row are rewritten in the same commit; the debris reserve stays
+  104 (W stays 21).
 
-### Capsule explosion (owner, 2026-12-19; folded todo)
-- **D-06:** The capsule explodes with **Oolite's flash and its real fragment bursts**: the capsule's authored `explosionType`
-  `[slowcloud, fastspark, flash]`, without the default fire cloud (research F10). The owner rejected the "flash only" recommendation
-  and the stand-in clouds.
-- **D-07:** The todo `2026-12-16-explosion-fragment-sprites` is **folded in** to deliver D-06. Vendor `oolite-particle-fragments.png`
-  and `oolite-particle-fragments2.png` from the pinned tree, with their `NOTICE`, `ASSETS.md` and `CHECKSUMS.sha256` rows. Compile the
-  `oolite-fragment-explosion` and `oolite-fragment-explosion-b` settings (`explosions.plist:24-43`, check that `spread` and `alpha`
-  survive the schema). Let the explosion layer draw more than one texture and measure the draw calls (load the `threejs-performance`
-  skill for that task).
-- **D-08:** Because the todo is folded, the five burning wreck models from Phase 29 also get their Oolite fragments per the todo's
-  table (`wreckage-component` cloud and fragments, `more-wreckage2` cloud and fragments b, `more-wreckage3` cloud only,
-  `more-wreckage4` fragments only, `more-wreckage5` fragments b only). Phase 29's FIDELITY row about the missing fragments is removed.
-  If the top-up research finds this costs more than about one plan, it reports back before planning instead of splitting silently.
+### Capsule explosion (owner, 2026-12-19, amended the same day; folded todos)
+- **D-06 (amended):** The first answer ("Oolite's flash and its real fragment bursts") rested on a wrong premise: the top-up research
+  (T2) found that the capsule's builtins `slowcloud` and `fastspark` draw `oolite-particle-blur.png` particles, never the fragment
+  sprites. The owner then compared mockups (four pages: Oolite as it is, Oolite with motion blur and cooling, shader comets, a fireball,
+  decompression, collapse) and chose **design 5, "Collapse"**, from the blind Fable page:
+  - for 85 ms after death the capsule's glow (blur texture, white) and a thin ring shrink into a point;
+  - then a hard white flash (flash texture, 0.14 s), a short white blur (0.2 s), an uneven star of rays (0.4 s) and a shock bubble ring
+    that runs out to about 7 capsule radii (0.5 s) with a fainter echo ring behind it (0.06-0.7 s);
+  - a blue-white afterglow cools to deep blue over 1 s, and 12 motes of cold light drift out at 9-26 m/s, glint and wink off
+    (1.0-1.6 s);
+  - at most 18 sprites at once, about 1.7 s in all, cold white cooling to blue.
+  The exact numbers and shader shapes are in `32-EXPLOSION-MOCKUP.md` (`createCollapse`, the `ring`, `rays` and `glint` shapes of
+  `FRAGMENT_SHADER`, `uploadSprites`); that file is the approved look. "For now": the owner may pick another design for explosions
+  later (D-09a).
+- **D-06a:** This is a **divergence** from Oolite (its capsule draws `[slowcloud, fastspark, flash]`). Under the fidelity rule it
+  needs a FIDELITY row (owner's choice of look for a small pod, Oolite's look as the reference) and the reviewer models' agreement in
+  plan review. **Scope: the escape capsule only.** Oolite's builtin bursts are shared with the missile, the cargo pod and the alloy
+  plate; those keep whatever they draw today. The player's own explosion is **not touched** (owner, 2026-12-19; FIDELITY row
+  "The player's explosion ..." stays; todo `2026-12-19-player-explosion-burst-model`).
+- **D-06b:** How it is built is the planner's choice within these bounds: render only (the sim's `shipDestroyed` event and the hashed
+  state are unchanged); one instanced `ShaderMaterial` sprite mesh in the explosion layer for the shader shapes and the two textures,
+  so the collapse adds about one draw call; no per-frame allocation; textures load on first use, never at cold start; any per-explosion
+  randomness is render-side and seeded (for example by entity id). The mockup's colours are display values on a plain canvas: check
+  the look after the game's tone map (`src/render/exposure.ts`) and, if it differs, scale the values, not the shapes. A browser
+  spec measures the draw calls (`window.__wegolite.calls`) against `DRAW_CALL_BUDGET`. Load the `threejs-shaders` and
+  `threejs-performance` skills for that task. No post-processing: bloom stays out (E-229; todo `2026-12-19-oolite-bloom`).
+- **D-07 (amended):** Vendor **`oolite-particle-blur.png`** for the collapse (the flash texture is already vendored), with its
+  `scripts/vendor-oolite.sh` entry, `CHECKSUMS.sha256` line, two `ASSETS.md` rows and the `NOTICE` sentence. This does not decide the
+  flasher mask (todo `2026-12-09-light-mask-oolite-particle-blur` stays pending). The folded fragment-sprites todo stays in the phase
+  for the wrecks only (D-08): vendor `oolite-particle-fragments.png` and `-fragments2.png` the same way (8-bit RGB and RGBA; keep
+  `NoColorSpace`), compile `oolite-fragment-explosion` and `-b` (widen `EXPLOSION_KEYS` and `PARTICLE_TEXTURES`; the schema already
+  carries `spread` and `alpha`), and draw one cloud `InstancedMesh` per texture, created on first use (T2: at most 5 calls).
+- **D-08 (unchanged in substance):** The five burning wreck models from Phase 29 get their Oolite fragments per the todo's table
+  (`wreckage-component` cloud and fragments, `more-wreckage2` cloud and fragments b, `more-wreckage3` cloud only, `more-wreckage4`
+  fragments only, `more-wreckage5` fragments b only). This needs an `explosionType` list on the compiled debris wreck records and a
+  `specKey` on the render-only `wreckExploded` event (not hashed). E-150's divergence clause goes; E-84's "no fragment sprites" is
+  narrowed. Cost (T2): the capsule collapse and the wreck fragments together are **two plans**: (E1) content and assets (three
+  textures, licence rows, the two fragment settings, the wreck records' `explosionType`, `specKey`); (E2) render (the collapse sprite
+  mesh, one cloud mesh per texture, the capsule and wreck wiring, the tripwire, the FIDELITY rows, the browser spec).
 - **D-09:** Update `tests/guards/capsule-explosion-tripwire.test.ts` and close the todo `2026-12-13-capsule-explosion-type` in the
   same commit as the capsule explosion.
+- **D-09a:** Designs 3 "Fireball" (also shown with bloom, panel "3+") and 4 "Decompression" from the same page are kept for later
+  explosion work, possibly for other ships' explosions: todo `2026-12-19-explosion-designs-for-later`, source in
+  `32-EXPLOSION-MOCKUP.md` (`createFireball`, `createDecompression`).
 
 ### Jettisoning a scooped capsule (owner, 2026-12-19)
 - **D-10:** Faithful to Oolite: a scooped capsule is one tonne in the hold. Jettisoned like any cargo, it is launched again as a
-  capsule ship with **the same crew record and the shuttle AI** (Oolite `dumpItem` restores the suspended AI), not as a plain cargo
-  pod. The capsule crew branch of the eject path serves both the NPC ejection and this jettison.
+  capsule ship with **the same crew record and the shuttle AI**, not as a plain cargo pod. The capsule crew branch of the eject path
+  serves both the NPC ejection and this jettison.
+- **D-10 detail (top-up research T3):** Oolite restores a **fresh** shuttle AI, not the suspended one (`AI.m:237-262`, `setAIScript:`
+  builds a new script object). So the tow sets `ai = null` and the relaunch creates a new shuttle AI: no new field, no snapshot bump.
+  `stowCaptures` and `npcHoldScoop` drop the crew today and must carry `HoldPod.crew`; `ejectPod` gets the crew branch; a jettison
+  sends the cargo-dumped broadcast as any jettison does.
 
 ### Rescue messages at the dock (owner, 2026-12-19)
 - **D-11:** Each rescuee produces Oolite's line (`descriptions.plist:2126-2135`: rescue, capture and their `-alt` variants) with the
@@ -72,6 +109,11 @@ decisions on top of it.
   as in Oolite. No separate report window.
 - **D-12:** The settlement runs first in the docked arm, before `unloadHold`, the import check and the fine (research F7). Slaves have
   `legality_import = 0` in Oolite's `trade-goods.plist`, so the slave tonne never makes the player an offender at the import check.
+- **D-11/D-12 detail (top-up research T4):** the list is the existing docking report card (`ctx.core.dockReport`, today "GalCop
+  Fine") widened into a docking report with the rescue lines first; the header text is the planner's choice. Compile `nom*`,
+  `character-generic-description` and the rescue, capture and scoop texts. Correction to F4: the crew's legal status and insurance
+  depend on how many draws the name expansion uses, so the sim and the UI share one pure walker over the compiled texts; the sim
+  needs the governments of all 256 systems of the galaxy. `%H` in a name needs a FIDELITY row.
 
 ### Newcomer hint (owner, 2026-12-19)
 - **D-13:** Add **one first-use hint** when the player first meets an escape capsule. Oolite shows nothing (the capsule is just a
@@ -80,6 +122,8 @@ decisions on top of it.
   comment, `src/render/hud/messages.ts`). The plan settles the exact words (for example "Escape capsule nearby: scoop it with Fuel
   Scoops for a reward at the station."), the trigger (recommended: the first capsule inside scanner range) and how the "seen" state is
   persisted like the other first-use hints. The reviewers check the words.
+- **D-13 detail (top-up research T5):** a new `HintId` (13 of the maximum 16); trigger: the first capsule within 25,600 m (scanner
+  range); "seen" stored with the other hints in `localStorage` under `wegolite.settings`.
 
 ### Process steps and multi-rule decisions
 - **D-14 [informational]:** A top-up research before planning (owner order: research, discuss, top-up research, plan) on what this
@@ -102,7 +146,10 @@ decisions on top of it.
 
 ### Claude's Discretion
 - One phase or the roadmap's 32a/32b split: one phase with a single "ejection on" switch flipped in the last plan, as the research
-  recommends; split along the roadmap line only if planning grows past about 11 plans (the folded todos add about one to two plans).
+  recommends; split along the roadmap line only if planning grows past about 11 plans. The top-up research (T7) counts **11 plans**:
+  content, crew port, wreck gate, abandonment, scoop and tow, jettison, settlement with report and hint, explosion render (with its
+  content plan, D-08), shuttle tree, police self-destruct, switch-on. Research A4 is refuted: escorts and station-launched ships take
+  the crew origin from `homeSystem`.
 - The research's recommendations stand where the owner was not asked: abandonment inside `postHitReaction` in ledger order with inline
   AI delivery (F1); hulk hand-off with `nav.targetId` cleared (F2, acceptance R5); the capsule through a crew branch of `ejectPod` with
   draws from `abandon`/`crew`, never `eject` (F3); the crew character created lazily at abandonment from the `crew` stream and ported
@@ -114,12 +161,12 @@ decisions on top of it.
 
 ### Folded Todos
 - `2026-12-13-capsule-explosion-type.md` (must): the tripwire fails on the first `"escape-capsule"` literal in `src`; closed with D-06
-  and D-09.
+  (the collapse) and D-09.
 - `2026-12-16-approaching-planet-surface-event.md` (must): the shuttle tree is the first with `allowPlanetaryLanding` true. Port
   Oolite's effective behaviour (the handler never fires, because the engine sends `shipApproachingPlanetSurface` and the AI registers
   `approachingPlanetSurface`), with a test (research F5).
-- `2026-12-16-explosion-fragment-sprites.md` (owner, worth → folded): delivers D-06; also gives the Phase 29 wreck models their
-  fragments (D-07, D-08).
+- `2026-12-16-explosion-fragment-sprites.md` (owner, worth → folded): gives the Phase 29 wreck models their fragments (D-07, D-08).
+  It no longer delivers the capsule's look (D-06 amended); it stays folded by the owner's earlier choice.
 - `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (owner, worth → folded): D-04, D-05; shares the entity-budget recompute.
 
 </decisions>
@@ -147,7 +194,9 @@ decisions on top of it.
 ### Fidelity
 - `FIDELITY.md` rows E-74 (wreck gate), E-173 (capsule explosion anchor), E-195, E-320, E-368 (the "no NPC ejects" rows, lines 239,
   240, 348), the Phase 29 wreck-fragment row
-- `NOTICE`, `ASSETS.md`, `third_party/oolite/CHECKSUMS.sha256` (the two fragment textures, D-07)
+- `NOTICE`, `ASSETS.md`, `third_party/oolite/CHECKSUMS.sha256` (the blur texture and the two fragment textures, D-07)
+- `.planning/phases/32-npc-escape-capsules-and-rescue/32-EXPLOSION-MOCKUP.md`: the approved collapse look (D-06), verbatim mockup
+  source
 
 ### Oolite (pinned checkout `/home/opencode/git/oolite`, 7437f22)
 - `src/Core/Entities/ShipEntity.m` (takeEnergyDamage 11418-11574, abandonShip 11576-11638, launchEscapeCapsule 10808-10853,
@@ -196,7 +245,8 @@ decisions on top of it.
 <specifics>
 ## Specific Ideas
 
-- The owner prefers real Oolite visuals over stand-ins where the assets exist (D-06 over the "flash only" recommendation).
+- The owner prefers real Oolite visuals over stand-ins where the assets exist (D-08), but chose a more striking, non-Oolite look
+  for the capsule's explosion after seeing the faithful one beside the alternatives (D-06 amended).
 - The owner keeps adding newcomer hints where Oolite is silent (D-13, as Phase 31 D-07 and D-09).
 
 </specifics>
@@ -204,7 +254,10 @@ decisions on top of it.
 <deferred>
 ## Deferred Ideas
 
-None new: the discussion stayed within the phase scope.
+- Other explosion designs from the mockup pages ("Fireball", with and without bloom; "Decompression"): todo
+  `2026-12-19-explosion-designs-for-later` (D-09a).
+- The player's own explosion with Oolite's burst model and the blur texture: todo `2026-12-19-player-explosion-burst-model` (D-06a).
+- Oolite's bloom: todo `2026-12-19-oolite-bloom` (its own task, not this phase).
 
 ### Reviewed Todos (not folded)
 - `2026-12-16-comms-from-a-ship-that-dies-this-tick`: abandonment is not a death; `oolite_eject` has no template.

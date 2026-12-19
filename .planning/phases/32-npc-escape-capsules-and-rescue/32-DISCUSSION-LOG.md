@@ -84,6 +84,27 @@ The conversation with the owner was in Russian; the options are translated here.
 
 ---
 
+## Capsule explosion, revisited after the top-up research (2026-12-19)
+
+The top-up research (T2) found that the capsule's Oolite bursts draw the blur texture, not the fragment sprites, so the first answer
+rested on a wrong premise. Asked whether to vendor the blur texture or use the cloud texture, the owner asked which would look more
+spectacular and had mockups built instead: Fable (A-E, then I-L, shaders allowed), Opus (F-H), and a second Fable designing from
+scratch without seeing the others (designs 0-5 and a bloom demo).
+
+| Option | Description | Selected |
+|--------|-------------|----------|
+| Oolite as it is (A / design 0) | Slow cloud, fast sparks, flash with the blur texture | |
+| Oolite plus motion blur and cooling (I, J) | Faithful particles, streaked sparks, Oolite's cloud colour fade | |
+| Shader comets (K), collapse-ring-fireball (L), other A-H designs | Mostly shader-drawn alternatives | |
+| Design 3, Fireball (and 3+ with bloom) | Fire that burns away in tatters, shards with trails, glinting flakes | kept for later |
+| Design 4, Decompression | Two cold jets freezing into glitter | kept for later |
+| Design 5, Collapse | 85 ms implosion, then a flash, rays, a shock bubble and cold motes | ✓ |
+
+**User's choice:** Design 5, Collapse, "for now"; record designs 4 and 3/3+ as candidates for explosions later. The player's own
+explosion: leave it untouched (recommended option). Bloom: recorded as its own todo.
+
+---
+
 ## Claude's Discretion
 
 - One phase versus the 32a/32b split (one phase, one switch in the last plan; split only past about 11 plans).
@@ -92,4 +113,6 @@ The conversation with the owner was in Russian; the options are translated here.
 
 ## Deferred Ideas
 
-None.
+- Explosion designs 3/3+ and 4 (todo `2026-12-19-explosion-designs-for-later`).
+- The player's explosion with Oolite's burst model (todo `2026-12-19-player-explosion-burst-model`).
+- Oolite's bloom (todo `2026-12-19-oolite-bloom`).
