@@ -55,7 +55,11 @@ import type { FlightState } from "../flight/state.js";
 import { BEHAVIOUR_ROUTES, steerShip } from "../npc/dispatch.js";
 import { refreshEscorts } from "../npc/escort.js";
 import { runProximityPass } from "../npc/proximity.js";
-import { PLAYER_COLLISION_RADIUS_M, statsFor } from "../npc/stats.js";
+import {
+  PLAYER_COLLISION_RADIUS_M,
+  playerCollisionRadius,
+  statsFor,
+} from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
 import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
@@ -579,8 +583,10 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
  * tick's earlier captures. A pod in reach of a full hold is let go and flies
  * free; Oolite leaves it in tow until room frees (FIDELITY.md PD-05). A pod out
  * of reach is let go when the scoop stops working, the hold fills or the pod is
- * out of the tractor's range (`3767-3794`). A pod in reach is captured even
- * when the scoop was damaged meanwhile, as in Oolite (`3736-3741`).
+ * out of the tractor's range (`3767-3794`), which counts the hauler's collision
+ * radius: the capsule's while the pod rides (`setMesh:`, Phase 31). A pod in
+ * reach is captured even when the scoop was damaged meanwhile, as in Oolite
+ * (`3736-3741`).
  */
 function towPodToPlayer(
   world: World,
@@ -600,7 +606,7 @@ function towPodToPlayer(
   if (
     full ||
     !facts.working ||
-    outOfTractorRange(pod, hauler.point, PLAYER_COLLISION_RADIUS_M)
+    outOfTractorRange(pod, hauler.point, playerCollisionRadius(state.mode))
   ) {
     releaseTow(pod);
   }

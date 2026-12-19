@@ -620,9 +620,11 @@ function playerAlertCondition(
  * - `playerScoop` (CBT-11, plan 24-07): the player's scoop fitting
  *   (`options.combat.scoop`) with the held pods, the length of the stored hold,
  *   which the tractor reads; it does not depend on the internal-damage facts.
- *   Omitted without that fitting or without a combat state, and while the
- *   player rides the escape pod (`alert.player`, Phase 31): the pod has no
- *   scoop, so nothing is towed or stowed.
+ *   Omitted without that fitting or without a combat state. Kept while the
+ *   player rides the escape pod (Phase 31): Oolite removes only the pod from
+ *   the equipment, so a pod in tow at the eject is still pulled, released or
+ *   scooped by the towed pod's own update (`ShipEntity.m:3729-3803`), and the
+ *   pod takes no new one, as it has no collider.
  * - `playerLaw` (plan 25-03): the combat state itself, so a script's write to
  *   the player's status is read by the next ship in the same tick.
  * - `playerFleeing` (plan 23.1-06) is not built here: `stepSim` adds it after
@@ -684,9 +686,7 @@ export function npcStepFactsFor(
             held: combat?.hold.length ?? 0,
           },
         }),
-    ...(scoop === undefined ||
-    combat === undefined ||
-    alert?.player.mode === "escapePod"
+    ...(scoop === undefined || combat === undefined
       ? {}
       : { playerScoop: { ...scoop, held: combat.hold.length } }),
     ...(dock === undefined ? {} : { dock }),
