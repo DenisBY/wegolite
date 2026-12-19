@@ -217,7 +217,7 @@ export function stepSim(
     // for the sanitiser's own repair), and each change acts on a sanitised
     // pose; `stepFlight`'s sanitiser then finds nothing to repair.
     sanitizeFlightState(player, layout, config);
-    requireStepDt(dt);
+    requireStepDt(dt, "stepSim");
     // A copy, never the reference, taken before the eject moves the pose: the
     // position the tick's targets are measured from (`updateIdentTarget`). No
     // field stores it (D-13).

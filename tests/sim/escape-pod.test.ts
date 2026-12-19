@@ -981,7 +981,10 @@ describe("the order of the eject and the rescue in the tick", () => {
       const before = snapshot(run);
 
       // Act and assert
-      expect(() => stepRun(run, [EJECT], { dt })).toThrow(/positive finite dt/);
+      // The pod block's check names stepSim: it runs before stepFlight.
+      expect(() => stepRun(run, [EJECT], { dt })).toThrow(
+        /stepSim requires a positive finite dt/,
+      );
       expect(run.player.mode).toBe("inFlight");
       expect(run.combat.hold).toEqual([{ commodity: "food", amount: 1 }]);
       expect(snapshot(run)).toEqual(before);
