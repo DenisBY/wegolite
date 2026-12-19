@@ -219,11 +219,12 @@ export function ejectEscapePod(
       ? launch
       : add(abandonedVelocity, launch);
 
+  const holdCargoLost = combat.hold.length > 0;
   combat.hold = [];
   combat.standing.legalStatus = 0;
   combat.energy = ESCAPE_POD_ENERGY;
   for (const facing of FACINGS) combat.shotTicks[facing] = 0;
   combat.view = "fore";
 
-  return [{ kind: "escapePodLaunched" }];
+  return [{ kind: "escapePodLaunched", holdCargoLost }];
 }

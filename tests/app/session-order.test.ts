@@ -183,7 +183,7 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     radius: 20,
     velocity: { x: 1, y: 2, z: 3 },
   },
-  escapePodLaunched: { kind: "escapePodLaunched" },
+  escapePodLaunched: { kind: "escapePodLaunched", holdCargoLost: true },
   ejectRefused: { kind: "ejectRefused", reason: "noPod" },
 };
 
@@ -557,6 +557,8 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
 
   it("docked (escape pod): shows the rescue line and renders a second time before the pose and autosave (D-07)", () => {
     const { ctx, log, router } = harness();
+    router.dispatch({ kind: "escapePodLaunched", holdCargoLost: true });
+    log.length = 0;
     router.dispatch({ kind: "docked", via: "escapePod", clockDelta: 259_200 });
     expect(log).toEqual([
       "launchSequence.reset",
@@ -572,6 +574,15 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
     ]);
     expect(ctx.station.stationMessage).toBe(
       "Rescued after 3 days. Escape pod and hold cargo lost.",
+    );
+  });
+
+  it("docked (escape pod) after an eject that emptied no hold cargo: the rescue line names only the pod (D-07)", () => {
+    const { ctx, router } = harness();
+    router.dispatch({ kind: "escapePodLaunched", holdCargoLost: false });
+    router.dispatch({ kind: "docked", via: "escapePod", clockDelta: 259_200 });
+    expect(ctx.station.stationMessage).toBe(
+      "Rescued after 3 days. Escape pod lost.",
     );
   });
 

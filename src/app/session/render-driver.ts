@@ -37,7 +37,7 @@ import { towedToPlayer } from "../../sim/combat/scoop.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { playerCollisionRadius } from "../../sim/npc/stats.js";
 import { holdPodsUsed } from "../../sim/economy/cargo.js";
 import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
@@ -666,10 +666,16 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // and while dead or paused the field keeps its last colour (the next live
     // frame recomputes it); behind the galactic chart the loop does not call
     // this function.
+    // The player's sphere is the capsule's in the pod: Oolite's shadow test
+    // reads `collision_radius` (`CollisionRegion.m:383`), which `setMesh:`
+    // sets at the eject.
     if (camera !== null && !dead && !ctx.runtime.paused) {
       const colours = dustColoursFor(ctx.core.system);
       const sunlit = playerSunlit(
-        { position: cameraWorld, radius: PLAYER_COLLISION_RADIUS_M },
+        {
+          position: cameraWorld,
+          radius: playerCollisionRadius(currentState.mode),
+        },
         currentLayout.sun,
         dustShadowOccluders({
           camera: cameraWorld,

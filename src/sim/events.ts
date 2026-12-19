@@ -139,9 +139,12 @@ export type SimEvent =
    * The player ejected (Phase 31, DEATH-02): the flight mode is `"escapePod"`
    * from this tick to the rescue docking. Oolite's `launchEscapeCapsule`
    * (`PlayerEntity.m:5806-5926`), which prints "escape-sequence" for 4.5 s
-   * (`:5913`); the app owns the text.
+   * (`:5913`); the app owns the text. `holdCargoLost` is whether the eject
+   * emptied a hold that held cargo (`:5910`): the rescue line names the lost
+   * hold cargo only then, because a pod scooped during the ride reaches the
+   * manifest at the rescue.
    */
-  | { kind: "escapePodLaunched" }
+  | { kind: "escapePodLaunched"; holdCargoLost: boolean }
   /**
    * An eject command in flight without a working pod (Phase 31, D-09): none
    * fitted, or the fitted one damaged. Oolite does not arm the key without a

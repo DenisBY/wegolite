@@ -162,6 +162,75 @@ The full suite and the gates ran on the remote test machine through `wegolite-re
 
 No twin hash or golden was re-pinned.
 
+## Round 2
+
+A narrow re-review of the fixes above by four reviewers (the Codex, DeepSeek and SubQ outputs are in `.review-diagnostics/20261219-fix-review/`, untracked) found four issues. Each one was checked against the code before it was fixed, and each fix has its own commit, made in the harness worktree `worktree-agent-a126d6d91aef72910` from `4c9df227`.
+
+| Finding | Status | Commit | Note |
+| ------- | ------ | ------ | ---- |
+| R2-01 (MEDIUM, 4 of 4) | fixed | `55418991` | The relaunch poll needs an in-flight frame with the full HUD |
+| R2-02 (LOW, 4 of 4) | fixed: requires human verification | `c8b528b1` | The rescue line names the hold cargo only when the eject emptied a hold that held some |
+| R2-03 (LOW, 3 of 4) | fixed | `5e308a8e` | The dust's sunlit test and the stellar contact use the capsule's size in the pod |
+| R2-04 (LOW) | fixed | `0ba835ff` | Stale FIDELITY pointers fixed, then a mechanical check of all of them |
+
+### R2-01: the "next launch draws the full HUD" poll passed while docked
+
+**Files modified:** `tests/e2e/escape-pod.spec.ts`
+**Commit:** `55418991`
+**Verified:** the finding is right. Since IN-06 a hidden HUD canvas reports `HUD_ELEMENTS`, and after the rescue the canvas is hidden while docked (`render-driver.ts`, `hudHidden`). The old poll could pass before any launch draw.
+**Applied fix:** the poll reads `{ mode, elements }` and waits for `{ mode: "inFlight", elements: [...HUD_ELEMENTS] }`. In flight the canvas is shown and `elements` is the last draw's, so only a full launch draw passes. The IN-06 probe behaviour is unchanged.
+**Evidence that the assertion bites:** a temporary local commit (`612292a5`, reset afterwards and never part of the branch) latched the render driver to `drawMessages` after the pod's ride. The spec's first case ran on the remote against it (`--grep 'a pod bought' --retries=0`) and failed at the final poll after its 180 s bound: the probe read `{ mode: "inFlight", elements: ["message"] }`.
+
+### R2-02: "Escape pod and hold cargo lost." after a pod was scooped during the ride
+
+**Files modified:** `src/sim/events.ts`, `src/sim/player/escape-pod.ts`, `src/app/session/event-router.ts`, `tests/sim/escape-pod.test.ts`, `tests/app/session-order.test.ts`, `tests/app/session/escape-pod-flow.test.ts`, `FIDELITY.md` (E-433), `.planning/PROJECT.md` (the D-07 decision text quotes the line)
+**Commit:** `c8b528b1`
+**Verified:** since EX-01 a pod in tow at the eject can be scooped into the emptied hold and reaches the manifest at the rescue (`unloadHold`), as in Oolite, but the line always said that the hold cargo was lost.
+**Applied fix (decided behaviour):** `escapePodLaunched` carries `holdCargoLost`. `ejectEscapePod` sets it to whether `combat.hold` was non-empty before the eject empties it. The station flow keeps the value in a closure variable for the ride and resets it at the rescue. `rescueLine({ clockDelta, holdCargoLost })` reads "Rescued after N days. Escape pod and hold cargo lost." when the eject emptied some hold cargo, and "Rescued after N days. Escape pod lost." otherwise. The span wording is unchanged. The ride is never saved (D-12), so neither is the flag, and the save format is unchanged. The safe is not hold cargo: a commander with only gold aboard gets "Escape pod lost." and keeps the gold. E-433 names both lines and gives the reason. The CHANGELOG entry does not quote the line ("A line on the station says how long the rescue took."), and it stays correct, so it was not changed.
+**Tests:** a `rescueLine` case for the false flag, a router case (`escapePodLaunched` false, then the rescue docking) and two session cases through the real sim (nothing aboard; the safe alone aboard). With the router forced to `holdCargoLost: true` (a local revert, not committed) these three tests fail and the rest pass.
+**Human check:** the new "Escape pod lost." wording, which is newcomer text (E-433).
+**Hashes:** no twin hash or golden moved. The event shape is not hashed, and the full suite passes unchanged.
+
+### R2-03: the player's size readers still used the Cobra's hull in the pod
+
+**Files modified:** `src/app/session/render-driver.ts`, `src/sim/combat/stellar.ts`, `tests/sim/combat/stellar.test.ts`
+**Commit:** `5e308a8e`
+**Verified against Oolite 7437f22:** the shadow test reads the player's `collision_radius` (`CollisionRegion.m:383`), and `setMesh:` sets that to the capsule's radius at the eject (`OOEntityWithDrawable.m:53`). `DustEntity.m:304` reads the player's `isSunlit`.
+**Applied fix:** `playerSunlit` for the dust colour and the player's sphere in `stellarContacts` read `playerCollisionRadius(mode)`. That function returns `PLAYER_COLLISION_RADIUS_M` in every mode except `escapePod`, so nothing changes for a run without an eject. The full suite passes with no re-pin, and the collisions acceptance run below confirms it. The stellar contact is still unobservable in the pod, because the ledger drops the player's stellar records there. The new test pins the sphere itself: 1 m inside the hull's reach of the sun touches in flight but not in the pod, and 1 m inside the capsule's reach touches in the pod. The test fails when `stellar.ts` reads the hull's radius.
+
+### R2-04: stale FIDELITY pointers
+
+**Files modified:** `FIDELITY.md`
+**Commit:** `0ba835ff`
+**Applied fix:**
+
+- Round 1 missed two pointers into `src/sim/world/step.ts` that its four new lines had moved: E-151 is now `:207-212` and E-370 is now `:452-456`. Each holds the same text as at `39a20a2b`.
+- E-69 pointed at a blank line in `proximity.ts` and now cites the zone at `:133`.
+- Three more pointers into files changed in this phase already sat on blank lines at `39a20a2b`, and now cite their code: E-53 (`ident.ts:297`, the ident branch), E-54 (`ident.ts:310`, the untarget branch) and E-365 (`event-router.ts:402`, the sentence after a fine paid in part).
+- The R2-02 edit moved nine `event-router.ts` pointers (E-95, E-173 twice, E-259, E-261, E-360, E-310, E-311 and E-404). Each was mapped through the diff hunks from `4c9df227`.
+
+**Mechanical check:** a script pairs each FIDELITY row at HEAD with its row at `39a20a2b` by its E-number. It compares the source text each pointer cites at HEAD with the text of the same pointer at `39a20a2b`, and flags any pointer that lands on a blank line. It covered every pointer into a file changed in `39a20a2b..HEAD`, R2's own changes included: 71 pointers. All of them hold the same text, except the six deliberate corrections: E-53, E-54, E-69 and E-365 (blank at `39a20a2b`), E-404 (the autosave) and E-433 (the rescue line). None lands on a blank line.
+
+### Round 2 verification
+
+Local checks ran in Docker in the harness worktree on `0ba835ff`:
+
+- typecheck: exit 0.
+- lint (eslint and prettier): exit 0.
+- Targeted Vitest, 57 files (the pod, router, session-order, stellar, tractor, doppelganger and HUD suites, and `tests/guards`): 999 of 999 passed.
+- The FIDELITY contract against the pinned tree (`git archive 7437f22`, mounted as `OOLITE_SRC`): `tests/contract`, 7 files, 82 of 82 passed. The tree was removed afterwards.
+
+Remote runs on the test machine through `wegolite-remote-run.sh`, all on the snapshot `0ba835ff`:
+
+| Command (`wegolite-remote-run.sh ...`) | Exit | Elapsed | Result |
+| -------------------------------------- | ---- | ------- | ------ |
+| `run --rm test` (full Vitest) | 0 | 631 s | 564 files passed, 1 skipped; 18,701 tests passed, 176 skipped; second project 348 of 348 |
+| `run --rm verify` | 0 | 870 s | lint, typecheck, content drift, the same unit counts, build, e2e smoke 33 of 33 |
+| `run --rm e2e sh -lc "npm run build:e2e && npx playwright test tests/e2e/escape-pod.spec.ts"` | 0 | 86 s | 3 of 3 |
+| `run --rm test npm run test:acceptance:collisions` (`src/sim/combat/stellar.ts` changed) | 0 | 95 s | 21 of 21; over 20 epochs, no flyer died, and stuck, frozen, frustration, stationSphere, hull crossings, repairs, aiFaulted, aiDropped and hashFailures are all 0; min hull clearance 41.4 m |
+
+Round 2 changed nothing under `src/sim/npc/**` or `src/sim/world/**`, so neither `test:acceptance` nor the traffic run was repeated. No twin hash or golden was re-pinned.
+
 ---
 
 _Fixed: 2026-12-19_

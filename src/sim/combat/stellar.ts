@@ -31,7 +31,7 @@
  */
 
 import type { FlightState } from "../flight/state.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
+import { playerCollisionRadius } from "../npc/stats.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
@@ -86,7 +86,7 @@ export function stellarContacts(
   };
   test(
     PLAYER_ID,
-    { position: player.position, radius: PLAYER_COLLISION_RADIUS_M },
+    { position: player.position, radius: playerCollisionRadius(player.mode) },
     false,
   );
   if (world === undefined || !worldStepped) return records;
