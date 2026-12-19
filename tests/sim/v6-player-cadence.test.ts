@@ -18,9 +18,9 @@
  * rewrote the fuel accumulator or the doppelganger id. The first step clears the
  * air resistance factor, because the player is far from the planet (Phase 30).
  *
- * The escape-pod mode has no defined step before Phase 31's producer, and
- * `stepSim` steps the world only while the player is launching or in flight,
- * so the scenario never steps in it. Instead each rate's end state is hashed
+ * The scenario never ejects, so it never steps in the escape-pod mode (the
+ * ride's own replay is `tests/sim/escape-pod-cadence.test.ts`). Instead each
+ * rate's end state is hashed
  * again in mode `"escapePod"`: the three hashes are equal, and differ from the
  * end state's hash in flight, so the mode value reaches the hash identically at
  * every rate.
