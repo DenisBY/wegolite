@@ -161,7 +161,18 @@ describe("createCollapseLayer: the timeline of the approved mockup", () => {
     const u = s / 0.14;
     const [flash] = ofKind(layer, FLASH);
     expect((flash as Sprite).size).toBeCloseTo(70 + 70 * (1 - (1 - u) ** 3), 4);
-    expect((flash as Sprite).colour[0]).toBeCloseTo((1 - u) ** 2, 5);
+    // Its level falls as (1 - u)^2 from the release's, grey throughout (the
+    // tone gain scales the level, tests/render/collapse-tone.test.ts).
+    const peak = recorded().layer;
+    peak.add(vec(0, 0, 0), T0);
+    peak.update(CAMERA, FACING, T0 + PINCH + 1e-9);
+    const [released] = ofKind(peak, FLASH);
+    const level = (released as Sprite).colour[0];
+    expect((flash as Sprite).colour).toEqual([
+      expect.closeTo(level * (1 - u) ** 2, 5),
+      expect.closeTo(level * (1 - u) ** 2, 5),
+      expect.closeTo(level * (1 - u) ** 2, 5),
+    ]);
     // The rays span 15 capsule radii.
     expect((ofKind(layer, RAYS)[0] as Sprite).size).toBeCloseTo(15 * R, 4);
   });

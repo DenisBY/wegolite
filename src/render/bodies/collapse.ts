@@ -40,6 +40,23 @@
  * as the mockup's display values are, reaches the tone map in RGB with alpha
  * 1 (rule P, `src/render/exposure.ts`).
  *
+ * **Tone gains (D-06b).** The mockup's colours are display values: its
+ * fragment shader writes them straight to the screen. The game sends every
+ * sprite through its tone map, Oolite's `ACESFilm` and `pow(1/2.2)` encode
+ * (`src/render/exposure.ts`), which dims white to 0.80 and lifts dim blues
+ * (the afterglow's peak, 0.30 0.39 0.50, would show as 0.51 0.58 0.63). So
+ * each segment's colour is multiplied by one gain triple (`GAIN_WHITE` to
+ * `GAIN_MOTE`), solved on the CPU twin of the tone map
+ * (`src/render/oolite-output.ts`, `ooliteAcesFilm` and `ooliteEncode`) so the
+ * segment's peak colour lands on the mockup's display value, a full channel
+ * on 0.95 (a display of 1 would need an infinite input).
+ * `tests/render/collapse-tone.test.ts` holds every peak within 10% of the
+ * mockup. A single scalar per segment fits the white segments but not the
+ * tinted ones (the afterglow's best scalar misses by 11%), because the curve
+ * changes their channel ratios, hence a gain per channel. The gains touch the
+ * colours only: the sizes, radii, timings and shapes are the mockup's, and the
+ * `DARK` cut-off reads the colour before the gain.
+ *
  * **Presentation only.** The motes' random values come from mulberry32 (the
  * mockup's `createRandom`) seeded with a 32-bit FNV-1a hash of the event
  * position's three `Math.fround` coordinates, never from a sim stream or an
@@ -114,8 +131,28 @@ const KIND_GLINT = 8;
 /** Where the ring sits inside its quad, as a fraction of the half edge (the shader's RING_RADIUS). */
 const RING_RADIUS = 0.75;
 
-/** Colours below this are not worth a sprite (the mockup's `DARK`). */
+/**
+ * Colours below this are not worth a sprite (the mockup's `DARK`), compared
+ * with the mockup's own colour before the tone gain, so the gains move no
+ * segment's end.
+ */
 const DARK = 1 / 512;
+
+/** One tone gain per channel (red, green, blue). */
+type Gain = readonly [number, number, number];
+
+/** The tone gain of the white segments: the pinch glow, the flash, the release blur and the rays. */
+const GAIN_WHITE: Gain = [3.49, 3.49, 3.49];
+/** The tone gain of the ring that falls in during the pinch. */
+const GAIN_PINCH_RING: Gain = [0.558, 1.066, 2.212];
+/** The tone gain of the shock ring. */
+const GAIN_SHOCK: Gain = [1.485, 3.581, 3.546];
+/** The tone gain of the echo ring. */
+const GAIN_ECHO: Gain = [0.341, 0.344, 0.571];
+/** The tone gain of the afterglow. */
+const GAIN_AFTERGLOW: Gain = [0.424, 0.472, 0.643];
+/** The tone gain of the motes. */
+const GAIN_MOTE: Gain = [0.342, 1.051, 3.561];
 
 const TAU = Math.PI * 2;
 
@@ -384,6 +421,7 @@ export function createCollapseLayer(
     r: number,
     g: number,
     b: number,
+    gain: Gain,
     p0: number,
     p1: number,
   ): void {
@@ -401,9 +439,9 @@ export function createCollapseLayer(
     ups[at3] = (up.x * cos - right.x * sin) * half;
     ups[at3 + 1] = (up.y * cos - right.y * sin) * half;
     ups[at3 + 2] = (up.z * cos - right.z * sin) * half;
-    colours[at3] = r;
-    colours[at3 + 1] = g;
-    colours[at3 + 2] = b;
+    colours[at3] = r * gain[0];
+    colours[at3 + 1] = g * gain[1];
+    colours[at3 + 2] = b * gain[2];
     const at4 = count * 4;
     shapes[at4] = kind;
     shapes[at4 + 1] = p0;
@@ -420,6 +458,7 @@ export function createCollapseLayer(
     r: number,
     g: number,
     b: number,
+    gain: Gain,
   ): void {
     sprite(
       KIND_RING,
@@ -431,6 +470,7 @@ export function createCollapseLayer(
       r,
       g,
       b,
+      gain,
       width,
       fill,
     );
@@ -453,12 +493,21 @@ export function createCollapseLayer(
         glow,
         glow,
         glow,
+        GAIN_WHITE,
         0,
         0,
       );
       // ...while a ring falls in on it, brightening as it goes.
       const level = 0.2 + 0.7 * u;
-      ring(R * mix(3.4, 0.5, u * u), 0.07, 0, 0.75 * level, 0.9 * level, level);
+      ring(
+        R * mix(3.4, 0.5, u * u),
+        0.07,
+        0,
+        0.75 * level,
+        0.9 * level,
+        level,
+        GAIN_PINCH_RING,
+      );
       return;
     }
 
@@ -478,6 +527,7 @@ export function createCollapseLayer(
         level,
         level,
         level,
+        GAIN_WHITE,
         0,
         0,
       );
@@ -494,6 +544,7 @@ export function createCollapseLayer(
         level,
         level,
         level,
+        GAIN_WHITE,
         0,
         0,
       );
@@ -511,6 +562,7 @@ export function createCollapseLayer(
         mix(1, 0.55, u) * level,
         mix(1, 0.75, u) * level,
         level,
+        GAIN_WHITE,
         mix(0.95, 0.3, easeOut(u)),
         raySeed[slot] ?? 0,
       );
@@ -527,6 +579,7 @@ export function createCollapseLayer(
         mix(0.9, 0.35, u) * level,
         mix(0.97, 0.6, u) * level,
         level,
+        GAIN_SHOCK,
       );
     }
     if (s > 0.06 && s < 0.7) {
@@ -539,6 +592,7 @@ export function createCollapseLayer(
         0.4 * level,
         0.62 * level,
         level,
+        GAIN_ECHO,
       );
     }
 
@@ -556,6 +610,7 @@ export function createCollapseLayer(
         mix(0.6, 0.2, u) * level,
         mix(0.78, 0.4, u) * level,
         level,
+        GAIN_AFTERGLOW,
         0,
         0,
       );
@@ -579,6 +634,7 @@ export function createCollapseLayer(
         0.7 * level,
         0.85 * level,
         level,
+        GAIN_MOTE,
         0.25 + 0.75 * Math.pow(wave * wave, 3),
         0,
       );
