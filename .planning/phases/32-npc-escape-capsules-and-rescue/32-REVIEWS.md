@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: 50746235
-round: 5
+reviewed_commit: cbb3df91
+round: 6
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
-  claude-fable: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
-  codex: "NON-BLOCKING (round 5, gpt-6.3-astra high); rounds 2-4 see body; was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
-  opencode-deepseek: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
+  claude-fable: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
+  codex: "NON-BLOCKING (round 6, gpt-6.3-astra high); rounds 2-5 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -400,3 +400,32 @@ refusal out of scope): AGREE five of five.
 | R5-7 | LOW | 32-14 | "The survival cohort is every other hulk" reads as including the handlerless hulks classified apart just before; say "every other hulk not classified apart" | DeepSeek |
 | R5-8 | LOW | 32-06 | The `node -e` manifest gates (`:177`, `:180`, `:248`) run on the host; 32-09 and 32-10 wrap the same kind of check in `docker compose run --rm test` | Fable |
 | R5-9 | LOW | 32-12 | The legal-status formula is at `PlayerEntityContracts.m:98, 126` (not `:100, 112`); "nothing is cut with the 20 t hold" holds only with one kept rescuee (say "when kept entries plus loaded pods exceed 35") | Codex, SubQ |
+
+## Round 6 (narrow, plans at `cbb3df91`)
+
+Brief `.review-diagnostics/20261220-round6/brief.md` (the diff `50746235..cbb3df91`). Codex `gpt-6.3-astra` at `high` took
+16 % of its 5-hour window. Verdicts: all five NON-BLOCKING for the second round running (Opus 2, Fable 4, Codex 6, SubQ 0,
+DeepSeek 1). The round-5 fixes hold. The findings below are small, but three of them would make a correct implementation
+fail a test (R6-1, R6-3, R6-5), so they are applied; their diff gets one more narrow round.
+
+### Votes
+
+V1 (the positive control and `pairFor` close the non-simulation routes to a demoted class): AGREE four of five (Codex
+OBJECT: R6-1, R6-2). V2 (32-09's defender and handlerless cases): AGREE four of five (Codex OBJECT: R6-3, R6-4).
+
+### Findings
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R6-1 | MEDIUM | 32-14 | The unrecorded-hit check infers a laser hit from `shipHit` plus the attacker's `laserFired` in the same step, but a missed shot also emits `laserFired` (`step.ts:890-909`) and a scrape between the pair emits the same `shipHit` (`collide.ts:1035-1056`, `ledger.ts:549-557`) with no laser reaction (`ledger.ts:346`), so a correct wrapper can hard-fail. Fix: take the independent laser evidence from the ledger's laser `HitReaction` records (a test-only pass-through observer), keeping the control's event assertions | Fable, Codex, DeepSeek |
+| R6-2 | MEDIUM | 32-14 | The check requires the victim alive after the step, but a nonlethal first hit qualifies for `shouldAbandon` even when another hit kills the ship that tick (reactions run before the kills, `step.ts:1497, 1516-1528`; `tests/sim/combat/hit-reaction.test.ts:161-189`). Fix: judge each reaction by its own positive `energyRemaining` and the victim's abandonment state at that reaction; a mutation drops only the first nonlethal record of a victim killed in the same step | Codex |
+| R6-3 | MEDIUM | 32-09 | `params.hs` asserted null fails on a correct implementation: `setPriorities` writes null through `writeSlot` (`engine.ts:191-197`), which deletes the property (`state.ts:492-500`). Fix: `readSlot(ai.params, "hs")` is null (as `behaviours-pirate.replay.test.ts:335`), with `isStarted(ai)` and a cleared launch end | Codex |
+| R6-4 | LOW | 32-09 | The cited fixture `station-launch.test.ts:455-472` releases a police launch, not a defender; cite `:257-270, 1312-1319` or queue only the defender and assert `role === "defense_ship"` and station ownership | Codex |
+| R6-5 | MEDIUM | 32-04 | The spawn hook requests a redraw without advancing the tick (`probe-publisher.ts:202-206, 362-376`), so the tick wait passes at once and the baseline count can be pre-spawn. Fix: wait for a fresh rendered frame after the spawn before the baseline (`combat.spec.ts:292-299`); keep the tick wait for later advances | Codex |
+| R6-6 | LOW | 32-04 | About 300 frame-bound ticks with no test timeout (`playwright.config.ts` sets none); name a `test.setTimeout` as `budget.spec.ts:81` and `autosave.spec.ts:75` do | Fable |
+| R6-7 | LOW | 32-14 | The positive control's shooter is "any class"; a plain pirate near the station flees (R4-1) and the non-skippable control fails for a simulation cause. Fix: take the control's pair through `pairFor` / `attackerFor`'s rule | Fable |
+| R6-8 | LOW | 32-14 | "On the same world" reads as one shared twin; the control builds its own fresh Dizaoner `trafficTwin` as each class proof does | Opus |
+| R6-9 | LOW | 32-14 | A station-range flee is named as a staging cause and also listed as an `it.skip` reason. Fix: `attackerFor` prefers an eligible interceptor-tree attacker; a plain pirate that still flees inside 51,200 m is accepted explicitly as an `it.skip` reason ("the primitive does not hold near the station"; Oolite's own pirates break off there) and the rules-file doc line says so | Opus |
+| R6-10 | LOW | 32-12 | The must-have at `:41` still states the loss unconditionally; qualify it as `:153` does | Codex |
+| R6-11 | LOW | 32-01, 32-02 | Host `node -e` gates remain at `32-01:200` and `32-02:260`; prefix with `docker compose run --rm test` | Fable |
+| R6-12 | LOW | 32-14 | Ledger cites `HOSTILE_STATION_RANGE` at `conditions-combat.ts:45`; it is `:46` | Opus |
