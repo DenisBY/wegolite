@@ -64,7 +64,7 @@ created: "2026-12-19"
 
 ## Per-Task Verification Map
 
-Filled by the planner on 2026-12-19: one row per task of the 14 plans. Revised on 2026-12-20 after the round-1 plan review (REVIEWS.md at ec726f0a). Revised again after rounds 2 to 5 (REVIEWS.md at 177223f9, 9f48d9b8, 69e725d2, 2299ed40). Every plan also carries `T-32-SC` (no package installs). "Secure Behavior" is the task's `<done>` line. "❌ W0" means the task creates the test file it runs (tests first in the same task, so no separate Wave 0 plan is needed). Remote-only runs (the full suite, `verify`, browser specs, the acceptance runs) are each plan's `<verification>` steps.
+Filled by the planner on 2026-12-19: one row per task of the 14 plans. Revised on 2026-12-20 after the round-1 plan review (REVIEWS.md at ec726f0a). Revised again after rounds 2 to 6 (REVIEWS.md at 177223f9, 9f48d9b8, 69e725d2, 2299ed40, e990fdfc). Every plan also carries `T-32-SC` (no package installs). "Secure Behavior" is the task's `<done>` line. "❌ W0" means the task creates the test file it runs (tests first in the same task, so no separate Wave 0 plan is needed). Remote-only runs (the full suite, `verify`, browser specs, the acceptance runs) are each plan's `<verification>` steps.
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
