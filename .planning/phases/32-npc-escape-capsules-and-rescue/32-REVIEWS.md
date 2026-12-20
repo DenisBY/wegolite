@@ -495,3 +495,22 @@ Applied (one commit after this review):
   `escort_roles`"; this review added to the credit;
 - E-450: the Wegolite cell names the witchpoint and lane-tree branches that now decide police traffic;
 - `abandon.ts` doc comments: the `wingman` branch no longer claims to mirror `setUpOneEscort:`.
+
+### Round 2 — ef297fcd
+
+| Reviewer | W1 | Verdict |
+|---|---|---|
+| Opus | AGREE | NON-BLOCKING |
+| Fable | OBJECT | BLOCKING |
+| Codex | AGREE | NON-BLOCKING |
+| SubQ | AGREE | NON-BLOCKING |
+| DeepSeek | AGREE | NON-BLOCKING |
+
+All five found the new "leader's role rewritten to police" case a no-op: a populated interceptor already carries the
+role `police` (`kit.ts:504`), so it repeated the existing lane-interceptor case. Fixed (Fable's lone HIGH, cheap):
+the case now builds a repopulator-launched interceptor pack, asserts its followers carry `interceptor`, rewrites them
+to `police` and expects `interceptor` with a drawn origin; it fails when the lane branch trusts `ship.role`.
+Also applied: E-449 and the `crewRuleOf` doc name only the lane patrols and witchpoint wings as relaunched by the
+repopulator (never a station patrol); E-450 is scoped to the independently launched ship, names the fall-through for
+non-police traffic and says a set-up escort in the queue keeps its home origin (E-449); FIDELITY line references
+follow the moved lines.

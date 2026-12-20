@@ -234,9 +234,11 @@ function createdPoliceRole(
  *   origin.
  * - A ship of a lane patrol (the tree `police`) and the populator's station
  *   patrol: the role it was created as (`createdPoliceRole`) and a drawn
- *   origin. This is the populated rule, for packs added in space
- *   (`addShipAt:withRole:`); the same packs launched by the repopulator from
- *   a station take it too, which is FIDELITY E-450.
+ *   origin.
+ *   The two rules above are the populated rule, for packs added in space
+ *   (`addShipAt:withRole:`). The lane patrols and witchpoint wings the
+ *   repopulator launches from a station take them too, which is FIDELITY
+ *   E-450; the repopulator never launches a station patrol.
  * - A `wingman` on none of those trees: `police`, from its home system
  *   (`ShipEntity.m:1693-1695`, `:1716-1718`). A set-up escort has the role
  *   `escort` and takes the escort branch below; this branch is for a ship the

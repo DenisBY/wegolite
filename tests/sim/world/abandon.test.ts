@@ -516,18 +516,26 @@ describe("crewRuleOf", () => {
     expect(rules).toEqual(ships.map(() => ({ role: "police", origin: DRAWN })));
   });
 
-  it("should keep a lane interceptor patrol's crew as created once its leader's role is rewritten to police", () => {
-    // Arrange: what `configurationAppointGroupLeader` writes after the leader dies.
-    const { world, ships } = populated(
-      buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+  it("should keep a launched lane interceptor patrol's crew as created once a member's role is rewritten to police", () => {
+    // Arrange: a pack the repopulator launched keeps `interceptor` on every
+    // member after the first (`police.ts`); `configurationAppointGroupLeader`
+    // writes `police` on the member it appoints after the leader dies.
+    const { world, ships } = launchedPack(
+      buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws(), {
+        arriving: false,
+      }),
     );
-    for (const ship of ships) ship.role = "police";
+    const followers = ships.slice(1);
+    expect(followers.length).toBeGreaterThan(0);
+    expect(followers.map((ship) => ship.role)).toEqual(
+      followers.map(() => "interceptor"),
+    );
+    for (const ship of followers) ship.role = "police";
 
     // Act
     const rules = ships.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
 
     // Assert
-    expect(ships.length).toBeGreaterThan(0);
     expect(rules).toEqual(
       ships.map(() => ({ role: "interceptor", origin: DRAWN })),
     );
