@@ -381,6 +381,34 @@ describe("a wreck draws the explosions its model lists in Oolite (Phase 32, D-08
     ]);
   });
 
+  // The todo's table (`shipdata.plist:4232, 4564-4583`), written out, not
+  // read from the compiled records.
+  it.each([
+    [
+      "wreckage-component",
+      ["oolite-wreckage-explosion", "oolite-fragment-explosion"],
+    ],
+    [
+      "more-wreckage2",
+      ["oolite-wreckage-explosion", "oolite-fragment-explosion-b"],
+    ],
+    ["more-wreckage3", ["oolite-wreckage-explosion"]],
+    ["more-wreckage4", ["oolite-fragment-explosion"]],
+    ["more-wreckage5", ["oolite-fragment-explosion-b"]],
+  ] as const)(
+    "draws a %s wreck as exactly %j, none with a flash",
+    (model, settings) => {
+      const { added, dispatch } = rig({ models: DEBRIS });
+      dispatch([exploded(model)]);
+      expect(
+        added.map((call) => (call[2] as { readonly key: string }).key),
+      ).toEqual(settings);
+      for (const call of added) {
+        expect(call[4]).toMatchObject({ flash: false, velocity: VELOCITY });
+      }
+    },
+  );
+
   it("keeps Phase 29's wreckage cloud for a spec key that has no debris record", () => {
     const { added, dispatch } = rig({ models: DEBRIS });
     dispatch([exploded("no-such-wreck")]);

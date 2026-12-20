@@ -80,6 +80,15 @@ const FRAGMENTS: ExplosionSettings = {
   texture: "oolite-particle-fragments.png",
 };
 
+/** The compiled `oolite-fragment-explosion-b` (explosions.json, Phase 32). */
+const FRAGMENTS_B: ExplosionSettings = {
+  ...FRAGMENTS,
+  duration: 1.75,
+  growthRate: 5,
+  spread: 1,
+  texture: "oolite-particle-fragments2.png",
+};
+
 const ORIGIN = vec(0, 0, 0);
 const FACING = new THREE.Quaternion();
 
@@ -1399,5 +1408,83 @@ describe("createExplosionLayer: one cloud mesh per particle texture (Phase 32, D
       (EXPLOSION_POOL - 1) * EXPLOSION_MAX_PARTICLES,
     );
     expect(cloudOf(layer, FRAGMENTS.texture).count).toBe(5);
+  });
+});
+
+describe("createExplosionLayer: the draw-call bound and no per-frame allocation (Phase 32, D-07, T-32-12)", () => {
+  /**
+   * A ship's explosion, a wreckage-component wreck (the cloud and the
+   * fragments), a more-wreckage5 wreck (the fragments b) and a capsule's
+   * collapse, all added at `at`.
+   */
+  function everything(layer: ExplosionLayer, at: number): void {
+    layer.add(vec(0, 0, -500), 10, DEFAULT, at);
+    layer.add(vec(100, 0, -500), 17, WRECKAGE, at, { flash: false });
+    layer.add(vec(100, 0, -500), 17, FRAGMENTS, at, {
+      flash: false,
+      variant: 1,
+    });
+    layer.add(vec(-100, 0, -500), 22, FRAGMENTS_B, at, { flash: false });
+    layer.addCollapse(vec(0, 100, -500), at);
+  }
+
+  it("draws exactly five meshes with every texture, the flash and the collapse live: cloud2, fragments, fragments b, flash, collapse", () => {
+    const { layer } = recorded();
+    everything(layer, 0);
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(drawObjects(layer)).toBe(5);
+    expect(cloudMeshes(layer).map((mesh) => mesh.name)).toEqual([
+      "explosionCloud:oolite-particle-cloud2.png",
+      "explosionCloud:oolite-particle-fragments.png",
+      "explosionCloud:oolite-particle-fragments2.png",
+    ]);
+    for (const mesh of cloudMeshes(layer)) {
+      expect(mesh.visible, mesh.name).toBe(true);
+    }
+    expect(flashOf(layer).visible).toBe(true);
+    // A second wave of the same adds makes no further mesh.
+    everything(layer, 0.1);
+    layer.update(ORIGIN, FACING, 0.2);
+    expect(drawObjects(layer)).toBe(5);
+    expect(cloudMeshes(layer)).toHaveLength(3);
+  });
+
+  it("draws two meshes, the cloud and the flash, with only a ship's explosion live, as before", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(drawObjects(layer)).toBe(2);
+    expect(cloudMeshes(layer)).toHaveLength(1);
+    expect(flashOf(layer).visible).toBe(true);
+  });
+
+  it("keeps every mesh's instance buffers over 600 updates with all of them live", () => {
+    const { layer } = recorded();
+    everything(layer, 0);
+    layer.update(ORIGIN, FACING, 0);
+    const meshes = [...cloudMeshes(layer), flashOf(layer)];
+    expect(meshes).toHaveLength(4);
+    const before = meshes.map((mesh) => ({
+      matrix: mesh.instanceMatrix,
+      matrixArray: mesh.instanceMatrix.array,
+      colour: mesh.instanceColor,
+      colourArray: mesh.instanceColor?.array,
+    }));
+    const children = [...layer.root.children];
+    for (let frame = 1; frame <= 600; frame += 1) {
+      const t = frame / 600;
+      // Keep every texture live: a fresh wave before the shortest expires.
+      if (frame % 120 === 0) everything(layer, t);
+      layer.update(ORIGIN, FACING, t);
+      expect(drawObjects(layer)).toBeGreaterThanOrEqual(4);
+    }
+    expect(layer.root.children).toEqual(children);
+    for (const [index, mesh] of meshes.entries()) {
+      const was = before[index];
+      expect(mesh.instanceMatrix, mesh.name).toBe(was?.matrix);
+      expect(mesh.instanceMatrix.array, mesh.name).toBe(was?.matrixArray);
+      expect(mesh.instanceColor, mesh.name).toBe(was?.colour);
+      expect(mesh.instanceColor?.array, mesh.name).toBe(was?.colourArray);
+    }
   });
 });
