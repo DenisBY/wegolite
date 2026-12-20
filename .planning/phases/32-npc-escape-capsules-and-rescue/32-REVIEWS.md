@@ -514,3 +514,8 @@ Also applied: E-449 and the `crewRuleOf` doc name only the lane patrols and witc
 repopulator (never a station patrol); E-450 is scoped to the independently launched ship, names the fall-through for
 non-police traffic and says a set-up escort in the queue keeps its home origin (E-449); FIDELITY line references
 follow the moved lines.
+
+### Round 3 — 0236f181
+
+All five reviewers NON-BLOCKING, W1 AGREE, no findings. Lint on the remote passed at `0236f181`. The E-449 code
+review is closed.
