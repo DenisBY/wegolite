@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: 56047565
-round: 4
+reviewed_commit: 50746235
+round: 5
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
-  claude-fable: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
-  codex: "BLOCKING (round 4, gpt-6.3-astra high); rounds 2-3 see body; was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
-  opencode-deepseek: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
+  claude-fable: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
+  codex: "NON-BLOCKING (round 5, gpt-6.3-astra high); rounds 2-4 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 5); rounds 2-4 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -373,3 +373,30 @@ decision (R4-8, R4-9).
 | R4-11 | LOW | 32-06 | The manifest's draw-site entry carries no fixture name (`tests/oracles/ai/schema.ts:823-828`); check the new fixture's recorded draw against the manifest's `file:line:column` key directly | Codex |
 | R4-12 | LOW | 32-13 | Row 5's salvager clause: Oolite adds `[self velocity]` (`ShipEntity.m:7856-7859`), the dying ship's total velocity including its forward motion (`:11158-11166`); say so, and keep the capsule's own forward speed as a separate term | Codex |
 | R4-13 | LOW | 32-08 | `releaseTow` still writes `createShuttleAi(<the due tick>)`; apply 32-07's settled `tick + 1` | DeepSeek |
+
+## Round 5 (narrow, plans at `50746235`)
+
+Brief `.review-diagnostics/20261220-round5/brief.md` (the diff `56047565..50746235`). Codex `gpt-6.3-astra` at `high` took
+21 % of its 5-hour window. Verdicts: all five NON-BLOCKING (Opus 3, Fable 3, Codex 6, SubQ 1, DeepSeek 1). Every round-4 fix
+holds against the source. The stop rule is met (nothing blocking by any reviewer); the findings below are cheap plan-text
+fixes and are applied, and their diff gets one more narrow round per the review-after-every-fix rule.
+
+### Votes
+
+Z1 (the proofs can demote a class only for a real simulation reason): AGREE three of five (Opus and Codex OBJECT, fixed by
+R5-1 and R5-3). Z2 (handlerless hulks counted apart): AGREE five of five. Z3 (the R4-9 expectation pinned, the purchase
+refusal out of scope): AGREE five of five.
+
+### Findings
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R5-1 | MEDIUM | 32-14 | `victimFor` fixes the lowest-id victim before the attacker search, and since R4-1 attacker eligibility depends on that victim's distance from the station, a near-station lowest-id victim (a station patrol, say) reports "no attacker" while a far member of the class would pair. Fix: walk the class's eligible victims in id order and take the first with an attacker, in both the proofs and the soak; "no pair" only when none has one | Opus, Fable, Codex |
+| R5-2 | MEDIUM | 32-04 | `probe.sim.entities` is published only per rendered frame (`probe-publisher.ts:596-608`, `render-driver.ts:963-968`); `advanceTicks` does not publish it (`sim-driver.ts:709-754`), so an in-page `advanceTicks(1)` loop reads a stale count (the cited `combat.spec.ts:737` loop works only for the economy probe). Fix: after each single-tick advance wait until the published `sim.tick` equals the returned tick (the frame-wait pattern at `combat.spec.ts:326-333`), then read the count | Opus, Codex |
+| R5-3 | MEDIUM | 32-14 | The proof's only evidence of a hit is its own recording wrapper, so a broken wrapper looks like "no hit". Fix: a compulsory, non-skippable positive control in the staging proof file: a known nonlethal laser hit through the real step must be recorded with the matching victim, aggressor and tick; a qualifying hit seen through `shipHit` (`ledger.ts:346-355, 549-557`) without its wrapper record is a hard failure | Codex |
+| R5-4 | MEDIUM | 32-09 | The R4-3 fallback hands an unproven defender class to 32-09's unit cases, which cover a police Viper but no `defense-ship` tree (separate flags, `flags.ts:227-235, 252-260`; station defenders use it, `population/spawn.ts:955-970`). Fix: run the positive self-destruct case over a police tree and an active CLASS_POLICE `defense-ship` tree, and pin the handlerless interval right after launch | Codex |
+| R5-5 | LOW | 32-14 | A plain-pirate pair is checked beyond 51,200 m only at the staging instant; the victim can drift inside within the 3,600-tick window and the pirate flees. Fix: assert `isFleeing` false at each attacker reconsideration up to the hit and name the station range as the cause when it fails, or require a margin of the victim's speed times 30 s | Opus |
+| R5-6 | LOW | 32-14 | The proof's schedule says "the defender at tick 1,200" while the soak re-stages it every 7,200 ticks up to 36,000; say "tick 1,200 and every 7,200 ticks after, up to 36,000" | Fable |
+| R5-7 | LOW | 32-14 | "The survival cohort is every other hulk" reads as including the handlerless hulks classified apart just before; say "every other hulk not classified apart" | DeepSeek |
+| R5-8 | LOW | 32-06 | The `node -e` manifest gates (`:177`, `:180`, `:248`) run on the host; 32-09 and 32-10 wrap the same kind of check in `docker compose run --rm test` | Fable |
+| R5-9 | LOW | 32-12 | The legal-status formula is at `PlayerEntityContracts.m:98, 126` (not `:100, 112`); "nothing is cut with the 20 t hold" holds only with one kept rescuee (say "when kept entries plus loaded pods exceed 35") | Codex, SubQ |
