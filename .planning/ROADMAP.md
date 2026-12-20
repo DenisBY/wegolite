@@ -436,7 +436,7 @@ Plans:
 **Pitfalls to address**: 18 (the frozen acceptance runs), 19 (ejection inline in the ledger), 20 (crew, legal status and reward computed the easy way), 21 (capsules modelled as plain pods or plain ships), 22 (the entity budget and the debris reserve), 23 (stale "nothing ejects" assumptions)
 **Decisions to settle**: the capsule explosion look (the flash only, its fragment bursts recorded beside E-173, as the research recommends); the split above
 **Todos**: candidate at triage: `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (the wreck gate and the debris reserve share the entity-budget recompute)
-**Plans**: 6/14 plans executed
+**Plans**: 7/14 plans executed
 
 Plans:
 **Wave 1**
@@ -454,7 +454,7 @@ Plans:
 - [x] 32-06-PLAN.md — the shuttle AI tree with its oracle fixtures, the shuttle destination, the approaching-surface event no longer posted (Oolite's effective behaviour)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 32-07-PLAN.md — the abandonment behind `combat.ejection`: Oolite's trigger, the pod fitting, the crew draw, the capsule launch, the hulk hand-off in Oolite's order (AI-10)
+- [x] 32-07-PLAN.md — the abandonment behind `combat.ejection`: Oolite's trigger, the pod fitting, the crew draw, the capsule launch, the hulk hand-off in Oolite's order (AI-10)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 32-08-PLAN.md — scooping and towing a capsule, the crew carried through the hold, the three scoop messages, the app's crew tables
@@ -549,7 +549,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
-| 32. NPC Escape Capsules and Rescue | v2.5 | 6/14 | In Progress | - |
+| 32. NPC Escape Capsules and Rescue | v2.5 | 7/14 | In Progress | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
 
 ## Backlog
