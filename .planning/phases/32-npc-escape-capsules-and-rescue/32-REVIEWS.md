@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: 1308c345
-round: 7
+reviewed_commit: 6b0a7935
+round: 8
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
-  claude-fable: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
-  codex: "NON-BLOCKING (round 7, gpt-6.3-astra high); rounds 2-6 see body; was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
-  opencode-deepseek: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 8); rounds 2-7 see body; was BLOCKING (round 1)"
+  claude-fable: "NON-BLOCKING (round 8); rounds 2-7 see body; was BLOCKING (round 1)"
+  codex: "NON-BLOCKING (round 8, gpt-6.3-astra high); rounds 2-7 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 8); rounds 2-7 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 8); rounds 2-7 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -453,3 +453,14 @@ for R7-1 and R7-2, both fixed below.
 | R7-3 | LOW | 32-14 | "On a bare world" can read as the forbidden bare `aiWorldTwin`. Fixed: `createWorld` with two spawned ships as `hit-reaction.test.ts:144-147` | Opus |
 | R7-4 | LOW | 32-14 | `hit-reaction.test.ts:161-189` stages one nonlethal and one lethal record, not two nonlethal. Fixed: the victim's energy is above the sum of the two nonlethal damages and below the sum of all three; `:115-140` and `:161-189` are cited as the pattern | DeepSeek |
 | R7-5 | LOW | 32-14 | The rationale still called the wrapper the only evidence of a hit. Fixed: the only evidence that a hit reached `shouldAbandon`; the ledger observer is the evidence that it landed | Codex |
+
+## Round 8 (micro, `1308c345..6b0a7935`, 32-14 Task 3 only)
+
+Run in parallel with wave 1 (plans 32-01 and 32-03, untouched by the diff). Codex `gpt-6.3-astra` at `high` took 3 % of its
+5-hour window. Verdicts: all five NON-BLOCKING; vote T1 (the "unrecorded-hit check" case passes on a correct
+implementation and fails under the R6-2 and round-5-rule mutations) AGREE five of five. The one finding is applied in the
+same commit as this record; review of the phase's plans is closed.
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R8-1 | LOW | 32-14 | After `killShip` the victim is marked dead but stays in `world.store.live` until a commit (`store.ts:28-29`, `world.ts:1421-1426`), so "gone from the live store" can fail a correct implementation or let the mutation survive. Fixed: commit the world, then assert `world.store.get(victim)` undefined and no live entry with the id | Opus, Codex |
