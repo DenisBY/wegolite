@@ -137,8 +137,8 @@ describe("the cut flags", () => {
     );
 
     // Act / Assert
+    // Plan 32-09 ports the self-destruct of an abandoned hull (E-320 closed).
     expect(SET_BUT_CUT_FLAGS).toEqual({
-      selfDestructAbandonedShip: "E-320",
       patrolStation: "E-328",
     });
     expect(Object.isFrozen(SET_BUT_CUT_FLAGS)).toBe(true);

@@ -365,6 +365,8 @@ function recordingControl(calls: Call[]): ShipControl {
     dockEscorts: (...args) => void calls.push(["dockEscorts", ...args]),
     notifyGroupOfWormhole: (...args) =>
       void calls.push(["notifyGroupOfWormhole", ...args]),
+    startSelfDestruct: (...args) =>
+      void calls.push(["startSelfDestruct", ...args]),
   };
 }
 

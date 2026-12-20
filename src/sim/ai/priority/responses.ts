@@ -745,13 +745,22 @@ function standardCargoDumpedNearby(ctx: AiContext): void {
 }
 
 /**
- * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`):
- * `oolite_eject` at priority 1. The self-destruct timer of an abandoned ship
- * (`oolite_flag_selfDestructAbandonedShip`) is cut although the police trees
- * set the flag (`SET_BUT_CUT_FLAGS`): no NPC launches an escape capsule.
+ * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`, plan
+ * 32-09, D-01): `oolite_eject` at priority 1, which no comms role has a
+ * template for, so nothing is said; then, under the tree's
+ * `oolite_flag_selfDestructAbandonedShip` (the police tree and the defence
+ * ship's, `oolite-policeAI.js:37`, `oolite-defenseShipAI.js:38`), the 10 s
+ * self-destruct timer of the abandoned hull, written once
+ * (`ShipControl.startSelfDestruct`, the `__oolite_self_destruct` guard).
+ * A ship that abandons while it is still launching gets no timer: its paused
+ * AI has no handler set, as Oolite's JS AI has not started then
+ * (`ShipEntity.m:2355-2362`).
  */
 function standardShipLaunchedEscapePod(ctx: AiContext): void {
   communicate(ctx, "oolite_eject", {}, 1);
+  if (treeFlag(ctx, "selfDestructAbandonedShip")) {
+    ctx.ctl.startSelfDestruct(ctx.self);
+  }
 }
 
 /**
@@ -1113,11 +1122,11 @@ export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([]);
 
 /**
  * The tree flags that a tree sets although their response branch is cut, with
- * the FIDELITY row that records the cut (`oolite-policeAI.js:37`, `:43`,
- * `oolite-defenseShipAI.js:38`): the timed explosion of an abandoned ship, and the patrol's report to its station.
+ * the FIDELITY row that records the cut (`oolite-policeAI.js:43`): the
+ * patrol's report to its station. The timed explosion of an abandoned ship
+ * (`selfDestructAbandonedShip`, E-320) is ported since plan 32-09.
  */
 export const SET_BUT_CUT_FLAGS = Object.freeze({
-  selfDestructAbandonedShip: "E-320",
   patrolStation: "E-328",
 } satisfies Readonly<Partial<Record<TreeFlag, string>>>);
 

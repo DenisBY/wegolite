@@ -122,6 +122,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   setLights: true,
   setPrimaryRole: true,
   dockEscorts: true,
+  startSelfDestruct: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {

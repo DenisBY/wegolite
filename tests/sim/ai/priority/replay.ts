@@ -3169,6 +3169,11 @@ export function replayTimeline(
         if (target === s.id) log.sets.push(`setPrimaryRole ${role}`);
         else log.crossShip.push(`${String(target)}.setPrimaryRole ${role}`);
       },
+      // Plan 32-09: the self-destruct timer of an abandoned hull (`:5586`);
+      // no recorded oracle has a hulk, so it is only logged.
+      startSelfDestruct: (id) => {
+        if (id === s.id) log.calls.push("startSelfDestruct");
+      },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };
   };

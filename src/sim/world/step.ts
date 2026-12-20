@@ -268,14 +268,18 @@ export function stepWorld(
     tick,
   );
   stepBuoyDrift(world, dt);
-  stepDebris(
-    world,
+  const blast = heatDeathBlastContext(
     tick,
-    dt,
-    events,
-    heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    tow,
+    layout,
+    player,
+    npc?.debris,
+    playerPush,
   );
+  stepDebris(world, tick, dt, events, blast, tow);
+  // The self-destruct of an abandoned police or defence hull (plan 32-09,
+  // D-01), where a burnt-out wreck explodes: Oolite's timer fires between two
+  // updates, so the hull has moved this tick and explodes before any think.
+  stepSelfDestructs(world, tick, events, selfDestructContext(blast, npc));
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
   // so never in the middle of one. Here, after everything moved and before the
@@ -533,6 +537,54 @@ export function stepDebris(
       killShip(world, entity.id, NO_ENTITY, events, blast);
     }
   }
+}
+
+/**
+ * The self-destruct pass (AI-10, plan 32-09, D-01): every live ship whose
+ * `selfDestructTick` has come (`tick >= selfDestructTick`, an absolute tick, so
+ * a save and a load keep it) is destroyed through `killShip` with no killer.
+ * That is Oolite's `ship.explode()` from the timer the
+ * `shipLaunchedEscapePod` response starts (`oolite-priorityai.js:5579-5589`),
+ * whose `RemoveOrExplodeShip` sets the energy to 1 and deals 500,000,000 of
+ * damage from nil (`OOJSShip.m:3123-3125`): a normal explosion with its
+ * `shipDestroyed` event, its blast and its debris (`debris`), and no kill
+ * credit and no bounty for anyone. Only a hulk carries the tick (the
+ * sanitizer unsets it on any other ship and the snapshot decoder refuses it),
+ * and the kill marks the hull dead, so it explodes once. One ascending pass
+ * over a length snapshot of the live store; a ship killed earlier in the tick
+ * is skipped.
+ */
+function stepSelfDestructs(
+  world: World,
+  tick: number,
+  events: SimEvent[],
+  debris: DebrisContext | undefined,
+): void {
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    const due = entity.selfDestructTick;
+    if (due === undefined || tick < due) continue;
+    killShip(world, entity.id, NO_ENTITY, events, debris);
+  }
+}
+
+/**
+ * The debris context of a self-destruct on this tick (plan 32-09): the burn-
+ * out wrecks' blast context with the hull octrees when they are loaded, so an
+ * exploding hull's wrecks lie on its hull as a kill's do (`../combat/step.ts`
+ * `debrisContext`); undefined without debris content, and then the hull is
+ * only destroyed.
+ */
+function selfDestructContext(
+  blast: DebrisContext | undefined,
+  npc: NpcStepFacts | undefined,
+): DebrisContext | undefined {
+  const octrees = npc?.octrees;
+  if (blast === undefined || octrees === undefined) return blast;
+  return { ...blast, octrees };
 }
 
 /**

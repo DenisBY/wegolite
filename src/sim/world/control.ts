@@ -348,4 +348,17 @@ export interface ShipControl {
    * A call by anyone but the live actor writes nothing.
    */
   dockEscorts(id: EntityId): void;
+  /**
+   * Start the self-destruct timer of the actor, an abandoned hulk (Phase 32,
+   * AI-10, D-01): `selfDestructTick` becomes the current tick plus 1,200, 10 s
+   * at 120 ticks per second, and the world step destroys the hull at that
+   * tick with no killer (`./step.ts`). Oolite's
+   * `new Timer(this.ship.script, function(){this.ship.explode()}, 10)`
+   * (`oolite-priorityai.js:5579-5589`) runs on the ship script, so it outlives
+   * the null AI the hulk gets right after the response. The timer is written
+   * once, as Oolite's `__oolite_self_destruct` guard keeps the first timer: a
+   * call for a ship that already has one, that is not a hulk, or by anyone but
+   * the live actor writes nothing.
+   */
+  startSelfDestruct(id: EntityId): void;
 }

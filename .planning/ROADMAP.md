@@ -423,7 +423,7 @@ Plans:
 **Depends on**: Phase 27, Phase 29, Phase 30, Phase 31
 **Requirements**: AI-10, AI-17, LAW-05
 **Success Criteria** (what must be TRUE):
-  1. An NPC ship that carries an escape pod ejects a capsule by Oolite's energy trigger and its chance per laser hit; the abandoned ship becomes an unpowered hulk that leaves its group and its AI, and police and station defenders destroy it 10 s later as in Oolite; shooting the hulk still pays its bounty.
+  1. An NPC ship that carries an escape pod ejects a capsule by Oolite's energy trigger and its chance per laser hit; the abandoned ship becomes an unpowered hulk that leaves its group and its AI; an abandoned police ship or police-class defender destroys its own hull 10 s after ejecting, as in Oolite, and other hulks drift until destroyed; shooting the hulk still pays its bounty.
   2. The capsule flies Oolite's shuttle AI to the main station or the planet and leaves the system there with its crew; no capsule or hulk shows a faulted AI or a silent idle in the traffic acceptance run.
   3. With Fuel Scoops the player scoops a capsule; on docking the rescue is settled by Oolite's rules (insurance, capture bounty, or one tonne of Slaves) with Oolite's rescue texts and a generated crew name.
   4. A destroyed capsule shows the owner's "Collapse" explosion (a recorded FIDELITY divergence from Oolite's flash and bursts, D-06); abandonment and the crew draw only from new stateless keyed streams; the entity budget and the debris reserve are recomputed with capsules and hulks; and the stale "nothing ejects" FIDELITY rows are closed.

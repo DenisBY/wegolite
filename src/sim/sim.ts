@@ -638,6 +638,8 @@ function playerAlertCondition(
  *   (`StepOptions.dock`), the NPC hull boxes and the whole debris content
  *   (`options.combat.debris`), whose pod, plate and wreck masses the launch
  *   occupancy test weighs.
+ * - `octrees` (plan 32-09): the hull octrees (`options.combat.hulls`), on
+ *   which the world step's self-destruct places an exploding hull's wrecks.
  * - `launch` (plan 25-14): the main station's launch facts
  *   (`StepOptions.stationLaunch`), which the launch rules and the release of
  *   the queue read; omitted without them, and then nothing is launched.
@@ -667,6 +669,7 @@ export function npcStepFactsFor(
   const hold = options?.combat?.internalDamage;
   const scoop = options?.combat?.scoop;
   const hulls = debris?.hulls;
+  const octrees = options?.combat?.hulls;
   return {
     ...(flight === undefined ? {} : { flight }),
     ...(masses === undefined ? {} : { masses }),
@@ -697,6 +700,7 @@ export function npcStepFactsFor(
     ...(repopulation === undefined ? {} : { repopulation }),
     ...(hulls === undefined ? {} : { hulls }),
     ...(debris === undefined ? {} : { debris }),
+    ...(octrees === undefined ? {} : { octrees }),
   };
 }
 
