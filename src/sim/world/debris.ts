@@ -48,6 +48,9 @@
  * no draw above moves. The survivor at capsule index `i` is the pod `hold[i]`
  * (`[jetsam objectAtIndex:i]`, `ShipEntity.m:7841`); a `null` entry is an
  * anonymous pod. A plate carries 1 t of Alloys (`ShipEntity.m:8105`).
+ * A surviving entry with a crew is a scooped escape capsule (D-10, plan 32-11):
+ * after the same draws it is released as a flying capsule through the caller's
+ * `relaunch` (`releaseDebris`, `ShipEntity.m:7863-7873`).
  *
  * Records (D16-15): a pod or a plate is kind `cargo`, scan class `CLASS_CARGO`, max energy
  * 1, no recharge, no AI, speed 0, the pod model's radius. Its position is the
@@ -105,6 +108,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
+import type { HoldPod } from "../economy/cargo.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { Entity } from "./entity.js";
 import { MAX_ENTITIES } from "./ids.js";
@@ -128,6 +132,7 @@ import {
 } from "./statics.js";
 import type { BuoyKey } from "./statics.js";
 import type { CapsuleModel } from "./capsule.js";
+import type { CrewRecord } from "./crew.js";
 import { liveEntityCount, spawnEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -1270,16 +1275,39 @@ export function blastDebrisPiece(
 }
 
 /**
+ * Spawn a scooped escape capsule with `crew` at the scatter `piece` of a
+ * destroyed salvager on `tick`, from `model`; the spawned capsule, or
+ * undefined when refused. `releaseCrewedCapsule` of `./eject.ts`, passed in by
+ * `killShip`, so this module imports neither `./eject.ts` nor `./capsule.ts`.
+ */
+export type CapsuleRelaunch = (
+  world: World,
+  model: CapsuleModel,
+  crew: CrewRecord,
+  piece: Scatter,
+  tick: number,
+) => Entity | undefined;
+
+/**
  * Release the debris of the ship `victim`, already marked dead by `killShip`,
  * into `world` on tick `ctx.tick`. `hold` is what the victim held, in eject
  * order (`currentHold`), a parameter because `./npc-hold.ts` imports this
  * module. Total; see the module doc for the rule, the draw order and the cap.
+ *
+ * A surviving entry with a crew (a scooped escape capsule, D-10, plan 32-11)
+ * takes the same survival draw and the same `scatter` draws as a pod, and is
+ * then released as a capsule by `relaunch` when one is given and the content
+ * has a capsule model: Oolite releases the capsule entity itself at the
+ * scatter pose, sets `CLASS_CARGO`, restores its AI and makes it its own owner
+ * (`releaseCargoPodsDebris`, `ShipEntity.m:7863-7873`). Without either it is a
+ * pod of slaves, as before.
  */
 export function releaseDebris(
   world: World,
   victim: Entity,
-  hold: readonly (PodContents | null)[],
+  hold: readonly (HoldPod | null)[],
   ctx: DebrisContext,
+  relaunch?: CapsuleRelaunch,
 ): void {
   const stream = createRngState(victim.rng.combat);
   const hull = hullOf(ctx.content, victim.specKey);
@@ -1306,13 +1334,18 @@ export function releaseDebris(
       if (chance > POD_CARGO_CHANCE_FLOOR) chance -= POD_CARGO_CHANCE_STEP;
       limit -= 1;
       // A refused spawn (the cap gate, a missing model) still had its draws.
-      spawnCargoPiece(
-        world,
-        pod,
-        scatter(stream, box, origin, base),
-        ctx.tick,
-        hold[i] ?? undefined,
-      );
+      const entry = hold[i] ?? undefined;
+      const piece = scatter(stream, box, origin, base);
+      const capsule = ctx.content.capsule;
+      if (
+        entry?.crew !== undefined &&
+        relaunch !== undefined &&
+        capsule !== undefined
+      ) {
+        relaunch(world, capsule, entry.crew, piece, ctx.tick);
+      } else {
+        spawnCargoPiece(world, pod, piece, ctx.tick, entry);
+      }
     }
     if (limit <= 0) break;
   }

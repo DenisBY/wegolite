@@ -80,7 +80,10 @@ describe("a pirate that dumps a salvaged escape capsule", () => {
     // its direction (0, -0.48642, 0.87372) are the first to leave it below, at
     // y = -13.25 - 3 x 2.86641 and z = 23.8 + 3 x 5.14871.
     const capsule = onlyReleased(world, pirate);
-    expectClose(sub(capsule.position, pirate.position), vec(0, -21.8492, 39.2461));
+    expectClose(
+      sub(capsule.position, pirate.position),
+      vec(0, -21.8492, 39.2461),
+    );
   });
 
   it("should do nothing and keep the entry when the content has no capsule model", () => {

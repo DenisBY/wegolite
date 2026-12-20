@@ -36,7 +36,10 @@ describe("a salvager destroyed with a scooped escape capsule in its hold", () =>
     const entry = salvager.holdScooped[0];
 
     // Act
-    killShip(world, salvager.id, PLAYER_ID, [], { tick: TICK, content: WITH_CAPSULE });
+    killShip(world, salvager.id, PLAYER_ID, [], {
+      tick: TICK,
+      content: WITH_CAPSULE,
+    });
 
     // Assert
     const capsules = released(world).filter(
@@ -123,7 +126,10 @@ describe("a salvager destroyed with a scooped escape capsule in its hold", () =>
   it("should release the entry as a pod of slaves when the content has no capsule model", () => {
     const { world, salvager } = scene([CAPSULE_ENTRY, FOOD]);
 
-    killShip(world, salvager.id, PLAYER_ID, [], { tick: TICK, content: CONTENT });
+    killShip(world, salvager.id, PLAYER_ID, [], {
+      tick: TICK,
+      content: CONTENT,
+    });
 
     expect(
       released(world).some((entity) => entity.specKey === ESCAPE_CAPSULE_KEY),
