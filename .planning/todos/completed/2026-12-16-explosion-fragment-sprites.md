@@ -41,3 +41,7 @@ The fragments are decoration. They are particles of the same kind as the cloud, 
 
 With the next work on explosions or ship effects, for example `2026-12-13-heat-and-damage-sparks` or
 `2026-12-13-capsule-explosion-type`. It blocks nothing.
+
+## Closed
+
+Closed by plan 32-05 (D-07, D-08): the explosion layer draws one cloud mesh per particle texture, made on first use, and a burnt-out wreck draws the settings its model lists (`explosionType` on the debris records, looked up in `TrafficContent.explosionSettings` by the router's `wreckExploded` arm). FIDELITY E-150's divergence clause is removed (the row is faithful), E-84 names the fragment users still not drawn (the wreckage chunks and the hull sparks), and the PROJECT.md wreck row is amended.
