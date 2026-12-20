@@ -141,8 +141,11 @@ Textures/oolite-nebula-1.png
 Textures/oolite-nebula-2.png
 Textures/oolite-nebula-3.png
 Textures/oolite-nebula-4.png
+Textures/oolite-particle-blur.png
 Textures/oolite-particle-cloud2.png
 Textures/oolite-particle-flash.png
+Textures/oolite-particle-fragments.png
+Textures/oolite-particle-fragments2.png
 Textures/oolite_adder_diffuse.png
 Textures/oolite_adder_normal.png
 Textures/oolite_adder_specular.png

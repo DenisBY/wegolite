@@ -40,15 +40,21 @@ export const EXPLOSIONS_SOURCE_FILE =
  * hull with no `explosion_type` (ShipEntity.m:7956-7963). The wreckage cloud
  * (`oolite-wreckage-explosion`, the slower clouds of fragment explosions) is
  * compiled for Phase 29, the planet and sun contact wreckage (plan 27-09, the
- * roadmap scope note); nothing draws it before then. Its texture is the
- * already vendored `oolite-particle-cloud2.png`. The fragment and spark entries
- * stay uncompiled because nothing draws them (no fragment sprites, D16-08), and
- * their textures are not vendored. The flash has no plist entry
+ * roadmap scope note). Its texture is the already vendored
+ * `oolite-particle-cloud2.png`. The two fragment settings
+ * (`oolite-fragment-explosion`, `oolite-fragment-explosion-b`) are compiled
+ * for the wreck models' fragments (Phase 32 D-07 and D-08, `shipdata.plist`
+ * 4232 and 4564-4583), with their vendored textures
+ * `oolite-particle-fragments.png` and `oolite-particle-fragments2.png`; the
+ * render reads them from plan 32-05. The chunk and spark entries stay
+ * uncompiled because nothing draws them. The flash has no plist entry
  * (`OOFlashEffectEntity.m`, plan 16-07).
  */
 export const EXPLOSION_KEYS: readonly string[] = [
   "oolite-default-ship-explosion",
   "oolite-wreckage-explosion",
+  "oolite-fragment-explosion",
+  "oolite-fragment-explosion-b",
 ];
 
 // OOExplosionCloudEntity.m:34-38, 70, 86, 88, 108.

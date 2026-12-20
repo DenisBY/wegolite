@@ -69,11 +69,15 @@ derivative work of the textures it is built from, which its `ASSETS.md` row
 names, and remains CC BY-NC-SA 3.0, never GPL, under the same attribution,
 non-commercial and share-alike terms. The four sky textures
 `public/textures/oolite-nebula-*.png` are byte-identical to the vendored
-originals and are redistributed unmodified under the same licence. The two
-explosion particle textures `public/textures/oolite-particle-cloud2.png` and
-`public/textures/oolite-particle-flash.png` are likewise byte-identical copies
-of the vendored originals, redistributed unmodified under the same licence. The
-unmodified source PNGs are kept under `third_party/oolite/Textures/`.
+originals and are redistributed unmodified under the same licence. The five
+explosion particle textures `public/textures/oolite-particle-blur.png`,
+`public/textures/oolite-particle-cloud2.png`,
+`public/textures/oolite-particle-flash.png`,
+`public/textures/oolite-particle-fragments.png` and
+`public/textures/oolite-particle-fragments2.png` are likewise byte-identical
+copies of the vendored originals, redistributed unmodified under the same
+licence. The unmodified source PNGs are kept under
+`third_party/oolite/Textures/`.
 
 The Dodecahedron and Icosahedron station models `public/models/dodecahedron.glb`
 and `public/models/icosahedron.glb` are converted from the vendored Oolite
