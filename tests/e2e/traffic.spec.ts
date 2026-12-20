@@ -637,6 +637,9 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
   expect(kill.particles, "particle texture paths (vacuity guard)").toEqual([
     "/textures/oolite-particle-cloud2.png",
     "/textures/oolite-particle-flash.png",
+    // Phase 32 plan 32-01 compiled the two fragment explosion settings.
+    "/textures/oolite-particle-fragments.png",
+    "/textures/oolite-particle-fragments2.png",
   ]);
 
   await bootDocked(page, TRAFFIC_URL);

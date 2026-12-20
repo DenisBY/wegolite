@@ -16,3 +16,7 @@ Out-of-scope findings logged by executors; each names who found it and where it 
   32-04 (`853d4a78`); 32-04 does not touch either spec.
 - **Fix (not made by 32-04):** update both guards to the compiled list, and decide whether the guards should also
   name `oolite-particle-blur.png`, which the collapse (32-04) and 32-01's settings load only after a kill.
+
+**Resolved by the orchestrator after the wave 2 merge:** both guards now list the four compiled particle textures
+(cloud2, flash, fragments, fragments2). `oolite-particle-blur.png` stays out of them: it is not a compiled explosion
+setting, so the derived list never holds it.

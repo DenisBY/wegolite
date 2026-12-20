@@ -551,6 +551,9 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
   expect(debris.particles, "particle texture paths (vacuity guard)").toEqual([
     "/textures/oolite-particle-cloud2.png",
     "/textures/oolite-particle-flash.png",
+    // Phase 32 plan 32-01 compiled the two fragment explosion settings.
+    "/textures/oolite-particle-fragments.png",
+    "/textures/oolite-particle-fragments2.png",
   ]);
   expect(
     requested.filter((path) => debrisPaths.has(path)),
