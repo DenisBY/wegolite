@@ -30,6 +30,7 @@
  * Pure: reads the store and the group records, writes nothing.
  */
 
+import { isEscapeCapsule } from "./capsule.js";
 import type { Entity } from "./entity.js";
 import { groupOrderOf } from "./group-members.js";
 import { MAIN_STATION_ID, NO_ENTITY, STATION_GROUP_ID } from "./ids.js";
@@ -45,6 +46,10 @@ import type { World } from "./world.js";
  * as one, plan 25-12) has its escorts in an array of their own in Oolite,
  * appended as they joined (`ShipEntity.m:11959`): they are read by escort
  * slot, the lowest free one at each join, ties by ascending id.
+ *
+ * An escape capsule is never an escort (Phase 32, AI-17): its owner is the
+ * ship that launched or towed it (`launchPodWithCrew:`, `ShipEntity.m:2061`),
+ * and Oolite's escort group never holds a pod.
  */
 export function escortsOf(world: World, mother: EntityId): Entity[] {
   if (mother === NO_ENTITY) return [];
@@ -55,7 +60,8 @@ export function escortsOf(world: World, mother: EntityId): Entity[] {
     else if (
       !entity.dead &&
       entity.kind === "ship" &&
-      entity.ownerId === mother
+      entity.ownerId === mother &&
+      !isEscapeCapsule(entity)
     ) {
       escorts.push(entity);
     }

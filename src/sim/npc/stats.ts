@@ -220,6 +220,21 @@ export interface AiShipKind {
    * E-194) sets the load, never the capacity.
    */
   readonly missileCapacity: number;
+  /**
+   * Oolite's `has_escape_pod` as the record compiled it (Phase 32): the
+   * probability that a ship of the kind is fitted with an escape pod
+   * (`ShipEntity.m:320-341`, a fuzzy boolean), which
+   * `npcHasEscapePod` (`../world/pod-fit.ts`) rolls for one ship. Absent reads
+   * 0: no ship of the kind has a pod.
+   */
+  readonly hasEscapePod?: number;
+  /**
+   * The hull's role tokens as compiled (`roles`, each a role with an optional
+   * weight in brackets, as in `"interceptor"` or `"trader(0.375)"`). The
+   * abandonment's crew rule reads them to tell an interceptor hull among the
+   * populated station patrol (`../world/abandon.ts`). Absent reads as none.
+   */
+  readonly roles?: readonly string[];
 }
 
 /**
@@ -300,6 +315,10 @@ export interface AiShipKindRecord {
   readonly starboardWeapon: string;
   readonly maxMissiles: number;
   readonly hyperspaceMotor: boolean;
+  /** The record's `hasEscapePod`; absent in a record that carries none. */
+  readonly hasEscapePod?: number;
+  /** The record's `roles`; absent in a record that carries none. */
+  readonly roles?: readonly string[];
 }
 
 /** Oolite's `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`): the default and the mask. */
@@ -343,7 +362,9 @@ function missileCapacityOf(capacity: number): number {
  * - a weapon key outside the mount vocabulary reads as no weapon, as
  *   `flightTableFrom` treats an unknown forward weapon;
  * - a `maxMissiles` that is not a finite positive number becomes a capacity
- *   of 0, a fraction is floored, and the capacity is at most 32.
+ *   of 0, a fraction is floored, and the capacity is at most 32;
+ * - `hasEscapePod` needs no fallback, as `hasScoop` needs none; it and `roles`
+ *   are copied only when the record carries them.
  */
 export function aiShipKindsFrom(
   records: readonly AiShipKindRecord[],
@@ -376,6 +397,12 @@ export function aiShipKindsFrom(
         // capacity, never the load: every NPC still spawns with no missile
         // (FIDELITY E-194).
         missileCapacity: missileCapacityOf(record.maxMissiles),
+        ...(record.hasEscapePod === undefined
+          ? {}
+          : { hasEscapePod: record.hasEscapePod }),
+        ...(record.roles === undefined
+          ? {}
+          : { roles: Object.freeze([...record.roles]) }),
       }),
     ),
   );

@@ -741,9 +741,8 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
     owner: "Phase 15 (kill credit; D-13 narrowing in plan 23-05)",
   },
   shipLaunchedEscapePod: {
-    producer: "none",
-    owner:
-      "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
+    producer: ["src/sim/world/abandon.ts"],
+    owner: "AI-10, Phase 32 (plan 32-07)",
   },
   shipLaunchedFromStation: {
     producer: ["src/sim/world/departure.ts"],

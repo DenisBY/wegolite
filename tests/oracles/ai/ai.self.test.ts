@@ -618,7 +618,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(`${String(entry)}, ${String(launch)}`).toBe("port, port");
   });
 
-  it("D-18: each event names its producer and owner; the two without a producer say so", () => {
+  it("D-18: each event names its producer and owner; patrolReportIn, the one without a producer, says so", () => {
     expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
       direction: "inbound",
       producer: ["src/sim/world/offence.ts"],
@@ -626,7 +626,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     });
     expect(MANIFEST.events.shipLaunchedEscapePod).toMatchObject({
       direction: "inbound",
-      producer: "none",
+      producer: ["src/sim/world/abandon.ts"],
     });
     expect(MANIFEST.events.shipLaunchedEscapePod?.owner).toMatch(/^AI-10/);
     expect(MANIFEST.events.patrolReportIn).toMatchObject({

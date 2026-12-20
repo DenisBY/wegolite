@@ -23,12 +23,12 @@
  *   module. A second spawn path (a launch, a test hook) fails until it is
  *   added here on purpose, with its own flag story. Tests are outside `src/`.
  * - `createShuttleAi(` (plan 32-06, AI-17: the escape capsule's AI) may be
- *   called from no file but its defining module. It is a second way to a
- *   priority record past the rule above, so each caller is added to
- *   `SHUTTLE_BUILDER_FILES` on purpose, in the plan that adds the call, with
- *   its flag story: the abandonment behind `combat.ejection` (plan 32-07), the
- *   tow release (plan 32-08), the jettison relaunch and the salvager-death
- *   release (plan 32-11).
+ *   called only from its defining module and its listed callers. It is a
+ *   second way to a priority record past the rule above, so each caller is
+ *   added to `SHUTTLE_BUILDER_FILES` on purpose, in the plan that adds the
+ *   call, with its flag story: the abandonment behind `combat.ejection` (plan
+ *   32-07, listed), the tow release (plan 32-08), the jettison relaunch and
+ *   the salvager-death release (plan 32-11).
  *
  * Plan 23-24 lifted the Phase 21 rule ("nothing spawns a priority AI") after
  * the comms entity params resolve in the HUD (todo
@@ -63,8 +63,19 @@ const BUILDER_FILES: readonly string[] = [
 const BUILDER_RULE =
   "createPriorityAi is called outside the populator spawn (plan 23-24, D-19: traders and escorts get their AI at spawn, behind the AI flag, off in ordinary play until Phase 23.1): a new spawn path is added to BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag";
 
-/** The defining module: no caller yet (plan 32-06). */
-const SHUTTLE_BUILDER_FILES: readonly string[] = ["src/sim/ai/priority.ts"];
+/**
+ * The defining module (plan 32-06) and the callers, each with its flag story:
+ *
+ * - `src/sim/world/abandon.ts` (plan 32-07): `abandonShip` gives the capsule
+ *   it launches its AI. It runs only from the combat step's hit reactions and
+ *   only with `CombatOptions.ejection`, which no caller sets until plan
+ *   32-14's `buildStepOptions` does, so no capsule AI exists in ordinary play
+ *   or in the frozen acceptance harness before that switch.
+ */
+const SHUTTLE_BUILDER_FILES: readonly string[] = [
+  "src/sim/ai/priority.ts",
+  "src/sim/world/abandon.ts",
+];
 
 const SHUTTLE_BUILDER_RULE =
   "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release, plan 32-08; the jettison relaunch and the salvager-death release, plan 32-11)";
