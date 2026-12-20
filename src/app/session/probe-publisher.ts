@@ -27,6 +27,7 @@
  * Plan 17-10 adds `spawnTestAttacker` (one Viper that attacks the player and fires).
  * Plan 21-16 adds `spawnTestAnarchy` (one inert ship of every catalogue record).
  * Plan 24-17 adds `spawnTestPods` (cargo pods at rest ahead of the scoop).
+ * Plan 32-04 adds `spawnTestCapsules` (escape capsules at rest ahead of the player).
  */
 
 import type * as THREE from "three";
@@ -45,6 +46,7 @@ import {
   TEST_SHOOTER_KEY,
   spawnTestAnarchy,
   spawnTestAttacker,
+  spawnTestCapsules,
   spawnTestFlyers,
   spawnTestPods,
   spawnTestShooter,
@@ -376,6 +378,44 @@ export function createProbePublisher(
     return spawnTestPods(world, liveState, pod, liveState.tick, count);
   }
 
+  /**
+   * The hook's escape capsule seam (plan 32-04, AI-17): `count` capsules at rest
+   * ahead of the player on the scoop line or the nose line, with the fixed test
+   * crews and no AI. It needs a ship in flight, a live world and the capsule
+   * model, which loads with the traffic content; anything else returns false
+   * and changes nothing, taint included. The session is tainted before the
+   * world is touched, so no autosave can make a capsule durable.
+   *
+   * The page may pass anything: after the taint, a defined `count` that is not
+   * a number or a defined `line` other than `"scoop"` or `"nose"` returns
+   * false; the sim accepts an integer 1 to `MAX_TEST_PODS` and spawns all the
+   * capsules or none.
+   */
+  function spawnCapsules(count?: unknown, line?: unknown): boolean {
+    const liveState = ctx.core.state;
+    if (
+      liveState === undefined ||
+      ctx.runtime.disposed ||
+      liveState.mode !== "inFlight"
+    ) {
+      return false;
+    }
+    const world = ctx.core.worldLifecycle?.world;
+    const model = ctx.core.npcTraffic?.debris?.capsule;
+    if (world === undefined || model === undefined) return false;
+    markHookMutation();
+    if (count !== undefined && typeof count !== "number") return false;
+    if (line !== undefined && line !== "scoop" && line !== "nose") return false;
+    return spawnTestCapsules(
+      world,
+      liveState,
+      model,
+      liveState.tick,
+      count,
+      line,
+    );
+  }
+
   /** The sim members of the hook, bound at call time (G-8). */
   const simHook: WegoliteSimTestHook = {
     worldHash,
@@ -385,6 +425,7 @@ export function createProbePublisher(
     spawnTestAttacker: spawnAttacker,
     spawnTestAnarchy: spawnAnarchy,
     spawnTestPods: spawnPods,
+    spawnTestCapsules: spawnCapsules,
   };
 
   /**

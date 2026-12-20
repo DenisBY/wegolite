@@ -61,12 +61,15 @@ import type {
   AiShipKind,
   NpcFlightStats,
 } from "../../sim/npc/stats.js";
+import { ESCAPE_CAPSULE_KEY } from "../../sim/world/capsule.js";
+import type { CapsuleModel } from "../../sim/world/capsule.js";
 import type {
   DebrisContent,
   DebrisHull,
   DebrisModel,
 } from "../../sim/world/debris.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
+import { isScanClass } from "../../sim/world/populate.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
 import { roleExists } from "../../sim/world/population/kit.js";
@@ -254,6 +257,29 @@ function debrisModel(record: DebrisRecord): DebrisModel {
 }
 
 /**
+ * The escape capsule's spawn facts from its compiled NPC record (plan 32-04),
+ * undefined when the catalogue has no capsule record or its scan class is not
+ * one the world knows.
+ */
+function capsuleModelFrom(
+  catalogue: readonly NpcShip[],
+): CapsuleModel | undefined {
+  const record = catalogue.find((ship) => ship.key === ESCAPE_CAPSULE_KEY);
+  if (record === undefined || !isScanClass(record.scanClass)) return undefined;
+  return Object.freeze({
+    key: record.key,
+    mass: record.mass,
+    radius: record.radius,
+    maxEnergy: record.maxEnergy,
+    energyRechargeRate: record.energyRechargeRate,
+    heatInsulation: record.heatInsulation,
+    scanClass: record.scanClass,
+    thrust: record.thrust,
+    maxSpeed: record.maxFlightSpeed,
+  });
+}
+
+/**
  * The sim's `DebrisContent` from the NPC records and the debris catalogue: the
  * one builder, shared by the live session (`trafficContent`) and the Node tick
  * replay, so they cannot drift apart. Each NPC record becomes a hull entry
@@ -262,7 +288,9 @@ function debrisModel(record: DebrisRecord): DebrisModel {
  * records the wreck list, in catalogue order. With the commodity catalogue the
  * content also carries `goods`, the records in catalogue order (the pod draw of
  * plan 21-14; the per-system `market` is added by `buildStepOptions`); without
- * it there is no `goods` key and pods stay anonymous. Undefined when the
+ * it there is no `goods` key and pods stay anonymous. The escape capsule's
+ * record becomes `capsule` (plan 32-04); without one there is no `capsule`
+ * key. Undefined when the
  * catalogue has no pod or no plate (the strict schema already refuses such a
  * file).
  */
@@ -274,6 +302,7 @@ export function debrisContentFrom(
   const pod = debris.find((record) => record.role === "pod");
   const plate = debris.find((record) => record.role === "plate");
   if (pod === undefined || plate === undefined) return undefined;
+  const capsule = capsuleModelFrom(catalogue);
   const hulls = new Map<string, DebrisHull>(
     catalogue.map((ship): [string, DebrisHull] => {
       const { min, max } = ship.boundingBox;
@@ -300,6 +329,7 @@ export function debrisContentFrom(
     ...(commodities === undefined
       ? {}
       : { goods: Object.freeze([...commodities]) }),
+    ...(capsule === undefined ? {} : { capsule }),
   });
 }
 

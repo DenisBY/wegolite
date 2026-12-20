@@ -127,6 +127,7 @@ import {
   isBuoySubentityAttached,
 } from "./statics.js";
 import type { BuoyKey } from "./statics.js";
+import type { CapsuleModel } from "./capsule.js";
 import { liveEntityCount, spawnEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -180,6 +181,12 @@ export interface DebrisContent {
    * Absent means anonymous pods.
    */
   readonly market?: readonly PodMarketEntry[];
+  /**
+   * The escape capsule's spawn facts (plan 32-04), for the abandonment, the
+   * jettison relaunch and the `?test=1` hook (`./capsule.ts`, `spawnCapsule`).
+   * Absent means no capsule can spawn.
+   */
+  readonly capsule?: CapsuleModel;
 }
 
 /** One good's stock in `DebrisContent.market`: a commodity key and its quantity. */

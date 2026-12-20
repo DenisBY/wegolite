@@ -83,6 +83,7 @@ import {
   withoutEscapePod,
 } from "../../sim/player/outfitting.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { ESCAPE_CAPSULE_KEY } from "../../sim/world/capsule.js";
 import { notePlayerLaunch } from "../../sim/world/departure.js";
 import {
   formatDecicredits,
@@ -1163,6 +1164,16 @@ export function createDockFeedbackFlow(
         const setting = ctx.core.npcTraffic?.explosion;
         const scene = ctx.core.scene;
         if (scene !== undefined && setting !== undefined) {
+          if (event.specKey === ESCAPE_CAPSULE_KEY) {
+            // D-06: the escape capsule draws the owner's "Collapse" and
+            // nothing else (a FIDELITY divergence from Oolite's builtins).
+            scene.explosions.addCollapse(
+              event.position,
+              ctx.core.state?.flightTime ?? 0,
+              { velocity: event.velocity },
+            );
+            break;
+          }
           scene.explosions.add(
             event.position,
             event.radius,

@@ -1308,21 +1308,22 @@ describe("shipDestroyed reaches the scene's explosion layer (WORLD-17, D16-21)",
     expect(h.log).toEqual([]);
   });
 
-  it("never reads the id, the killer or the spec key", () => {
+  // Plan 32-04 (D-06): the arm reads the spec key, only to send the escape
+  // capsule to the collapse (tests/app/session/event-router-capsule.test.ts);
+  // it still never reads the id or the killer.
+  it("never reads the id or the killer", () => {
     const { h, added } = withExplosions();
     const event = {
       kind: "shipDestroyed",
       velocity: { x: 0, y: 0, z: 0 },
       position: { x: 1, y: 2, z: 3 },
       radius: 5,
+      specKey: "viper",
       get id(): never {
         throw new Error("the arm read the entity id");
       },
       get killer(): never {
         throw new Error("the arm read the killer");
-      },
-      get specKey(): never {
-        throw new Error("the arm read the spec key");
       },
     } as unknown as SimEvent;
     expect(() => {

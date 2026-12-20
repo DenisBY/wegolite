@@ -524,6 +524,21 @@ export interface WegoliteSimTestHook {
    * returns a boolean only and exposes no entity id.
    */
   spawnTestPods(count?: number): boolean;
+  /**
+   * Put `count` escape capsules (an integer 1 to 10, default 1) at rest ahead
+   * of the player (plan 32-04, AI-17): on `line` `"scoop"` (the default, the
+   * line through the fuel scoop along the nose) or `"nose"` (the line through
+   * the ship along the nose, in the laser's line), the first 200 m ahead and
+   * each further one 20 m on, with the fixed test crews (insured, legal,
+   * neither, in turn) and no AI. It works only in flight with a live world and
+   * traffic content (the capsule model loads with it); otherwise it returns
+   * false and changes nothing. It marks the session tainted before it mutates
+   * the world, so no autosave can make a capsule durable. It is all or
+   * nothing: an invalid count or line or a world without room for every
+   * capsule spawns none and returns false, with the session tainted. It
+   * returns a boolean only and exposes no entity id.
+   */
+  spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;
 }
 
 export interface WegoliteTestHook
@@ -820,6 +835,11 @@ export function createTestHook(
     },
     spawnTestPods: (count?: number) => {
       if (!sim.spawnTestPods(count)) return false;
+      hook.tainted = true;
+      return true;
+    },
+    spawnTestCapsules: (count?: number, line?: "scoop" | "nose") => {
+      if (!sim.spawnTestCapsules(count, line)) return false;
       hook.tainted = true;
       return true;
     },

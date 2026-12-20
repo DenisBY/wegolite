@@ -24,3 +24,7 @@ those names. Until Phase 32 spawns capsules, nothing is wrong in play.
 When the first src code spawns or draws a capsule, or reads `explosionType`: `tests/guards/capsule-explosion-tripwire.test.ts` fails then
 and names this todo. Port Oolite's explosion choice for the capsule (compile the three builtin effects and draw them in
 `src/render/bodies/explosions.ts`), or record a FIDELITY divergence, and update the guard in the same commit.
+
+## Closed
+
+Closed by plan 32-04 (D-06, D-09): the escape capsule draws the owner's "Collapse" (`src/render/bodies/collapse.ts`), a recorded FIDELITY divergence from Oolite's `[slowcloud, fastspark, flash]`; no code reads the record's `explosionType`. The tripwire now keeps the capsule key to one spelling (`ESCAPE_CAPSULE_KEY` in `src/sim/world/capsule.ts`).
