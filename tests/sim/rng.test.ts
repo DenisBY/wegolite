@@ -212,6 +212,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       abandon: 17,
       crew: 18,
       rescue: 19,
+      settle: 20,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -291,12 +292,14 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
 
   // podfit: an NPC's escape-pod fitting roll, abandon: a losing NPC's
   // abandonment draws, crew: a capsule crew's character (all Phase 32);
-  // rescue: the player's ejection and rescue draws (Phase 31).
+  // rescue: the player's ejection and rescue draws (Phase 31); settle: the
+  // dock settlement of rescued crews (plan 32-12).
   it.each([
     ["podfit", 16],
     ["abandon", 17],
     ["crew", 18],
     ["rescue", 19],
+    ["settle", 20],
   ] as const)(
     "forks the reserved stateless %s purpose (code %i) apart from every other stream (plan 27-05)",
     (purpose, code) => {
@@ -307,7 +310,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       const others = (
         Object.keys(RNG_PURPOSE_CODES) as (keyof typeof RNG_PURPOSE_CODES)[]
       ).filter((other) => other !== purpose);
-      expect(others).toHaveLength(18);
+      expect(others).toHaveLength(19);
       for (const other of others) {
         expect(roll, other).not.toBe(forkSeed(world, 100, other));
       }

@@ -112,16 +112,24 @@ export function mix32(a: number, b: number): number {
  * so later phases only add call sites, and are stateless as well (never stored
  * on an entity, never in `ENTITY_RNG_PURPOSES`):
  *  - "podfit" (code 16): the `has_escape_pod` fitting roll of an NPC, forked
- *    per read like "scoop" (Phase 32);
+ *    per read like "scoop" (Phase 32). Its one consumer is `npcHasEscapePod`
+ *    (`./world/pod-fit.ts`, plan 32-07's leaf module);
  *  - "abandon" (code 17): the abandonment draws of an NPC losing a fight
- *    (Phase 32);
- *  - "crew" (code 18): the character of a capsule's crew (Phase 32);
+ *    (Phase 32). Its one consumer is `./world/abandon.ts` (plan 32-07);
+ *  - "crew" (code 18): the character of a capsule's crew (Phase 32). Its one
+ *    consumer is `makeCrew` (`./world/crew-character.ts`, plan 32-02);
  *  - "rescue" (code 19): the player's ejection draws, which are the rescue
  *    clock advance alone (Phase 31; research pitfall 25: the rescue clock
  *    draws from this purpose, never from "eject"; the doppelganger's roll is
  *    not drawn, FIDELITY E-430). Its one consumer is `rescueClockDelta`
  *    (`./player/escape-pod.ts`, plan 31-03), which forks it from the world
  *    seed and the player's id and mixes in the eject tick.
+ *
+ * "settle" (code 20, plan 32-12) is the dock settlement's draws, stateless:
+ * `settleDraw` (`./law/rescue.ts`) forks it per docking from the world seed
+ * and the player's id, mixes in the docked tick and the rescuee's index and
+ * discards it (Oolite's `Ranrot() & 7` of `processEscapePods` and the choice
+ * of the `-alt` text). Never "rescue", which is the player's ejection.
  */
 export type RngPurpose =
   | "world"
@@ -142,7 +150,8 @@ export type RngPurpose =
   | "podfit"
   | "abandon"
   | "crew"
-  | "rescue";
+  | "rescue"
+  | "settle";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
@@ -159,6 +168,8 @@ export type RngPurpose =
  * "podfit", "abandon", "crew" and "rescue" are not listed either: each is
  * forked per read or per event and never stored ("rescue" per ejection,
  * mixed with the eject tick, `rescueClockDelta` in `./player/escape-pod.ts`).
+ * Nor is "settle" (plan 32-12), forked per docking and rescuee
+ * (`settleDraw` in `./law/rescue.ts`).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -188,6 +199,7 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     abandon: 17,
     crew: 18,
     rescue: 19,
+    settle: 20,
   });
 
 const MAX_UINT32 = 0xffffffff;

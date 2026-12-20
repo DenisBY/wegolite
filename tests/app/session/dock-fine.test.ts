@@ -63,7 +63,7 @@ import { isScanClass } from "../../../src/sim/world/populate.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import type { StationView } from "../../../src/ui/station.js";
-import type { HomeFineReport } from "../../../src/ui/station-model.js";
+import type { HomeDockingReport } from "../../../src/ui/station-model.js";
 import type { Cargo } from "../../../src/sim/economy/cargo.js";
 import type { Commodity } from "../../../src/content/types.js";
 import {
@@ -216,9 +216,12 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     // Paid in full: the status after the fine is clean, said in a second line
     // and in the tag.
     expect(player.report()).toEqual({
-      lines: [example.sentence, "Your legal status is now Clean."],
-      status: "clean",
-      tagText: "LEGAL STATUS: CLEAN",
+      rescue: [],
+      fine: {
+        lines: [example.sentence, "Your legal status is now Clean."],
+        status: "clean",
+        tagText: "LEGAL STATUS: CLEAN",
+      },
     });
   });
 
@@ -236,8 +239,8 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
         await player.dock();
 
-        expect(player.report()?.lines).toHaveLength(2);
-        expect(player.report()?.lines[0]).toMatch(
+        expect(player.report()?.fine?.lines).toHaveLength(2);
+        expect(player.report()?.fine?.lines[0]).toMatch(
           /^You have been fined 350\.0 ₢, and [^%[\]]+\.$/u,
         );
       }),
@@ -292,12 +295,15 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
       await player.dock();
 
       expect(player.report()).toEqual({
-        lines: [
-          `You have been fined ${fine}, and made to pick up litter in the main hangar deck.`,
-          `You could pay only ${paid}. Your legal status is still ${word}.`,
-        ],
-        status,
-        tagText: tag,
+        rescue: [],
+        fine: {
+          lines: [
+            `You have been fined ${fine}, and made to pick up litter in the main hangar deck.`,
+            `You could pay only ${paid}. Your legal status is still ${word}.`,
+          ],
+          status,
+          tagText: tag,
+        },
       });
     },
   );
@@ -319,7 +325,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
 
     player.visitMarket();
 
-    expect(report?.lines).toHaveLength(2);
+    expect(report?.fine?.lines).toHaveLength(2);
     expect(player.report()).toEqual(report);
   });
 
@@ -327,7 +333,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()?.lines).toHaveLength(2);
+    expect(player.report()?.fine?.lines).toHaveLength(2);
 
     player.launch();
 
@@ -338,7 +344,7 @@ describe("the report of a fine on docked Home (D-05, D-06)", () => {
     const player = session({ legalStatus: 7, credits: 10_000 });
     player.markForFines();
     await player.dock();
-    expect(player.report()?.lines).toHaveLength(2);
+    expect(player.report()?.fine?.lines).toHaveLength(2);
 
     await player.loadSave();
 
@@ -700,7 +706,7 @@ function session(options: SessionOptions) {
       station.backToHome();
     },
     /** The report as the Home screen shows it now. */
-    report: (): HomeFineReport | null => {
+    report: (): HomeDockingReport | null => {
       station.renderStation();
       if (view?.home === undefined) throw new Error("no Home screen");
       return view.home.report;

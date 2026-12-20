@@ -130,21 +130,30 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
       // Only a new report touches the block: it is a live region, and Home is
       // rendered several times per docking.
       const report = model.report;
+      const fine = report?.fine ?? null;
       const reportKey =
         report === null
           ? ""
-          : JSON.stringify([report.status, report.tagText, report.lines]);
+          : JSON.stringify([
+              report.rescue,
+              fine?.status,
+              fine?.tagText,
+              fine?.lines,
+            ]);
       if (reportBlock !== null && reportKey !== shownReport) {
         shownReport = reportKey;
         reportBlock.hidden = report === null;
         // Text through textContent only; the status is a closed union (T-25-55).
+        // Only a fine carries the tag (D-11): without one it is hidden.
         if (reportTag !== null) {
-          reportTag.textContent = report?.tagText ?? "";
-          if (report === null) reportTag.removeAttribute("data-legal-status");
-          else reportTag.setAttribute("data-legal-status", report.status);
+          reportTag.textContent = fine?.tagText ?? "";
+          reportTag.hidden = fine === null;
+          if (fine === null) reportTag.removeAttribute("data-legal-status");
+          else reportTag.setAttribute("data-legal-status", fine.status);
         }
+        // The rescue lines first, in hold order, then the fine's (D-11).
         reportLines?.replaceChildren(
-          ...(report?.lines ?? []).map((line) => {
+          ...[...(report?.rescue ?? []), ...(fine?.lines ?? [])].map((line) => {
             const paragraph = document.createElement("p");
             paragraph.textContent = line;
             return paragraph;
