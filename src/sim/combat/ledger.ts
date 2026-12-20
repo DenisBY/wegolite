@@ -226,6 +226,13 @@ export interface HitReaction {
    * the ledger never lowers.
    */
   readonly energyRemaining: number;
+  /**
+   * The record's damage (`HitRecord.amount`), Oolite's `amount` of
+   * `takeEnergyDamage:` (`ShipEntity.m:11418`): what the hit asked for, before
+   * any shield. An NPC has no shields, so for it this is the damage applied.
+   * The abandonment rule reads it (`../world/abandon.ts`, `:11569`).
+   */
+  readonly amount: number;
 }
 
 /** Local forward (-Z) in ship space, the player's nose. */
@@ -352,6 +359,7 @@ export function applyLedger(
       kind: "laser",
       lethal: first,
       energyRemaining,
+      amount: record.amount,
     });
   };
   // One work copy and one stream for the whole call, created at the first

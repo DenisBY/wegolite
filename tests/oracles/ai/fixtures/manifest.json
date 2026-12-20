@@ -1570,8 +1570,10 @@
       "handlers": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
-      "owner": "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
-      "producer": "none",
+      "owner": "AI-10, Phase 32 (plan 32-07)",
+      "producer": [
+        "src/sim/world/abandon.ts"
+      ],
       "roles": [
         "trader",
         "escort",

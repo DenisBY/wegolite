@@ -35,8 +35,11 @@
  *   31-03 the `"rescue"` purpose has its one consumer, `rescueClockDelta` in
  *   `src/sim/player/escape-pod.ts`, and is allowed there only; since plan
  *   32-02 the `"crew"` purpose has its one consumer, `makeCrew` in
- *   `src/sim/world/crew-character.ts`, and is allowed there only (plan 32-07
- *   consumes `"podfit"` and `"abandon"`);
+ *   `src/sim/world/crew-character.ts`, and is allowed there only; since plan
+ *   32-07 the last two have theirs: `"podfit"` is forked by `npcHasEscapePod`
+ *   in `src/sim/world/pod-fit.ts` and `"abandon"` by `shouldAbandon` in
+ *   `src/sim/world/abandon.ts`, each allowed there only. Every reserved
+ *   purpose now has one home, and a fork of it anywhere else still fails;
  * - (d) a non-comment `EQ_HEAT_SHIELD` or `EQ_ESCAPE_POD` token in a `src` file
  *   other than `src/sim/player/outfitting.ts`, `src/sim/world/ids.ts` and
  *   `src/sim/world/view-impl.ts`: the first consumer of either item (Phase 30
@@ -76,6 +79,10 @@ const RNG = "src/sim/rng.ts";
 const RESCUE_HOME = "src/sim/player/escape-pod.ts";
 /** The one consumer of the "crew" purpose (plan 32-02). */
 const CREW_HOME = "src/sim/world/crew-character.ts";
+/** The one consumer of the "podfit" purpose (plan 32-07). */
+const PODFIT_HOME = "src/sim/world/pod-fit.ts";
+/** The one consumer of the "abandon" purpose (plan 32-07). */
+const ABANDON_HOME = "src/sim/world/abandon.ts";
 const EQUIPMENT_HOMES: ReadonlySet<string> = new Set([
   "src/sim/player/outfitting.ts",
   "src/sim/world/ids.ts",
@@ -83,7 +90,7 @@ const EQUIPMENT_HOMES: ReadonlySet<string> = new Set([
 ]);
 
 const RESERVED_PURPOSE_RULE =
-  "forkSeed is called with a reserved v2.5 purpose (podfit or abandon anywhere, crew outside src/sim/world/crew-character.ts, or rescue outside src/sim/player/escape-pod.ts, their one consumers): the consuming phase (Phase 32 for podfit and abandon) must update this guard and the purpose doc in src/sim/rng.ts";
+  "forkSeed is called with a reserved v2.5 purpose outside its one consumer (podfit outside src/sim/world/pod-fit.ts, abandon outside src/sim/world/abandon.ts, crew outside src/sim/world/crew-character.ts, or rescue outside src/sim/player/escape-pod.ts): a second consumer (after Phase 32, which consumed the last two) must update this guard and the purpose doc in src/sim/rng.ts";
 const EQUIPMENT_RULE =
   "EQ_HEAT_SHIELD or EQ_ESCAPE_POD is read outside outfitting.ts, world/ids.ts and world/view-impl.ts: the first consumer (Phase 30 for the heat shield, Phases 31 and 32 for the pod) must make a damaged item provide nothing (a damaged heat shield stops adding its insulation, oolite-equipment-control.js:230-239; the in-use rule, ShipEntity.m:2803-2818) and extend tests/guards/damaged-equipment-in-use.test.ts for its key";
 
@@ -95,6 +102,8 @@ const RESERVED_PURPOSE = /["'`](?:podfit|abandon|crew|rescue)["'`]/;
 const RESERVED_IN_HOME: ReadonlyMap<string, RegExp> = new Map([
   [RESCUE_HOME, /["'`](?:podfit|abandon|crew)["'`]/],
   [CREW_HOME, /["'`](?:podfit|abandon|rescue)["'`]/],
+  [PODFIT_HOME, /["'`](?:abandon|crew|rescue)["'`]/],
+  [ABANDON_HOME, /["'`](?:podfit|crew|rescue)["'`]/],
 ]);
 
 interface SourceFile {
@@ -196,6 +205,8 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
       RNG,
       RESCUE_HOME,
       CREW_HOME,
+      PODFIT_HOME,
+      ABANDON_HOME,
       ...EQUIPMENT_HOMES,
     ]) {
       expect(paths).toContain(path);
@@ -287,6 +298,38 @@ describe("the v2.5 seams wait for their producers (tripwire)", () => {
     for (const purpose of ["podfit", "abandon", "rescue"]) {
       expect(seamViolations(withForkOf(CREW_HOME, purpose)), purpose).toEqual([
         `${CREW_HOME}:3: ${RESERVED_PURPOSE_RULE}`,
+      ]);
+    }
+  });
+
+  it("(c) allows the podfit purpose in its one consumer, and only that purpose", () => {
+    expect(seamViolations(withForkOf(PODFIT_HOME, "podfit"))).toEqual([]);
+    for (const purpose of ["abandon", "crew", "rescue"]) {
+      expect(seamViolations(withForkOf(PODFIT_HOME, purpose)), purpose).toEqual(
+        [`${PODFIT_HOME}:3: ${RESERVED_PURPOSE_RULE}`],
+      );
+    }
+  });
+
+  it("(c) allows the abandon purpose in its one consumer, and only that purpose", () => {
+    expect(seamViolations(withForkOf(ABANDON_HOME, "abandon"))).toEqual([]);
+    for (const purpose of ["podfit", "crew", "rescue"]) {
+      expect(
+        seamViolations(withForkOf(ABANDON_HOME, purpose)),
+        purpose,
+      ).toEqual([`${ABANDON_HOME}:3: ${RESERVED_PURPOSE_RULE}`]);
+    }
+  });
+
+  it("(c) fails on the podfit or abandon purpose in any other src/sim file", () => {
+    for (const [other, purpose] of [
+      ["src/sim/world/abandon.ts", "podfit"],
+      ["src/sim/world/view-impl.ts", "podfit"],
+      ["src/sim/world/pod-fit.ts", "abandon"],
+      ["src/sim/combat/step.ts", "abandon"],
+    ] as const) {
+      expect(seamViolations(withForkOf(other, purpose)), other).toEqual([
+        `${other}:3: ${RESERVED_PURPOSE_RULE}`,
       ]);
     }
   });

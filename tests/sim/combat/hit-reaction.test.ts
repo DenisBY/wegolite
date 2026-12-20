@@ -154,6 +154,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: false,
         energyRemaining: 25,
+        amount: 15,
       },
     ]);
   });
@@ -175,6 +176,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: false,
         energyRemaining: 4,
+        amount: 6,
       },
       {
         victim,
@@ -182,6 +184,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: true,
         energyRemaining: 0,
+        amount: 6,
       },
     ]);
     expect(lethal).toEqual([{ victim, killer: attacker }]);
@@ -206,6 +209,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: true,
         energyRemaining: 0,
+        amount: 9,
       },
     ]);
   });
@@ -272,6 +276,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: true,
         energyRemaining: 0,
+        amount: 6,
       },
     ]);
   });
@@ -309,6 +314,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: false,
         energyRemaining: 30,
+        amount: 20,
       },
     ]);
     expect(run(doomed)).toEqual([
@@ -318,6 +324,7 @@ describe("the hit-reaction stage", () => {
         kind: "laser",
         lethal: true,
         energyRemaining: 0,
+        amount: 20,
       },
     ]);
   });
@@ -535,6 +542,7 @@ describe("the reaction sink of resolveShots", () => {
         kind: "laser",
         lethal: true,
         energyRemaining: 0,
+        amount: 6,
       },
     ]);
     expect(eventsWith).toEqual(eventsWithout);

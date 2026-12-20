@@ -71,9 +71,12 @@ import {
   npcHasScoop,
   shipKindFor,
 } from "../npc/stats.js";
-import type { NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
+import { abandonShip, shouldAbandon } from "../world/abandon.js";
+import type { EjectionFacts } from "../world/abandon.js";
+import type { CapsuleModel } from "../world/capsule.js";
 import { liveDoppelgangerId } from "../world/doppelganger.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
@@ -230,6 +233,16 @@ export interface CombatOptions {
    * jump target, unlike the hyperspace facts. Absent means no skimming.
    */
   readonly skim?: SkimFacts;
+  /**
+   * What an NPC's abandonment reads (AI-10, Phase 32, `../world/abandon.ts`):
+   * the tables a crew character is made from. With it, a ship that survives a
+   * hit low on energy and carries an escape pod may launch its capsule and
+   * become a hulk (`postCombatReactions`); the capsule model comes from
+   * `debris`. Absent until the app switches it on (plan 32-14), and absent
+   * means no NPC abandons, with no draw and no event, which keeps the frozen
+   * acceptance harness and every existing test byte-identical.
+   */
+  readonly ejection?: EjectionFacts;
 }
 
 /** One shot queued for resolution after the world step. */
@@ -1035,6 +1048,16 @@ function nearMissOf(
  *   (`:1150-1153`): the offence broadcast, then the station's
  *   `shipAttacked` delivered at once (`respondToAttackFrom:` runs its script
  *   event inside the hit), then `shipAttackedOther` to the attacker.
+ * - The abandonment (`:11569-11572`, `../world/abandon.ts`, Phase 32), only
+ *   with `ejection`: a ship that survived the hit may abandon
+ *   (`shouldAbandon`), whoever fired, its owner included, since Oolite's test
+ *   sits after the owner filter's branch. Oolite answered every earlier hit
+ *   of the tick inside that hit, and the ship has no AI once it is a hulk, so
+ *   first the events this call has queued for the ship are delivered at once,
+ *   in order, then this hit's `shipAttacked` (not for an owner's hit), then
+ *   `abandonShip` runs. `shouldAbandon` passes only when the launch will be
+ *   admitted, so a hit that does not abandon is answered through the queue
+ *   exactly as without `ejection`.
  * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
  *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
  *   Wegolite AI module answers as a JavaScript AI does.
@@ -1058,7 +1081,19 @@ function postCombatReactions(
   context: ImmediateDelivery,
   hits: readonly HitReaction[],
   misses: readonly NearMiss[],
+  ejection?: EjectionFacts,
+  debris?: DebrisContent,
 ): void {
+  const abandonment: Abandonment | undefined =
+    ejection === undefined
+      ? undefined
+      : {
+          facts: ejection,
+          capsule: debris?.capsule,
+          kinds: context.npc?.system?.shipKinds,
+          queueStart: context.world.aiQueue.length,
+          hitsOf: new Map(),
+        };
   let next = 0;
   const postMissesBefore = (shooter: EntityId): void => {
     for (; next < misses.length; next += 1) {
@@ -1069,9 +1104,43 @@ function postCombatReactions(
   };
   for (const hit of hits) {
     postMissesBefore(hit.aggressor);
-    postHitReaction(context, hit);
+    postHitReaction(context, hit, abandonment);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
+}
+
+/** What the abandonment test of one `postCombatReactions` call reads. */
+interface Abandonment {
+  readonly facts: EjectionFacts;
+  /** The capsule model (`DebrisContent.capsule`); absent, no ship abandons. */
+  readonly capsule: CapsuleModel | undefined;
+  /** The system's ship kinds, as `skimFactsOf` reads them. */
+  readonly kinds: readonly AiShipKind[] | undefined;
+  /** `world.aiQueue.length` when the call began. */
+  readonly queueStart: number;
+  /** The hits of the call seen so far, per victim: the next hit's ordinal. */
+  readonly hitsOf: Map<EntityId, number>;
+}
+
+/**
+ * Deliver now, in order, every event the queue holds for `to` from index
+ * `from` on, and leave the others queued in their order: the events this
+ * tick's reactions queued for a ship that is about to lose its AI, which
+ * Oolite ran inside each hit and the drain would drop (`deliverAiEvent`
+ * delivers only to an AI).
+ */
+function deliverQueuedTo(
+  context: ImmediateDelivery,
+  to: EntityId,
+  from: number,
+): void {
+  const { world } = context;
+  const mine = world.aiQueue.slice(from).filter((event) => event.to === to);
+  if (mine.length === 0) return;
+  const others = world.aiQueue.slice(from).filter((event) => event.to !== to);
+  world.aiQueue.length = from;
+  world.aiQueue.push(...others);
+  for (const event of mine) deliverAiEventNow(context, event);
 }
 
 /**
@@ -1099,7 +1168,11 @@ function hasAi(world: World, id: EntityId): boolean {
 }
 
 /** One hit's events; see `postCombatReactions`. */
-function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
+function postHitReaction(
+  context: ImmediateDelivery,
+  hit: HitReaction,
+  abandonment: Abandonment | undefined,
+): void {
   const { world } = context;
   const { victim, aggressor } = hit;
   if (victim === PLAYER_ID) {
@@ -1119,12 +1192,59 @@ function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
     return;
   }
   // The owner filter (ShipEntity.m:11454-11465).
-  const owner = world.store.get(victim)?.ownerId ?? NO_ENTITY;
-  if (owner !== NO_ENTITY && owner === aggressor) return;
+  const ship = world.store.get(victim);
+  const owner = ship?.ownerId ?? NO_ENTITY;
+  const byOwner = owner !== NO_ENTITY && owner === aggressor;
   // Firing on an innocent ship is an offence (ShipEntity.m:11477-11478).
-  broadcastOffenceNow(context, hit);
+  if (!byOwner) broadcastOffenceNow(context, hit);
   // respondToAttackFrom only while energy > 0 after the damage (11481-11483).
   if (!(hit.energyRemaining > 0)) return;
+  if (abandonment !== undefined && ship !== undefined) {
+    const { facts, capsule, kinds, queueStart, hitsOf } = abandonment;
+    const ordinal = hitsOf.get(victim) ?? 0;
+    hitsOf.set(victim, ordinal + 1);
+    // The abandonment test, after the owner filter's branch (11569-11572).
+    const stream = shouldAbandon(
+      world,
+      ship,
+      hit,
+      kinds,
+      capsule,
+      context.tick,
+      ordinal,
+    );
+    if (stream !== undefined && capsule !== undefined) {
+      deliverQueuedTo(context, victim, queueStart);
+      if (!byOwner) {
+        if (hasAi(world, victim)) {
+          deliverAiEventNow(context, {
+            to: victim,
+            name: "shipAttacked",
+            a: aggressor,
+          });
+        }
+        if (hasAi(world, aggressor)) {
+          postAiEvent(world, {
+            to: aggressor,
+            name: "shipAttackedOther",
+            a: victim,
+          });
+        }
+      }
+      abandonShip(
+        world,
+        ship,
+        context.tick,
+        facts,
+        capsule,
+        context,
+        stream,
+        kinds,
+      );
+      return;
+    }
+  }
+  if (byOwner) return;
   if (hasAi(world, victim)) {
     postAiEvent(world, { to: victim, name: "shipAttacked", a: aggressor });
   }
@@ -1494,7 +1614,13 @@ export function resolveShots(
           stationLaunchPort(world, getView(), npc?.launch, player.tick),
         )),
     };
-    postCombatReactions(context, hitReactions.slice(firstReaction), nearMisses);
+    postCombatReactions(
+      context,
+      hitReactions.slice(firstReaction),
+      nearMisses,
+      options?.combat?.ejection,
+      options?.combat?.debris,
+    );
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
     const debris = debrisContext(options, player, playerPush, layout);
     if (debris !== undefined && subentityBefore !== undefined) {
