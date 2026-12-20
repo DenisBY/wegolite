@@ -464,3 +464,34 @@ same commit as this record; review of the phase's plans is closed.
 | # | Sev | Plan | Finding | Raised by |
 |---|-----|------|---------|-----------|
 | R8-1 | LOW | 32-14 | After `killShip` the victim is marked dead but stays in `world.store.live` until a commit (`store.ts:28-29`, `world.ts:1421-1426`), so "gone from the live store" can fail a correct implementation or let the mutation survive. Fixed: commit the world, then assert `world.store.get(victim)` undefined and no live entry with the id | Opus, Codex |
+
+## Code review — plan 32-07 executor deviation (E-449), 2026-12-20
+
+Plan 32-07's executor replaced the plan's police crew rule (every `wingman` is a home-system police pilot; the role
+`police-witchpoint-patrol` is `interceptor`) with a rule keyed on the AI tree the ship was created with, because no
+set-up escort in Wegolite carries the role `wingman` and witchpoint wing members lose the witchpoint role when they
+join their leader. A narrow review of `c2b6bc5b..b6bb3a7a` (`crewRuleOf`) and E-449 ran with all five reviewers
+(diagnostics `.review-diagnostics/20261220-code-e449/`).
+
+| Reviewer | V1 premise | V2 keep the rule | V3 E-449 | Verdict |
+|---|---|---|---|---|
+| Opus | AGREE | AGREE | AGREE | NON-BLOCKING |
+| Fable | AGREE | AGREE | AGREE | NON-BLOCKING |
+| Codex | AGREE | OBJECT | OBJECT | BLOCKING |
+| SubQ | AGREE | AGREE | AGREE | NON-BLOCKING |
+| DeepSeek | AGREE | AGREE | OBJECT | NON-BLOCKING |
+
+Outcome: the executor's rule stays (V1 5/5, V2 4/5). Codex's HIGH (a station-launched Viper wingman gets a drawn
+origin where Oolite gives the home system) is the already reviewed independent-traffic divergence E-450: telling a
+station launch apart needs a traffic-launch marker that does not exist (32-07 Task 3 row 4). Rejected as a code
+change; resolved in wording by scoping E-449's agreement to packs added in space with a pointer to E-450.
+
+Applied (one commit after this review):
+- tests for every unpinned branch: the witchpoint role without its tree; a hull listing both `police` and
+  `interceptor`; a lane interceptor patrol whose roles were rewritten to `police`; repopulator-launched lane packs
+  (both hulls) and an interceptor wing, before and after members take `wingman` (each fails under its mutation);
+- E-449: agreement scoped to packs added in space with the E-450 pointer; the escort divergence restated as "the
+  bounty the rule reads gives a different clean/wanted answer from the mother's at set-up"; "`escorts` or
+  `escort_roles`"; this review added to the credit;
+- E-450: the Wegolite cell names the witchpoint and lane-tree branches that now decide police traffic;
+- `abandon.ts` doc comments: the `wingman` branch no longer claims to mirror `setUpOneEscort:`.

@@ -167,8 +167,9 @@ const LANE_PATROL_TREE: TreeId = "police";
 
 /**
  * The role a patrol ship takes to escort its leader (`oolite_escortRole` of
- * `oolite-policeAI.js`, `../ai/priority/flags.ts`), and the role
- * `setUpOneEscort:` gives the escort of a police mother (`ShipEntity.m:1694`).
+ * `oolite-policeAI.js`, `../ai/priority/flags.ts`). A set-up escort of a
+ * police mother has the role `escort` here (`setUpOneEscort:`,
+ * `ShipEntity.m:1694`, writes `wingman` in Oolite; see FIDELITY).
  */
 const WINGMAN_ROLE = "wingman";
 
@@ -233,10 +234,14 @@ function createdPoliceRole(
  *   origin.
  * - A ship of a lane patrol (the tree `police`) and the populator's station
  *   patrol: the role it was created as (`createdPoliceRole`) and a drawn
- *   origin.
- * - A `wingman` on none of those trees, `setUpOneEscort:`'s escort of a police
- *   mother: `police`, from its home system (`ShipEntity.m:1693-1695`,
- *   `:1716-1718`).
+ *   origin. This is the populated rule, for packs added in space
+ *   (`addShipAt:withRole:`); the same packs launched by the repopulator from
+ *   a station take it too, which is FIDELITY E-450.
+ * - A `wingman` on none of those trees: `police`, from its home system
+ *   (`ShipEntity.m:1693-1695`, `:1716-1718`). A set-up escort has the role
+ *   `escort` and takes the escort branch below; this branch is for a ship the
+ *   police script gave the role on none of the patrol trees, which no stock
+ *   path produces (kept from the plan).
  * - An `escort`: `pirate` when its mother has a bounty, else `hunter`
  *   (`:1696-1698`), from its home system. Oolite reads the mother's bounty
  *   once, at set-up; here it is read at the abandonment, the mother's while

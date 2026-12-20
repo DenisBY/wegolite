@@ -25,6 +25,7 @@ import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
+import { createRngState } from "../../../src/sim/rng.js";
 import {
   add,
   identity,
@@ -76,6 +77,7 @@ import {
 import {
   buildStationLaunchShip,
   buildStationPatrolShip,
+  buildTrafficLaunchShip,
   spawnPlannedGroups,
 } from "../../../src/sim/world/population/spawn.js";
 import type { StationLaunchSpawn } from "../../../src/sim/world/population/spawn.js";
@@ -483,6 +485,98 @@ describe("crewRuleOf", () => {
       ...clean.map(() => ({ role: "hunter", origin: HOME })),
     ]);
   });
+
+  it("should cast a ship of the witchpoint role that is on no tree as an interceptor with a drawn origin", () => {
+    // Arrange: the role alone, with no tree on its AI record.
+    const { world, trader } = fight({ role: "police-witchpoint-patrol" });
+
+    // Act
+    const rule = crewRuleOf(world, trader, SHIP_KINDS);
+
+    // Assert
+    expect(rule).toEqual({ role: "interceptor", origin: DRAWN });
+  });
+
+  it("should read a hull that lists both police and interceptor as police", () => {
+    // Arrange: a lane patrol of Viper Interceptors whose kind lists both roles.
+    const { world, ships } = populated(
+      buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+    );
+    const kinds = SHIP_KINDS.map((shipKind) =>
+      ships.some((ship) => ship.specKey === shipKind.specKey)
+        ? { ...shipKind, roles: ["police", "interceptor"] }
+        : shipKind,
+    );
+
+    // Act
+    const rules = ships.map((ship) => crewRuleOf(world, ship, kinds));
+
+    // Assert
+    expect(ships.length).toBeGreaterThan(0);
+    expect(rules).toEqual(ships.map(() => ({ role: "police", origin: DRAWN })));
+  });
+
+  it("should keep a lane interceptor patrol's crew as created once its leader's role is rewritten to police", () => {
+    // Arrange: what `configurationAppointGroupLeader` writes after the leader dies.
+    const { world, ships } = populated(
+      buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+    );
+    for (const ship of ships) ship.role = "police";
+
+    // Act
+    const rules = ships.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+    // Assert
+    expect(ships.length).toBeGreaterThan(0);
+    expect(rules).toEqual(
+      ships.map(() => ({ role: "interceptor", origin: DRAWN })),
+    );
+  });
+
+  it.each<PoliceCase>([
+    {
+      made: "a lane patrol of Vipers",
+      build: () =>
+        buildPolicePatrol(LAVE_FACTS, RECORDS, halfDraws(), {
+          arriving: false,
+        }),
+      role: "police",
+    },
+    {
+      made: "a lane patrol of Viper Interceptors",
+      build: () =>
+        buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws(), {
+          arriving: false,
+        }),
+      role: "interceptor",
+    },
+    {
+      made: "a witchpoint wing",
+      build: () => buildInterceptors(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+  ])(
+    "should cast the crew of $made the repopulator launched as the $role it was created as, with a drawn origin, wingman or not",
+    ({ build, role }) => {
+      // Arrange
+      const { world, ships } = launchedPack(build());
+      const rulesBefore = ships.map((ship) =>
+        crewRuleOf(world, ship, SHIP_KINDS),
+      );
+      for (const ship of ships.slice(1)) ship.role = "wingman";
+
+      // Act
+      const rulesAfter = ships.map((ship) =>
+        crewRuleOf(world, ship, SHIP_KINDS),
+      );
+
+      // Assert
+      const expected = ships.map(() => ({ role, origin: DRAWN }));
+      expect(ships.length).toBeGreaterThan(1);
+      expect(rulesBefore).toEqual(expected);
+      expect(rulesAfter).toEqual(expected);
+    },
+  );
 
   it("should cast the crew of a wingman that flies no patrol as police from its home system", () => {
     // Arrange
@@ -1297,6 +1391,38 @@ function launched(spawn: StationLaunchSpawn | undefined): {
   const result = spawnEntity(world, spawn.init, 0);
   if (!result.ok) throw new Error(`launch refused: ${result.reason}`);
   return { world, ship: result.entity };
+}
+
+/** The ships of one pack the repopulator launches from the station, in plan order. */
+function launchedPack(ships: GroupPlan["ships"]): {
+  world: World;
+  ships: readonly Entity[];
+} {
+  const world = createWorld(WORLD_SEED);
+  const plan: GroupPlan = {
+    ordinal: 0,
+    groupIndex: 0,
+    location: "STATION_AEGIS",
+    remotePack: false,
+    system: LAVE,
+    ships,
+  };
+  const cargo = createRngState(1);
+  const entities = ships.map((_, member) => {
+    const spawn = buildTrafficLaunchShip(
+      plan,
+      member,
+      { records: RECORDS, autoAi: AUTO_AI },
+      cargo,
+      0,
+      { ownerId: NO_ENTITY, groupId: NO_ENTITY },
+    );
+    if (spawn === undefined) throw new Error("the launch built no ship");
+    const result = spawnEntity(world, spawn.init, 0);
+    if (!result.ok) throw new Error(`launch refused: ${result.reason}`);
+    return result.entity;
+  });
+  return { world, ships: entities };
 }
 
 /**
