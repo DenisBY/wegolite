@@ -140,6 +140,30 @@ describe("compileDebris", () => {
     }
   });
 
+  it("compiles each record's resolved explosion_type verbatim (plan 32-01, D-08)", () => {
+    expect(
+      Object.fromEntries(
+        records.map((record) => [record.key, record.explosionType]),
+      ),
+    ).toEqual({
+      // shipdata.plist:609 and :179, inherited through like_ship.
+      barrel: ["oolite-builtin-slowcloud", "oolite-builtin-fastspark"],
+      alloy: ["oolite-builtin-slowcloud", "oolite-builtin-fastspark"],
+      // shipdata.plist:4232 (the wreck template) and 4564-4583.
+      "wreckage-component": [
+        "oolite-wreckage-explosion",
+        "oolite-fragment-explosion",
+      ],
+      "more-wreckage2": [
+        "oolite-wreckage-explosion",
+        "oolite-fragment-explosion-b",
+      ],
+      "more-wreckage3": ["oolite-wreckage-explosion"],
+      "more-wreckage4": ["oolite-fragment-explosion"],
+      "more-wreckage5": ["oolite-fragment-explosion-b"],
+    });
+  });
+
   it("compiles no scarred plate (D16-07)", () => {
     expect(records.some((record) => record.key.includes("scarred"))).toBe(
       false,

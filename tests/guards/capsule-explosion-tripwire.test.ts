@@ -18,7 +18,9 @@
  *   `.ts` file under `src/`: the first code that spawns, draws or picks the
  *   capsule by key;
  * - (b) a non-comment `explosionType` token in a `.ts` file under `src/` other
- *   than `src/content/schemas/ship-npc.ts`, the record schema that declares it.
+ *   than the two record schemas that declare it,
+ *   `src/content/schemas/ship-npc.ts` and, since plan 32-01 (D-08),
+ *   `src/content/schemas/ship-debris.ts`.
  *
  * The consuming phase (31 or 32) ports the capsule's explosion or records a
  * FIDELITY divergence, and updates this guard in the same commit. It keys on
@@ -38,8 +40,11 @@ const REPO_ROOT = process.cwd();
 
 const TODO = ".planning/todos/pending/2026-12-13-capsule-explosion-type.md";
 
-/** The one module that may name `explosionType`: the record schema. */
-const SCHEMA_MODULE = "src/content/schemas/ship-npc.ts";
+/** The modules that may name `explosionType`: the two record schemas. */
+const SCHEMA_MODULES: readonly string[] = [
+  "src/content/schemas/ship-npc.ts",
+  "src/content/schemas/ship-debris.ts",
+];
 
 const RULE =
   `the escape capsule's authored explosion_type (shipdata.plist:2096) replaces the default cloud in Oolite ` +
@@ -47,7 +52,7 @@ const RULE =
   `port the capsule's explosion or record a FIDELITY divergence in the consuming phase (31 or 32), ` +
   `and update this guard (see ${TODO})`;
 const CAPSULE_RULE = `a src file names the escape-capsule key: ${RULE}`;
-const EXPLOSION_RULE = `a src file outside ${SCHEMA_MODULE} reads explosionType: ${RULE}`;
+const EXPLOSION_RULE = `a src file outside ${SCHEMA_MODULES.join(" and ")} reads explosionType: ${RULE}`;
 
 /** The capsule key as a string literal: "escape-capsule", 'escape-capsule' or `escape-capsule`. */
 const CAPSULE_LITERAL = /(["'`])escape-capsule\1/;
@@ -67,16 +72,18 @@ describe("the escape capsule's explosion stays data only (tripwire, Phase 32)", 
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
     expect(tree.length).toBeGreaterThanOrEqual(100);
     const paths = tree.map((file) => file.path);
-    expect(paths).toContain(SCHEMA_MODULE);
+    for (const schema of SCHEMA_MODULES) expect(paths).toContain(schema);
     expect(paths).toContain("src/render/bodies/explosions.ts");
     expect(paths).toContain("src/sim/world/population/spawn.ts");
     const found = violations(tree);
     expect(found, found.join("\n")).toEqual([]);
   });
 
-  it("sees the schema's own explosionType declaration, so the exemption is not vacuous", () => {
-    const schema = sourceOf(tree, SCHEMA_MODULE);
-    expect(EXPLOSION_TOKEN.test(withoutComments(schema))).toBe(true);
+  it("sees each schema's own explosionType declaration, so the exemption is not vacuous", () => {
+    for (const path of SCHEMA_MODULES) {
+      const schema = sourceOf(tree, path);
+      expect(EXPLOSION_TOKEN.test(withoutComments(schema)), path).toBe(true);
+    }
   });
 
   it("fails on a src file that names the escape-capsule key, naming the todo and the Oolite sources", () => {
@@ -154,7 +161,7 @@ function violations(files: readonly SourceFile[]): string[] {
       .forEach((line, index) => {
         const at = `${path}:${String(index + 1)}`;
         if (CAPSULE_LITERAL.test(line)) out.push(`${at}: ${CAPSULE_RULE}`);
-        if (path !== SCHEMA_MODULE && EXPLOSION_TOKEN.test(line)) {
+        if (!SCHEMA_MODULES.includes(path) && EXPLOSION_TOKEN.test(line)) {
           out.push(`${at}: ${EXPLOSION_RULE}`);
         }
       });

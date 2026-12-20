@@ -229,6 +229,7 @@ describe("killShip", () => {
           kind: "wreckExploded",
           position: { x: 100, y: 200, z: 300 },
           radius: model.radius,
+          specKey: model.key,
           velocity: { x: 1, y: 2, z: -7 },
         },
       ]);
@@ -241,9 +242,10 @@ describe("killShip", () => {
       Object.assign(wreck.velocity, { x: 999 });
       expect(event.position.x).toBe(100);
       expect(event.velocity.x).toBe(1);
-      // The event names no entity and no credit.
+      // The event names the wreck's model (plan 32-05's fragments, D-08),
+      // but no entity and no credit.
       expect(Object.keys(event).sort()).toEqual(
-        ["kind", "position", "radius", "velocity"].sort(),
+        ["kind", "position", "radius", "specKey", "velocity"].sort(),
       );
     }
   });
