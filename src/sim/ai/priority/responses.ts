@@ -708,8 +708,8 @@ function standardOffenceCommittedNearby(ctx: AiContext, args: Args): void {
  * `responseComponent_standard_approachingPlanetSurface()` (`:4981-4995`):
  * a ship allowed to land slows to a quarter of its top speed, lands, drops
  * its pending wake and its handlers and says so; any other ship
- * reconsiders. No Phase 23 tree allows landing (a cut flag, `CUT_FLAGS`:
- * the native landing arrives with plan 23-19).
+ * reconsiders. Only the shuttle tree allows landing (`TREE_CONSTANTS`, plan
+ * 32-06).
  */
 function standardApproachingPlanetSurface(ctx: AiContext): void {
   if (!treeFlag(ctx, "allowPlanetaryLanding")) {
@@ -1100,12 +1100,11 @@ export const RESPONSE_CUTS = Object.freeze({
 
 /**
  * The tree flags whose response branches are cut or unverified, and that no
- * tree sets (the native landing is plan 23-19's). The first tree that sets one
- * fails `tests/sim/ai/priority/responses.property.test.ts`.
+ * tree sets. The first tree that sets one fails
+ * `tests/sim/ai/priority/responses.property.test.ts`. None since Phase 32:
+ * the shuttle tree sets `allowPlanetaryLanding` (plan 32-06), the last entry.
  */
-export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([
-  "allowPlanetaryLanding",
-]);
+export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([]);
 
 /**
  * The tree flags that a tree sets although their response branch is cut, with

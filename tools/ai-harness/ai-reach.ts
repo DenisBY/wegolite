@@ -366,6 +366,7 @@ export function analyseReach(
     police: total("police"),
     hunter: total("hunter"),
     defence: total("defence"),
+    shuttle: total("shuttle"),
     station: total("station"),
   };
 

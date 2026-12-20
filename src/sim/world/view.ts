@@ -58,6 +58,15 @@ export interface BodyView {
    * Absent for every other body and for an empty pod (`CARGO_NOT_CARGO`).
    */
   readonly commodity?: string;
+  /**
+   * Present, and true, only on a live escape capsule: Oolite's
+   * `primaryRole == "escape-capsule"` test (`oolite-shuttleAI.js:37`,
+   * `oolite-priorityai.js:2184`). `spawnCapsule` (`./capsule.ts`) writes the
+   * capsule's key as both spec key and primary role, and `isEscapeCapsule`
+   * reads it. The AI zone reads this fact because it may neither import
+   * `./capsule.js` nor spell the key (plan 32-06).
+   */
+  readonly escapeCapsule?: true;
 }
 
 /** A dynamic entity: a body plus its navigation state. */

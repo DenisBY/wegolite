@@ -31,7 +31,7 @@ import { HANDLER_SETS, STANDARD_SET_IDS } from "./priority/handlers.js";
 import type { HandlerSet } from "./priority/handlers.js";
 import { RESPONSES, STANDARD_KILL_ENTRY } from "./priority/responses.js";
 import { writeEntry, writeSlot } from "./priority/state.js";
-import { TREE_STARTS, TREES } from "./priority/trees.js";
+import { SHUTTLE_TREE_ID, TREE_STARTS, TREES } from "./priority/trees.js";
 
 export {
   priorityOnEvent,
@@ -109,4 +109,21 @@ export function createPriorityAi(
   writeSlot(ai.params, "fire", true);
   if (maxEscorts !== 0) writeEntry(ai, "maxEscorts", maxEscorts);
   return ai;
+}
+
+/**
+ * A priority AI record for the shuttle tree (`oolite-shuttleAI.js`, AI-17), its
+ * initialisation think due at `dueTick`: the AI of an escape capsule.
+ *
+ * Oolite gives a launched capsule this script with
+ * `switchAITo:@"oolite-shuttleAI.js"` (`launchPodWithCrew:`,
+ * `ShipEntity.m:2066`). A capsule let go of a tow or relaunched from a hold
+ * gets a fresh record too, never the one it had (32-CONTEXT D-10). Three
+ * callers are to come, each added to the `createShuttleAi(` rule of
+ * `tests/guards/priority-ai-unspawned.test.ts` with its flag story: the
+ * abandonment (plan 32-07), the tow release (plan 32-08) and the relaunch of a
+ * capsule from a hold (plan 32-11).
+ */
+export function createShuttleAi(dueTick: number): AiComponent {
+  return createPriorityAi(SHUTTLE_TREE_ID, dueTick);
 }

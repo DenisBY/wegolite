@@ -1396,7 +1396,57 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   ...hunterScenarios(),
   ...defenceScenarios(),
   ...stationScenarios(),
+  // --- plan 32-06: the shuttle AI of an escape capsule (AI-17) -------------
+  ...shuttleScenarios(),
 ];
+
+/**
+ * An escape capsule running the shuttle AI (`oolite-shuttleAI.js`): the
+ * compiled capsule's facts (`shipdata.plist`, `escape-capsule`: 50 m/s, 25
+ * energy, CLASS_CARGO, no hold, no drive), 30 km from the main station on the
+ * side away from the planet. Its primary role is the one the script tests
+ * (`:37`), so its comms role is `escapepod`.
+ */
+function capsule(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "shuttle",
+    primaryRole: "escape-capsule",
+    name: "Escape Capsule",
+    scanClass: "CLASS_CARGO",
+    position: [0, 0, -30000],
+    maxSpeed: 50,
+    energy: 25,
+    maxEnergy: 25,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 5.892836570739746,
+    orientation: [1, 0, 0, 0],
+    ...overrides,
+  });
+}
+
+/**
+ * Plan 32-06's shuttle scenarios (`Resources/AIs/oolite-shuttleAI.js`,
+ * AI-17), recorded for the shuttle tree and
+ * `configurationSelectShuttleDestination` (`oolite-priorityai.js:4269-4317`).
+ * The planet has a radius of 20 km, so the near list of `:4284` reaches 100 km.
+ */
+function shuttleScenarios(): AiScenario[] {
+  return [
+    scenario({
+      id: "shuttle/select-station",
+      role: "shuttle",
+      description:
+        "An escape capsule 30 km from a GalCop main station and 430 km from the planet: the script sets the escapepod comms role (:37-40). On its first wake nothing is selected, so the last entry runs configurationSelectShuttleDestination (:4269-4317): the planet is beyond five planet radii and goes on the far list, the friendly station (its top speed 0, under a fifth of the capsule's 50 m/s) on the near list, and the draw (:4305) picks from the near list alone, the station; oolite_selectedStation is set and announced (priority 4), oolite_selectedPlanet unset. The next think, 1 s later, finds the selected station not nearby (30 km, beyond the scanner) and approaches it (oolite-shuttleAI.js:68-72).",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1)]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(4)] }],
+    }),
+  ];
+}
 
 /**
  * Plan 25-04's police scenarios (`Resources/AIs/oolite-policeAI.js`, AI-05 and

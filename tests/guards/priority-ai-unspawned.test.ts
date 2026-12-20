@@ -5,7 +5,7 @@
  * A priority AI enters play only through the populator's spawn, behind the AI
  * flag (FOUND-20, AI-02; plan 21-07, threat T-21-14; plan 23-24, D-19).
  *
- * The scan is comment-stripped `src/**`, two rules:
+ * The scan is comment-stripped `src/**`, three rules:
  *
  * - The literal `"priority"` may appear only in the three files that define
  *   the key, its registry entry and its module. A record literal anywhere
@@ -22,6 +22,13 @@
  *   CBT-19), and from its defining
  *   module. A second spawn path (a launch, a test hook) fails until it is
  *   added here on purpose, with its own flag story. Tests are outside `src/`.
+ * - `createShuttleAi(` (plan 32-06, AI-17: the escape capsule's AI) may be
+ *   called from no file but its defining module. It is a second way to a
+ *   priority record past the rule above, so each caller is added to
+ *   `SHUTTLE_BUILDER_FILES` on purpose, in the plan that adds the call, with
+ *   its flag story: the abandonment behind `combat.ejection` (plan 32-07), the
+ *   tow release (plan 32-08), the jettison relaunch and the salvager-death
+ *   release (plan 32-11).
  *
  * Plan 23-24 lifted the Phase 21 rule ("nothing spawns a priority AI") after
  * the comms entity params resolve in the HUD (todo
@@ -56,6 +63,12 @@ const BUILDER_FILES: readonly string[] = [
 const BUILDER_RULE =
   "createPriorityAi is called outside the populator spawn (plan 23-24, D-19: traders and escorts get their AI at spawn, behind the AI flag, off in ordinary play until Phase 23.1): a new spawn path is added to BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag";
 
+/** The defining module: no caller yet (plan 32-06). */
+const SHUTTLE_BUILDER_FILES: readonly string[] = ["src/sim/ai/priority.ts"];
+
+const SHUTTLE_BUILDER_RULE =
+  "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release, plan 32-08; the jettison relaunch and the salvager-death release, plan 32-11)";
+
 interface SourceFile {
   readonly path: string;
   readonly source: string;
@@ -76,6 +89,15 @@ function priorityViolations(files: readonly SourceFile[]): string[] {
     const cleaned = withoutComments(source);
     for (const match of cleaned.matchAll(/\bcreatePriorityAi\s*\(/g)) {
       found.push(`${path}:${lineOf(cleaned, match.index)}: ${BUILDER_RULE}`);
+    }
+  }
+  for (const { path, source } of files) {
+    if (SHUTTLE_BUILDER_FILES.includes(path)) continue;
+    const cleaned = withoutComments(source);
+    for (const match of cleaned.matchAll(/\bcreateShuttleAi\s*\(/g)) {
+      found.push(
+        `${path}:${lineOf(cleaned, match.index)}: ${SHUTTLE_BUILDER_RULE}`,
+      );
     }
   }
   return found;
@@ -150,6 +172,50 @@ describe("a priority AI enters play only through the populator spawn (plan 23-24
       violationsOf(
         "src/sim/world/step.ts",
         "// spawned with createPriorityAi(tree, tick)\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it("sees the shuttle builder's real definition, so its scan is not vacuous (plan 32-06)", () => {
+    const priority = withoutComments(
+      readFileSync(join(REPO_ROOT, "src/sim/ai/priority.ts"), "utf8"),
+    );
+    expect(priority).toMatch(/\bcreateShuttleAi\s*\(/);
+    // ... and the scan reports that very source anywhere else.
+    expect(
+      violationsOf("src/sim/world/capsule.ts", priority).some((line) =>
+        line.endsWith(SHUTTLE_BUILDER_RULE),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports a createShuttleAi call outside its listed callers, naming the plans that add one", () => {
+    const path = "src/sim/combat/ejection.ts";
+    const source = [
+      "const a = createShuttleAi(tick);",
+      "const b = createShuttleAi (tick + 1);",
+      "",
+    ].join("\n");
+
+    const found = violationsOf(path, source);
+    expect(found).toEqual([
+      `${path}:1: ${SHUTTLE_BUILDER_RULE}`,
+      `${path}:2: ${SHUTTLE_BUILDER_RULE}`,
+    ]);
+    for (const plan of ["32-06", "32-07", "32-08", "32-11"]) {
+      expect(found[0]).toContain(plan);
+    }
+  });
+
+  it("allows createShuttleAi in its listed callers and ignores it in comments", () => {
+    const call = "const ai = createShuttleAi(tick);\n";
+    for (const path of SHUTTLE_BUILDER_FILES) {
+      expect(violationsOf(path, call)).toEqual([]);
+    }
+    expect(
+      violationsOf(
+        "src/sim/world/step.ts",
+        "// the capsule gets createShuttleAi(tick)\n",
       ),
     ).toEqual([]);
   });

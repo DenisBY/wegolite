@@ -116,6 +116,8 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
   group:
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
+  shuttle:
+    "plan 32-06: shuttle.replay.test.ts (the shuttle tree of the escape capsule and its replays)",
   station:
     "plan 25-13: the main station is a record with a responder, not a priority AI, and tests/sim/world/station-responder.test.ts replays the family (recorded by plan 25-06)",
 };
@@ -544,10 +546,12 @@ describe("the families replayed elsewhere", () => {
     expect(Object.keys(ELSEWHERE).sort()).toEqual([
       "escort",
       "group",
+      "shuttle",
       "station",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
+    expect(ELSEWHERE["shuttle"]).toMatch(/32-06/);
     expect(ELSEWHERE["station"]).toMatch(/25-13/);
   });
 });

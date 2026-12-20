@@ -39,6 +39,11 @@ import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
 import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/step.js";
+import {
+  ESCAPE_CAPSULE_KEY,
+  spawnCapsule,
+} from "../../../src/sim/world/capsule.js";
+import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import {
@@ -148,9 +153,13 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
 
 /**
  * The exhaustive member set of ShipView (Phase 21 added the roster reads);
- * `commodity` is there only for a pod or plate with contents.
+ * `commodity` is there only for a pod or plate with contents and
+ * `escapeCapsule` only for a live escape capsule (plan 32-06).
  */
-const SHIP_MEMBERS: Record<Exclude<keyof ShipView, "commodity">, true> = {
+const SHIP_MEMBERS: Record<
+  Exclude<keyof ShipView, "commodity" | "escapeCapsule">,
+  true
+> = {
   id: true,
   kind: true,
   scanClass: true,
@@ -174,6 +183,19 @@ const SHIP_MEMBERS: Record<Exclude<keyof ShipView, "commodity">, true> = {
   escortSlot: true,
   ownerId: true,
   maxSpeed: true,
+};
+
+/** The compiled capsule's facts (`tests/contract/capsule-model.test.ts` pins them). */
+const CAPSULE_MODEL: CapsuleModel = {
+  key: ESCAPE_CAPSULE_KEY,
+  mass: 618.8812255859375,
+  radius: 5.892836570739746,
+  maxEnergy: 25,
+  energyRechargeRate: 2,
+  heatInsulation: 1,
+  scanClass: "CLASS_CARGO",
+  thrust: 5,
+  maxSpeed: 50,
 };
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -323,6 +345,59 @@ describe("the view's member set", () => {
       expect(view.ship(pod.id)?.commodity).toBe(commodity);
     },
   );
+
+  it("gives the body and the ship view of a live escape capsule the escapeCapsule fact (plan 32-06)", () => {
+    // Arrange: Oolite's `primaryRole == "escape-capsule"` test
+    // (`oolite-shuttleAI.js:37`); `spawnCapsule` writes the key as the role.
+    const world = createWorld(1);
+    const capsule = spawnCapsule(world, CAPSULE_MODEL, {
+      position: vec(1200, 2000, -3000),
+      orientation: identity(),
+      velocity: vec(0, 0, 0),
+      tick: 0,
+      crew: {
+        seed: [1, 2, 3, 4, 5, 6],
+        originSystem: 7,
+        legalStatus: 0,
+        insuranceCredits: 0,
+      },
+      ownerId: NO_ENTITY,
+      temperature: 60,
+      ai: null,
+    });
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert
+    expect(capsule).not.toBe(NO_ENTITY);
+    expect(view.body(capsule)?.escapeCapsule).toBe(true);
+    expect(view.ship(capsule)?.escapeCapsule).toBe(true);
+  });
+
+  it.each<[name: string, init: Partial<SpawnInit>]>([
+    [
+      "a cargo pod",
+      {
+        kind: "cargo",
+        scanClass: "CLASS_CARGO",
+        podCommodity: "food",
+        podAmount: 1,
+      },
+    ],
+    ["another ship", {}],
+    // An abandoned hull keeps its record; here even the capsule's own record
+    // does not make a hulk a capsule.
+    ["a hulk", { specKey: ESCAPE_CAPSULE_KEY, hulk: true, ai: null }],
+  ])("gives %s no escapeCapsule fact", (_name, init) => {
+    // Arrange
+    const world = createWorld(1);
+    const other = spawnOk(world, init);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert: the member is absent, not false
+    expect(view.body(other.id)).toBeDefined();
+    expect(view.body(other.id)).not.toHaveProperty("escapeCapsule");
+    expect(view.ship(other.id)).not.toHaveProperty("escapeCapsule");
+  });
 });
 
 describe("isValid, body and ship across id classes", () => {

@@ -122,7 +122,8 @@ describe("the cut flags", () => {
 
   it("should be set by no tree", () => {
     expect(CUT_FLAGS.filter((flag) => flagsSet.has(flag))).toEqual([]);
-    expect(CUT_FLAGS).toEqual(["allowPlanetaryLanding"]);
+    // Plan 32-06: the shuttle tree sets `allowPlanetaryLanding`, so no flag is cut.
+    expect(CUT_FLAGS).toEqual([]);
   });
 
   it("should name an existing FIDELITY row for each flag a tree sets although its branch is cut", () => {
