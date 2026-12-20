@@ -1,0 +1,19 @@
+# Phase 32 plan 02: Oolite's own crew characters (basicSetUp) for a fixed list of seeds, to settle the
+# order of the two name parts, the `+` operand order of the criminal legal status and
+# capitalizedString (OOCharacter.m:149-216).
+# Needs the throwaway probe OXP (outside the repository, never committed) at
+# /tmp/oolite-probes/crew-characters/crew-characters.oxp/Config/script.js:
+#   tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/crew-characters.steps \
+#     --addons /tmp/oolite-probes/crew-characters --out /tmp/oolite-crew-characters --timeout 300
+# The probe is a world script (wegolite-crew-characters 0.0.1). Normal Start docks the player at
+# Lave and the script launches after 3 s. Two seconds later it adds one trader far from everything,
+# logs CREW-HEADER (the current system, the %H of a surname), then for each listed character calls
+# ship.setCrew({ origin, random_seed: "a b c d e f" }) with no role and logs one CREW-CHAR line with
+# ship.crew[0]'s name, description, species, legal status, insurance and home system, and CREW-DONE.
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 240 CREW-DONE
+sleep 3

@@ -535,10 +535,19 @@ export const MAX_ESCAPE_PODS = 65;
 export const MAX_CREW_SEED_BYTE = 255;
 
 /**
- * The largest insurance of a crew member, in whole credits: a sanity bound.
- * Oolite's stock roles give at most 500 (`OOCharacter.m` `castInRole:`).
+ * The insurances a crew member can hold, in whole credits, and the only ones a
+ * loaded record may carry (plan 32-02, T-32-04: a tampered save cannot set an
+ * arbitrary payout). 0: `basicSetUp`'s default and index 0, a trader's index
+ * 0, a slave and a thargoid (`OOCharacter.m:199, 237, 282, 286`); 25: a miner
+ * and a passenger's index 0 (`:261, 268`); 125, 250 and 500: the indexes 1 to
+ * 3 of `basicSetUp`, a trader and a passenger (`:204-210, 240-246, 271-277`),
+ * a police officer's 125 (`:257`) and a hunter's 500 (`:253`). Only a
+ * scripted character's `insurance` key sets another value (`:443`), and
+ * Wegolite runs no character scripts.
  */
-export const MAX_CREW_INSURANCE = 1_000_000;
+export const CREW_INSURANCE_VALUES: readonly number[] = Object.freeze([
+  0, 25, 125, 250, 500,
+]);
 
 /**
  * The largest legal status of a crew member (an `int`, `OOCharacter.h:40`).

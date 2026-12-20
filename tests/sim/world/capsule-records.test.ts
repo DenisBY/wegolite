@@ -31,7 +31,7 @@ import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import {
-  MAX_CREW_INSURANCE,
+  CREW_INSURANCE_VALUES,
   MAX_CREW_LEGAL_STATUS,
   MAX_CREW_SEED_BYTE,
   MAX_SYSTEM_INDEX,
@@ -95,7 +95,7 @@ const crewArb: fc.Arbitrary<CrewRecord> = fc.record({
   ),
   originSystem: fc.integer({ min: 0, max: MAX_SYSTEM_INDEX }),
   legalStatus: fc.integer({ min: 0, max: MAX_CREW_LEGAL_STATUS }),
-  insuranceCredits: fc.integer({ min: 0, max: MAX_CREW_INSURANCE }),
+  insuranceCredits: fc.constantFrom(...CREW_INSURANCE_VALUES),
 });
 
 describe("the escape-capsule record as a plain ship (D-08)", () => {

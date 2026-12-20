@@ -55,13 +55,13 @@ import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import {
   BUOY_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
+  CREW_INSURANCE_VALUES,
   MAX_ACCURACY,
   MAX_AI_PARAMS_KEYS,
   COMMODITY_KEY_PATTERN,
   MAX_BOUNTY,
   MAX_BUOY_OFFSET,
   MAX_COMMODITY_KEY_LENGTH,
-  MAX_CREW_INSURANCE,
   MAX_CREW_LEGAL_STATUS,
   MAX_CREW_SEED_BYTE,
   MAX_ENERGY_RECHARGE_RATE,
@@ -2129,9 +2129,10 @@ function parseScooped(
 
 /**
  * A crew record (`isCrewRecord` in `./crew.ts`): exactly its four keys, a seed
- * of six integers in `0..MAX_CREW_SEED_BYTE`, and an origin system, a legal
- * status and an insurance that are integers within `MAX_SYSTEM_INDEX`,
- * `MAX_CREW_LEGAL_STATUS` and `MAX_CREW_INSURANCE`.
+ * of six integers in `0..MAX_CREW_SEED_BYTE`, an origin system and a legal
+ * status that are integers within `MAX_SYSTEM_INDEX` and
+ * `MAX_CREW_LEGAL_STATUS`, and an insurance of `CREW_INSURANCE_VALUES` (plan
+ * 32-02, T-32-04).
  */
 function parseCrew(value: unknown, path: string): CrewSnapshot {
   const o = asObject(value, path, [
@@ -2162,12 +2163,24 @@ function parseCrew(value: unknown, path: string): CrewSnapshot {
       `${path}.legalStatus`,
       MAX_CREW_LEGAL_STATUS,
     ),
-    insuranceCredits: boundedInteger(
+    insuranceCredits: crewInsurance(
       read(o, "insuranceCredits"),
       `${path}.insuranceCredits`,
-      MAX_CREW_INSURANCE,
     ),
   };
+}
+
+/** A crew insurance: one of `CREW_INSURANCE_VALUES` (T-32-04). */
+function crewInsurance(value: unknown, path: string): number {
+  const n = finiteNumber(value, path);
+  if (!CREW_INSURANCE_VALUES.includes(n)) {
+    return fail(
+      "range",
+      path,
+      `expected one of ${CREW_INSURANCE_VALUES.join(", ")}`,
+    );
+  }
+  return noNegativeZero(n);
 }
 
 /** The ticks of the queued dumps: at most `MAX_NPC_DUMP_QUEUE`, ascending. */

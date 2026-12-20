@@ -1651,6 +1651,80 @@ packs' own group fighters thinned out over the same 60 s (a group of 13 to
 `boundForWitchpoint`. The behaviour buckets are therefore read from the
 censuses at 20 to 300 only (and at 300 on its own).
 
+## Crew character measurement (Phase 32)
+
+**What and why.** Wegolite ports Oolite's crew character (`basicSetUp`,
+`OOCharacter.m:149-216`) for the escape capsules of Phase 32: the name, the
+legal status and the insurance all come from one legacy random stream seeded
+from the character's six seed bytes. Three things the source leaves open
+decide those values, and plan 32-02 measured them in this container: the
+order in which the two name parts of `[NSString stringWithFormat:@"%@ %@",
+first, surname]` are evaluated (C leaves argument order unspecified, and the
+name walk moves the stream), the operand order of the criminal legal status
+`ct + ct * (r & 3) + (r & r & 0x7f)` (`OOCharacter.m:192`, the same), and
+whether GNUstep's `capitalizedString` starts a new word after the `’` of the
+`A’` digram. The records are committed as
+`tests/fixtures/oolite-reference/crew-characters.json`, and
+`tests/sim/world/crew-character.oolite.test.ts` replays every one through the
+port.
+
+**The route.** `ship.setCrew({ origin, random_seed })` (`OOJSShip.m:2866-2898`;
+it refuses an explicitly unpiloted ship) builds an `OOCharacter` through
+`setCharacterFromDictionary` (`OOCharacter.m:397-441`), which runs
+`basicSetUp` and calls `castInRole` only when the dictionary has a `role`. The
+probe passes no role: `castInRole`'s draws come from the restored global
+stream, which a fixed seed cannot reproduce. `random_seed` must be a string of
+six decimal integers separated by spaces (`RandomSeedFromString`,
+`OOStringParsing.m:217-237`); an array or a short string gives no seed. The
+character is read back through `ship.crew[0]` (`OOJSShip.m:720-721`,
+`OOCharacter.m:327-337`). The container runs 1.93.1-255, 14 commits past the
+pin 7437f22, none touching `OOCharacter.m`, `OOStringExpander.m`,
+`legacy_random.c` or `OOJSShip.m`.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/crew-characters/crew-characters.oxp/Config/script.js` is a
+world script (`wegolite-crew-characters` 0.0.1). Two seconds after the launch
+at Lave it adds one trader 300 km from the origin along unit(planet x sun),
+freezes it with `oolite-nullAI.js`, logs `CREW-HEADER` (the current system,
+the `%H` of a surname such as `nom1`'s `"%H[nom2]"`), then for each listed
+character calls `setCrew` and logs one `CREW-CHAR` line as JSON (origin, seed,
+name, description, species, legal status, insurance, home system), and
+`CREW-DONE`, all inside one script call.
+
+The 394 characters were chosen before the run by a scratch script that runs
+the port under `/tmp`, with a fixed generator: 40 seeds per government 0 to 7
+from galaxy-0 origins whose inhabitants are human, with `f & 3` not 3 so the
+species is the origin's; 50 seeds whose species is not human (25 through
+system `e` with `f & 3 = 3`, 25 from a non-human origin); then 12 human seeds
+whose two `+` orders give different legal statuses under both name orders,
+and 12 whose names differ under the two capitalisations under both name
+orders. So 344 records are human (320 by government plus the 24 witnesses).
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/crew-characters.steps \
+  --addons /tmp/oolite-probes/crew-characters --out /tmp/oolite-crew-characters --timeout 300
+```
+
+A run takes about 40 s with a cached image.
+
+### Result (Oolite 1.93.1-255, measured 2026-12-20)
+
+| Port variant                                 | Full matches (name, legal status, insurance) |
+| -------------------------------------------- | -------------------------------------------- |
+| first name first, left to right, no new word | 394 of 394 (344 of 344 human)                |
+| surname first (either `+` order)             | 0 of 344 human                               |
+| first name first, right to left              | 336 of 394                                   |
+| first name first, a new word after the `’`   | 352 of 394                                   |
+
+Witnesses among the 344 human records, where the two candidates give a
+different result: 157 for the name order (legal status or insurance), 55 for
+the `+` order (criminal records) and 39 for the capitalisation. So all three
+are measured: the first name is expanded first, the `+` operands are drawn left
+to right, and `capitalizedString` keeps the letter after `’` lower case
+(`Bea’re`, not `Bea’Re`). The port already had all three: no code changed. The
+descriptions ("a human colonial from Bibe") and species match on every record.
+
 ## Headless notes and troubleshooting
 
 - `LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`: software GL. The
