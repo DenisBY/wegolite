@@ -3,8 +3,8 @@
 
 /**
  * Tripwire: the escape capsule's record key has one spelling, and its authored
- * explosion is data only (Phase 27 plan 27-08, REVIEWS item 6; Phase 32 plan
- * 32-04, D-06 and D-09).
+ * explosion is data only (Phase 27 plan 27-08, REVIEWS item 6; Phase 32 plans
+ * 32-04, D-06 and D-09, and 32-05, D-08).
  *
  * Plan 27-08 compiled the escape capsule into the NPC catalogue, and its record
  * carries `explosionType` (`oolite-builtin-slowcloud`, `oolite-builtin-fastspark`,
@@ -22,9 +22,13 @@
  *   declares `ESCAPE_CAPSULE_KEY`. A second line there fails too, and the
  *   allowed line must exist, so the allowance is not vacuous;
  * - (b) a non-comment `explosionType` token in a `.ts` file under `src/` other
- *   than the two record schemas that declare it,
+ *   than the schemas and the readers: the two record schemas that declare it,
  *   `src/content/schemas/ship-npc.ts` and, since plan 32-01 (D-08),
- *   `src/content/schemas/ship-debris.ts`.
+ *   `src/content/schemas/ship-debris.ts`, and its one reader, the router's
+ *   `wreckExploded` arm in `src/app/session/event-router.ts`, which since plan
+ *   32-05 (D-08) draws a wreck model's listed settings (debris records only:
+ *   the capsule's record is an NPC record the router never looks up). Each
+ *   allowed file must declare the token, so the allowance is not vacuous.
  *
  * It keys on tokens, so it is green on the current tree and each rule has a
  * synthetic input that fails. It is a tripwire, not a proof: a consumer
@@ -45,19 +49,25 @@ const KEY_MODULE = "src/sim/world/capsule.ts";
 const KEY_DECLARATION =
   /^export const ESCAPE_CAPSULE_KEY = (["'`])escape-capsule\1;$/;
 
-/** The modules that may name `explosionType`: the two record schemas. */
-const SCHEMA_MODULES: readonly string[] = [
+/**
+ * The modules that may name `explosionType`, the schemas and the readers: the
+ * two record schemas, and the router, which reads a wreck model's list (plan
+ * 32-05, D-08).
+ */
+const SCHEMAS_AND_READERS: readonly string[] = [
   "src/content/schemas/ship-npc.ts",
   "src/content/schemas/ship-debris.ts",
+  "src/app/session/event-router.ts",
 ];
 
 const CAPSULE_RULE =
   `a src line other than ESCAPE_CAPSULE_KEY's declaration in ${KEY_MODULE} spells the escape-capsule key: ` +
   `import ESCAPE_CAPSULE_KEY instead, so the key keeps one spelling (plan 32-04, D-09)`;
 const EXPLOSION_RULE =
-  `a src file outside ${SCHEMA_MODULES.join(" and ")} reads explosionType: the escape capsule draws the ` +
-  `owner's Collapse (src/render/bodies/collapse.ts, CONTEXT D-06) instead of its authored explosion_type ` +
-  `(shipdata.plist:2096, ShipEntity.m:7956-7963); a reader of the field needs a FIDELITY decision and an ` +
+  `a src file outside the schemas and the readers (${SCHEMAS_AND_READERS.join(", ")}) reads explosionType: ` +
+  `the escape capsule draws the owner's Collapse (src/render/bodies/collapse.ts, CONTEXT D-06) instead of ` +
+  `its authored explosion_type (shipdata.plist:2096, ShipEntity.m:7956-7963), and only the router draws a ` +
+  `wreck model's list (plan 32-05, D-08); a new reader of the field needs a FIDELITY decision and an ` +
   `update of this guard (plan 32-04, D-09)`;
 
 /** The capsule key as a string literal: "escape-capsule", 'escape-capsule' or `escape-capsule`. */
@@ -78,7 +88,9 @@ describe("the escape capsule's key has one spelling and its explosion type stays
     // Vacuity floor: a broken walk must fail rather than pass on an empty list.
     expect(tree.length).toBeGreaterThanOrEqual(100);
     const paths = tree.map((file) => file.path);
-    for (const schema of SCHEMA_MODULES) expect(paths).toContain(schema);
+    for (const allowed of SCHEMAS_AND_READERS) {
+      expect(paths).toContain(allowed);
+    }
     expect(paths).toContain(KEY_MODULE);
     expect(paths).toContain("src/render/bodies/explosions.ts");
     expect(paths).toContain("src/sim/world/population/spawn.ts");
@@ -94,11 +106,19 @@ describe("the escape capsule's key has one spelling and its explosion type stays
     expect(lines[0]?.trim()).toMatch(KEY_DECLARATION);
   });
 
-  it("sees each schema's own explosionType declaration, so the exemption is not vacuous", () => {
-    for (const path of SCHEMA_MODULES) {
-      const schema = sourceOf(tree, path);
-      expect(EXPLOSION_TOKEN.test(withoutComments(schema)), path).toBe(true);
+  it("sees each schema's own explosionType declaration and the router's read, so the exemption is not vacuous", () => {
+    for (const path of SCHEMAS_AND_READERS) {
+      const source = sourceOf(tree, path);
+      expect(EXPLOSION_TOKEN.test(withoutComments(source)), path).toBe(true);
     }
+    // The router is allowed as the one reader (plan 32-05, D-08): it must
+    // still read the field outside comments.
+    expect(SCHEMAS_AND_READERS).toContain("src/app/session/event-router.ts");
+    expect(
+      EXPLOSION_TOKEN.test(
+        withoutComments(sourceOf(tree, "src/app/session/event-router.ts")),
+      ),
+    ).toBe(true);
   });
 
   it("fails on a second src file that spells the escape-capsule key, in any quote style", () => {
@@ -144,7 +164,7 @@ describe("the escape capsule's key has one spelling and its explosion type stays
     expect(found).toHaveLength(1);
   });
 
-  it("fails on a src file outside the schema that reads explosionType", () => {
+  it("fails on a src file outside the schemas and the readers that reads explosionType", () => {
     const found = violations(
       withFile(
         tree,
@@ -154,7 +174,7 @@ describe("the escape capsule's key has one spelling and its explosion type stays
     );
     expect(found).toHaveLength(1);
     expect(found[0]).toMatch(
-      /^src\/render\/bodies\/explosions\.ts:\d+: a src file outside /,
+      /^src\/render\/bodies\/explosions\.ts:\d+: a src file outside the schemas and the readers /,
     );
     expect(found[0]).toContain("FIDELITY");
   });
@@ -207,7 +227,7 @@ function violations(files: readonly SourceFile[]): string[] {
           if (allowed) declared = true;
           else out.push(`${at}: ${CAPSULE_RULE}`);
         }
-        if (!SCHEMA_MODULES.includes(path) && EXPLOSION_TOKEN.test(line)) {
+        if (!SCHEMAS_AND_READERS.includes(path) && EXPLOSION_TOKEN.test(line)) {
           out.push(`${at}: ${EXPLOSION_RULE}`);
         }
       });

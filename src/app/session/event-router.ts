@@ -1124,8 +1124,8 @@ export interface DockFeedbackDeps {
  * shipdata `laser_color`, its colour; the shooter id is never stored. An
  * explosion goes to the scene's explosion layer as a position, a radius and
  * the drift: the arm never reads the destroyed ship's id or its killer, and
- * writes nothing to the world. A burnt-out wreck's cloud goes there too, with
- * the compiled wreckage setting (never a model's own) and no flash, as the
+ * writes nothing to the world. A burnt-out wreck's clouds go there too, with
+ * the settings its model lists in Oolite (Phase 32, D-08) and no flash, as the
  * event holds no id and nobody to credit.
  */
 export function createDockFeedbackFlow(
@@ -1186,20 +1186,46 @@ export function createDockFeedbackFlow(
         break;
       }
       case "wreckExploded": {
-        // Read the live scene and the compiled setting at call time (G-8);
+        // Read the live scene and the compiled settings at call time (G-8);
         // traffic off has no setting, so nothing is drawn. Oolite's wreckage
-        // cloud has no flash (D-05).
-        const setting = ctx.core.npcTraffic?.wreckageExplosion;
+        // explosions have no flash (D-05).
+        const traffic = ctx.core.npcTraffic;
+        const setting = traffic?.wreckageExplosion;
         const scene = ctx.core.scene;
-        if (scene !== undefined && setting !== undefined) {
+        if (scene === undefined || traffic === undefined) break;
+        const flightTime = ctx.core.state?.flightTime ?? 0;
+        const record = traffic.debrisModels?.find(
+          (model) => model.key === event.specKey,
+        );
+        const listed = record?.explosionType ?? null;
+        if (listed === null) {
+          // No record or no list: Phase 29's wreckage cloud, the safe default.
+          if (setting !== undefined) {
+            scene.explosions.add(
+              event.position,
+              event.radius,
+              setting,
+              flightTime,
+              { flash: false, velocity: event.velocity },
+            );
+          }
+          break;
+        }
+        // D-08: each setting the wreck model lists (Oolite's explosion_type,
+        // ShipEntity.m:7966-7980), drifting with the wreck. A key that is not
+        // a compiled setting draws nothing. Each add takes its index as the
+        // seed variant, so two clouds of one wreck draw different particles.
+        listed.forEach((key, index) => {
+          const listedSetting = traffic.explosionSettings?.get(key);
+          if (listedSetting === undefined) return;
           scene.explosions.add(
             event.position,
             event.radius,
-            setting,
-            ctx.core.state?.flightTime ?? 0,
-            { flash: false, velocity: event.velocity },
+            listedSetting,
+            flightTime,
+            { flash: false, velocity: event.velocity, variant: index },
           );
-        }
+        });
         break;
       }
       case "bounce":

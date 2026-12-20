@@ -348,6 +348,24 @@ describe("trafficContent with the debris and explosion catalogues (plan 16-06)",
     expect(full.explosion?.key).toBe("oolite-default-ship-explosion");
   });
 
+  it("exposes every compiled setting by key, the fragment settings among them (Phase 32, D-08)", () => {
+    const records = explosionRecords();
+    const full = trafficContent(catalogue(), { explosions: records });
+    const settings = full.explosionSettings;
+    if (settings === undefined) throw new Error("no explosion settings");
+    expect([...settings.keys()]).toEqual(records.map((record) => record.key));
+    expect(settings.get("oolite-fragment-explosion")?.texture).toBe(
+      "oolite-particle-fragments.png",
+    );
+    expect(settings.get("oolite-fragment-explosion-b")?.texture).toBe(
+      "oolite-particle-fragments2.png",
+    );
+    for (const record of records) {
+      expect(settings.get(record.key)).toBe(record);
+    }
+    expect("explosionSettings" in trafficContent(catalogue())).toBe(false);
+  });
+
   it("has no wreckage cloud without the explosion catalogue, nor without its record", () => {
     expect("wreckageExplosion" in trafficContent(catalogue())).toBe(false);
     const withoutWreck = trafficContent(catalogue(), {
