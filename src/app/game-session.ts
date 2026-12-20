@@ -513,7 +513,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       closeFlightStatus: flightStatusController.closeFlightStatus,
     }),
     damageFlow: createDamageFlow(ctx, { commitProfile, messages }),
-    hudMessages: createHudMessages({ messages }, ctx),
+    hudMessages: createHudMessages({ messages, galaxy }, ctx),
     dockFeedback: createDockFeedbackFlow(ctx, { messages }),
     hyperspaceFlow: createHyperspaceFlow(ctx, {
       messages,

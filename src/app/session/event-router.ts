@@ -64,6 +64,7 @@ import { isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import { poseOf } from "../../sim/flight/state.js";
 import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
+import { crewName } from "../../ui/crew-name.js";
 import {
   COMMANDER_NAME,
   SHIP_NAME,
@@ -78,6 +79,9 @@ import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
+import type { CrewRecord } from "../../sim/world/crew.js";
+import type { System } from "../../content/schemas/system.js";
+import { crewContentOf } from "./crew-content.js";
 import {
   addScoopedFuel,
   withoutEscapePod,
@@ -361,6 +365,52 @@ export function rescueLine({
 /** "1 day", "3 days". */
 function countOf(count: number, unit: string): string {
   return `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * `scoop-got-slave` (`descriptions.plist`), shown when the comms strings are
+ * not loaded: the line never names anybody, so nothing is lost.
+ */
+const SCOOP_GOT_SLAVE_TEXT = "You captured a slave.";
+
+/**
+ * The HUD line of one scooped capsule's crew member (LAW-05, plan 32-08):
+ * Oolite's choice by the crew's record (`ShipEntity.m:11321-11328`), its legal
+ * status first ("scoop-captured-character"), then its insurance
+ * ("scoop-rescued-character"), else "scoop-got-slave". `[characterName]` is
+ * the crew's generated name (`crewName`) at the current system, expanded
+ * through the comms strings as an NPC's comms are. Without the crew content
+ * (comms not loaded, or not a 256-system galaxy) it is the slave line, which
+ * names nobody. The text reaches the HUD only through the message queue.
+ */
+function scoopedCrewLine(
+  ctx: SessionState,
+  crew: CrewRecord,
+  galaxy: readonly System[] | undefined,
+  random: () => number,
+): string {
+  const strings = ctx.core.comms;
+  if (strings === undefined) return SCOOP_GOT_SLAVE_TEXT;
+  const content = crewContentOf(strings, galaxy);
+  const key =
+    content === undefined
+      ? "scoop-got-slave"
+      : crew.legalStatus !== 0
+        ? "scoop-captured-character"
+        : crew.insuranceCredits !== 0
+          ? "scoop-rescued-character"
+          : "scoop-got-slave";
+  const params =
+    content === undefined || key === "scoop-got-slave"
+      ? {}
+      : { characterName: crewName(crew, content, ctx.core.system.name) };
+  const text = expandComms(key, params, {
+    strings,
+    systemDescription: ctx.core.labels?.systemDescription ?? [],
+    systemName: ctx.core.system.name,
+    random,
+  });
+  return text ?? SCOOP_GOT_SLAVE_TEXT;
 }
 
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
@@ -825,6 +875,12 @@ export interface HudMessagesDeps {
    * `Math.random` by default.
    */
   readonly commsRandom?: () => number;
+  /**
+   * The session's galaxy, the 256 systems a scooped capsule's crew is named
+   * from (`crewContentOf`, plan 32-08). Absent, or a chart of other than 256
+   * systems, the scoop message names nobody.
+   */
+  readonly galaxy?: readonly System[];
 }
 
 /**
@@ -999,20 +1055,28 @@ export function createHudMessages(
         break;
       }
       case "cargoScooped":
-        // ShipEntity.m:11337-11339.
         messages.clearPrevious();
-        messages.enqueue(
-          describeCommodity(
-            ctx.core.commodities?.find(
-              ({ key }) => key === event.commodity,
-            ) ?? {
-              name: event.commodity,
-              unit: "t",
-            },
-            event.amount,
-          ),
-          4.5,
-        );
+        if (event.crew !== undefined) {
+          // A capsule's crew instead of the commodity (ShipEntity.m:11317-11330).
+          messages.enqueue(
+            scoopedCrewLine(ctx, event.crew, deps.galaxy, commsRandom),
+            4.5,
+          );
+        } else {
+          // ShipEntity.m:11337-11339.
+          messages.enqueue(
+            describeCommodity(
+              ctx.core.commodities?.find(
+                ({ key }) => key === event.commodity,
+              ) ?? {
+                name: event.commodity,
+                unit: "t",
+              },
+              event.amount,
+            ),
+            4.5,
+          );
+        }
         // hold-full (descriptions.plist:547, PlayerEntity.m:5152-5157).
         if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
         break;

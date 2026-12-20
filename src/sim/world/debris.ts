@@ -930,8 +930,9 @@ function modelOf(value: unknown): DebrisModel | undefined {
 }
 
 /**
- * The mass in kg of a debris entity: the model among the pod, the plate and
- * the wrecks whose key is the entity's spec key, scaled by the cube of the
+ * The mass in kg of a debris entity: the model among the pod, the plate, the
+ * wrecks and the escape capsule (plan 32-08: a capsule in tow is pulled with
+ * its mass) whose key is the entity's spec key, scaled by the cube of the
  * entity's radius over the model's (`rescaleBy:` scales the mass by the cube
  * of the factor, `Universe.m:5505`). A pod or plate keeps its model mass; a
  * wreck's equals its expected mass because its scale is uniform (D16-04).
@@ -943,6 +944,7 @@ export function debrisMassOf(
 ): number | undefined {
   const candidates: unknown[] = [content.pod, content.plate];
   for (const wreck of wreckModelsOf(content)) candidates.push(wreck);
+  candidates.push(content.capsule);
   for (const candidate of candidates) {
     const model = modelOf(candidate);
     if (model === undefined || model.key !== entity.specKey) continue;

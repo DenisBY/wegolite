@@ -66,6 +66,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { massFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
 import { DT } from "../time.js";
+import { isEscapeCapsule } from "../world/capsule.js";
 import {
   debrisCorridorBoxOf,
   debrisMassOf,
@@ -934,7 +935,9 @@ export function resolveCollisions(
 
   // `canScoop:` then `scoopIn:` (CBT-11, AI-12). The holds are this tick's
   // already: the world step filled the NPCs' and `stepSim` stowed the player's
-  // captures before this stage runs. A refused pod is rammed (PD-05).
+  // captures before this stage runs. A refused pod is rammed (PD-05). A live
+  // escape capsule is taken in tow as a pod is (plan 32-08, `canScoop:` reads
+  // only its scan class and cargo type, `ShipEntity.m:11183-11209`).
   const scoop = options.combat?.scoop;
   const kinds = options.aiSystem?.shipKinds;
   let view: WorldView | undefined;
@@ -943,7 +946,10 @@ export function resolveCollisions(
       ? undefined
       : (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   const takeInTow = (hauler: Collider, pod: Collider): boolean => {
-    if (pod.entity?.kind !== "cargo") return false;
+    if (pod.entity === undefined) return false;
+    if (pod.entity.kind !== "cargo" && !isEscapeCapsule(pod.entity)) {
+      return false;
+    }
     if (hauler.entity?.kind === "ship") {
       const facts = npcScoopFacts(world, hauler.entity, kinds);
       if (facts === undefined) return false;

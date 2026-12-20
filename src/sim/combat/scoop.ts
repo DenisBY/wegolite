@@ -34,6 +34,13 @@
  * `stepWorld` fills it at the capture and tells the scooper's AI with
  * `shipScoopedOther` (AI-12, plan 24-14).
  *
+ * Escape capsules (LAW-05, AI-17, plan 32-08). A live escape capsule
+ * (`isEscapeCapsule`) is scooped exactly as a pod: Oolite's `canScoop:` reads
+ * only the scan class and the cargo type, and the capsule's template is
+ * `CLASS_CARGO` with `CARGO_SLAVES`. The tow turns its AI off, the capture
+ * carries its crew into the hold (`HoldPod.crew`), and a capsule let go gets a
+ * fresh shuttle AI and no owner (`releaseTow`).
+ *
  * Messages (D-03b). Oolite's `[shipAI message:@"CARGO_SCOOPED"]` and
  * `@"HOLD_FULL"` (`11346-11348`) are legacy messages to a plist AI: no
  * priority-AI handler reads them and `AI_EVENT_NAMES` has no such name, so they
@@ -45,12 +52,16 @@
  * Axes: Wegolite's are Oolite's with z negated, its local forward is -Z.
  */
 
+import { createShuttleAi } from "../ai/priority.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, length, rotate, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { npcHasScoop, shipKindFor } from "../npc/stats.js";
 import type { AiShipKind, NpcFlightStats } from "../npc/stats.js";
+import { isEscapeCapsule } from "../world/capsule.js";
+import { copyCrew } from "../world/crew.js";
+import type { CrewRecord } from "../world/crew.js";
 import { playerVelocity, shipVelocity } from "../world/drift.js";
 import type { Entity } from "../world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
@@ -133,6 +144,11 @@ export interface ScoopHauler {
  * player scoops on the underside, so for it the pod is not above the ship
  * either. A pod exactly abeam or level passes.
  *
+ * The other body is a cargo pod or plate, or a live escape capsule
+ * (`isEscapeCapsule`, plan 32-08): Oolite asks only for `CLASS_CARGO` and a
+ * cargo type, which the capsule's template gives (`CARGO_SLAVES`); a hulk has
+ * none and stays out.
+ *
  * Oolite's `CARGO_NOT_CARGO` is a pod with no contents here. Its `isStation`
  * test has no counterpart: a station is a static body, never an `Entity`.
  */
@@ -144,7 +160,8 @@ export function canScoop(
   if (!facts.working) return false;
   if (facts.held >= facts.capacityPods) return false;
   if (hauler.scanClass === "CLASS_CARGO") return false;
-  if (pod.kind !== "cargo" || pod.scanClass !== "CLASS_CARGO") return false;
+  if (pod.kind !== "cargo" && !isEscapeCapsule(pod)) return false;
+  if (pod.scanClass !== "CLASS_CARGO") return false;
   if (pod.podCommodity === "" || pod.podAmount <= 0) return false;
   const loc = sub(pod.position, hauler.position);
   if (dot(rotate(hauler.orientation, LOCAL_FORWARD), loc) < 0) return false;
@@ -180,6 +197,11 @@ export function towedToPlayer(world: World | undefined): boolean {
  * pod already in tow keeps its hauler ("Act only once"). Without a view nobody
  * loses it. The player loses its lock without a report: `noteLostTarget` prints
  * nothing (`8774-8797`).
+ *
+ * An escape capsule also loses its AI and its desired speed: Oolite's
+ * `desired_speed = 0.0` and `setAITo:@"nullAI.plist"`, "to prevent AI from
+ * changing status or behaviour" (`11215-11216`). With no AI it is not steered;
+ * the world step tows it (`stepTowedCapsules`, `../world/step.ts`).
  */
 export function scoopIn(
   world: World,
@@ -190,6 +212,10 @@ export function scoopIn(
   if (pod.nav.behaviour === "TRACTORED") return;
   pod.nav.behaviour = "TRACTORED";
   pod.nav.targetId = haulerId;
+  if (isEscapeCapsule(pod)) {
+    pod.nav.desiredSpeed = 0;
+    pod.ai = null;
+  }
   const view = getView();
   for (const id of view?.scanner(pod.id, true) ?? []) {
     if (id === haulerId) continue;
@@ -231,12 +257,28 @@ export function loseCapturedPod(
 }
 
 /**
- * The pod is let go: it drifts again and is a collider again
+ * The pod is let go on `tick`: it drifts again and is a collider again
  * (`ShipEntity.m:3783-3793`, and `11260` for a full hold at the capture).
+ *
+ * An escape capsule (plan 32-08) also gets no owner (Oolite's `setOwner:self`,
+ * `3787`; Wegolite's self-owner is `NO_ENTITY`), so it never reads as the
+ * escort of the ship it left, and a fresh shuttle AI whose first think is due
+ * on the tick after the release: Oolite's `exitStateMachineWithMessage:` pops
+ * the null AI back to the capsule's script, which it rebuilds from its file
+ * name (`AI.m:237-262`, `ShipEntityAI.m:265-282`), so no parameter survives.
+ * It is braked again from the next drift, being no longer `TRACTORED`.
+ *
+ * Its AI flag story (`tests/guards/priority-ai-unspawned.test.ts`): a capsule
+ * is in play only through `combat.ejection`, which plan 32-14 switches on with
+ * the AI flag, or through the `?test=1` capsule hook (plan 32-04).
  */
-export function releaseTow(pod: Entity): void {
+export function releaseTow(pod: Entity, tick: number): void {
   pod.nav.behaviour = "IDLE";
   pod.nav.targetId = NO_ENTITY;
+  if (isEscapeCapsule(pod)) {
+    pod.ownerId = NO_ENTITY;
+    pod.ai = createShuttleAi(tick + 1);
+  }
 }
 
 /** The ship that tows, as `tractorStep` sees it. */
@@ -323,6 +365,11 @@ export interface PlayerCapture {
   readonly pod: EntityId;
   readonly commodity: string;
   readonly amount: number;
+  /**
+   * The crew of a scooped escape capsule (LAW-05, plan 32-08), a copy of the
+   * capsule's; absent for a body with no crew.
+   */
+  readonly crew?: CrewRecord;
 }
 
 /** The player as the ship that tows. */
@@ -357,7 +404,8 @@ export function npcTractorHauler(
 /**
  * `scoopUp:` for the player (`ShipEntity.m:11244-11378`): the pod leaves the
  * world, with no explosion and no credit (`11378`), and its contents are
- * recorded for the hold. It leaves `live` at the next `commitWorld`, whose
+ * recorded for the hold, with a copy of its crew when it has one (an escape
+ * capsule, plan 32-08). It leaves `live` at the next `commitWorld`, whose
  * caller emits its `entityRemoved`. Then the dibs of `loseCapturedPod`.
  */
 export function scoopUp(
@@ -371,6 +419,7 @@ export function scoopUp(
     pod: pod.id,
     commodity: pod.podCommodity,
     amount: pod.podAmount,
+    ...(pod.crew === null ? {} : { crew: copyCrew(pod.crew) }),
   });
   loseCapturedPod(world, pod.id, PLAYER_ID, getView);
 }
@@ -380,6 +429,9 @@ export function scoopUp(
  * index 0 (`ShipEntity.m:11343`), so the later of two sits first. Returns one
  * `cargoScooped` per capture; `holdFull` is Oolite's `HOLD_FULL` test right
  * after the insert (`11347-11348`).
+ *
+ * A capture with a crew (an escape capsule, plan 32-08) puts it on the hold
+ * entry and on the event, each its own copy, so no two holders share a record.
  */
 export function stowCaptures(
   combat: PlayerCombatState,
@@ -387,14 +439,19 @@ export function stowCaptures(
   capacityPods: number,
 ): SimEvent[] {
   const events: SimEvent[] = [];
-  for (const { commodity, amount } of captures) {
-    combat.hold.unshift({ commodity, amount });
+  for (const { commodity, amount, crew } of captures) {
+    combat.hold.unshift({
+      commodity,
+      amount,
+      ...(crew === undefined ? {} : { crew: copyCrew(crew) }),
+    });
     events.push({
       kind: "cargoScooped",
       scooper: PLAYER_ID,
       commodity,
       amount,
       holdFull: combat.hold.length >= capacityPods,
+      ...(crew === undefined ? {} : { crew: copyCrew(crew) }),
     });
   }
   return events;

@@ -37,6 +37,7 @@
 
 import type { HoldPod } from "../economy/cargo.js";
 import { createRngState, forkSeed } from "../rng.js";
+import { copyCrew } from "./crew.js";
 import { drawPodContents, resolvePodCargoKind } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
 import type { Entity } from "./entity.js";
@@ -80,11 +81,18 @@ export function npcHoldCount(entity: StoredHold): number {
  * Put a scooped pod at the front of the hold (`[cargo insertObject:other
  * atIndex:0]`, `ShipEntity.m:11343`). False, changing nothing, when the hold
  * already has `MAX_ENTITY_CARGO` pods; whether the hull has room is the
- * caller's question (`canScoop:`).
+ * caller's question (`canScoop:`). A pod with a crew (a salvaged escape
+ * capsule, plan 32-08) keeps a copy of it; a pod with none stores no `crew`
+ * key.
  */
 export function npcHoldScoop(entity: StoredHold, pod: HoldPod): boolean {
   if (npcHoldCount(entity) >= MAX_ENTITY_CARGO) return false;
-  entity.holdScooped.unshift({ commodity: pod.commodity, amount: pod.amount });
+  const { commodity, amount, crew } = pod;
+  entity.holdScooped.unshift({
+    commodity,
+    amount,
+    ...(crew === undefined ? {} : { crew: copyCrew(crew) }),
+  });
   return true;
 }
 

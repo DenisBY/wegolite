@@ -37,3 +37,15 @@ setting, so the derived list never holds it.
 - **Effect on plan 32-06:** the docking journey of the test starts on the dock's side, and says so.
 - **Fix (not made by 32-06):** measure a trader from the same start first; if it also dies, give the stand-in an
   approach that goes round the station, or port the holding lanes.
+
+## 3. One repopulation case times out in the remote full suite under load (found by plan 32-08, pre-existing)
+
+- **Seen in:** four remote full-suite runs at snapshot `7dbdda9f` (two `run --rm test`, two inside `run --rm verify`):
+  `tests/sim/world/population/repop-station.test.ts` "should put a pack in one group, led by the first ship out,
+  whose ships have no owner" hit Vitest's 15 s timeout at 15.1 s, 16.7 s, 19.4 s and 15.6 s; every other case passed
+  (19,425). Plan 32-06 saw it once (18.5 s at `d05d5228`) and its rerun was green.
+- **Not caused by plan 32-08:** the file alone on the remote at the same snapshot ran that case in 1.6 s; locally, the
+  case alone took 3.2 to 3.5 s at plan 32-08's head and 3.2 to 3.4 s with `src/` checked out at the plan's base
+  `bc6e93f8` (three runs each), so the plan does not slow it.
+- **Fix (not made by 32-08, timeouts are not changed without a decision):** give the case its own timeout, or make the
+  twin it launches from cheaper; until then a remote full-suite failure of this one case alone is load.

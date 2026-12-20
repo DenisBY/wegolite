@@ -52,6 +52,7 @@ import type {
 } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
+import { add, rotate, scale, vec } from "../math.js";
 import { BEHAVIOUR_ROUTES, steerShip } from "../npc/dispatch.js";
 import { refreshEscorts } from "../npc/escort.js";
 import { runProximityPass } from "../npc/proximity.js";
@@ -75,6 +76,7 @@ import {
   stepDepartures,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
+import { isEscapeCapsule } from "./capsule.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { liveDoppelgangerId } from "./doppelganger.js";
@@ -114,6 +116,9 @@ import {
   requestFire,
 } from "./world.js";
 import type { World } from "./world.js";
+
+/** A ship's local forward axis: Wegolite's axes are Oolite's with z negated. */
+const LOCAL_FORWARD = vec(0, 0, -1);
 
 /** The most passes one AI event drain makes; events posted in a pass arrive in the next. */
 export const MAX_AI_EVENT_PASSES = 8;
@@ -251,6 +256,10 @@ export function stepWorld(
   // explodes with a blast when the step has debris content (plan 23-29).
   // The player's abandoned ship drifts unbraked from the tick after its spawn
   // (Phase 31); a stale id that names another ship reaches the pass as none.
+  // An escape capsule in tow is pulled and moved forward first, once
+  // (`stepTowedCapsules`, plan 32-08), and its drift is not braked.
+  const tow = towContext(tick, player, npc, playerCaptures, getView);
+  stepTowedCapsules(world, dt, tow);
   stepShipDrift(
     world,
     dt,
@@ -265,7 +274,7 @@ export function stepWorld(
     dt,
     events,
     heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    towContext(player, npc, playerCaptures, getView),
+    tow,
   );
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
@@ -526,8 +535,49 @@ export function stepDebris(
   }
 }
 
+/**
+ * The tow pass of the escape capsules (LAW-05, AI-17, plan 32-08): one
+ * ascending pass over a length snapshot of the live store, for every live,
+ * non-dead escape capsule (`isEscapeCapsule`) whose behaviour is `TRACTORED`,
+ * only with a `tow` context. It runs between the steer loop and
+ * `stepShipDrift`, so a capsule in tow moves exactly once per tick:
+ *
+ * - `towPod`, the same tractor rule and capture as a pod's
+ *   (`behaviour_tractored:`, `ShipEntity.m:3729-3803`); a captured capsule is
+ *   marked dead and the pass moves on.
+ * - The forward move of `applyThrust:` (`5808-5843`): the tractor leaves the
+ *   capsule's thrust at 0 (`3799-3802`), so its speed neither ramps nor brakes
+ *   (`dt_thrust` is 0), and `moveForward:` still moves it along its nose by
+ *   `speed x dt` (`5843`), as `applyThrust` does for a steered ship
+ *   (`../npc/flight.ts`). A capsule with no speed is not written.
+ *
+ * `stepShipDrift` then moves it by its velocity, unbraked (its thrust is 0),
+ * and `stepDebris` never sees it: it is a ship. With no AI (`scoopIn`) it is
+ * never steered.
+ */
+function stepTowedCapsules(
+  world: World,
+  dt: number,
+  tow: TowContext | undefined,
+): void {
+  if (tow === undefined) return;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || !isEscapeCapsule(entity)) continue;
+    if (entity.nav.behaviour !== "TRACTORED") continue;
+    towPod(world, entity, tow, dt);
+    if (entity.dead || entity.speed === 0) continue;
+    const forward = rotate(entity.orientation, LOCAL_FORWARD);
+    entity.position = add(entity.position, scale(forward, dt * entity.speed));
+  }
+}
+
 /** What the debris pass needs to tow pods to a ship (CBT-11, AI-12). */
 interface TowContext {
+  /** The tick being stepped: a capsule let go first thinks on the next. */
+  readonly tick: number;
   /** Where the masses of the pods come from. */
   readonly content: DebrisContent;
   /** Absent: a pod in tow by the player is left as it is. */
@@ -561,13 +611,13 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   if (mass === undefined) return;
   if (pod.nav.targetId === PLAYER_ID) {
     if (tow.player !== undefined) {
-      towPodToPlayer(world, pod, tow.player, tow.getView, mass, dt);
+      towPodToPlayer(world, pod, tow, tow.player, mass, dt);
     }
     return;
   }
   const ship = world.store.get(pod.nav.targetId);
   if (ship?.kind !== "ship") {
-    releaseTow(pod);
+    releaseTow(pod, tow.tick);
     return;
   }
   towPodToNpc(world, pod, ship, tow, mass, dt);
@@ -586,15 +636,15 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
 function towPodToPlayer(
   world: World,
   pod: Entity,
+  { tick, getView }: TowContext,
   { state, facts, captures }: PlayerTow,
-  getView: () => WorldView,
   mass: number,
   dt: number,
 ): void {
   const hauler = playerTractorHauler(state);
   const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (full) releaseTow(pod);
+    if (full) releaseTow(pod, tick);
     else scoopUp(world, pod, captures, getView);
     return;
   }
@@ -603,7 +653,7 @@ function towPodToPlayer(
     !facts.working ||
     outOfTractorRange(pod, hauler.point, playerCollisionRadius(state.mode))
   ) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
   }
 }
 
@@ -618,22 +668,22 @@ function towPodToNpc(
   world: World,
   pod: Entity,
   ship: Entity,
-  { flight, kinds, getView }: TowContext,
+  { tick, flight, kinds, getView }: TowContext,
   mass: number,
   dt: number,
 ): void {
   const facts = npcScoopFacts(world, ship, kinds);
   if (facts === undefined) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
     return;
   }
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (facts.held >= facts.capacityPods) releaseTow(pod);
+    if (facts.held >= facts.capacityPods) releaseTow(pod, tick);
     else scoopUpByNpc(world, ship, pod, getView);
     return;
   }
-  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod);
+  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod, tick);
 }
 
 /**
@@ -642,7 +692,8 @@ function towPodToNpc(
  * world (`STATUS_IN_HOLD`, `11344`, makes it no valid target), and only then the
  * scooper hears `shipScoopedOther` (`11351`) and its rivals lose the pod
  * (`11360-11375`). A pod with no contents goes into no hold, but the event is
- * sent ("always fire, even without commodity").
+ * sent ("always fire, even without commodity"). A salvaged escape capsule's
+ * crew goes into the hold with it (plan 32-08; `npcHoldScoop` copies it).
  */
 function scoopUpByNpc(
   world: World,
@@ -650,9 +701,15 @@ function scoopUpByNpc(
   pod: Entity,
   getView: () => WorldView,
 ): void {
-  const { podCommodity: commodity, podAmount: amount } = pod;
+  const { podCommodity: commodity, podAmount: amount, crew } = pod;
   const hasContents = commodity !== "" && amount > 0;
-  if (hasContents) npcHoldScoop(ship, { commodity, amount });
+  if (hasContents) {
+    npcHoldScoop(ship, {
+      commodity,
+      amount,
+      ...(crew === null ? {} : { crew }),
+    });
+  }
   world.store.kill(pod.id);
   postAiEvent(world, {
     to: ship.id,
@@ -668,6 +725,7 @@ function scoopUpByNpc(
  * The player tows only with its scoop facts and the caller's accumulator.
  */
 function towContext(
+  tick: number,
   player: FlightState,
   npc: NpcStepFacts | undefined,
   captures: PlayerCapture[] | undefined,
@@ -677,6 +735,7 @@ function towContext(
   if (content === undefined) return undefined;
   const facts = npc?.playerScoop;
   return {
+    tick,
     content,
     flight: npc?.flight,
     kinds: npc?.system?.shipKinds,
