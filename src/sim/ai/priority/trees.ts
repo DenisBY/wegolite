@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader, escort, pirate and law trees and their starts (AI-02, AI-03,
- * AI-04, AI-05; Phase 23 plans 23-23 and 23-33, Phase 23.1 plan 23.1-15, Phase
- * 25 plan 25-10): Oolite's `oolite-traderAI.js`, `oolite-escortAI.js`,
- * `oolite-pirateAI.js`, `oolite-pirateFighterAI.js`,
- * `oolite-pirateFreighterAI.js`, `oolite-pirateInterceptorAI.js`,
- * `oolite-policeAI.js`, `oolite-bountyHunterAI.js` and
- * `oolite-defenseShipAI.js` (pin 7437f22) as frozen data.
+ * The trader, escort, pirate, law and shuttle trees and their starts (AI-02,
+ * AI-03, AI-04, AI-05, AI-17; Phase 23 plans 23-23 and 23-33, Phase 23.1 plan
+ * 23.1-15, Phase 25 plan 25-10, Phase 32 plan 32-06): Oolite's
+ * `oolite-traderAI.js`, `oolite-escortAI.js`, `oolite-pirateAI.js`,
+ * `oolite-pirateFighterAI.js`, `oolite-pirateFreighterAI.js`,
+ * `oolite-pirateInterceptorAI.js`, `oolite-policeAI.js`,
+ * `oolite-bountyHunterAI.js`, `oolite-defenseShipAI.js` and
+ * `oolite-shuttleAI.js` (pin 7437f22) as frozen data.
  *
  * ## The pirate start branches
  *
@@ -93,6 +94,16 @@
  * script sets its friendly roles and two flags for a `CLASS_POLICE` ship only
  * (`:35-40`); `TREE_CONSTANTS` says why every ship here is one.
  *
+ * ## The shuttle tree (plan 32-06)
+ *
+ * `oolite-shuttleAI.js` under the tree id `shuttle`: one list (`:48-99`) for
+ * every ship, and a comms role by the ship's primary role (`:37-44`),
+ * `escapepod` for an escape capsule and `shuttle` for any other. The start
+ * reads that as the view's `escapeCapsule` fact, because the AI zone may not
+ * import the world's capsule module. Only the escape capsule flies this tree
+ * (`createShuttleAi`); the populator's shuttles do not (todo
+ * `2026-12-19-population-shuttles-shuttle-tree`).
+ *
  * The top level reads only the imported port functions and `TEMPLATES`, from
  * modules that never import this one (round-3 R3-M2); the composition root
  * `src/sim/ai/priority.ts` hands `TREES` and `TREE_STARTS` to the engine.
@@ -121,6 +132,7 @@ import {
   behaviourCollectSalvage,
   behaviourFollowGroupLeader,
   behaviourJoinTargetGroup,
+  behaviourLandOnPlanet,
 } from "./behaviours-pirate.js";
 import { communicationPersonalities, setCommunicationsRole } from "./comms.js";
 import {
@@ -157,10 +169,12 @@ import {
   conditionGroupHasEnoughLoot,
   conditionGroupIsSeparated,
   conditionHasMothership,
+  conditionHasSelectedPlanet,
   conditionHasWaypoint,
   conditionInCombatWithHostiles,
   conditionInNovaSpace,
   conditionIsGroupLeader,
+  conditionNearDestination,
   conditionScannerContainsCleanShip,
   conditionScannerContainsHunters,
   conditionScannerContainsPirateLeader,
@@ -173,9 +187,11 @@ import {
   conditionCargoIsProfitableHere,
   conditionFriendlyStationExists,
   conditionFriendlyStationNearby,
+  conditionHasSelectedStation,
   conditionHostileStationNearby,
   conditionInInterstellarSpace,
   conditionMainPlanetNearby,
+  conditionSelectedStationNearby,
   conditionWitchspaceEntryRequested,
 } from "./conditions-route.js";
 import {
@@ -188,11 +204,14 @@ import {
   configurationAcquireOffensiveEscortTarget,
   configurationAcquireScannedTarget,
   configurationCheckScanner,
+  configurationSelectShuttleDestination,
   configurationSelectWitchspaceDestination,
   configurationSetDestinationToNearestFriendlyStation,
   configurationSetDestinationToNearestStation,
+  configurationSetDestinationToSelectedStation,
   configurationSetDestinationToWitchpoint,
   configurationSetNearbyFriendlyStationForDocking,
+  configurationSetSelectedStationForDocking,
 } from "./configurations.js";
 import {
   configurationEscortGroupLeader,
@@ -206,6 +225,7 @@ import {
   configurationAcquireHostileCombatTarget,
   configurationAppointGroupLeader,
   configurationSetDestinationToGroupLeader,
+  configurationSetDestinationToSelectedPlanet,
   configurationSetDestinationToWaypoint,
   configurationSetWaypoint,
 } from "./configurations-pirate.js";
@@ -295,16 +315,23 @@ export const LAW_TREE_IDS = Object.freeze([
   "defense-ship",
 ] as const);
 
+/** The shuttle script's tree id (`oolite-shuttleAI.js`, plan 32-06). */
+export const SHUTTLE_TREE_ID = "shuttle";
+
+/** The shuttle script's tree ids: one list for every ship. */
+export const SHUTTLE_TREE_IDS = Object.freeze([SHUTTLE_TREE_ID] as const);
+
 /**
  * Every tree id this module holds: the trader script's three, the escort
- * script's (plan 23-33), the pirate scripts' (plan 23.1-15) and the law
- * scripts' (plan 25-10).
+ * script's (plan 23-33), the pirate scripts' (plan 23.1-15), the law scripts'
+ * (plan 25-10) and the shuttle script's (plan 32-06).
  */
 export const TREE_IDS = Object.freeze([
   ...TRADER_TREE_IDS,
   "escort",
   ...PIRATE_TREE_IDS,
   ...LAW_TREE_IDS,
+  ...SHUTTLE_TREE_IDS,
 ] as const);
 
 export type TreeId = (typeof TREE_IDS)[number];
@@ -1282,7 +1309,68 @@ const DEFENSE_SHIP_LIST: PriorityList = Object.freeze([
   ...TEMPLATES.templateWitchspaceJumpAnywhere,
 ]);
 
-/** The trees by tree id, frozen: the trader script's three, the escort's, the pirate scripts' and the law scripts'. */
+/**
+ * The shuttle's priority list (`oolite-shuttleAI.js:48-99`): flee a fight;
+ * leave a hostile station's vicinity; with a selected station, dock with it
+ * when it is near, else approach it; with a selected planet, land when near
+ * its surface, else approach it; the interstellar branch, which never runs
+ * here (`conditionInInterstellarSpace` is always false) and stays so the list
+ * matches the script's; else select a destination and approach it.
+ */
+const SHUTTLE_LIST: PriorityList = Object.freeze([
+  Object.freeze({
+    condition: conditionInCombat,
+    behaviour: behaviourFleeCombat,
+  }),
+  Object.freeze({
+    condition: conditionHostileStationNearby,
+    configuration: configurationSetDestinationToNearestStation,
+    behaviour: behaviourLeaveVicinityOfDestination,
+    reconsider: 20,
+  }),
+  Object.freeze({
+    condition: conditionHasSelectedStation,
+    truebranch: Object.freeze([
+      Object.freeze({
+        condition: conditionSelectedStationNearby,
+        configuration: configurationSetSelectedStationForDocking,
+        behaviour: behaviourDockWithStation,
+        reconsider: 30,
+      }),
+      Object.freeze({
+        configuration: configurationSetDestinationToSelectedStation,
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+    ]),
+  }),
+  Object.freeze({
+    condition: conditionHasSelectedPlanet,
+    truebranch: Object.freeze([
+      Object.freeze({
+        preconfiguration: configurationSetDestinationToSelectedPlanet,
+        condition: conditionNearDestination,
+        behaviour: behaviourLandOnPlanet,
+      }),
+      Object.freeze({
+        behaviour: behaviourApproachDestination,
+        reconsider: 30,
+      }),
+    ]),
+  }),
+  // Oolite's own note (`:89`): a shuttle should try to hitchhike out
+  Object.freeze({
+    condition: conditionInInterstellarSpace,
+    truebranch: TEMPLATES.templateWitchspaceJumpAnywhere,
+  }),
+  Object.freeze({
+    configuration: configurationSelectShuttleDestination,
+    behaviour: behaviourApproachDestination,
+    reconsider: 1,
+  }),
+]);
+
+/** The trees by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts' and the shuttle script's. */
 export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   trader: PLAIN_TRADER_LIST,
   "trader-courier": PLAIN_TRADER_LIST,
@@ -1307,6 +1395,7 @@ export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   "police-witchpoint-patrol": POLICE_LIST,
   hunter: HUNTER_LIST,
   "defense-ship": DEFENSE_SHIP_LIST,
+  shuttle: SHUTTLE_LIST,
 });
 
 /**
@@ -1510,7 +1599,35 @@ const defenseShipStart: PriorityTreeStart = (ctx) => {
   setPriorities(ctx, "defense-ship");
 };
 
-/** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts' and the law scripts'. */
+/**
+ * The comms role the shuttle script sets (`oolite-shuttleAI.js:37-44`):
+ * `escapepod` for a ship whose primary role is the escape capsule's, `shuttle`
+ * for any other.
+ */
+export function shuttleCommsRole(escapeCapsule: boolean): string {
+  return escapeCapsule ? "escapepod" : "shuttle";
+}
+
+/**
+ * The shuttle script's `aiStarted` after the constructor
+ * (`oolite-shuttleAI.js:31-99`): the constructor's assessment with its
+ * undefined return (`oolite-priorityai.js:63`), the flags (`:34-35`, tree
+ * constants), the comms role by the ship's primary role (`:37-44`), read as
+ * the view's `escapeCapsule` fact, with no `oolite_personalityMatchesLeader`,
+ * the friendly roles (`:46`, a tree constant), then the list (`:48`).
+ */
+const shuttleStart: PriorityTreeStart = (ctx) => {
+  playerRoleAssessment(ctx);
+  setPlayerRoleKnown(ctx.ai, false);
+  setCommunicationsRole(
+    ctx,
+    shuttleCommsRole(ctx.view.ship(ctx.self)?.escapeCapsule === true),
+    null,
+  );
+  setPriorities(ctx, "shuttle");
+};
+
+/** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts' and the shuttle script's. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
@@ -1554,4 +1671,5 @@ export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
     "police-witchpoint-patrol": policeStart("police-witchpoint-patrol"),
     hunter: hunterStart,
     "defense-ship": defenseShipStart,
+    shuttle: shuttleStart,
   });

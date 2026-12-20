@@ -507,6 +507,88 @@ export function configurationSelectRandomTradeStation(ctx: AiContext): void {
   selectStation(ctx, chosen);
 }
 
+/** `possible.collisionRadius + 10000` (`:4279`): travel at least a little way. */
+const SHUTTLE_LEAST_TRAVEL = 10000;
+
+/** `system.mainPlanet.radius * 5` (`:4284`): how far the near list reaches. */
+const SHUTTLE_NEAR_RADII = 5;
+
+/** `this.ship.maxSpeed / 5` (`:4282`): a station must be slower than this share. */
+const SHUTTLE_STATION_SPEED_SHARE = 5;
+
+/**
+ * `configurationSelectShuttleDestination` (`:4269-4317`), the shuttle
+ * script's choice of where to go (`oolite-shuttleAI.js:95`):
+ *
+ * - the candidates are `system.planets.concat(system.stations)` (`:4271`): the
+ *   main planet, then the stations (`configurationSelectPlanet` and
+ *   `systemStations` say why a Wegolite system holds one of each);
+ * - a candidate counts only when it is farther than its collision radius plus
+ *   10 km (`:4279`) and is a planet, or a friendly station slower than a fifth
+ *   of the ship's top speed (`:4282`; a station does not fly, so its speed
+ *   reads 0, and a ship with no top speed takes no station);
+ * - one at most five main-planet radii away goes on the near list, any other
+ *   on the far list (`:4284-4291`); the far list is used only when the near
+ *   one is empty (`:4296-4299`), and with both empty nothing is set
+ *   (`:4301-4304`);
+ * - one draw (`:4305`) picks `list[floor(u * n)]`. A planet becomes
+ *   `oolite_selectedPlanet` and the selected station is unset (`:4308-4309`);
+ *   a station becomes `oolite_selectedStation`, is announced (`communicate`,
+ *   priority 4; no comms role has a template for it, so nothing is sent) and
+ *   the selected planet is unset (`:4313-4315`).
+ *
+ * In a system without a main planet Oolite's `system.mainPlanet.radius` throws
+ * at the first candidate that counts (`:4284`); here nothing is set. Every
+ * Wegolite system has a main planet.
+ */
+export function configurationSelectShuttleDestination(ctx: AiContext): void {
+  const planetId = ctx.view.mainPlanet();
+  const mainPlanet =
+    planetId === NO_ENTITY ? undefined : ctx.view.body(planetId);
+  const possibles: readonly EntityId[] = [
+    ...(mainPlanet === undefined ? [] : [planetId]),
+    ...systemStations(ctx),
+  ];
+  let destinations1: EntityId[] = [];
+  const destinations2: EntityId[] = [];
+  for (const possible of possibles) {
+    const body = ctx.view.body(possible);
+    if (body === undefined) continue;
+    // travel at least a little way
+    const d = distance(ctx, possible);
+    if (!(d > body.radius + SHUTTLE_LEAST_TRAVEL)) continue;
+    // must be friendly destination and not moving too fast
+    const counts =
+      body.kind === "planet" ||
+      (friendlyStation(ctx, possible) &&
+        (ctx.view.ship(possible)?.maxSpeed ?? 0) <
+          (ctx.view.ship(ctx.self)?.maxSpeed ?? 0) /
+            SHUTTLE_STATION_SPEED_SHARE);
+    if (!counts) continue;
+    if (mainPlanet === undefined) return;
+    if (d > mainPlanet.radius * SHUTTLE_NEAR_RADII) {
+      destinations2.push(possible);
+    } else {
+      destinations1.push(possible);
+    }
+  }
+  // no nearby destinations
+  if (destinations1.length === 0) destinations1 = destinations2;
+  // no destinations
+  if (destinations1.length === 0) return;
+  const destination =
+    destinations1[Math.floor(ctx.random() * destinations1.length)];
+  if (destination === undefined) return;
+  if (ctx.view.body(destination)?.kind === "planet") {
+    setParameter(ctx, "pln", destination);
+    setParameter(ctx, "stn", null);
+  } else {
+    setParameter(ctx, "stn", destination);
+    communicate(ctx, "oolite_selectedStation", destination, 4);
+    setParameter(ctx, "pln", null);
+  }
+}
+
 /** Head for `at` within `range` at cruise speed (`destination`, `desiredRange`, `desiredSpeed`). */
 export function headFor(ctx: AiContext, at: Vec3, range: number): void {
   ctx.ctl.setDestination(ctx.self, at);
@@ -739,6 +821,7 @@ export const CONFIGURATIONS = Object.freeze({
   configurationCheckScanner,
   configurationLeaveEscortGroup,
   configurationSelectRandomTradeStation,
+  configurationSelectShuttleDestination,
   configurationSelectWitchspaceDestination,
   configurationSelectWitchspaceDestinationOutbound,
   configurationSetDestinationToMainPlanet,

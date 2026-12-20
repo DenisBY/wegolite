@@ -5,10 +5,10 @@
  * Landing on the planet (WORLD-09, plan 23-19, D-03): the native
  * LAND_ON_PLANET behaviour (`behaviour_land_on_planet:`,
  * `ShipEntity.m:4966-5000`), its entry (`performLandOnPlanet`,
- * `ShipEntityAI.m:419-432`), the near-surface event (`checkForAegis`,
- * `ShipEntity.m:6672-6690`) and the stand-in's removal through
- * `retireShip(id, "landed")` once `distance + collisionRadius < planet
- * radius` (`:4980`, `landOnPlanet:`, `:12219-12233`).
+ * `ShipEntityAI.m:419-432`), the near-surface event that is not posted
+ * (`checkForAegis`, `ShipEntity.m:6672-6690`; plan 32-06) and the stand-in's
+ * removal through `retireShip(id, "landed")` once `distance +
+ * collisionRadius < planet radius` (`:4980`, `landOnPlanet:`, `:12219-12233`).
  */
 
 import fc from "fast-check";
@@ -33,7 +33,6 @@ import {
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
-import { PLANET_ID } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
@@ -223,8 +222,13 @@ describe("the landing exit (D-03)", () => {
   });
 });
 
-describe("approachingPlanetSurface", () => {
-  it("should be posted once, with the planet, when a ship enters the near-surface zone", () => {
+describe("approachingPlanetSurface (plan 32-06)", () => {
+  // Oolite's engine sends `shipApproachingPlanetSurface` (`ShipEntity.m:6685`)
+  // and the priority AI listens for `approachingPlanetSurface`
+  // (`oolite-priorityai.js:4890`), so its handler never runs: 250 engine
+  // events and 0 handler calls measured in headless Oolite. The world posts
+  // nothing either.
+  it("should send a ship that enters the near-surface zone no AI event", () => {
     // Arrange: 600 m up is outside the zone, 400 m up inside; the ship moves
     // in its tick-2 think
     const scene = landScene();
@@ -238,32 +242,10 @@ describe("approachingPlanetSurface", () => {
     });
 
     // Assert
-    expect(delivered).toEqual([
-      `${lander.id}:approachingPlanetSurface(${PLANET_ID})`,
-    ]);
+    expect(delivered).toEqual([]);
   });
 
-  it("should be posted again after the ship has left the zone and come back", () => {
-    // Arrange
-    const scene = landScene();
-    const lander = ship(scene.world, above(5_000));
-    const heights = [400, 5_000, 400];
-
-    // Act
-    const { delivered } = runTicks(scene, 3, {
-      [lander.id]: (_ctx, tick) => {
-        lander.position = above(heights[tick - 1] ?? 5_000);
-      },
-    });
-
-    // Assert
-    expect(delivered).toEqual([
-      `${lander.id}:approachingPlanetSurface(${PLANET_ID})`,
-      `${lander.id}:approachingPlanetSurface(${PLANET_ID})`,
-    ]);
-  });
-
-  it("should be posted exactly once per entry over arbitrary moves", () => {
+  it("should send no AI event however a ship moves in and out of the zone", () => {
     fc.assert(
       fc.property(
         fc.array(
@@ -277,12 +259,6 @@ describe("approachingPlanetSurface", () => {
           // Arrange: below 450 m is inside the zone, above 600 m outside
           const scene = landScene();
           const lander = ship(scene.world, above(5_000));
-          let entries = 0;
-          let inside = false;
-          for (const height of heights) {
-            if (height <= 450 && !inside) entries += 1;
-            inside = height <= 450;
-          }
 
           // Act
           const { delivered } = runTicks(scene, heights.length, {
@@ -292,7 +268,7 @@ describe("approachingPlanetSurface", () => {
           });
 
           // Assert
-          expect(delivered).toHaveLength(entries);
+          expect(delivered).toEqual([]);
         },
       ),
       { numRuns: 100 },

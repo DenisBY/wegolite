@@ -366,6 +366,7 @@ export function analyseReach(
     police: total("police"),
     hunter: total("hunter"),
     defence: total("defence"),
+    shuttle: total("shuttle"),
     station: total("station"),
   };
 
@@ -685,7 +686,12 @@ const PLAN = (n: string): string => `plan 23-${n} (Phase 23)`;
  * holds to the `src/` files that post each event today (plan 23-25).
  */
 const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
-  approachingPlanetSurface: { producer: "none", owner: PLAN("19") },
+  approachingPlanetSurface: {
+    producer: "none",
+    owner:
+      "none: Oolite never delivers it, and since plan 32-06 (Phase 32) Wegolite does not either",
+    note: "Oolite's engine sends shipApproachingPlanetSurface (ShipEntity.m:6685) and the library registers the handler as approachingPlanetSurface (oolite-priorityai.js:4890), so the handler never runs there (measured in headless Oolite: 250 engine events, 0 handler calls); plan 23-19 posted it from departure.ts until plan 32-06 stopped it",
+  },
   cargoDumpedNearby: {
     producer: "none",
     owner: "Phase 24 (cargo pods and scooping)",

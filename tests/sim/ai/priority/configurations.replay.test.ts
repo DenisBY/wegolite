@@ -542,6 +542,7 @@ const CONFIGURATION_NAMES = [
   "configurationCheckScanner",
   "configurationLeaveEscortGroup",
   "configurationSelectRandomTradeStation",
+  "configurationSelectShuttleDestination",
   "configurationSelectWitchspaceDestination",
   "configurationSelectWitchspaceDestinationOutbound",
   "configurationSetDestinationToMainPlanet",
@@ -565,6 +566,8 @@ type ConfigurationName = (typeof CONFIGURATION_NAMES)[number];
  * that reaches one must replay it; each has its own cases below.
  */
 const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
+  configurationSelectShuttleDestination:
+    "only the shuttle tree's last entry runs it (oolite-shuttleAI.js:95); its evals are recorded in the shuttle family, which shuttle.replay.test.ts replays (plan 32-06)",
   configurationSetDestinationToMainPlanet:
     "templateReturnToBase's approach branch (:6230, :6317) for a station near the planet; every recorded trader starts within scanner range of its station and docks; cases below",
   configurationSetDestinationToSelectedStation:

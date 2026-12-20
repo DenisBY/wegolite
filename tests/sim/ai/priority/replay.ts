@@ -85,6 +85,7 @@ import {
   pirateInterceptorTreeFor,
   pirateStartBranch,
   policeTreeFor,
+  SHUTTLE_TREE_ID,
   traderTreeFor,
 } from "../../../../src/sim/ai/priority/trees.js";
 import type { PirateStartBranch } from "../../../../src/sim/ai/priority/trees.js";
@@ -106,6 +107,7 @@ import type {
   ScriptOffence,
   ShipControl,
 } from "../../../../src/sim/world/control.js";
+import { ESCAPE_CAPSULE_KEY } from "../../../../src/sim/world/capsule.js";
 import { MAX_AI_INLINE_DEPTH } from "../../../../src/sim/world/limits.js";
 import { readSharedParam } from "../../../../src/sim/world/view-impl.js";
 import type {
@@ -463,6 +465,9 @@ export function fakeView(
       maxSpeed: f.maxSpeed,
       // Plan 25-10: what a pod holds; an empty pod has no commodity.
       ...(typeof f.commodity === "string" ? { commodity: f.commodity } : {}),
+      // Plan 32-06: the view's capsule fact, Oolite's primary role test
+      // (`oolite-shuttleAI.js:37`).
+      ...(f.primaryRole === ESCAPE_CAPSULE_KEY ? { escapeCapsule: true } : {}),
     };
   };
 
@@ -3610,6 +3615,14 @@ export function escortTreeOf(ship: ShipFacts): string | undefined {
   if (ship.role === "trader") return traderTreeFor(ship.primaryRole);
   if (ship.role === "escort") return "escort";
   return undefined;
+}
+
+/**
+ * The trees of a shuttle fixture's ships (plan 32-06): a ship running
+ * `oolite-shuttleAI.js` flies the `shuttle` tree; a ship with no AI none.
+ */
+export function shuttleTreeOf(ship: ShipFacts): string | undefined {
+  return ship.role === "shuttle" ? SHUTTLE_TREE_ID : undefined;
 }
 
 /**

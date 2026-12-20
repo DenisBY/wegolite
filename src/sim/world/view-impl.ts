@@ -60,6 +60,7 @@ import type {
   NpcStepFacts,
   PlayerHoldFacts,
 } from "../npc/stats.js";
+import { isEscapeCapsule } from "./capsule.js";
 import type { Entity } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import { playerVelocity, shipVelocity } from "./drift.js";
@@ -139,6 +140,7 @@ function copyBody(body: BodyView): BodyView {
     totalSpeed: body.totalSpeed,
     radius: body.radius,
     ...(body.commodity === undefined ? {} : { commodity: body.commodity }),
+    ...(body.escapeCapsule === true ? { escapeCapsule: true } : {}),
   };
 }
 
@@ -148,6 +150,11 @@ function commodityFact(entity: Entity): Pick<BodyView, "commodity"> {
   return kind === "cargo" && podCommodity !== "" && podAmount > 0
     ? { commodity: podCommodity }
     : {};
+}
+
+/** `BodyView.escapeCapsule` of `entity`: only a live escape capsule has it. */
+function capsuleFact(entity: Entity): Pick<BodyView, "escapeCapsule"> {
+  return isEscapeCapsule(entity) ? { escapeCapsule: true } : {};
 }
 
 function distanceSquared(a: Vec3, b: Vec3): number {
@@ -562,6 +569,7 @@ export function createWorldView(
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
+      ...capsuleFact(entity),
     };
   }
 
@@ -576,6 +584,7 @@ export function createWorldView(
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
+      ...capsuleFact(entity),
       behaviour: entity.nav.behaviour,
       targetId: entity.nav.targetId,
       destination: copyVec(entity.nav.destination),

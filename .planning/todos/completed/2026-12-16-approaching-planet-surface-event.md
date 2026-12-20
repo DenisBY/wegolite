@@ -23,3 +23,7 @@ Either stop posting the event (Oolite's behaviour; NPC hashes may move), or keep
 ## Triage
 
 Can wait: no visible effect known. Take it with the next plan that edits `stepLandings` or the priority AI's planet behaviours.
+
+## Closed
+
+Closed by plan 32-06: `stepLandings` no longer posts `approachingPlanetSurface` (Oolite's effective behaviour), and the near-surface watch of `stepDepartures` is removed with it. The handler and its table entry stay, unreached, as in Oolite. The reach manifest names no producer for the event (owner "none: Oolite never delivers it"), FIDELITY E-273 and the PROJECT.md landing row are corrected, and `tests/sim/npc/land.test.ts` expects no event. No pinned hash moved.

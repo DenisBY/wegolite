@@ -62,11 +62,13 @@ export const AI_SHIP_ROLES = [
   "police",
   "hunter",
   "defence",
+  "shuttle",
 ] as const;
 
 /**
- * The recorded role AIs: the six of Phase 23 (D-19) and the law roles of
- * {@link AI_LAW_ROLES} (plans 25-04 and 25-06).
+ * The recorded role AIs: the six of Phase 23 (D-19), the law roles of
+ * {@link AI_LAW_ROLES} (plans 25-04 and 25-06) and the shuttle role, the
+ * escape capsule's AI (plan 32-06).
  */
 export const AI_ROLES = [...AI_SHIP_ROLES, "station"] as const;
 export type AiRole = (typeof AI_ROLES)[number];
@@ -93,13 +95,15 @@ export const AI_ROLE_FILES: Readonly<Record<AiRole, string>> = {
   police: "Resources/AIs/oolite-policeAI.js",
   hunter: "Resources/AIs/oolite-bountyHunterAI.js",
   defence: "Resources/AIs/oolite-defenseShipAI.js",
+  shuttle: "Resources/AIs/oolite-shuttleAI.js",
   station: "Resources/AIs/oolite-stationAI.js",
 };
 
 /**
  * `sha256sum` of each pinned file at 7437f22 (measured from a `git archive`
  * tree). Every fixture header lists all of them, so the four law scripts were
- * added together (plan 25-04), before the roles that run them.
+ * added together (plan 25-04), before the roles that run them, and the
+ * shuttle script (plan 32-06) re-recorded every header with one more entry.
  */
 export const AI_SCRIPT_SHA256: Readonly<Record<string, string>> = {
   "Resources/Scripts/oolite-priorityai.js":
@@ -124,6 +128,8 @@ export const AI_SCRIPT_SHA256: Readonly<Record<string, string>> = {
     "ff2406d9db5b022abcd9c4559641fe158ff17ce143b2301f04480afd759c5c9b",
   "Resources/AIs/oolite-stationAI.js":
     "4868185c10e352b759e23d807934f313c4da16de9d8c8a74622a9c5abc277327",
+  "Resources/AIs/oolite-shuttleAI.js":
+    "5879c17ef854e2ee0c68224c36b33a065461c04ae5f1da91ce656521bbb86000",
 };
 
 /** Every pinned file, the library first. */
