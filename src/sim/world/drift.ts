@@ -203,6 +203,9 @@ export function brakeShipDrift(
  * moved by the braked velocity. A ship at rest is never written; cargo and
  * wreckage keep their own debris drift (`stepDebris`).
  *
+ * A ship in tow (an escape capsule, `TRACTORED`, plan 32-08) is moved but not
+ * braked: Oolite's tractor leaves its thrust at 0 (`ShipEntity.m:3799-3802`).
+ *
  * The player's abandoned ship (Phase 31, DEATH-02): `doppelgangerId` names it,
  * already through the identity check (`liveDoppelgangerId`, `./doppelganger.ts`),
  * or is `NO_ENTITY`. That one ship is never braked (Oolite's `setThrust:0`,
@@ -232,9 +235,13 @@ export function stepShipDrift(
     if (abandoned && tick !== undefined && entity.spawnTick === tick) continue;
     // A landing ship backing into the planet has cut its thrust
     // (`thrust = 0.0`, ShipEntity.m:4991), so its drift is not braked
-    // (`if (thrust)`, :5816; plan 23-19, D-03). Nor is the abandoned ship's.
+    // (`if (thrust)`, :5816; plan 23-19, D-03). Nor is the abandoned ship's,
+    // nor an escape capsule's in tow: `behaviour_tractored:` leaves its thrust
+    // at 0 (`thrust = 0.0`, :3799-3802; plan 32-08).
     const thrust =
-      abandoned || hasCutThrustToLand(entity)
+      abandoned ||
+      hasCutThrustToLand(entity) ||
+      entity.nav.behaviour === "TRACTORED"
         ? 0
         : statsFor(npc?.flight, entity.specKey).thrust;
     const next = clampVelocity(brakeShipDrift(entity.velocity, thrust, dt));

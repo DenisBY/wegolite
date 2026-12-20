@@ -14,6 +14,7 @@ import type {
   WitchspaceBlocker,
 } from "./hyperspace/countdown.js";
 import type { Vec3 } from "./math.js";
+import type { CrewRecord } from "./world/crew.js";
 import type { EntityId } from "./world/ids.js";
 
 export type { HyperspaceRefusal, WitchspaceBlocker };
@@ -287,6 +288,9 @@ export type SimEvent =
    * `./combat/scoop.ts`). `commodity` is the commodity key and `amount` the
    * pod's quantity; the pod itself has left the world. `holdFull` is true when
    * this pod filled the hold (Oolite's `HOLD_FULL`, `ShipEntity.m:11347-11348`).
+   * `crew` is the crew of a scooped escape capsule (LAW-05, plan 32-08), a copy
+   * of the hold entry's, for the scoop message (`ShipEntity.m:11317-11330`);
+   * absent for a pod with no crew. An event field, never hashed.
    */
   | {
       kind: "cargoScooped";
@@ -294,6 +298,7 @@ export type SimEvent =
       commodity: string;
       amount: number;
       holdFull: boolean;
+      readonly crew?: CrewRecord;
     }
   /**
    * The player's reward for one kill (D1, LAW-04, LAW-08), posted by
