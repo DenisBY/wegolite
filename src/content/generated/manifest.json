@@ -236,6 +236,11 @@
       "sha256": "13ace709dbe03813285340556bd8b526a15b88b35eb89b6ea3e9820b0363548f"
     },
     {
+      "bytes": 19914,
+      "path": "public/textures/oolite-particle-blur.png",
+      "sha256": "88b945f2e9a78b9463d908a1d329744e4fab311d9c9db555f80599c9f48299b0"
+    },
+    {
       "bytes": 21592,
       "path": "public/textures/oolite-particle-cloud2.png",
       "sha256": "bf218ba4712aef14ab44115d5b359533cba9806c9c28207aba96bb2543870222"
@@ -244,6 +249,16 @@
       "bytes": 15946,
       "path": "public/textures/oolite-particle-flash.png",
       "sha256": "a3bed39aefc9506503b348c611fe08b9f46e264edea0160bf64cd63f9b86d1eb"
+    },
+    {
+      "bytes": 29640,
+      "path": "public/textures/oolite-particle-fragments.png",
+      "sha256": "1822256ce3572cc29947588596e4ba10cdacad4cd3160c35847afd80b499cbf5"
+    },
+    {
+      "bytes": 28266,
+      "path": "public/textures/oolite-particle-fragments2.png",
+      "sha256": "0aa17e04c83588456ea20c7684344e66b6bad6a03f5faccfee3a66a6249b4cb6"
     },
     {
       "bytes": 232954,
@@ -1016,9 +1031,9 @@
       "sha256": "4d42a4a6db17d9673f418e7c928d170baae47a9bf2f0064f116119ddb614f19b"
     },
     {
-      "bytes": 4391,
+      "bytes": 8884,
       "path": "src/content/generated/comms.json",
-      "sha256": "95ea99c6b006463c34073b4abcb1444c78bf73d45abb03c58a1a01585268cad8"
+      "sha256": "3b075e9a92ea3c4bbc4d1b78cd3a252411e817c018550486a1fd9c78fd52ea8c"
     },
     {
       "bytes": 534,
@@ -1041,9 +1056,9 @@
       "sha256": "f5667e247839fce41db05c4bc1d8748edc6e79c71b0f6cd3dc123132bcec606a"
     },
     {
-      "bytes": 556,
+      "bytes": 1081,
       "path": "src/content/generated/explosions.json",
-      "sha256": "4fae205713cdbde2cbc96609e0b49c055e6e403ed67d7983ece8c5e93d64869e"
+      "sha256": "1c992530ca2619e168ef5e59c4f7beb65590bccbbde6f53eb5b10d70adb721de"
     },
     {
       "bytes": 6370,
@@ -1061,9 +1076,9 @@
       "sha256": "1c3d7e88940ae95718f92363411a60a18d48de2e6b12c2f4d0cc142cefbc8826"
     },
     {
-      "bytes": 1784,
+      "bytes": 2372,
       "path": "src/content/generated/ships-debris.json",
-      "sha256": "e20006a38fa71ba9cb557b82204813e15e8e39923f530f094a5b5a4b4d5fb0af"
+      "sha256": "de5de25ae66ea8f606c4cb4ae73157a62715985d6157794109804f03662447bb"
     },
     {
       "bytes": 163254,

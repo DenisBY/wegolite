@@ -181,6 +181,7 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     kind: "wreckExploded",
     position: { x: 10, y: 20, z: 30 },
     radius: 20,
+    specKey: "wreckage-component",
     velocity: { x: 1, y: 2, z: 3 },
   },
   escapePodLaunched: { kind: "escapePodLaunched", holdCargoLost: true },

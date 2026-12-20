@@ -424,12 +424,16 @@ export type SimEvent =
    * is not a kill, so no `shipDestroyed`, tally, bounty or legal change follows
    * from it. `position`, `radius` and `velocity` are value copies of the wreck's
    * place, collision radius and total velocity (`shipVelocity`) at that moment,
-   * never aliases. Not a reserved kind.
+   * never aliases. `specKey` names the wreck's model, so the render can draw
+   * that model's fragments (plan 32-05, D-08); the event stays unhashed. Not a
+   * reserved kind.
    */
   | {
       kind: "wreckExploded";
       position: Vec3;
       radius: number;
+      /** The wreck model's spec key, for the render's fragments (D-08). */
+      specKey: string;
       velocity: Vec3;
     };
 

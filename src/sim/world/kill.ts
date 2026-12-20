@@ -183,8 +183,8 @@ function copyVec(v: Vec3): Vec3 {
  * wreck's explosion releases nothing: the blast is all it does to the world.
  * What it shows is one render-only `wreckExploded` event (Phase 29, D-05,
  * D-12), posted for a wreck with or without a context, with value copies of its
- * position and total velocity and no id and no credit. A pod or a plate posts
- * nothing.
+ * position and total velocity, its model's spec key (plan 32-01, D-08) and no
+ * id and no credit. A pod or a plate posts nothing.
  */
 export function killShip(
   world: World,
@@ -210,6 +210,7 @@ export function killShip(
         kind: "wreckExploded",
         position: copyVec(entity.position),
         radius: entity.radius,
+        specKey: entity.specKey,
         velocity: shipVelocity(entity),
       });
     }

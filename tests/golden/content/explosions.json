@@ -22,5 +22,29 @@
     "size": 2.5,
     "spread": 1,
     "texture": "oolite-particle-cloud2.png"
+  },
+  {
+    "alpha": 0.25,
+    "brightness": 1,
+    "colorOrder": "rgb",
+    "count": 5,
+    "duration": 1.85,
+    "growthRate": 7,
+    "key": "oolite-fragment-explosion",
+    "size": 1,
+    "spread": 0.30000001192092896,
+    "texture": "oolite-particle-fragments.png"
+  },
+  {
+    "alpha": 0.25,
+    "brightness": 1,
+    "colorOrder": "rgb",
+    "count": 5,
+    "duration": 1.75,
+    "growthRate": 5,
+    "key": "oolite-fragment-explosion-b",
+    "size": 1,
+    "spread": 1,
+    "texture": "oolite-particle-fragments2.png"
   }
 ]

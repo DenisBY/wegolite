@@ -39,12 +39,13 @@ const vendored = parseOpenStep(
 );
 
 /**
- * A plist holding the default key with the given body and an empty wreckage
- * entry (every compiled key must be present).
+ * A plist holding the default key with the given body and empty wreckage and
+ * fragment entries (every compiled key must be present).
  */
 function withDefault(body: string): ReturnType<typeof parseOpenStep> {
   return parseOpenStep(
-    `{ "oolite-default-ship-explosion" = { ${body} }; "oolite-wreckage-explosion" = { }; }`,
+    `{ "oolite-default-ship-explosion" = { ${body} }; "oolite-wreckage-explosion" = { }; ` +
+      `"oolite-fragment-explosion" = { }; "oolite-fragment-explosion-b" = { }; }`,
     "test.plist",
   );
 }
@@ -74,10 +75,12 @@ function caught(run: () => unknown): ContentError {
 }
 
 describe("compileExplosions", () => {
-  it("compiles the default ship explosion and then the wreckage cloud from the vendored plist", () => {
+  it("compiles the default ship explosion, the wreckage cloud and the two fragment settings from the vendored plist", () => {
     expect(EXPLOSION_KEYS).toEqual([
       "oolite-default-ship-explosion",
       "oolite-wreckage-explosion",
+      "oolite-fragment-explosion",
+      "oolite-fragment-explosion-b",
     ]);
     expect(compileExplosions(vendored)).toEqual([
       {
@@ -107,6 +110,33 @@ describe("compileExplosions", () => {
         brightness: 1,
         texture: "oolite-particle-cloud2.png",
       },
+      // explosions.plist lines 24-33, the fragments of the wreck models
+      // (plan 32-01, D-07); brightness is absent and takes the default.
+      {
+        key: "oolite-fragment-explosion",
+        alpha: Math.fround(0.25),
+        colorOrder: "rgb",
+        count: 5,
+        duration: 1.85,
+        growthRate: 7,
+        size: 1,
+        spread: Math.fround(0.3),
+        brightness: 1,
+        texture: "oolite-particle-fragments.png",
+      },
+      // explosions.plist lines 35-43; spread and brightness are absent.
+      {
+        key: "oolite-fragment-explosion-b",
+        alpha: Math.fround(0.25),
+        colorOrder: "rgb",
+        count: 5,
+        duration: 1.75,
+        growthRate: 5,
+        size: 1,
+        spread: 1,
+        brightness: 1,
+        texture: "oolite-particle-fragments2.png",
+      },
     ]);
   });
 
@@ -114,6 +144,8 @@ describe("compileExplosions", () => {
     expect(compileExplosions(withDefault(""))).toEqual([
       { key: "oolite-default-ship-explosion", ...ALL_DEFAULTS },
       { key: "oolite-wreckage-explosion", ...ALL_DEFAULTS },
+      { key: "oolite-fragment-explosion", ...ALL_DEFAULTS },
+      { key: "oolite-fragment-explosion-b", ...ALL_DEFAULTS },
     ]);
   });
 
@@ -210,8 +242,17 @@ describe("emitExplosions", () => {
     );
   });
 
-  it("compiles none of the fragment and spark entries (D16-22)", () => {
+  it("compiles exactly the four settings, no chunk or spark entry (plan 32-01, D-07)", () => {
     const text = readText(EXPLOSIONS_PATH);
-    expect(text).not.toMatch(/oolite-fragment-|hull-spark/);
+    expect(text).not.toMatch(/oolite-wreckage-chunk|hull-spark/);
+    const keys = (JSON.parse(text) as { key: string }[]).map(
+      (record) => record.key,
+    );
+    expect(keys).toEqual([
+      "oolite-default-ship-explosion",
+      "oolite-wreckage-explosion",
+      "oolite-fragment-explosion",
+      "oolite-fragment-explosion-b",
+    ]);
   });
 });

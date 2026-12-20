@@ -19,6 +19,9 @@ import type { CommsStrings } from "../../src/content/schemas/comms.js";
 import { expandComms } from "../../src/ui/comms-text.js";
 import type { CommsExpansion } from "../../src/ui/comms-text.js";
 
+/** The lowest draw that picks one of nom1's last two alternatives (34 of 36). */
+const NOM1_SELF_REFERENCE_DRAW = 34 / 36;
+
 describe("expandComms", () => {
   it("should substitute the params into the template", () => {
     // Arrange
@@ -237,6 +240,9 @@ describe("expandComms", () => {
       oolite_demandSize: "3",
       "score|dcr": "50.0 ₢",
       "credits|dcr": "150.0 ₢",
+      characterName: "Ben Hector",
+      species: "Human Colonial",
+      planet: "Lave",
     };
     const rows = parseLabels(
       JSON.parse(readFileSync("src/content/generated/labels.json", "utf8")),
@@ -248,6 +254,12 @@ describe("expandComms", () => {
           minLength: 1,
         }),
         (key, draws) => {
+          // A cycle whose every draw picks one of nom1's two self-references
+          // (`%R-[nom1]`, `[nom1]-[nom11]`, the last two of its 36) recurses
+          // to Oolite's limit and keeps `[nom1]` as written, as Oolite's own
+          // expander does (plan 32-01); no other draw cycle can.
+          fc.pre(draws.some((draw) => draw < NOM1_SELF_REFERENCE_DRAW));
+
           // Act
           const text = expandComms(key, params, {
             strings,

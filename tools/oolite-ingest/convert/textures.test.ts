@@ -314,10 +314,13 @@ describe("the emitted texture tree", () => {
     expect(entries.length).toBeGreaterThan(SKY_TEXTURES.length);
   });
 
-  it("ships the particle textures byte-identical to the vendored files (D16-08)", async () => {
+  it("ships the five particle textures byte-identical to the vendored files (D16-08, plan 32-01 D-07)", async () => {
     expect(PARTICLE_TEXTURES).toEqual([
+      "oolite-particle-blur.png",
       "oolite-particle-cloud2.png",
       "oolite-particle-flash.png",
+      "oolite-particle-fragments.png",
+      "oolite-particle-fragments2.png",
     ]);
     const outRoot = await mkdtemp(join(tmpdir(), "wegolite-particles-"));
     try {

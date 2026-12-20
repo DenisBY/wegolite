@@ -20,6 +20,21 @@
       "value": "Bounty: [score|dcr]\nTotal: [credits|dcr]"
     },
     {
+      "key": "capture-reward-for-@@-@-credits",
+      "value": "For capturing %@, %@, you’re paid a bounty of %@ ₢.\n"
+    },
+    {
+      "key": "capture-reward-for-@@-@-credits-@-alt",
+      "value": [
+        "For capturing %@, %@, you’re paid a bounty of %@ ₢. The insurance fee of %@ goes to governmental taxes.\n",
+        "Police officers escort the loudly protesting %@, %@, away. You receive a bounty chit worth %@ ₢ instead of an insurance payment of %@ ₢.\n"
+      ]
+    },
+    {
+      "key": "character-generic-description",
+      "value": "a [species] from [planet]"
+    },
+    {
       "key": "describe-Pirate",
       "value": ["Brigand", "Pirate", "Hostile vessel", "Marauder", "Criminal"]
     },
@@ -41,12 +56,143 @@
       ]
     },
     {
+      "key": "enom2",
+      "value": [
+        "e",
+        "[nomvowelie]b[nomvowelur]rn",
+        "[nomvowelie]f[nomvowelur]r",
+        "[nomvowelie]st[nomvowelur]n",
+        "[nomvowelie]sen",
+        "[nomvowelie]son",
+        "eson",
+        "[nomvowelie]sdott[nomvoweliy]r",
+        "[nomvowelie]s",
+        "es",
+        "esby",
+        "[nomvowelie]f[nomvoweliy]re",
+        "l[nomvoweliy]ng"
+      ]
+    },
+    {
       "key": "fined-@-credits",
       "value": [
         "You have been fined %@, and made to pick up litter in the main hangar deck.",
         "You have been fined %@, and are forced to clean up after the [6]oids.",
         "You have been fined %@, and sent for “attitude adjustment”."
       ]
+    },
+    {
+      "key": "nom",
+      "value": ["%R", "[nom1]"]
+    },
+    {
+      "key": "nom1",
+      "value": [
+        "ben [nom11]",
+        "Mc[nom11]",
+        "O’[nom11]",
+        "Ath[enom2]",
+        "Br[nomvoweliy]an",
+        "Bran[nom2]",
+        "C[nomvowelar][nom2]",
+        "D[nomvowelar][nom2]",
+        "Dav[nomvoweliy][nom2]",
+        "Denn[nomvoweliy][nom2]",
+        "Eccl[enom2]",
+        "Fa[nomvoweliy]r[nom2]",
+        "Folk[nom2]",
+        "Garr[enom2]",
+        "Good[nom2]",
+        "Hector",
+        "Inn[enom2]",
+        "Jam[enom2]",
+        "Jon[nom2]",
+        "Kir[nom2]",
+        "L[nomvoweliy]ttle[nom2]",
+        "L[nomvowelar][nom2]",
+        "Na[nomvoweliy]l[nom2]",
+        "Neil[nom2]",
+        "Peter[nom2]",
+        "Orbit[nom2]",
+        "Roger[nom2]",
+        "Sam[nom2]",
+        "Star[nom2]",
+        "Th[nomvowelur]r[nom2]",
+        "Wilkin[nom2]",
+        "William[nom2]",
+        "%H[nom2]",
+        "%R[nom2]",
+        "%R-[nom1]",
+        "[nom1]-[nom11]"
+      ]
+    },
+    {
+      "key": "nom11",
+      "value": [
+        "Ath[enom2]",
+        "Br[nomvoweliy]an",
+        "Bran[nom2]",
+        "C[nomvowelar][nom2]",
+        "D[nomvowelar][nom2]",
+        "Dav[nomvoweliy][nom2]",
+        "Denn[nomvoweliy][nom2]",
+        "Folk[nom2]",
+        "Garri[nom2]",
+        "Good[nom2]",
+        "Hector",
+        "Inn[enom2]",
+        "Jam[enom2]",
+        "Jon[nom2]",
+        "Kir[nom2]",
+        "L[nomvoweliy]ttle[nom2]",
+        "L[nomvowelar][nom2]",
+        "Na[nomvoweliy]l[nom2]",
+        "Neil[nom2]",
+        "Peter[nom2]",
+        "Roger[nom2]",
+        "Sam[nom2]",
+        "Star[nom2]",
+        "Th[nomvowelur]r[nom2]",
+        "Wilkin[nom2]",
+        "William[nom2]",
+        "%H[nom2]",
+        "%R[nom2]"
+      ]
+    },
+    {
+      "key": "nom2",
+      "value": [
+        "",
+        "b[nomvowelur]rn",
+        "f[nomvowelur]r",
+        "st[nomvowelur]n",
+        "sen",
+        "son",
+        "son",
+        "sdott[nomvoweliy]r",
+        "s",
+        "s",
+        "sby",
+        "er",
+        "f[nomvoweliy]re",
+        "l[nomvoweliy]ng"
+      ]
+    },
+    {
+      "key": "nomvowelar",
+      "value": ["ar", "aw", "arre", "our"]
+    },
+    {
+      "key": "nomvowelie",
+      "value": ["i", "e", "e", "ie"]
+    },
+    {
+      "key": "nomvoweliy",
+      "value": ["i", "y"]
+    },
+    {
+      "key": "nomvowelur",
+      "value": ["e", "o", "u", "ou", "ai"]
     },
     {
       "key": "oolite-comms-acceptPirateDemand",
@@ -115,16 +261,42 @@
       ]
     },
     {
+      "key": "rescue-reward-for-@@-@-credits",
+      "value": "For rescuing %@, %@, their insurance pays %@ ₢.\n"
+    },
+    {
+      "key": "rescue-reward-for-@@-@-credits-@-alt",
+      "value": [
+        "For rescuing %@, %@, their insurance pays %@ ₢. This includes a %@ ₢ bribe for clearing the offender status.\n",
+        "Police officers are waiting for %@, %@, but after a hasty discussion and an exchange of credits they depart. Insurance pays you %@ ₢. (%@ ₢ went into the bribe.)\n"
+      ]
+    },
+    {
       "key": "right-on-commander",
       "value": "Right On, Commander!"
+    },
+    {
+      "key": "scoop-captured-character",
+      "value": "You captured [characterName]."
+    },
+    {
+      "key": "scoop-got-slave",
+      "value": "You captured a slave."
+    },
+    {
+      "key": "scoop-rescued-character",
+      "value": "You rescued [characterName]."
     }
   ],
   "variables": [
     "%H",
     "%R",
+    "[characterName]",
     "[credits|dcr]",
     "[oolite_demandSize]",
     "[oolite_entityName]",
-    "[score|dcr]"
+    "[planet]",
+    "[score|dcr]",
+    "[species]"
   ]
 }

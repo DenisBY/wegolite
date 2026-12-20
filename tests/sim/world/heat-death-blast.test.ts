@@ -312,6 +312,7 @@ describe("a burnt-out wreck explodes with its momentum (E-150, D-06)", () => {
           kind: "wreckExploded",
           position: wreckAt,
           radius: WRECK_RADIUS,
+          specKey: "wreckage-component",
           velocity: vec(0, 0, 0),
         },
       ]);

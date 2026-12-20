@@ -420,20 +420,28 @@ export async function copySkyTextures({
 }
 
 /**
- * The explosion particle textures the render draws (D16-08, D16-22).
+ * The explosion particle textures the render draws (D16-08, D16-22, Phase 32
+ * D-07).
  *
  * `oolite-particle-cloud2.png` is the default explosion cloud texture
  * (`explosions.plist` `oolite-default-ship-explosion`, and the default of
  * `OOExplosionCloudEntity.m:88`); `oolite-particle-flash.png` is the flash
- * texture `OOFlashEffectEntity.m` loads (`sFlashTexture`). No ship material
+ * texture `OOFlashEffectEntity.m` loads (`sFlashTexture`).
+ * `oolite-particle-blur.png` is the escape capsule's collapse (plan 32-04);
+ * `oolite-particle-fragments.png` and `oolite-particle-fragments2.png` are the
+ * textures of `oolite-fragment-explosion` and `oolite-fragment-explosion-b`,
+ * the burning wrecks' fragments (plan 32-05). No ship material
  * references them, so like the sky textures they sit outside
  * `VENDORED_TEXTURES`. They are small alpha masks, copied byte-for-byte and
  * never re-encoded, with both digests compared. Every compiled explosion
  * record's texture must be one of these (`convert/explosions.ts`).
  */
 export const PARTICLE_TEXTURES: readonly string[] = [
+  "oolite-particle-blur.png",
   "oolite-particle-cloud2.png",
   "oolite-particle-flash.png",
+  "oolite-particle-fragments.png",
+  "oolite-particle-fragments2.png",
 ];
 
 /** Copy the explosion particle textures byte-for-byte into `public/textures/`. */
