@@ -65,10 +65,12 @@
  */
 
 import { createShuttleAi } from "../ai/priority.js";
+import { maxEscorts } from "../ai/priority/state.js";
+import type { TreeId } from "../ai/priority/trees.js";
 import type { HitReaction } from "../combat/ledger.js";
 import { wegoliteShipBox } from "../dock/corridor.js";
 import { vec } from "../math.js";
-import { massFor, statsFor } from "../npc/stats.js";
+import { massFor, shipKindFor, statsFor } from "../npc/stats.js";
 import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
@@ -82,7 +84,14 @@ import type { Entity } from "./entity.js";
 import { escortIdsOf } from "./escort-order.js";
 import { addGroupMember } from "./group-members.js";
 import { NO_ENTITY } from "./ids.js";
+import { MAX_SYSTEM_INDEX } from "./limits.js";
 import { npcHasEscapePod } from "./pod-fit.js";
+import { parseRoleToken } from "./populate.js";
+import { ESCORT_PRIMARY_ROLE } from "./population/escorts.js";
+import {
+  STATION_PATROL_ROLE,
+  WITCHPOINT_PATROL_ROLE,
+} from "./population/police.js";
 import { deliverAiEventNow } from "./step.js";
 import type { ImmediateDelivery } from "./step.js";
 import type { World } from "./world.js";
@@ -146,9 +155,104 @@ export function shouldAbandon(
 }
 
 /**
- * The role `ship`'s crew is cast in and its origin (`castInRole`,
- * `OOCharacter.m:218-283`): the ship's own role and a drawn origin system,
- * the crew of a ship added by the populator (`Universe.m:1991-1995`).
+ * The tree of a police or defence launch
+ * (`switchAITo:@"oolite-defenseShipAI.js"`): the value of
+ * `STATION_LAUNCH_TREE`, which is private to `./population/spawn.ts` (line
+ * 937).
+ */
+const STATION_LAUNCH_TREE: TreeId = "defense-ship";
+
+/** The police script's space-lane tree (`policeTreeFor`, `../ai/priority/trees.ts`). */
+const LANE_PATROL_TREE: TreeId = "police";
+
+/**
+ * The role a patrol ship takes to escort its leader (`oolite_escortRole` of
+ * `oolite-policeAI.js`, `../ai/priority/flags.ts`), and the role
+ * `setUpOneEscort:` gives the escort of a police mother (`ShipEntity.m:1694`).
+ */
+const WINGMAN_ROLE = "wingman";
+
+const DRAWN_ORIGIN: CrewOriginRule = { kind: "drawn" };
+
+/**
+ * `ship`'s home system as a crew's origin (`setSingleCrewWithRole:`,
+ * `ShipEntity.m:6870-6877`). Oolite's home system is the system a ship was set
+ * up in until something else is written (`:714`); a ship here with none set
+ * (-1, which no population or launch path leaves) takes a drawn origin, so
+ * `makeCrew` is never asked for a system outside the galaxy.
+ */
+function homeOrigin(ship: Entity): CrewOriginRule {
+  const system = ship.homeSystem;
+  return Number.isInteger(system) && system >= 0 && system <= MAX_SYSTEM_INDEX
+    ? { kind: "home", system }
+    : DRAWN_ORIGIN;
+}
+
+/**
+ * The role the populator created a police ship as: `police` or `interceptor`
+ * by the tech level (`oolite-populator.js:2052-2058`, `:2079-2090`). The
+ * ship's own role no longer says which, since `newShipWithRole:` makes an
+ * interceptor's primary role `police` (`Universe.m:3652-3655`), so it is read
+ * off the hull: `interceptor` when the hull's roles hold `interceptor` and
+ * not `police` (stock: the Viper is `police`, the Viper Interceptor
+ * `interceptor` and `wingman`), else `police`.
+ */
+function createdPoliceRole(
+  ship: Entity,
+  kinds: readonly AiShipKind[] | undefined,
+): string {
+  const roles = (shipKindFor(kinds, ship.specKey)?.roles ?? []).map(
+    (token) => parseRoleToken(token)?.role,
+  );
+  return roles.includes("interceptor") && !roles.includes("police")
+    ? "interceptor"
+    : "police";
+}
+
+/**
+ * The role `ship`'s crew is cast in and where its origin system comes from
+ * (`castInRole:`, `OOCharacter.m:218-283`), read off the ship as it is at the
+ * abandonment, while it still has its AI record. Oolite crews a ship once,
+ * when it is created, so each rule reads what the creation left on the ship:
+ *
+ * - A police or defence launch (the tree `defense-ship`): `police` when the
+ *   ship's role is `police` (`StationEntity.m:1345-1346`) or its scan class is
+ *   CLASS_POLICE (`isPolice`, `ShipEntity.m:6332-6336`), else `hunter`
+ *   (`StationEntity.m:1429-1435`), from its home system.
+ * - A station patrol (the tree `police-station-patrol`). The two kinds carry
+ *   one tree and one role and are told apart by the escort capacity their AI
+ *   record was created with: 0 for the patrol the station launched
+ *   (`stationLaunchSpawn`, `./population/spawn.ts`), which is `police` from
+ *   its home system (`StationEntity.m:1690-1692`); 16 for the populator's
+ *   (`PATROL_MAX_ESCORTS`, `./population/police.ts`), which is crewed as the
+ *   populator's police ships below. Nothing writes the capacity of a ship of
+ *   this role later (`escortCapacity`, `./requests.ts`).
+ * - A ship of a witchpoint wing (the tree or the role
+ *   `police-witchpoint-patrol`): `interceptor`, the role `_addInterceptors`
+ *   creates the group with (`oolite-populator.js:2103-2110`), and a drawn
+ *   origin.
+ * - A ship of a lane patrol (the tree `police`) and the populator's station
+ *   patrol: the role it was created as (`createdPoliceRole`) and a drawn
+ *   origin.
+ * - A `wingman` on none of those trees, `setUpOneEscort:`'s escort of a police
+ *   mother: `police`, from its home system (`ShipEntity.m:1693-1695`,
+ *   `:1716-1718`).
+ * - An `escort`: `pirate` when its mother has a bounty, else `hunter`
+ *   (`:1696-1698`), from its home system. Oolite reads the mother's bounty
+ *   once, at set-up; here it is read at the abandonment, the mother's while
+ *   she is a live ship and otherwise the escort's own (FIDELITY).
+ * - Any other ship: its own role and a drawn origin.
+ *
+ * The populator's ships are crewed by `addShipAt:withRole:` with the role
+ * they were added as and `Ranrot() & 255` as origin (`Universe.m:2642-2645`;
+ * `:1991-1995` and `:2556-2560` for the other entries). `castInRole:` has no
+ * `interceptor` branch, so such a character keeps `basicSetUp`'s values.
+ *
+ * The police rules go by the tree, which is written once, at creation: on
+ * patrol a ship takes the role `wingman` to escort its leader, and the leader
+ * its script's leader role (`configurationEscortGroupLeader`,
+ * `configurationAppointGroupLeader`, `oolite-priorityai.js:4747-4790`), and
+ * neither changes the crew Oolite gave it.
  *
  * `kinds` are the system's ship kinds, which are not reachable from `world`.
  */
@@ -157,10 +261,36 @@ export function crewRuleOf(
   ship: Entity,
   kinds: readonly AiShipKind[] | undefined,
 ): CrewRule {
-  // Read by the rules of a launched, patrolling or escorting ship.
-  void world;
-  void kinds;
-  return { role: ship.role, origin: { kind: "drawn" } };
+  const tree = ship.ai?.params["tree"];
+  if (tree === STATION_LAUNCH_TREE) {
+    const police = ship.role === "police" || ship.scanClass === "CLASS_POLICE";
+    return { role: police ? "police" : "hunter", origin: homeOrigin(ship) };
+  }
+  if (tree === STATION_PATROL_ROLE) {
+    // The creation marker: a launched patrol has no escort capacity, the
+    // populator's has 16. A change of the populator's capacity must keep it
+    // apart from 0, or this rule needs another marker.
+    if (ship.ai !== null && maxEscorts(ship.ai) === 0) {
+      return { role: "police", origin: homeOrigin(ship) };
+    }
+    return { role: createdPoliceRole(ship, kinds), origin: DRAWN_ORIGIN };
+  }
+  if (tree === WITCHPOINT_PATROL_ROLE || ship.role === WITCHPOINT_PATROL_ROLE) {
+    return { role: "interceptor", origin: DRAWN_ORIGIN };
+  }
+  if (tree === LANE_PATROL_TREE) {
+    return { role: createdPoliceRole(ship, kinds), origin: DRAWN_ORIGIN };
+  }
+  if (ship.role === WINGMAN_ROLE) {
+    return { role: "police", origin: homeOrigin(ship) };
+  }
+  if (ship.role === ESCORT_PRIMARY_ROLE) {
+    const mother = world.store.get(ship.ownerId);
+    // The store hands out live entities only, so a destroyed mother is none.
+    const bounty = mother?.kind === "ship" ? mother.bounty : ship.bounty;
+    return { role: bounty > 0 ? "pirate" : "hunter", origin: homeOrigin(ship) };
+  }
+  return { role: ship.role, origin: DRAWN_ORIGIN };
 }
 
 /**
