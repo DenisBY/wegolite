@@ -86,10 +86,21 @@ function closureKeys(plist: PlistValue): Set<string> {
 }
 
 describe("COMMS_ROOT_KEYS", () => {
-  it("lists the two reward texts, the ten oolite-comms keys and the fine in the plist's order", () => {
-    expect(COMMS_ROOT_KEYS).toHaveLength(13);
-    expect(new Set(COMMS_ROOT_KEYS).size).toBe(13);
+  it("lists the twenty-two roots (reward, scoop, oolite-comms, fine, crew name, description and rescue texts) in the plist's order", () => {
+    expect(COMMS_ROOT_KEYS).toHaveLength(22);
+    expect(new Set(COMMS_ROOT_KEYS).size).toBe(22);
     if (vendored.kind !== "dict") throw new Error("not a dictionary");
+    const crewAndRescue = new Set([
+      "scoop-captured-character",
+      "scoop-rescued-character",
+      "scoop-got-slave",
+      "nom",
+      "character-generic-description",
+      "rescue-reward-for-@@-@-credits",
+      "capture-reward-for-@@-@-credits",
+      "rescue-reward-for-@@-@-credits-@-alt",
+      "capture-reward-for-@@-@-credits-@-alt",
+    ]);
     const inPlist = vendored.entries
       .map((entry) => entry.key)
       .filter(
@@ -97,6 +108,7 @@ describe("COMMS_ROOT_KEYS", () => {
           key === "bounty-awarded" ||
           key === "right-on-commander" ||
           key === "fined-@-credits" ||
+          crewAndRescue.has(key) ||
           key.startsWith("oolite-comms-"),
       );
     expect(inPlist).toEqual([...COMMS_ROOT_KEYS]);
@@ -104,7 +116,7 @@ describe("COMMS_ROOT_KEYS", () => {
 });
 
 describe("compileComms", () => {
-  it("holds the thirteen roots and every key they reach, and nothing else", () => {
+  it("holds the twenty-two roots and every key they reach, and nothing else", () => {
     const comms = compileComms(vendored);
     const keys = comms.entries.map((entry) => entry.key);
 
@@ -119,8 +131,33 @@ describe("compileComms", () => {
     ]) {
       expect(keys, key).toContain(key);
     }
-    expect(keys).toHaveLength(18);
+    expect(keys).toHaveLength(35);
     expect(keys).toEqual([...keys].sort());
+  });
+
+  it("compiles the scoop, crew name, description and rescue roots with the surname tables nom reaches (plan 32-01)", () => {
+    const keys = compileComms(vendored).entries.map((entry) => entry.key);
+    for (const key of [
+      "scoop-captured-character",
+      "scoop-rescued-character",
+      "scoop-got-slave",
+      "nom",
+      "nom1",
+      "nom11",
+      "nom2",
+      "enom2",
+      "nomvowelie",
+      "nomvowelar",
+      "nomvowelur",
+      "nomvoweliy",
+      "character-generic-description",
+      "rescue-reward-for-@@-@-credits",
+      "capture-reward-for-@@-@-credits",
+      "rescue-reward-for-@@-@-credits-@-alt",
+      "capture-reward-for-@@-@-credits-@-alt",
+    ]) {
+      expect(keys, key).toContain(key);
+    }
   });
 
   it("keeps every value verbatim, a string or the authored list", () => {
@@ -176,10 +213,13 @@ describe("compileComms", () => {
     expect(comms.variables).toEqual([
       "%H",
       "%R",
+      "[characterName]",
       "[credits|dcr]",
       "[oolite_demandSize]",
       "[oolite_entityName]",
+      "[planet]",
       "[score|dcr]",
+      "[species]",
     ]);
     const keys = comms.entries.map((entry) => entry.key);
     expect(keys).not.toContain("oolite_entityName");

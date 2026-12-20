@@ -1016,9 +1016,9 @@
       "sha256": "4d42a4a6db17d9673f418e7c928d170baae47a9bf2f0064f116119ddb614f19b"
     },
     {
-      "bytes": 4391,
+      "bytes": 8884,
       "path": "src/content/generated/comms.json",
-      "sha256": "95ea99c6b006463c34073b4abcb1444c78bf73d45abb03c58a1a01585268cad8"
+      "sha256": "3b075e9a92ea3c4bbc4d1b78cd3a252411e817c018550486a1fd9c78fd52ea8c"
     },
     {
       "bytes": 534,

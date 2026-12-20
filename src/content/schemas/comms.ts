@@ -9,7 +9,9 @@
  * key they reach through `[name]` references (`beg-for-mercy`,
  * `distress-call`, `police-attack-warning`, `describe-pirate`, ...), and the
  * two HUD texts of a kill's reward (`bounty-awarded`, `right-on-commander`,
- * plan 25-01) and the sentence of a fine (`fined-@-credits`, plan 25-08).
+ * plan 25-01) and the sentence of a fine (`fined-@-credits`, plan 25-08),
+ * and the texts of a scoop, the crew surname tables (`nom`), a crew
+ * character's description and the rescue and capture rewards (plan 32-01).
  * Oolite's text is kept verbatim, a string or the authored list of alternatives.
  * Expansion (choosing an alternative, substituting a variable) happens in the
  * UI and never in the sim, and never draws from a sim stream (PITFALLS C4
@@ -39,11 +41,14 @@
 
 import { z } from "zod";
 
-/** The most entries the subset may hold; the stock closure has 18. */
+/** The most entries the subset may hold; the stock closure has 35. */
 export const MAX_COMMS_ENTRIES = 64;
 
-/** The most alternatives one entry may list; the stock maximum is 8. */
-export const MAX_COMMS_ALTERNATIVES = 32;
+/**
+ * The most alternatives one entry may list. The longest stock list is the
+ * crew surname table `nom1` with 36 (`descriptions.plist`, plan 32-01).
+ */
+export const MAX_COMMS_ALTERNATIVES = 64;
 
 /** The longest key accepted. */
 export const MAX_COMMS_KEY_LENGTH = 96;
@@ -79,11 +84,19 @@ export const COMMS_VARIABLE_PATTERN = /^(?:\[[^[\]]{1,64}\]|%[A-Za-z])$/;
 
 const CommsTextSchema = z.string().min(1).max(MAX_COMMS_TEXT_LENGTH);
 
+/**
+ * One alternative of a list. It may be empty: Oolite draws an empty
+ * alternative as nothing, as the first of the surname suffixes `nom2` ("no
+ * suffix", `descriptions.plist`, plan 32-01). A single-string value stays
+ * non-empty.
+ */
+const CommsAlternativeSchema = z.string().max(MAX_COMMS_TEXT_LENGTH);
+
 export const CommsEntrySchema = z.strictObject({
   key: z.string().max(MAX_COMMS_KEY_LENGTH).regex(COMMS_KEY_PATTERN),
   value: z.union([
     CommsTextSchema,
-    z.array(CommsTextSchema).min(1).max(MAX_COMMS_ALTERNATIVES),
+    z.array(CommsAlternativeSchema).min(1).max(MAX_COMMS_ALTERNATIVES),
   ]),
 });
 

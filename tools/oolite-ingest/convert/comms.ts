@@ -6,8 +6,10 @@
  * (DATA-17, CONTEXT's discretion on the subset size).
  *
  * The subset is the minimum: the ten `oolite-comms-*` templates of the
- * priority AI, the two texts of a kill's reward and the sentence of a fine
- * (`COMMS_ROOT_KEYS`) plus every description key they reach
+ * priority AI, the two texts of a kill's reward, the sentence of a fine, the
+ * texts of a scoop, the crew surname tables, a crew character's description
+ * and the rescue and capture rewards (`COMMS_ROOT_KEYS`) plus every
+ * description key they reach
  * through `[name]` references, computed as a transitive closure (iterative,
  * with a visited set, so a reference cycle is followed once and never loops).
  * A bracketed name made only of digits (`[7]`) is not a description key and
@@ -49,12 +51,19 @@ export const COMMS_SOURCE_FILE = "third_party/oolite/Config/descriptions.plist";
 
 /**
  * The texts of a kill's reward (`descriptions.plist` lines 489-490, plan
- * 25-01), the ten message templates of the priority AI (lines 652-673) and the
- * sentence of a fine (lines 731-736, plan 25-08), in the plist's order.
+ * 25-01), the texts of a scoop (lines 542-544, plan 32-01), the ten message
+ * templates of the priority AI (lines 652-673), the sentence of a fine (lines
+ * 731-736, plan 25-08), the crew surname tables (`nom`, line 935, which
+ * reaches the `nom1` to `nomvoweliy` tables of lines 940-1068), a crew
+ * character's description (line 2122) and the rescue and capture rewards
+ * (lines 2127-2135, plan 32-01), in the plist's order.
  */
 export const COMMS_ROOT_KEYS: readonly string[] = [
   "bounty-awarded",
   "right-on-commander",
+  "scoop-captured-character",
+  "scoop-rescued-character",
+  "scoop-got-slave",
   "oolite-comms-contractAttack",
   "oolite-comms-makePirateDemand",
   "oolite-comms-acceptPirateDemand",
@@ -66,6 +75,12 @@ export const COMMS_ROOT_KEYS: readonly string[] = [
   "oolite-comms-thanksForHelp",
   "oolite-comms-police-thanksForHelp",
   "fined-@-credits",
+  "nom",
+  "character-generic-description",
+  "rescue-reward-for-@@-@-credits",
+  "capture-reward-for-@@-@-credits",
+  "rescue-reward-for-@@-@-credits-@-alt",
+  "capture-reward-for-@@-@-credits-@-alt",
 ];
 
 /** A `[name]` token: the name has no brackets and is not empty. */
