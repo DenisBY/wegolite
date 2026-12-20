@@ -9,7 +9,9 @@
  * The cases stage hits through the combat step (`resolveShots`) with the
  * ejection facts, as the app will from plan 32-14 on, and observe the world
  * and the events a listening AI module receives, in the order it receives
- * them.
+ * them. The crew cases build each ship through the function that makes it in
+ * play (the populator's builders and the station's launches), so a rule that
+ * reads a creation marker is checked against the marker the creation writes.
  */
 
 import { describe, expect, it } from "vitest";
@@ -48,9 +50,36 @@ import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
 import { makeCrew } from "../../../src/sim/world/crew-character.js";
 import { DEBRIS_ENTITY_LIMIT } from "../../../src/sim/world/debris.js";
 import type { DebrisContent } from "../../../src/sim/world/debris.js";
+import { DOPPELGANGER_SPEC_KEY } from "../../../src/sim/world/doppelganger.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
-import { NO_ENTITY } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
+import { setUpEscorts } from "../../../src/sim/world/population/escorts.js";
+import type {
+  GroupPlan,
+  PlannedPopShip,
+} from "../../../src/sim/world/population/groups.js";
+import {
+  createPlannedShip,
+  finishShips,
+} from "../../../src/sim/world/population/kit.js";
+import type { SystemFacts } from "../../../src/sim/world/population/plan.js";
+import {
+  buildInterceptors,
+  buildPolicePatrol,
+  buildStationPatrol,
+} from "../../../src/sim/world/population/police.js";
+import {
+  buildStationLaunchShip,
+  buildStationPatrolShip,
+  spawnPlannedGroups,
+} from "../../../src/sim/world/population/spawn.js";
+import type { StationLaunchSpawn } from "../../../src/sim/world/population/spawn.js";
+import type { PopulationDraws } from "../../../src/sim/world/population/streams.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import {
@@ -60,10 +89,16 @@ import {
 } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
+import { committedAiTrafficContent } from "../../helpers/ai-world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
 import { debrisFixtureWithBoxes } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
+import {
+  committedPopulationRecords,
+  factsFromFixture,
+  loadPopulationFixture,
+} from "../../helpers/population-fixtures.js";
 import { FAR, playerInFlight } from "../../helpers/scoop-scenario.js";
 
 describe("npcHasEscapePod", () => {
@@ -86,6 +121,79 @@ describe("npcHasEscapePod", () => {
 
     // Act
     const fitted = npcHasEscapePod(world, trader, undefined);
+
+    // Assert
+    expect(fitted).toBe(false);
+  });
+
+  it("should fit no ship of a kind that names no pod chance", () => {
+    // Arrange
+    const { world, trader } = fight();
+
+    // Act
+    const fitted = npcHasEscapePod(world, trader, [kind("cobra3-trader")]);
+
+    // Assert
+    expect(fitted).toBe(false);
+  });
+
+  it("should fit about a quarter of the ships of a kind whose chance is a quarter", () => {
+    // Arrange: 200 Cobras, each with its own fitting roll.
+    const world = createWorld(WORLD_SEED);
+    const cobras = Array.from({ length: 200 }, (_, index) =>
+      spawnShip(world, vec(0, 500 * index, -3_000), {
+        specKey: "cobra3-trader",
+      }),
+    );
+
+    // Act
+    const fitted = cobras.filter((cobra) =>
+      npcHasEscapePod(world, cobra, [kind("cobra3-trader", 0.25)]),
+    );
+
+    // Assert: 50 expected, with a standard deviation of about 6.
+    expect(fitted.length).toBeGreaterThan(30);
+    expect(fitted.length).toBeLessThan(70);
+  });
+
+  it.each<{ ship: string; change: (ship: Entity) => void }>([
+    {
+      ship: "a hulk",
+      change: (ship) => {
+        ship.hulk = true;
+      },
+    },
+    {
+      ship: "a ship whose pod has left",
+      change: (ship) => {
+        ship.escapePodsLaunched = 1;
+      },
+    },
+    {
+      ship: "a ship destroyed this tick",
+      change: (ship) => {
+        ship.dead = true;
+      },
+    },
+    {
+      ship: "the player's doppelganger",
+      change: (ship) => {
+        ship.specKey = DOPPELGANGER_SPEC_KEY;
+      },
+    },
+    {
+      ship: "an escape capsule",
+      change: (ship) => {
+        ship.specKey = ESCAPE_CAPSULE_KEY;
+      },
+    },
+  ])("should fit no pod to $ship, whatever its kind's chance", ({ change }) => {
+    // Arrange
+    const { world, trader } = fight();
+    change(trader);
+
+    // Act
+    const fitted = npcHasEscapePod(world, trader, EVERY_KIND_FITTED);
 
     // Assert
     expect(fitted).toBe(false);
@@ -136,18 +244,266 @@ describe("shouldAbandon", () => {
     // Assert
     expect(stream).toBeUndefined();
   });
+
+  it.each([
+    { energy: 24.999, damage: 1, abandons: true },
+    // An eighth of the 200 exactly is not below it.
+    { energy: 25, damage: 1, abandons: false },
+    // Below 64 and below twice the damage.
+    { energy: 25, damage: 13, abandons: true },
+    { energy: 63, damage: 32, abandons: true },
+    { energy: 63, damage: 31, abandons: false },
+    { energy: 64, damage: 1_000, abandons: false },
+  ])(
+    "should answer $abandons for a ship of 200 energy left with $energy by a hit for $damage, on a passing roll",
+    ({ energy, damage, abandons }) => {
+      // Arrange
+      const scene = fight();
+      const tick = tickWithRolls(scene, [true]);
+      const reaction = { ...LOW_HIT, energyRemaining: energy, amount: damage };
+
+      // Act
+      const stream = shouldAbandon(
+        scene.world,
+        scene.trader,
+        reaction,
+        KINDS,
+        CAPSULE,
+        tick,
+        0,
+      );
+
+      // Assert
+      expect(stream !== undefined).toBe(abandons);
+    },
+  );
 });
 
 describe("crewRuleOf", () => {
-  it("should cast a populated trader's crew in the ship's own role with a drawn origin", () => {
+  it.each(["trader", "pirate", "hunter", "shuttle"])(
+    "should cast the crew of a %s the populator added in the ship's own role, with a drawn origin",
+    (role) => {
+      // Arrange
+      const { world, ships } = populated(plannedShip(role));
+
+      // Act
+      const rules = ships.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+      // Assert
+      expect(rules).toEqual([{ role, origin: DRAWN }]);
+    },
+  );
+
+  it.each<PoliceCase>([
+    {
+      made: "a lane patrol of Vipers",
+      build: () => buildPolicePatrol(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "police",
+    },
+    {
+      made: "a lane patrol of Viper Interceptors",
+      build: () => buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+    {
+      made: "the populator's station patrol on a Viper",
+      build: () => buildStationPatrol(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "police",
+    },
+    {
+      made: "the populator's station patrol on a Viper Interceptor",
+      build: () => buildStationPatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+    {
+      made: "a witchpoint wing",
+      build: () => buildInterceptors(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+  ])(
+    "should cast the crew of $made as the $role it was created as, with a drawn origin",
+    ({ build, role }) => {
+      // Arrange
+      const { world, ships } = populated(build());
+
+      // Act
+      const rules = ships.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+      // Assert
+      expect(ships.length).toBeGreaterThan(0);
+      expect(rules).toEqual(ships.map(() => ({ role, origin: DRAWN })));
+    },
+  );
+
+  it.each<PoliceCase>([
+    {
+      made: "a lane patrol of Vipers",
+      build: () => buildPolicePatrol(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "police",
+    },
+    {
+      made: "a lane patrol of Viper Interceptors",
+      build: () => buildPolicePatrol(HIGH_TECH_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+    {
+      made: "a witchpoint wing",
+      build: () => buildInterceptors(LAVE_FACTS, RECORDS, halfDraws()),
+      role: "interceptor",
+    },
+  ])(
+    "should keep the crew of $made as created once a ship has taken the wingman role to escort its leader",
+    ({ build, role }) => {
+      // Arrange: what the police script does on a patrol
+      // (`configurationEscortGroupLeader`): the role, then the offer.
+      const { world, ships } = populated(build());
+      const [leader, ...wingmen] = ships;
+      for (const wingman of wingmen) {
+        wingman.role = "wingman";
+        wingman.ownerId = leader?.id ?? NO_ENTITY;
+      }
+
+      // Act
+      const rules = wingmen.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+      // Assert
+      expect(wingmen.length).toBeGreaterThan(0);
+      expect(rules).toEqual(wingmen.map(() => ({ role, origin: DRAWN })));
+    },
+  );
+
+  it.each(["police", "interceptor"])(
+    "should cast the crew of a police launch on a %s hull as police from its home system",
+    (hull) => {
+      // Arrange
+      const { world, ship } = launched(
+        buildStationLaunchShip(
+          { kind: "police", role: hull },
+          RECORDS,
+          LAVE,
+          halfDraws(),
+          0,
+          NO_ENTITY,
+        ),
+      );
+
+      // Act
+      const rule = crewRuleOf(world, ship, SHIP_KINDS);
+
+      // Assert
+      expect(rule).toEqual({ role: "police", origin: HOME });
+    },
+  );
+
+  it.each([
+    { hull: "police", role: "police" },
+    { hull: "hunter", role: "hunter" },
+  ])(
+    "should cast the crew of a defence launch on a $hull hull as $role from its home system",
+    ({ hull, role }) => {
+      // Arrange
+      const { world, ship } = launched(
+        buildStationLaunchShip(
+          { kind: "defence", role: hull },
+          RECORDS,
+          LAVE,
+          halfDraws(),
+          0,
+          NO_ENTITY,
+        ),
+      );
+
+      // Act
+      const rule = crewRuleOf(world, ship, SHIP_KINDS);
+
+      // Assert
+      expect(rule).toEqual({ role, origin: HOME });
+    },
+  );
+
+  it.each(["police", "interceptor"])(
+    "should cast the crew of a patrol the station launched on a %s hull as police from its home system",
+    (hull) => {
+      // Arrange
+      const { world, ship } = launched(
+        buildStationPatrolShip(hull, RECORDS, LAVE, halfDraws(), 0, NO_ENTITY),
+      );
+
+      // Act
+      const rule = crewRuleOf(world, ship, SHIP_KINDS);
+
+      // Assert
+      expect(rule).toEqual({ role: "police", origin: HOME });
+    },
+  );
+
+  it("should cast the crew of a clean mother's escorts as hunters from their home system", () => {
     // Arrange
-    const { world, trader } = fight();
+    const { world, escorts } = convoy();
 
     // Act
-    const rule = crewRuleOf(world, trader, KINDS);
+    const rules = escorts.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
 
     // Assert
-    expect(rule).toEqual({ role: "trader", origin: { kind: "drawn" } });
+    expect(escorts.length).toBeGreaterThan(0);
+    expect(rules).toEqual(
+      escorts.map(() => ({ role: "hunter", origin: HOME })),
+    );
+  });
+
+  it("should cast the crew of a wanted mother's escorts as pirates from their home system", () => {
+    // Arrange
+    const { world, mother, escorts } = convoy();
+    mother.bounty = 40;
+
+    // Act
+    const rules = escorts.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+    // Assert
+    expect(rules).toEqual(
+      escorts.map(() => ({ role: "pirate", origin: HOME })),
+    );
+  });
+
+  it("should go by an escort's own bounty once its mother is destroyed", () => {
+    // Arrange: a wanted mother, gone, with one wanted escort among the clean.
+    const { world, mother, escorts } = convoy();
+    mother.bounty = 40;
+    mother.dead = true;
+    const [wanted, ...clean] = escorts;
+    if (wanted === undefined) throw new Error("no escort");
+    wanted.bounty = 5;
+
+    // Act
+    const rules = escorts.map((ship) => crewRuleOf(world, ship, SHIP_KINDS));
+
+    // Assert
+    expect(rules).toEqual([
+      { role: "pirate", origin: HOME },
+      ...clean.map(() => ({ role: "hunter", origin: HOME })),
+    ]);
+  });
+
+  it("should cast the crew of a wingman that flies no patrol as police from its home system", () => {
+    // Arrange
+    const { world, trader } = fight({ role: "wingman", homeSystem: LAVE });
+
+    // Act
+    const rule = crewRuleOf(world, trader, SHIP_KINDS);
+
+    // Assert
+    expect(rule).toEqual({ role: "police", origin: HOME });
+  });
+
+  it("should draw the origin of a crew whose ship has no home system", () => {
+    // Arrange
+    const { world, trader } = fight({ role: "wingman" });
+
+    // Act
+    const rule = crewRuleOf(world, trader, SHIP_KINDS);
+
+    // Assert
+    expect(rule).toEqual({ role: "police", origin: DRAWN });
   });
 });
 
@@ -410,6 +766,130 @@ describe("resolveShots with the ejection facts", () => {
     expect(trader.escapePodsLaunched).toBe(1);
   });
 
+  it("should give the capsule the crew its ship's rule casts", () => {
+    // Arrange: a wingman's crew is police, from the ship's home system.
+    const scene = fight({ role: "wingman", homeSystem: LAVE });
+    const { world, trader, pirate } = scene;
+    const tick = tickWithRolls(scene, [true]);
+
+    // Act
+    strike(scene, tick, [hit(pirate, trader, 8)]);
+
+    // Assert
+    expect(onlyCapsule(world).crew).toEqual(
+      makeCrew(
+        {
+          worldSeed: WORLD_SEED,
+          shipId: trader.id,
+          tick,
+          role: "police",
+          bounty: TRADER_BOUNTY,
+          origin: HOME,
+        },
+        CREW,
+      ),
+    );
+  });
+
+  it("should answer a failing roll exactly as without the ejection facts", () => {
+    // Arrange
+    const run = (options: StepOptions): { heard: Heard[]; hash: string } => {
+      const scene = fight();
+      const { world, trader, pirate } = scene;
+      strike(
+        scene,
+        tickWithRolls(scene, [false]),
+        [hit(pirate, trader, 8)],
+        options,
+      );
+      return { heard: scene.heard, hash: hashWorld(scene.player, world) };
+    };
+
+    // Act
+    const failed = run(EJECTION);
+    const without = run(NO_EJECTION);
+
+    // Assert
+    expect(failed.heard).toHaveLength(2);
+    expect(failed).toEqual(without);
+  });
+
+  it("should not report a second hit on the hulk as an attack or an offence", () => {
+    // Arrange: a clean trader, the police in range, and two hits in one call
+    // of which the first makes the trader abandon.
+    const scene = fight({ bounty: 0 });
+    const { world, trader, pirate, heard } = scene;
+    const police = spawnShip(world, vec(0, 5_000, -3_000), POLICE);
+    const tick = tickWithRolls(scene, [true, true]);
+
+    // Act
+    strike(scene, tick, [hit(pirate, trader, 1), hit(pirate, trader, 1)]);
+
+    // Assert: the hulk is cargo to the law and has no AI to tell, and its
+    // attacker is told of both hits.
+    const capsule = onlyCapsule(world);
+    expect(heard.filter((event) => event.to === police.id)).toEqual([
+      { to: police.id, name: "offenceCommittedNearby", a: pirate.id },
+    ]);
+    expect(heard.filter((event) => event.to === trader.id)).toEqual([
+      { to: trader.id, name: "shipAttacked", a: pirate.id },
+      { to: trader.id, name: "shipLaunchedEscapePod", a: capsule.id },
+    ]);
+    expect(heard.filter((event) => event.to === pirate.id)).toEqual([
+      { to: pirate.id, name: "shipAttackedOther", a: trader.id },
+      { to: pirate.id, name: "shipAttackedOther", a: trader.id },
+    ]);
+  });
+
+  it("should not launch a capsule out of a ship the hit destroys", () => {
+    // Arrange
+    const scene = fight();
+    const { world, trader, pirate } = scene;
+
+    // Act
+    strike(scene, tickWithRolls(scene, [true]), [hit(pirate, trader, 1_000)]);
+
+    // Assert
+    expect(capsules(world)).toEqual([]);
+    expect(world.store.get(trader.id)).toBeUndefined();
+  });
+
+  it("should leave the capsule flying when a later hit of the tick destroys the hulk", () => {
+    // Arrange: a hit that makes the trader abandon, then one that kills.
+    const scene = fight();
+    const { world, trader, pirate } = scene;
+    const tick = tickWithRolls(scene, [true]);
+
+    // Act
+    strike(scene, tick, [hit(pirate, trader, 1), hit(pirate, trader, 1_000)]);
+
+    // Assert
+    expect(world.store.get(trader.id)).toBeUndefined();
+    expect(onlyCapsule(world)).toMatchObject({ dead: false, crew: {} });
+  });
+
+  it.each([
+    { victim: "the player", id: PLAYER_ID },
+    { victim: "the main station", id: MAIN_STATION_ID },
+  ])("should never launch a capsule out of $victim", ({ id }) => {
+    // Arrange
+    const scene = fight();
+    const { world, pirate } = scene;
+    const shot: HitRecord = {
+      kind: "laser",
+      source: pirate.id,
+      target: id,
+      amount: 1,
+      sourcePosition: pirate.position,
+    };
+
+    // Act: forty ticks, on ten of which a ship's roll would pass.
+    for (const tick of TICKS_1_TO_40) strike(scene, tick, [shot]);
+
+    // Assert
+    expect(capsules(world)).toEqual([]);
+  });
+
   it("should change nothing of a step without the ejection facts", () => {
     // Arrange
     const scene = fight();
@@ -478,8 +958,8 @@ const DEBRIS: DebrisContent = { ...DEBRIS_WITHOUT_CAPSULE, capsule: CAPSULE };
 
 const CREW = committedCrewContent();
 
-/** A ship kind with only its pod chance set apart from the next. */
-function kind(specKey: string, hasEscapePod: number): AiShipKind {
+/** A ship kind with only its pod chance, when it names one, set apart from the next. */
+function kind(specKey: string, hasEscapePod?: number): AiShipKind {
   return {
     specKey,
     maxCargo: 0,
@@ -494,7 +974,7 @@ function kind(specKey: string, hasEscapePod: number): AiShipKind {
       port: "EQ_WEAPON_NONE",
       starboard: "EQ_WEAPON_NONE",
     },
-    hasEscapePod,
+    ...(hasEscapePod === undefined ? {} : { hasEscapePod }),
   };
 }
 
@@ -504,6 +984,13 @@ const KINDS: readonly AiShipKind[] = [
   kind("mamba", 0),
   kind("adder", 0),
   kind("viper", 0),
+];
+
+/** Every kind a case turns the trader into, each with a pod for certain. */
+const EVERY_KIND_FITTED: readonly AiShipKind[] = [
+  kind("cobra3-trader", 1),
+  kind(DOPPELGANGER_SPEC_KEY, 1),
+  kind(ESCAPE_CAPSULE_KEY, 1),
 ];
 
 const NPC: NpcStepFacts = {
@@ -589,9 +1076,9 @@ function spawnShip(
 
 /**
  * A Cobra trader with a pod at 10 of 200 energy, flying at 30 m/s, wanted for
- * `bounty`, and a Mamba pirate 3 km beside it.
+ * 12 credits unless `extra` says otherwise, and a Mamba pirate 3 km beside it.
  */
-function fight(extra: { bounty?: number } = {}): Fight {
+function fight(extra: Partial<SpawnInit> = {}): Fight {
   const heard: Heard[] = [];
   const listening: AiModule = {
     think: () => undefined,
@@ -605,7 +1092,8 @@ function fight(extra: { bounty?: number } = {}): Fight {
     radius: 72,
     speed: TRADER_SPEED,
     role: "trader",
-    bounty: extra.bounty ?? TRADER_BOUNTY,
+    bounty: TRADER_BOUNTY,
+    ...extra,
   });
   trader.energy = 10;
   const pirate = spawnShip(world, vec(3_000, 0, -3_000), {
@@ -729,4 +1217,110 @@ function expectClose(actual: Vec3, expected: Vec3): void {
   for (const axis of ["x", "y", "z"] as const) {
     expect(actual[axis], axis).toBeCloseTo(expected[axis], 3);
   }
+}
+
+/** Lave, the system every populated ship of these cases is planned in. */
+const LAVE = 7;
+
+const DRAWN = { kind: "drawn" } as const;
+const HOME = { kind: "home", system: LAVE } as const;
+
+const RECORDS = committedPopulationRecords();
+const LAVE_FACTS: SystemFacts = factsFromFixture(
+  loadPopulationFixture("g0-s7-seed1"),
+);
+
+/**
+ * A tech level (the plist value) at which the police callbacks ask for
+ * interceptors: `9 + 0.5 * 6 < 13` (`oolite-populator.js:2055`).
+ */
+const HIGH_TECH_FACTS: SystemFacts = { ...LAVE_FACTS, techlevel: 13 };
+
+/** The committed ship kinds and role-to-AI table, as the app's content has them. */
+const { shipKinds: SHIP_KINDS, autoAiMap: AUTO_AI } = committedAi();
+
+function committedAi(): NonNullable<
+  ReturnType<typeof committedAiTrafficContent>["ai"]
+> {
+  const { ai } = committedAiTrafficContent();
+  if (ai === undefined) throw new Error("no committed AI tables");
+  return ai;
+}
+
+/** A police group as its builder plans it, and the role Oolite created it as. */
+interface PoliceCase {
+  readonly made: string;
+  readonly build: () => readonly PlannedPopShip[];
+  readonly role: string;
+}
+
+/** Draws of 0.5 everywhere, and a `% 11` of 10 for the escort rolls. */
+function halfDraws(): PopulationDraws {
+  return { next: () => 0.5, nextU32: () => 10 };
+}
+
+/** One ship the populator adds as `role`. */
+function plannedShip(role: string): readonly PlannedPopShip[] {
+  const draft = createPlannedShip(role, RECORDS, LAVE, halfDraws());
+  if (draft === undefined) throw new Error(`no record for ${role}`);
+  return finishShips([draft]);
+}
+
+/** Spawn one planned group as ordinary play does; its ships in id order. */
+function populated(ships: GroupPlan["ships"]): {
+  world: World;
+  ships: readonly Entity[];
+} {
+  const world = createWorld(WORLD_SEED);
+  const plan: GroupPlan = {
+    ordinal: 0,
+    groupIndex: 0,
+    location: "LANE_WP",
+    remotePack: false,
+    system: LAVE,
+    ships,
+  };
+  const result = spawnPlannedGroups(world, layout, [plan], RECORDS, {
+    ai: AUTO_AI,
+  });
+  if (result.spawnedGroups !== 1) throw new Error("the group did not spawn");
+  return { world, ships: world.store.live };
+}
+
+/** The ship of one station launch, in a world of its own. */
+function launched(spawn: StationLaunchSpawn | undefined): {
+  world: World;
+  ship: Entity;
+} {
+  if (spawn === undefined) throw new Error("the launch built no ship");
+  const world = createWorld(WORLD_SEED);
+  const result = spawnEntity(world, spawn.init, 0);
+  if (!result.ok) throw new Error(`launch refused: ${result.reason}`);
+  return { world, ship: result.entity };
+}
+
+/**
+ * An Anaconda courier and the escorts its set-up gives it (`setUpEscorts`),
+ * the Anaconda the only trader hull so the pick is certain.
+ */
+function convoy(): { world: World; mother: Entity; escorts: Entity[] } {
+  const records = RECORDS.filter(
+    (record) =>
+      record.key === "anaconda" ||
+      !record.roles.some((token) => token.startsWith("trader")),
+  );
+  const draft = createPlannedShip("trader-courier", records, LAVE, halfDraws());
+  if (draft === undefined) throw new Error("no courier record");
+  const drafts = setUpEscorts(
+    draft,
+    records,
+    0,
+    halfDraws(),
+    "trader-courier",
+    LAVE,
+  );
+  const { world, ships } = populated(finishShips([draft, ...drafts]));
+  const [mother, ...escorts] = ships;
+  if (mother === undefined) throw new Error("no mother");
+  return { world, mother, escorts };
 }
