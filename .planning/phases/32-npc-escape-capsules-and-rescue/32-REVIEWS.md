@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: a16ad10a
-round: 2
+reviewed_commit: 8282df48
+round: 3
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 2); was BLOCKING (round 1)"
-  claude-fable: "BLOCKING (round 2); was BLOCKING (round 1)"
-  codex: "BLOCKING (round 2); was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 2); was BLOCKING (round 1)"
-  opencode-deepseek: "BLOCKING (round 2); was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
+  claude-fable: "BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
+  codex: "BLOCKING (round 3, gpt-6.2-sol high); round 2 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -307,3 +307,36 @@ reasons. Accepted, with R2-1 to R2-4 fixed.
 | R2-32 | LOW | 32-12 | `tests/e2e/law-docking.spec.ts` asserts the header twice (`:258`, `:300`) | DeepSeek |
 | R2-33 | LOW | 32-13 | FIDELITY E-364 (`FIDELITY.md:344`, "GalCop Fine" header) goes stale after 32-12's rename; amend it | Fable, DeepSeek |
 | R2-34 | LOW | 32-13 | Row 5's account of Oolite's relaunch speed: Opus says the tow brakes the capsule toward 0 (`getTractoredBy:` sets `desired_speed = 0`, `ShipEntity.m:11215-11218`), SubQ says the tractored behaviour keeps `flightSpeed` (thrust 0); settle in the source and word the row by it | Opus, SubQ |
+
+## Round 3 (narrow, plans at `8282df48`)
+
+Brief `.review-diagnostics/20261220-round3/brief.md` (the diff `a16ad10a..8282df48`). Codex ran `gpt-6.2-sol` at `high` this
+round (the `gpt-6.3-astra` 5-hour window was at 85 %); it took 13 % of the window. Verdicts: Opus NON-BLOCKING (3), Fable
+BLOCKING (7), Codex BLOCKING (8), SubQ NON-BLOCKING (4), DeepSeek NON-BLOCKING (4). Plans 32-01 to 32-13 hold apart from
+small items. Vote X3 (the companion run's staging is valid SC2 evidence) was rejected three to two (Fable, Codex, DeepSeek
+OBJECT: the staged fights and the defender launch do not start a fight), so the staging is reworked and round 4 reviews the
+diff.
+
+### Votes
+
+X1 (row for station-launched traffic origins): AGREE five of five. X2 (patrols told apart by `maxEscorts`, witchpoint patrol
+as `interceptor`): AGREE five of five. X3: OBJECT three of five, fixed by R3-1. X4 (refused rescuees kept in memory): AGREE
+four of five (Codex OBJECT, R3-11).
+
+### Findings
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R3-1 | HIGH | 32-14 | The staging starts no fight. The `defense-ship` tree only repels an aggressive target (`behaviours.ts:847-850`, `oolite-priorityai.js:3514-3530`; aggressive = a hostile target and not fleeing, `helpers.ts:807-815`), so a defender queued against a cruising pirate drops it and docks. A `shipAttacked` posted to the attacker is "accidental" when the victim does not target it and is ignored nine times in ten (`responses.ts:209-228`); even then it sets no target at 2 km (`responses.ts:275-281`), and a pirate attacker flees a CLASS_POLICE victim (`conditions-pirate.ts:315-326`, `trees.ts:610-622`). Staging only the first missing class stalls on a class with no eligible pair (escort-role hulls mostly have `has_escape_pod` 0; a pirate freighter's escorts are allied to the nearest pirate). Fix: engage through state the AI accepts (the attacker's real hostile target and attack behaviour through the control the AI uses; for the defender a real aggressor near the station); choose the attacker by hostility; rotate through missing classes and skip one with no eligible pair; prove each staging primitive with a deterministic case on a small twin BEFORE the rules file is committed; a class whose primitive cannot be proven leaves the per-class floor and stays a reading, its rules carried by the 32-07 and 32-09 unit cases | Fable, Codex, DeepSeek, SubQ |
+| R3-2 | MEDIUM | 32-14 | The self-destruct cohort reads CLASS_POLICE after the hand-off has set CLASS_CARGO, and exempts an earlier death only when `shipDestroyed` names a killer (heat can kill with `NO_ENTITY`, `ledger.ts:462-473`). Fix: capture the scan class before the hand-off (or define the cohort by tree with a note); exempt any observed destruction before the deadline; keep the at-least-one on-time case | Opus, Codex |
+| R3-3 | LOW | 32-14, 32-CONTEXT | Wrong path `Resources/Scripts/oolite-shuttleAI.js` (`32-14:197`, `32-CONTEXT.md:207`): it is `Resources/AIs/`; `treeOf` is `tests/helpers/ai-world.ts:551`; "relaunches" plural at `:193` (only the jettison uses `launchCapsule`) | Fable, Opus, Codex, SubQ |
+| R3-4 | HIGH | 32-06 | Task 1 regenerates the manifest and runs `tests/oracles/ai`, but the newly reached draw at `oolite-priorityai.js:4305` has no fixture witness until Task 2, and `ai.self.test.ts:420-430` requires one, so Task 1's commit is red. Fix: record the witnessing shuttle select fixture in Task 1, or land Tasks 1 and 2 in one commit | Codex (Opus noted the dependency without flagging it) |
+| R3-5 | LOW | 32-06 | Task 3 says to set the `approachingPlanetSurface` seed's producer to `none`; it already is (`ai-reach.ts:688`); only the owner and note change, and dropping the committed entry is the migration | SubQ, Fable |
+| R3-6 | MEDIUM | 32-07 | `crewRuleOf(world, ship)` reads `shipKindFor(kinds, ...)?.roles`, but `kinds` is not reachable from `world` (`npc/stats.ts:153-156, 287`): thread `kinds` through `abandonShip` to `crewRuleOf` | Codex, SubQ |
+| R3-7 | LOW | 32-07 | `:73` "No `createShuttleAi(` call in `eject.ts`" contradicts 32-11 (reword to "`launchCapsule` never calls it; this plan adds none in `eject.ts`"); `:152` leaves the capsule's due tick open while 32-11 and 32-14 assume tick + 1: settle tick + 1 | Fable |
+| R3-8 | MEDIUM | 32-04 | Equal live-entity counts do not pin the capsule's entity id (the allocation counter grows on removals, `store.ts:98-114`), and with traffic an unrelated removal can cancel a debris spawn in the net count. Fix: run the scene without traffic and with no unrelated spawn or removal in the measured interval, and say so | Codex |
+| R3-9 | LOW | 32-09 | The non-capsule follower case can pass under its mutation if the hulk still moves (the AI-loop write uses the pre-drift pose): stage the hulk at rest, or compare with the pre-step pose | Opus, DeepSeek |
+| R3-10 | LOW | 32-10 | With 32-04's k test pods, "capsule gone" is not "no cargo contact": count cargo contacts k + 1 → k | Fable |
+| R3-11 | MEDIUM | 32-12 | Rescuees kept in `combat.hold` after a refused total are invisible to docked capacity and the probe and are lost on a docked save (`trade.ts:163-178`, `station-model.ts:516`, `probe-publisher.ts:154-185`, `autosave.ts:149-155`) | Codex (X4 OBJECT), DeepSeek (LOW) |
+| R3-12 | LOW | 32-12 | `:144` names `abandon.ts` as the `podfit` consumer; it is `pod-fit.ts` | Codex |
+| R3-13 | LOW | 32-13 | Row 5: Oolite's `dumpItem:` sets the velocity to `v_forward * flightSpeed + v_eject * eject_speed` (`ShipEntity.m:10954, 10972`) while the pod keeps its flight speed, so the forward speed counts twice right after a dump; word the gap with both terms | DeepSeek |
