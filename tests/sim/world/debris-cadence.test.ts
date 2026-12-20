@@ -424,14 +424,23 @@ describe("debris cross-cadence determinism (D16-05, D16-12, QUAL-11)", () => {
     const capRef = logAt(capped, 60);
     for (const hz of CADENCES) expectSameLog(logAt(capped, hz), capRef);
     // 240 fillers: pieces spawn while fewer than 243.2 are live, so at most
-    // four, no wreck (wreckage needs fewer than 128) and fewer than uncapped.
+    // four, and fewer than uncapped. Wrecks share that gate (Phase 32 D-05,
+    // plan 32-03), so the four are the first four of the release order: pods,
+    // then wrecks, then plates.
     expect(DEBRIS_ENTITY_LIMIT).toBe(243.2);
     const counts = kinds(capRef);
     const total = counts.pods + counts.plates + counts.wrecks;
-    expect(counts.wrecks).toBe(0);
-    expect(total).toBeGreaterThanOrEqual(1);
-    expect(total).toBeLessThanOrEqual(4);
     const uncapped = kinds(reference);
+    const room = 244 - CAPPED_FILLERS;
+    const pods = Math.min(uncapped.pods, room);
+    const wrecks = Math.min(uncapped.wrecks, room - pods);
+    expect(counts).toEqual({
+      pods,
+      wrecks,
+      plates: Math.min(uncapped.plates, room - pods - wrecks),
+    });
+    expect(counts.wrecks).toBeGreaterThanOrEqual(1);
+    expect(total).toBeLessThanOrEqual(4);
     expect(total).toBeLessThan(
       uncapped.pods + uncapped.plates + uncapped.wrecks,
     );

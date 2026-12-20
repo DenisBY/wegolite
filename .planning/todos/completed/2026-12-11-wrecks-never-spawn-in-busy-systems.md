@@ -27,3 +27,5 @@ The same gate (`ShipEntity.m:8047`), but half of a universe of 2048 entities, so
 
 It predates Phase 26 and the repopulation ceiling does not change it. A fix needs its own choice (a gate that
 counts wrecks alone, or a higher share) and a measurement of the entity peak and cost.
+
+Closed by plan 32-03: `wreckAdmitted` now uses the debris gate (`DEBRIS_ENTITY_LIMIT`, 243.2), `WRECKAGE_ENTITY_LIMIT` is gone, and FIDELITY E-74 and the PROJECT.md debris row say why (Phase 32 D-04, D-05).

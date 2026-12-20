@@ -91,6 +91,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that was pushed counts where it is now, not where it started.
 - A laser shot fired just before docking no longer reappears at the next
   launch.
+- Destroyed ships leave burning wrecks in busy systems too; before, a system
+  with many ships never showed any.
 
 ## [0.10.0] - 2026-12-13
 
