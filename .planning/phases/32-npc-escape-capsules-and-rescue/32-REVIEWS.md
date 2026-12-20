@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: cbb3df91
-round: 6
+reviewed_commit: 1308c345
+round: 7
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
-  claude-fable: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
-  codex: "NON-BLOCKING (round 6, gpt-6.3-astra high); rounds 2-5 see body; was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
-  opencode-deepseek: "NON-BLOCKING (round 6); rounds 2-5 see body; was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
+  claude-fable: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
+  codex: "NON-BLOCKING (round 7, gpt-6.3-astra high); rounds 2-6 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 7); rounds 2-6 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -429,3 +429,27 @@ OBJECT: R6-1, R6-2). V2 (32-09's defender and handlerless cases): AGREE four of 
 | R6-10 | LOW | 32-12 | The must-have at `:41` still states the loss unconditionally; qualify it as `:153` does | Codex |
 | R6-11 | LOW | 32-01, 32-02 | Host `node -e` gates remain at `32-01:200` and `32-02:260`; prefix with `docker compose run --rm test` | Fable |
 | R6-12 | LOW | 32-14 | Ledger cites `HOSTILE_STATION_RANGE` at `conditions-combat.ts:45`; it is `:46` | Opus |
+
+## Round 7 (narrow, plans at `1308c345`)
+
+Brief `.review-diagnostics/20261220-round7/brief.md` (the diff `cbb3df91..1308c345`). Codex `gpt-6.3-astra` at `high` took
+12 % of its 5-hour window. Verdicts: all five NON-BLOCKING for the third round running (Opus 3, Fable 2, Codex 3, SubQ 1,
+DeepSeek 2). Every round-6 fix holds except one paragraph: 32-14's new "unrecorded-hit check" case, where all five found
+the same defect. The fixes below are wording inside that one paragraph and its guard mutation; the orchestrator applied
+them directly (`32-14-PLAN.md`, ledger `### Round 7`). The stop rule has held for three rounds, the remaining findings
+touch one test case whose own guard mutations check it at execution, so review closes here.
+
+### Votes
+
+U1 (the hit check fails only on a real missing record): AGREE one of five (SubQ); Opus, Fable, Codex and DeepSeek OBJECT
+for R7-1 and R7-2, both fixed below.
+
+### Findings
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R7-1 | MEDIUM | 32-14 | The wrapper record (victim, aggressor, tick, stream) cannot tell the case's two nonlethal reactions of one pair and tick apart, so ledger-order matching reports the second when the first record is dropped and "exactly the first" fails a correct implementation. Fixed: the wrapper also records `hit.energyRemaining` (strictly falling for successive hits on one victim in one call) and `unrecordedHits` matches on victim, aggressor, `energyRemaining` and step | all five |
+| R7-2 | MEDIUM | 32-14 | `applyLedger` marks nothing dead (`ledger.ts:301-305`; the kill is `killShip` in `step.ts:1516-1528`), so the round-5-rule guard mutation could survive the case. Fixed: the case applies the returned lethal hit through the real `killShip`, asserts the victim gone from the live store, and keeps the pre-step abandonment state apart | Opus, Fable, Codex |
+| R7-3 | LOW | 32-14 | "On a bare world" can read as the forbidden bare `aiWorldTwin`. Fixed: `createWorld` with two spawned ships as `hit-reaction.test.ts:144-147` | Opus |
+| R7-4 | LOW | 32-14 | `hit-reaction.test.ts:161-189` stages one nonlethal and one lethal record, not two nonlethal. Fixed: the victim's energy is above the sum of the two nonlethal damages and below the sum of all three; `:115-140` and `:161-189` are cited as the pattern | DeepSeek |
+| R7-5 | LOW | 32-14 | The rationale still called the wrapper the only evidence of a hit. Fixed: the only evidence that a hit reached `shouldAbandon`; the ledger observer is the evidence that it landed | Codex |
