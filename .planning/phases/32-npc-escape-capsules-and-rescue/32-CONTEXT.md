@@ -204,7 +204,7 @@ decisions on top of it.
   wreck gate 8047)
 - `src/Core/OOCharacter.m`, `src/Core/legacy_random.c`, `src/Core/OOStringExpander.m` (crew character and names)
 - `src/Core/Entities/PlayerEntityContracts.m:61-140` (processEscapePods), `PlayerEntity.m:6042-6094` (collectBountyFor), `:6333`
-- `Resources/Scripts/oolite-shuttleAI.js`, `oolite-priorityai.js` (4269-4316, 5579-5589, 6681-6717), `oolite-policeAI.js:37`,
+- `Resources/AIs/oolite-shuttleAI.js`, `Resources/Scripts/oolite-priorityai.js` (4269-4316, 5579-5589, 6681-6717), `oolite-policeAI.js:37`,
   `oolite-defenseShipAI.js:38`
 - `Resources/Config/descriptions.plist` (540-543 scoop texts, 934- `nom*`, 2122 `character-generic-description`, 2126-2135 rescue
   texts), `Resources/Config/explosions.plist:24-43`, `Resources/Config/trade-goods.plist:61-74` (slaves legality)
