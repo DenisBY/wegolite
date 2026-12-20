@@ -3,8 +3,8 @@ phase: 32
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-19T23:20:00Z
 plans_reviewed: [32-01-PLAN.md, 32-02-PLAN.md, 32-03-PLAN.md, 32-04-PLAN.md, 32-05-PLAN.md, 32-06-PLAN.md, 32-07-PLAN.md, 32-08-PLAN.md, 32-09-PLAN.md, 32-10-PLAN.md, 32-11-PLAN.md, 32-12-PLAN.md, 32-13-PLAN.md, 32-14-PLAN.md]
-reviewed_commit: 8282df48
-round: 3
+reviewed_commit: 56047565
+round: 4
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
-  claude-fable: "BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
-  codex: "BLOCKING (round 3, gpt-6.2-sol high); round 2 see body; was BLOCKING (round 1)"
-  opencode-subq: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
-  opencode-deepseek: "NON-BLOCKING (round 3); round 2 see body; was BLOCKING (round 1)"
+  claude-opus: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
+  claude-fable: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
+  codex: "BLOCKING (round 4, gpt-6.3-astra high); rounds 2-3 see body; was BLOCKING (round 1)"
+  opencode-subq: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
+  opencode-deepseek: "NON-BLOCKING (round 4); rounds 2-3 see body; was BLOCKING (round 1)"
 ---
 
 # Phase 32 plan review
@@ -340,3 +340,36 @@ four of five (Codex OBJECT, R3-11).
 | R3-11 | MEDIUM | 32-12 | Rescuees kept in `combat.hold` after a refused total are invisible to docked capacity and the probe and are lost on a docked save (`trade.ts:163-178`, `station-model.ts:516`, `probe-publisher.ts:154-185`, `autosave.ts:149-155`) | Codex (X4 OBJECT), DeepSeek (LOW) |
 | R3-12 | LOW | 32-12 | `:144` names `abandon.ts` as the `podfit` consumer; it is `pod-fit.ts` | Codex |
 | R3-13 | LOW | 32-13 | Row 5: Oolite's `dumpItem:` sets the velocity to `v_forward * flightSpeed + v_eject * eject_speed` (`ShipEntity.m:10954, 10972`) while the pod keeps its flight speed, so the forward speed counts twice right after a dump; word the gap with both terms | DeepSeek |
+
+## Round 4 (narrow, plans at `56047565`)
+
+Brief `.review-diagnostics/20261220-round4/brief.md` (the diff `8282df48..56047565`). Codex ran `gpt-6.3-astra` at `high`
+again after its 5-hour window reset; it took 28 % of the window. Verdicts: Opus NON-BLOCKING (2), Fable NON-BLOCKING (3),
+Codex BLOCKING (10), SubQ NON-BLOCKING (1), DeepSeek NON-BLOCKING (3). Four of five found nothing blocking; the round-3
+fixes R3-2 to R3-13 hold, and R3-1's design holds (Y1 agreed four to one). Every finding below is a cheap plan-text fix,
+so all are applied (the lone blocker's HIGH, R4-4, included) and round 5 reviews that diff.
+
+### Votes
+
+Y1 (the reworked staging is valid SC2 evidence): AGREE four of five (Codex OBJECT, its reasons are R4-1 to R4-6). Y2 (32-04
+keeps traffic, the scene pinned by the spawn sequence): AGREE five of five. Y3 (the refused settlement documented, not
+redesigned): AGREE three of five; Codex and DeepSeek OBJECT to the stated bound and to an omitted side effect, not to the
+decision (R4-8, R4-9).
+
+### Findings
+
+| # | Sev | Plan | Finding | Raised by |
+|---|-----|------|---------|-----------|
+| R4-1 | MEDIUM | 32-14 | Plain pirate, pirate-fighter and pirate-freighter trees put `conditionLosingCombat` first (`trees.ts:562-567, 668-673, 811-817`); without `fightsNearHostileStations` (interceptor trees only, `flags.ts:122-127`) it is true within 51.2 km of the hostile GalCop station (`conditions-combat.ts:166-175`), and the odds check sees a station-group defender's whole group (`helpers.ts:529-560`). A staged plain pirate then flees; `FLEE_TARGET` counts as hostile (`alert.ts:61-80`), so the proof's hostile-target check passes, while `isAggressive` excludes fleeing and the defender's repel drops it (`helpers.ts:807-815`, `behaviours.ts:847-852`). Fix: take pirate attackers (and the defender's P) from the interceptor trees, a plain pirate tree only when both ships are beyond 51,200 m of the main station; the proofs assert a non-fleeing attack behaviour after the attacker's own reconsideration, the defender's reciprocal target, and the real hit | Opus, Codex, SubQ |
+| R4-2 | MEDIUM | 32-14 | The proofs run on a bare `aiWorldTwin` (repopulation off, the idle player on the launch axis, which flies into the buoy and freezes the world, `tests/helpers/ai-world.ts:387-393`; while the player is in the launch cone station launches wait, `departure.ts:1008-1014`), not the soak's `trafficTwin` (`tests/acceptance/traffic-run.ts:769-783`). A fixture cause could then demote a class. Fix: build the proofs with `trafficTwin({ systemId, epoch })`, assert that ticks keep advancing, and allow a skip only for "no pair" or "the primitive does not hold" | Fable, Codex, DeepSeek |
+| R4-3 | MEDIUM | 32-14 | The self-destruct cohort floor stays unconditional although only police and defender hulks feed it and both proofs may be skipped. Fix: the floor holds only when at least one of them is proven; otherwise it is a reading carried by 32-09's unit cases | Fable, SubQ |
+| R4-4 | HIGH | 32-14 | The proof records the hit's `source`; `shouldAbandon`'s hit is a `HitReaction`, whose field is `aggressor` (`ledger.ts:211-228`, mapped at `:349-355`). Fix: `hit.aggressor`; typecheck before the proofs commit; an instrumentation error never qualifies a class for `it.skip` | Codex, DeepSeek |
+| R4-5 | MEDIUM | 32-14 | The defender is engaged "at the first boundary after release" while still launching (paused AI, a future launch-end tick, `station-launch.ts:383-404`, `departure.ts:1190-1210`; launch steering overrides combat, `step.ts:776-782`). Fix: engage at the first boundary with `launchEndTick(ai) === 0`, revalidating P there, in both the proof and the soak | Codex |
+| R4-6 | MEDIUM | 32-14 | After launch the defender's start-up `setPriorities` clears the handlers until its next reconsideration (`trees.ts:1506-1510`, `engine.ts:186-198, 461-474, 499-508`), so an abandonment in that gap gets no timer response. Fix: record before the hand-off whether `shipLaunchedEscapePod` has an active handler, classify the handlerless case apart from the cohort, keep the fully observed on-time floor | Codex |
+| R4-7 | LOW | 32-14 | `read_first` cites `32-REVIEWS.md` 311-313 for R3-1 to R3-3 (they are at 330-332); `:290` says two companion files are excepted while the preservation command at `:318` excepts four; the proof names the private `entityHasHostileTarget` (use the view's `hasHostileTarget(id)`) | Opus, Codex, Fable |
+| R4-8 | LOW | 32-12 | The refusal bound "about 175,000 decicredits" covers only the insurance branch; legal-status settlements pay `(5 + government) * legalStatus` (`PlayerEntityContracts.m:100, 112`) with `legalStatus` up to 65,535 (`limits.ts:213, 552`), so up to about 27.5 million decicredits for 35 crews, still negligible against `Number.MAX_SAFE_INTEGER` | DeepSeek, Codex (Y3) |
+| R4-9 | MEDIUM | 32-12 | One more side effect: with a kept rescuee the player can buy a full manifest (`trade.ts:163-178` counts the manifest only); launch appends it behind the rescuee (`event-router.ts:445-452`) and the next combat step's `sanitizeCombat` truncates the hold to capacity (`step.ts:317`, `state.ts:51-56, 522-538`), so the last paid pod disappears. Decision: name it among the accepted side effects (the path stays unreachable in play), and add the case to the refusal test as a documented expectation | Codex |
+| R4-10 | LOW | 32-04 | The live count is a net total (`world.ts:680-681`), so a cancelling pair is invisible, and chunked advances cannot show an every-tick invariant. Fix: advance one tick at a time for that assertion and call the count a consistency check | Codex |
+| R4-11 | LOW | 32-06 | The manifest's draw-site entry carries no fixture name (`tests/oracles/ai/schema.ts:823-828`); check the new fixture's recorded draw against the manifest's `file:line:column` key directly | Codex |
+| R4-12 | LOW | 32-13 | Row 5's salvager clause: Oolite adds `[self velocity]` (`ShipEntity.m:7856-7859`), the dying ship's total velocity including its forward motion (`:11158-11166`); say so, and keep the capsule's own forward speed as a separate term | Codex |
+| R4-13 | LOW | 32-08 | `releaseTow` still writes `createShuttleAi(<the due tick>)`; apply 32-07's settled `tick + 1` | DeepSeek |
