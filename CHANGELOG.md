@@ -80,6 +80,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Close to the sun the corona now shimmers as Oolite's does, and the outer
   corona of a coloured sun carries Oolite's small shift of hue, a different one
   for each sun.
+- Burning wrecks now break up into Oolite's metal fragments when they explode,
+  as each wreck model does in Oolite: some show the slow cloud and the
+  fragments, some only one of them.
 
 ### Fixed
 

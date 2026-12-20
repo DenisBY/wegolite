@@ -171,11 +171,20 @@ export interface TrafficContent {
   readonly explosion?: ExplosionRecord;
   /**
    * The setting of a burnt-out wreck's cloud (Phase 29, D-05): the compiled
-   * `oolite-wreckage-explosion`, 10 particles over 4.5 seconds. Every wreck
-   * model uses it, whatever its own `explosion_type` says. Render-only static
-   * content; the sim never reads it.
+   * `oolite-wreckage-explosion`, 10 particles over 4.5 seconds. Since Phase 32
+   * (D-08) a wreck draws the settings its model lists (`explosionSettings`);
+   * this one stays the cloud of a wreck whose model has no record or no list.
+   * Render-only static content; the sim never reads it.
    */
   readonly wreckageExplosion?: ExplosionRecord;
+  /**
+   * Every compiled explosion setting by its key (Phase 32, D-08): the router
+   * looks up each setting a wreck model's debris record lists (Oolite's
+   * `explosion_type`, `shipdata.plist:4232, 4564-4583`), the wreckage cloud
+   * and the fragment settings among them. Render-only static content keyed by
+   * the catalogue's own string; the sim never reads it.
+   */
+  readonly explosionSettings?: ReadonlyMap<string, ExplosionRecord>;
   /**
    * The priority AI's static content (plan 23-24); present only when both the
    * role-to-AI table and the role categories were supplied (the AI flag on).
@@ -407,8 +416,9 @@ export function populationRecordsFrom(
 /**
  * Build the populator records, the step masses and the flight table from the
  * catalogue; with the optional extras also the debris content, the debris
- * records and the default and wreckage explosion settings. Each extra key is set only when
- * its source is present and yields a value (exactOptionalPropertyTypes).
+ * records, the default and wreckage explosion settings and every setting by
+ * key. Each extra key is set only when its source is present and yields a
+ * value (exactOptionalPropertyTypes).
  */
 export function trafficContent(
   catalogue: readonly NpcShip[],
@@ -462,6 +472,16 @@ export function trafficContent(
       : { debrisModels: Object.freeze([...extras.debris]) }),
     ...(explosion === undefined ? {} : { explosion }),
     ...(wreckageExplosion === undefined ? {} : { wreckageExplosion }),
+    ...(extras.explosions === undefined
+      ? {}
+      : {
+          explosionSettings: new Map(
+            extras.explosions.map((record): [string, ExplosionRecord] => [
+              record.key,
+              record,
+            ]),
+          ),
+        }),
     ...(ai === undefined ? {} : { ai }),
   });
 }

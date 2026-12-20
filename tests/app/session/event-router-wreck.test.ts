@@ -3,15 +3,17 @@
 
 /**
  * The path from a burning wreck to the explosion layer (Phase 29, QUAL-14,
- * D-05, D-12).
+ * D-05, D-12; Phase 32, D-08).
  *
  * A wreck is stepped in the real simulation until it burns out; the events of
  * every step go through the real router with the real dock-feedback
  * subscriber, over a recording double of the scene's explosion layer. What the
  * layer receives is what the player would see: one cloud drawn with the
  * compiled wreckage setting, no flash, where the wreck was and drifting with
- * it. Nothing is credited, and a pod or a plate that is destroyed draws
- * nothing. The docking cases use the real layer instead of the double.
+ * it, when the wreck's model has no debris record; with the compiled debris
+ * records, the clouds the model lists in Oolite (D-08). Nothing is credited,
+ * and a pod or a plate that is destroyed draws nothing. The docking cases use
+ * the real layer instead of the double.
  */
 
 import { readFileSync } from "node:fs";
@@ -26,6 +28,8 @@ import {
   createEventRouter,
 } from "../../../src/app/session/event-router.js";
 import { ExplosionCatalogueSchema } from "../../../src/content/schemas/explosion.js";
+import { DebrisCatalogueSchema } from "../../../src/content/schemas/ship-debris.js";
+import type { DebrisRecord } from "../../../src/content/types.js";
 import { createExplosionLayer } from "../../../src/render/bodies/explosions.js";
 import { createLaserShotLayer } from "../../../src/render/bodies/laser-shots.js";
 import type { SystemScene } from "../../../src/render/system-scene.js";
@@ -59,6 +63,17 @@ const WRECKAGE_SETTING = SETTINGS.find(
 const SHIP_SETTING = SETTINGS.find(
   (record) => record.key === "oolite-default-ship-explosion",
 );
+const FRAGMENT_SETTING = SETTINGS.find(
+  (record) => record.key === "oolite-fragment-explosion",
+);
+const FRAGMENT_B_SETTING = SETTINGS.find(
+  (record) => record.key === "oolite-fragment-explosion-b",
+);
+
+/** The compiled debris records (ships-debris.json), each wreck with its list. */
+const DEBRIS: readonly DebrisRecord[] = DebrisCatalogueSchema.parse(
+  JSON.parse(readFileSync("src/content/generated/ships-debris.json", "utf8")),
+);
 
 /** Far from the station and the planet, so nothing mass-locks the player. */
 const FAR = vec(1e7, 0, 0);
@@ -73,7 +88,14 @@ interface Rig {
 }
 
 /** The real router with the real dock-feedback subscriber over a recording layer. */
-function rig(options: { scene?: boolean; setting?: boolean } = {}): Rig {
+function rig(
+  options: {
+    scene?: boolean;
+    setting?: boolean;
+    /** The debris records and every setting by key (Phase 32, D-08). */
+    models?: readonly DebrisRecord[];
+  } = {},
+): Rig {
   const ctx = createSessionState({
     system: lave.system,
     saveStatus: "absent",
@@ -95,6 +117,14 @@ function rig(options: { scene?: boolean; setting?: boolean } = {}): Rig {
     ...(options.setting === false
       ? {}
       : { explosion: SHIP_SETTING, wreckageExplosion: WRECKAGE_SETTING }),
+    ...(options.models === undefined
+      ? {}
+      : {
+          debrisModels: options.models,
+          explosionSettings: new Map(
+            SETTINGS.map((record) => [record.key, record] as const),
+          ),
+        }),
   } as unknown as SessionState["core"]["npcTraffic"];
   const noop = (): undefined => undefined;
   const router = createEventRouter(ctx, {
@@ -297,6 +327,133 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
     }
     expect(added.map((call) => call[1])).toEqual(radii);
     for (const call of added) expect(call[2]).toBe(WRECKAGE_SETTING);
+  });
+});
+
+describe("a wreck draws the explosions its model lists in Oolite (Phase 32, D-08)", () => {
+  const VELOCITY = vec(3, -1, 2);
+
+  function exploded(specKey: string): SimEvent {
+    return {
+      kind: "wreckExploded",
+      position: vec(10, 20, 30),
+      radius: 17.28,
+      specKey,
+      velocity: VELOCITY,
+    };
+  }
+
+  it("draws a wreckage-component wreck as the wreckage cloud and the fragments, neither with a flash, both drifting with it", () => {
+    expect(FRAGMENT_SETTING).toBeDefined();
+    const { added, dispatch } = rig({ models: DEBRIS });
+    dispatch([exploded("wreckage-component")]);
+    expect(added).toHaveLength(2);
+    expect(added.map((call) => call[2])).toEqual([
+      WRECKAGE_SETTING,
+      FRAGMENT_SETTING,
+    ]);
+    for (const [index, call] of added.entries()) {
+      const [position, radius, , flightTime, options] = call;
+      expect(position).toEqual(vec(10, 20, 30));
+      expect(radius).toBe(17.28);
+      expect(flightTime).toBe(12.5);
+      // Each add its own seed variant, so the two clouds differ.
+      expect(options).toEqual({
+        flash: false,
+        velocity: VELOCITY,
+        variant: index,
+      });
+    }
+  });
+
+  it("shows a wreckage-component wreck on the real layer as the cloud mesh and the fragments mesh, no flash", () => {
+    const built = rig({ models: DEBRIS });
+    const explosions = createExplosionLayer(() => new THREE.Texture(), "/");
+    built.ctx.core.scene = { explosions } as unknown as SystemScene;
+    built.dispatch([exploded("wreckage-component")]);
+    explosions.update(vec(0, 0, 0), new THREE.Quaternion(), 12.6);
+    const shown = explosions.root.children
+      .filter((mesh) => mesh.visible)
+      .map((mesh) => [mesh.name, (mesh as THREE.InstancedMesh).count]);
+    expect(shown).toEqual([
+      ["explosionCloud:oolite-particle-cloud2.png", 10],
+      ["explosionCloud:oolite-particle-fragments.png", 5],
+    ]);
+  });
+
+  // The todo's table (`shipdata.plist:4232, 4564-4583`), written out, not
+  // read from the compiled records.
+  it.each([
+    [
+      "wreckage-component",
+      ["oolite-wreckage-explosion", "oolite-fragment-explosion"],
+    ],
+    [
+      "more-wreckage2",
+      ["oolite-wreckage-explosion", "oolite-fragment-explosion-b"],
+    ],
+    ["more-wreckage3", ["oolite-wreckage-explosion"]],
+    ["more-wreckage4", ["oolite-fragment-explosion"]],
+    ["more-wreckage5", ["oolite-fragment-explosion-b"]],
+  ] as const)(
+    "draws a %s wreck as exactly %j, none with a flash",
+    (model, settings) => {
+      const { added, dispatch } = rig({ models: DEBRIS });
+      dispatch([exploded(model)]);
+      expect(
+        added.map((call) => (call[2] as { readonly key: string }).key),
+      ).toEqual(settings);
+      for (const call of added) {
+        expect(call[4]).toMatchObject({ flash: false, velocity: VELOCITY });
+      }
+    },
+  );
+
+  it("keeps Phase 29's wreckage cloud for a spec key that has no debris record", () => {
+    const { added, dispatch } = rig({ models: DEBRIS });
+    dispatch([exploded("no-such-wreck")]);
+    expect(added).toHaveLength(1);
+    expect(added[0]?.[2]).toBe(WRECKAGE_SETTING);
+    expect(added[0]?.[4]).toEqual({ flash: false, velocity: VELOCITY });
+  });
+
+  it("keeps the wreckage cloud for a record with no list, and skips a listed key that is not compiled", () => {
+    const wreck = DEBRIS.find((record) => record.key === "wreckage-component");
+    if (wreck === undefined) throw new Error("no wreckage-component record");
+    const models: DebrisRecord[] = [
+      { ...wreck, key: "unlisted", explosionType: null },
+      {
+        ...wreck,
+        key: "half-compiled",
+        explosionType: ["no-such-setting", "oolite-fragment-explosion-b"],
+      },
+    ];
+    const { added, dispatch } = rig({ models });
+    dispatch([exploded("unlisted")]);
+    expect(added.map((call) => call[2])).toEqual([WRECKAGE_SETTING]);
+    added.length = 0;
+    dispatch([exploded("half-compiled")]);
+    expect(added.map((call) => call[2])).toEqual([FRAGMENT_B_SETTING]);
+    // The skipped key keeps its index: the variant is the list position.
+    expect(added[0]?.[4]).toEqual({
+      flash: false,
+      velocity: VELOCITY,
+      variant: 1,
+    });
+  });
+
+  it("draws nothing for a listed wreck without the explosion settings (traffic off)", () => {
+    const noSetting = rig({ setting: false, models: DEBRIS });
+    if (noSetting.ctx.core.npcTraffic === undefined) {
+      throw new Error("no traffic content");
+    }
+    noSetting.ctx.core.npcTraffic = {
+      debrisModels: DEBRIS,
+    } as unknown as SessionState["core"]["npcTraffic"];
+    expect(() => {
+      noSetting.dispatch([exploded("wreckage-component")]);
+    }).not.toThrow();
+    expect(noSetting.added).toEqual([]);
   });
 });
 

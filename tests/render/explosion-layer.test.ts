@@ -5,7 +5,8 @@
  * The drawn ship explosion (WORLD-17, D16-08, D16-22), decided in Node against
  * the layer's instance buffers and visibility: an `InstancedMesh` needs no
  * WebGL context to build, so the pool, the Oolite cloud formulas, the
- * camera-relative write and the lazy texture load are numeric assertions.
+ * camera-relative write, the lazy texture load and the one cloud mesh per
+ * particle texture (Phase 32, D-07) are numeric assertions.
  */
 
 import { readFileSync } from "node:fs";
@@ -66,6 +67,28 @@ const WRECKAGE: ExplosionSettings = {
   growthRate: 0.6000000238418579,
 };
 
+/** The compiled `oolite-fragment-explosion` (explosions.json, Phase 32). */
+const FRAGMENTS: ExplosionSettings = {
+  alpha: 0.25,
+  brightness: 1,
+  colorOrder: "rgb",
+  count: 5,
+  duration: 1.85,
+  growthRate: 7,
+  size: 1,
+  spread: 0.30000001192092896,
+  texture: "oolite-particle-fragments.png",
+};
+
+/** The compiled `oolite-fragment-explosion-b` (explosions.json, Phase 32). */
+const FRAGMENTS_B: ExplosionSettings = {
+  ...FRAGMENTS,
+  duration: 1.75,
+  growthRate: 5,
+  spread: 1,
+  texture: "oolite-particle-fragments2.png",
+};
+
 const ORIGIN = vec(0, 0, 0);
 const FACING = new THREE.Quaternion();
 
@@ -95,8 +118,29 @@ function meshNamed(layer: ExplosionLayer, name: string): THREE.InstancedMesh {
   return mesh as THREE.InstancedMesh;
 }
 
-function cloudOf(layer: ExplosionLayer): THREE.InstancedMesh {
-  return meshNamed(layer, "explosionCloud");
+/** The cloud mesh of particle texture `texture` (D-07); it exists once an add named it. */
+function cloudOf(
+  layer: ExplosionLayer,
+  texture: string = DEFAULT.texture,
+): THREE.InstancedMesh {
+  return meshNamed(layer, `explosionCloud:${texture}`);
+}
+
+/** Every cloud mesh the layer has made so far, one per particle texture. */
+function cloudMeshes(layer: ExplosionLayer): THREE.InstancedMesh[] {
+  return layer.root.children.filter(
+    (object): object is THREE.InstancedMesh =>
+      object instanceof THREE.InstancedMesh &&
+      object.name.startsWith("explosionCloud:"),
+  );
+}
+
+/** The cloud particles drawn over every texture's mesh. */
+function cloudCount(layer: ExplosionLayer): number {
+  return cloudMeshes(layer).reduce(
+    (sum, mesh) => sum + (mesh.visible ? mesh.count : 0),
+    0,
+  );
 }
 
 function flashOf(layer: ExplosionLayer): THREE.InstancedMesh {
@@ -140,8 +184,11 @@ interface Particle {
   readonly display: readonly [number, number, number];
 }
 
-function particles(layer: ExplosionLayer): Particle[] {
-  const cloud = cloudOf(layer);
+function particles(
+  layer: ExplosionLayer,
+  texture: string = DEFAULT.texture,
+): Particle[] {
+  const cloud = cloudOf(layer, texture);
   const out: Particle[] = [];
   const matrix = new THREE.Matrix4();
   const colours = cloud.instanceColor?.array ?? new Float32Array();
@@ -174,6 +221,7 @@ describe("createExplosionLayer: constants", () => {
     expect(EXPLOSION_POOL).toBe(16);
     expect(EXPLOSION_MAX_PARTICLES).toBe(10);
     const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
     const cloud = cloudOf(layer);
     expect(cloud.instanceMatrix.count).toBe(160);
     expect(cloud.instanceColor?.count).toBe(160);
@@ -183,6 +231,7 @@ describe("createExplosionLayer: constants", () => {
 
   it("blends additively at opacity 1 through the tone map, without depth writes or fog", () => {
     const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
     const material = cloudOf(layer).material as THREE.MeshBasicMaterial;
     expect(material.blending).toBe(THREE.AdditiveBlending);
     expect(material.transparent).toBe(true);
@@ -205,11 +254,11 @@ describe("createExplosionLayer: constants", () => {
 });
 
 describe("createExplosionLayer: the cloud", () => {
-  it("is invisible before any explosion", () => {
+  it("is invisible before any explosion: no cloud mesh is made yet", () => {
     const { layer } = recorded();
     layer.update(ORIGIN, FACING, 1);
-    expect(cloudOf(layer).visible).toBe(false);
-    expect(cloudOf(layer).count).toBe(0);
+    expect(cloudMeshes(layer)).toEqual([]);
+    expect(drawObjects(layer)).toBe(0);
   });
 
   it("caps the authored 25 particles at 10 and keeps a smaller count", () => {
@@ -468,8 +517,8 @@ describe("createExplosionLayer: the seed variant (D-01)", () => {
       const { layer } = recorded();
       layer.add(vec(1, 0, 0), 10, DEFAULT, 1, { variant });
       layer.update(ORIGIN, FACING, 1);
-      expect(cloudOf(layer).visible, String(variant)).toBe(false);
-      expect(cloudOf(layer).count, String(variant)).toBe(0);
+      expect(cloudMeshes(layer), String(variant)).toEqual([]);
+      expect(cloudCount(layer), String(variant)).toBe(0);
       expect(flashOf(layer).count, String(variant)).toBe(0);
     }
     // A skipped add takes no slot: sixteen valid adds around it all survive.
@@ -673,8 +722,8 @@ describe("createExplosionLayer: a kind changes three parameters only (D-01a)", (
       kind: "medium" as unknown as ExplosionBurstKind,
     });
     layer.update(ORIGIN, FACING, 1);
-    expect(cloudOf(layer).visible).toBe(false);
-    expect(cloudOf(layer).count).toBe(0);
+    expect(cloudMeshes(layer)).toEqual([]);
+    expect(cloudCount(layer)).toBe(0);
     expect(flashOf(layer).count).toBe(0);
     expect(urls).toEqual([]);
   });
@@ -876,6 +925,7 @@ describe("createExplosionLayer: the fixed pool", () => {
 
   it("never reallocates its buffers or geometry while explosions come and go", () => {
     const { layer } = recorded();
+    layer.add(vec(-1, 0, 0), 10, DEFAULT, 0);
     const cloud = cloudOf(layer);
     const matrixAttribute = cloud.instanceMatrix;
     const matrixArray = cloud.instanceMatrix.array;
@@ -902,7 +952,7 @@ describe("createExplosionLayer: input checks", () => {
     layer.add(vec(0, 0, 0), 10, DEFAULT, Number.NaN);
     layer.add(vec(0, 0, 0), 10, { ...DEFAULT, duration: Number.NaN }, 1);
     layer.update(ORIGIN, FACING, 1);
-    expect(cloudOf(layer).visible).toBe(false);
+    expect(cloudMeshes(layer)).toEqual([]);
     expect(urls).toEqual([]);
   });
 
@@ -917,7 +967,7 @@ describe("createExplosionLayer: input checks", () => {
       layer.add(vec(0, 0, 0), 10, { ...DEFAULT, texture }, 1);
     }
     layer.update(ORIGIN, FACING, 1);
-    expect(cloudOf(layer).visible).toBe(false);
+    expect(cloudMeshes(layer)).toEqual([]);
     expect(urls).toEqual([]);
   });
 
@@ -940,6 +990,7 @@ describe("createExplosionLayer: the flash (OOFlashEffectEntity.m)", () => {
     expect(FLASH_GROWTH_FACTOR).toBe(150);
     expect(FLASH_MIN_GROWTH).toBe(600);
     const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
     expect(flashOf(layer).instanceMatrix.count).toBe(EXPLOSION_POOL);
     const material = flashOf(layer).material as THREE.MeshBasicMaterial;
     expect(material.blending).toBe(THREE.AdditiveBlending);
@@ -997,14 +1048,21 @@ describe("createExplosionLayer: the flash (OOFlashEffectEntity.m)", () => {
 });
 
 describe("createExplosionLayer: a fixed number of draw objects", () => {
-  it("has exactly three draw objects (the cloud, the flash and the capsule's collapse, Phase 32), all hidden with nothing live", () => {
+  it("has two draw objects before any add (the flash and the capsule's collapse, Phase 32) and the cloud after the first, all hidden with nothing live", () => {
+    const meshesOf = (layer: ExplosionLayer): number => {
+      let meshes = 0;
+      layer.root.traverse((object) => {
+        if (object instanceof THREE.Mesh) meshes += 1;
+      });
+      return meshes;
+    };
     const { layer } = recorded();
-    let meshes = 0;
-    layer.root.traverse((object) => {
-      if (object instanceof THREE.Mesh) meshes += 1;
-    });
-    expect(meshes).toBe(3);
+    expect(meshesOf(layer)).toBe(2);
     layer.update(ORIGIN, FACING, 1);
+    expect(drawObjects(layer)).toBe(0);
+    layer.add(ORIGIN, 10, DEFAULT, 1);
+    expect(meshesOf(layer)).toBe(3);
+    layer.update(ORIGIN, FACING, 3);
     expect(drawObjects(layer)).toBe(0);
   });
 
@@ -1022,6 +1080,7 @@ describe("createExplosionLayer: a fixed number of draw objects", () => {
   for (const count of [16, 50]) {
     it(`never makes a third draw object for ${String(count)} explosions in one frame`, () => {
       const { layer } = recorded();
+      layer.add(vec(-100, 0, 0), 10, DEFAULT, 2);
       const children = [...layer.root.children];
       for (let i = 0; i < count; i += 1) {
         layer.add(vec(i * 100, 0, 0), 10, DEFAULT, 2);
@@ -1053,12 +1112,7 @@ describe("createExplosionLayer: lazy textures and disposal", () => {
       "/base/textures/oolite-particle-flash.png",
     ]);
     layer.add(vec(1, 0, 0), 10, DEFAULT, 1);
-    layer.add(
-      vec(2, 0, 0),
-      10,
-      { ...DEFAULT, texture: "oolite-particle-other.png" },
-      1,
-    );
+    layer.add(vec(2, 0, 0), 10, WRECKAGE, 1, { flash: false });
     layer.update(ORIGIN, FACING, 1.1);
     expect(urls).toHaveLength(2);
     const cloudMaterial = cloudOf(layer).material as THREE.MeshBasicMaterial;
@@ -1071,9 +1125,10 @@ describe("createExplosionLayer: lazy textures and disposal", () => {
     }
   });
 
-  it("frees both instanced meshes, the geometry, both materials and every loaded texture once", () => {
+  it("frees every instanced mesh, the geometry, every material and every loaded texture once", () => {
     const { layer, textures } = recorded();
     layer.add(vec(0, 0, 0), 10, DEFAULT, 1);
+    layer.add(vec(0, 0, 0), 10, FRAGMENTS, 1, { flash: false });
     const counted = new Map<string, number>();
     const count = (name: string, resource: { dispose(): void }): void => {
       counted.set(name, 0);
@@ -1090,10 +1145,16 @@ describe("createExplosionLayer: lazy textures and disposal", () => {
     count("geometry", cloudOf(layer).geometry);
     count("cloudMaterial", cloudOf(layer).material as THREE.Material);
     count("flashMaterial", flashOf(layer).material as THREE.Material);
+    count("fragmentsMesh", cloudOf(layer, FRAGMENTS.texture));
+    count(
+      "fragmentsMaterial",
+      cloudOf(layer, FRAGMENTS.texture).material as THREE.Material,
+    );
     for (const [index, texture] of textures.entries()) {
       count(`texture${String(index)}`, texture);
     }
-    expect(counted.size).toBe(7);
+    // Three textures: the cloud, the flash and the fragments.
+    expect(counted.size).toBe(10);
     layer.dispose();
     layer.dispose();
     for (const [name, disposals] of counted) {
@@ -1218,6 +1279,212 @@ describe("createExplosionLayer: the burst drifts with the dying ship (D-02)", ()
         expect(Number.isFinite(particle.position.y)).toBe(true);
         expect(Number.isFinite(particle.position.z)).toBe(true);
       }
+    }
+  });
+});
+
+describe("createExplosionLayer: one cloud mesh per particle texture (Phase 32, D-07)", () => {
+  it("makes the fragments' own mesh on the first add that names their texture, loads it once and draws their particles there only", () => {
+    const { layer, urls, textures } = recorded();
+    layer.add(vec(0, 0, 0), 10, DEFAULT, 1);
+    expect(cloudMeshes(layer)).toHaveLength(1);
+    // The camera at x = 0: the ship's cloud stays at 0, the fragments at 500.
+    layer.add(vec(500, 0, 0), 10, FRAGMENTS, 1, { flash: false });
+    expect(cloudMeshes(layer)).toHaveLength(2);
+    expect(urls).toEqual([
+      "/base/textures/oolite-particle-cloud2.png",
+      "/base/textures/oolite-particle-flash.png",
+      "/base/textures/oolite-particle-fragments.png",
+    ]);
+    // A second fragments add makes no mesh and loads nothing.
+    layer.add(vec(600, 0, 0), 10, FRAGMENTS, 1, { flash: false });
+    expect(cloudMeshes(layer)).toHaveLength(2);
+    expect(urls).toHaveLength(3);
+
+    layer.update(ORIGIN, FACING, 1);
+    // The cloud2 mesh holds the ship's 10 particles, all at its origin.
+    expect(cloudOf(layer).count).toBe(10);
+    for (const particle of particles(layer)) {
+      expect(particle.position).toEqual(vec(0, 0, 0));
+    }
+    // The fragments mesh holds the two fragment explosions' 5 + 5.
+    const fragments = particles(layer, FRAGMENTS.texture);
+    expect(fragments).toHaveLength(10);
+    expect(new Set(fragments.map((p) => p.position.x))).toEqual(
+      new Set([500, 600]),
+    );
+    const material = cloudOf(layer, FRAGMENTS.texture)
+      .material as THREE.MeshBasicMaterial;
+    expect(material.map).toBe(textures[2]);
+    expect(material).not.toBe(cloudOf(layer).material);
+    // Raw texel values: the colour sprite multiplies colour x alpha as the mask does.
+    expect(textures[2]?.colorSpace).toBe(THREE.NoColorSpace);
+  });
+
+  it("gives every texture's mesh the cloud's material, buffers and quad", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
+    layer.add(ORIGIN, 10, FRAGMENTS, 0, { flash: false });
+    const cloud = cloudOf(layer);
+    const fragments = cloudOf(layer, FRAGMENTS.texture);
+    const a = cloud.material as THREE.MeshBasicMaterial;
+    const b = fragments.material as THREE.MeshBasicMaterial;
+    for (const key of [
+      "blending",
+      "transparent",
+      "opacity",
+      "depthWrite",
+      "toneMapped",
+      "fog",
+    ] as const) {
+      expect(b[key], key).toBe(a[key]);
+    }
+    expect(b.blending).toBe(THREE.AdditiveBlending);
+    expect(fragments.geometry).toBe(cloud.geometry);
+    expect(fragments.instanceMatrix.count).toBe(
+      EXPLOSION_POOL * EXPLOSION_MAX_PARTICLES,
+    );
+    expect(fragments.instanceColor?.count).toBe(
+      EXPLOSION_POOL * EXPLOSION_MAX_PARTICLES,
+    );
+    expect(fragments.frustumCulled).toBe(false);
+  });
+
+  it("draws the fragments with their own setting's formulas: 5 particles, alpha 0.25, gone after 1.85 s", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, { ...FRAGMENTS, colorOrder: "white" }, 0, {
+      flash: false,
+    });
+    layer.update(ORIGIN, FACING, 0);
+    const start = particles(layer, FRAGMENTS.texture);
+    expect(start).toHaveLength(5);
+    for (const { display } of start) {
+      // A white grey draw lies in [0, 1): times alpha 0.25.
+      expect(display[0]).toBeLessThan(0.25);
+    }
+    layer.update(ORIGIN, FACING, 1.84);
+    expect(cloudOf(layer, FRAGMENTS.texture).visible).toBe(true);
+    layer.update(ORIGIN, FACING, 1.85);
+    expect(cloudOf(layer, FRAGMENTS.texture).visible).toBe(false);
+    expect(cloudOf(layer, FRAGMENTS.texture).count).toBe(0);
+  });
+
+  it("hides a texture's mesh once its explosions expire while another texture still draws", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, WRECKAGE, 0, { flash: false });
+    layer.add(ORIGIN, 10, FRAGMENTS, 0, { flash: false, variant: 1 });
+    layer.update(ORIGIN, FACING, 1);
+    expect(drawObjects(layer)).toBe(2);
+    layer.update(ORIGIN, FACING, 2);
+    expect(cloudOf(layer, FRAGMENTS.texture).visible).toBe(false);
+    expect(cloudOf(layer).visible).toBe(true);
+    expect(drawObjects(layer)).toBe(1);
+  });
+
+  it("empties every texture's mesh on clear and draws the next add of each", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
+    layer.add(ORIGIN, 10, FRAGMENTS, 0, { flash: false });
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(drawObjects(layer)).toBe(3);
+    layer.clear();
+    expect(drawObjects(layer)).toBe(0);
+    layer.add(ORIGIN, 10, FRAGMENTS, 0.1, { flash: false });
+    layer.update(ORIGIN, FACING, 0.2);
+    expect(drawObjects(layer)).toBe(1);
+    expect(cloudOf(layer, FRAGMENTS.texture).count).toBe(5);
+  });
+
+  it("moves a reused slot's particles to the new setting's mesh", () => {
+    const { layer } = recorded();
+    // Sixteen live ship explosions, then a seventeenth add of the fragments
+    // replaces the first: its slot draws in the fragments mesh now.
+    for (let i = 0; i < EXPLOSION_POOL; i += 1) {
+      layer.add(vec(i, 0, 0), 10, DEFAULT, 0);
+    }
+    layer.add(vec(99, 0, 0), 10, FRAGMENTS, 0, { flash: false });
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(cloudOf(layer).count).toBe(
+      (EXPLOSION_POOL - 1) * EXPLOSION_MAX_PARTICLES,
+    );
+    expect(cloudOf(layer, FRAGMENTS.texture).count).toBe(5);
+  });
+});
+
+describe("createExplosionLayer: the draw-call bound and no per-frame allocation (Phase 32, D-07, T-32-12)", () => {
+  /**
+   * A ship's explosion, a wreckage-component wreck (the cloud and the
+   * fragments), a more-wreckage5 wreck (the fragments b) and a capsule's
+   * collapse, all added at `at`.
+   */
+  function everything(layer: ExplosionLayer, at: number): void {
+    layer.add(vec(0, 0, -500), 10, DEFAULT, at);
+    layer.add(vec(100, 0, -500), 17, WRECKAGE, at, { flash: false });
+    layer.add(vec(100, 0, -500), 17, FRAGMENTS, at, {
+      flash: false,
+      variant: 1,
+    });
+    layer.add(vec(-100, 0, -500), 22, FRAGMENTS_B, at, { flash: false });
+    layer.addCollapse(vec(0, 100, -500), at);
+  }
+
+  it("draws exactly five meshes with every texture, the flash and the collapse live: cloud2, fragments, fragments b, flash, collapse", () => {
+    const { layer } = recorded();
+    everything(layer, 0);
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(drawObjects(layer)).toBe(5);
+    expect(cloudMeshes(layer).map((mesh) => mesh.name)).toEqual([
+      "explosionCloud:oolite-particle-cloud2.png",
+      "explosionCloud:oolite-particle-fragments.png",
+      "explosionCloud:oolite-particle-fragments2.png",
+    ]);
+    for (const mesh of cloudMeshes(layer)) {
+      expect(mesh.visible, mesh.name).toBe(true);
+    }
+    expect(flashOf(layer).visible).toBe(true);
+    // A second wave of the same adds makes no further mesh.
+    everything(layer, 0.1);
+    layer.update(ORIGIN, FACING, 0.2);
+    expect(drawObjects(layer)).toBe(5);
+    expect(cloudMeshes(layer)).toHaveLength(3);
+  });
+
+  it("draws two meshes, the cloud and the flash, with only a ship's explosion live, as before", () => {
+    const { layer } = recorded();
+    layer.add(ORIGIN, 10, DEFAULT, 0);
+    layer.update(ORIGIN, FACING, 0.1);
+    expect(drawObjects(layer)).toBe(2);
+    expect(cloudMeshes(layer)).toHaveLength(1);
+    expect(flashOf(layer).visible).toBe(true);
+  });
+
+  it("keeps every mesh's instance buffers over 600 updates with all of them live", () => {
+    const { layer } = recorded();
+    everything(layer, 0);
+    layer.update(ORIGIN, FACING, 0);
+    const meshes = [...cloudMeshes(layer), flashOf(layer)];
+    expect(meshes).toHaveLength(4);
+    const before = meshes.map((mesh) => ({
+      matrix: mesh.instanceMatrix,
+      matrixArray: mesh.instanceMatrix.array,
+      colour: mesh.instanceColor,
+      colourArray: mesh.instanceColor?.array,
+    }));
+    const children = [...layer.root.children];
+    for (let frame = 1; frame <= 600; frame += 1) {
+      const t = frame / 600;
+      // Keep every texture live: a fresh wave before the shortest expires.
+      if (frame % 120 === 0) everything(layer, t);
+      layer.update(ORIGIN, FACING, t);
+      expect(drawObjects(layer)).toBeGreaterThanOrEqual(4);
+    }
+    expect(layer.root.children).toEqual(children);
+    for (const [index, mesh] of meshes.entries()) {
+      const was = before[index];
+      expect(mesh.instanceMatrix, mesh.name).toBe(was?.matrix);
+      expect(mesh.instanceMatrix.array, mesh.name).toBe(was?.matrixArray);
+      expect(mesh.instanceColor, mesh.name).toBe(was?.colour);
+      expect(mesh.instanceColor?.array, mesh.name).toBe(was?.colourArray);
     }
   });
 });
