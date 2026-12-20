@@ -27,7 +27,7 @@
  *   second way to a priority record past the rule above, so each caller is
  *   added to `SHUTTLE_BUILDER_FILES` on purpose, in the plan that adds the
  *   call, with its flag story: the abandonment behind `combat.ejection` (plan
- *   32-07, listed), the tow release (plan 32-08), the jettison relaunch and
+ *   32-07, listed), the tow release (plan 32-08, listed), the jettison relaunch and
  *   the salvager-death release (plan 32-11).
  *
  * Plan 23-24 lifted the Phase 21 rule ("nothing spawns a priority AI") after
@@ -71,14 +71,20 @@ const BUILDER_RULE =
  *   only with `CombatOptions.ejection`, which no caller sets until plan
  *   32-14's `buildStepOptions` does, so no capsule AI exists in ordinary play
  *   or in the frozen acceptance harness before that switch.
+ * - `src/sim/combat/scoop.ts` (plan 32-08): `releaseTow` gives an escape
+ *   capsule let go of a tow a fresh AI. A capsule exists in play only through
+ *   `combat.ejection`, which plan 32-14 switches on with the AI flag, or
+ *   through the `?test=1` capsule hook of plan 32-04, which taints the
+ *   session first; with neither, no capsule is ever towed or let go.
  */
 const SHUTTLE_BUILDER_FILES: readonly string[] = [
   "src/sim/ai/priority.ts",
   "src/sim/world/abandon.ts",
+  "src/sim/combat/scoop.ts",
 ];
 
 const SHUTTLE_BUILDER_RULE =
-  "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release, plan 32-08; the jettison relaunch and the salvager-death release, plan 32-11)";
+  "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release of a capsule, which exists only behind combat.ejection or the ?test=1 capsule hook, plan 32-08; the jettison relaunch and the salvager-death release, plan 32-11)";
 
 interface SourceFile {
   readonly path: string;

@@ -52,6 +52,7 @@
  * Axes: Wegolite's are Oolite's with z negated, its local forward is -Z.
  */
 
+import { createShuttleAi } from "../ai/priority.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, length, rotate, sub, vec } from "../math.js";
@@ -256,12 +257,28 @@ export function loseCapturedPod(
 }
 
 /**
- * The pod is let go: it drifts again and is a collider again
+ * The pod is let go on `tick`: it drifts again and is a collider again
  * (`ShipEntity.m:3783-3793`, and `11260` for a full hold at the capture).
+ *
+ * An escape capsule (plan 32-08) also gets no owner (Oolite's `setOwner:self`,
+ * `3787`; Wegolite's self-owner is `NO_ENTITY`), so it never reads as the
+ * escort of the ship it left, and a fresh shuttle AI whose first think is due
+ * on the tick after the release: Oolite's `exitStateMachineWithMessage:` pops
+ * the null AI back to the capsule's script, which it rebuilds from its file
+ * name (`AI.m:237-262`, `ShipEntityAI.m:265-282`), so no parameter survives.
+ * It is braked again from the next drift, being no longer `TRACTORED`.
+ *
+ * Its AI flag story (`tests/guards/priority-ai-unspawned.test.ts`): a capsule
+ * is in play only through `combat.ejection`, which plan 32-14 switches on with
+ * the AI flag, or through the `?test=1` capsule hook (plan 32-04).
  */
-export function releaseTow(pod: Entity): void {
+export function releaseTow(pod: Entity, tick: number): void {
   pod.nav.behaviour = "IDLE";
   pod.nav.targetId = NO_ENTITY;
+  if (isEscapeCapsule(pod)) {
+    pod.ownerId = NO_ENTITY;
+    pod.ai = createShuttleAi(tick + 1);
+  }
 }
 
 /** The ship that tows, as `tractorStep` sees it. */

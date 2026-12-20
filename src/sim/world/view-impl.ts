@@ -144,10 +144,16 @@ function copyBody(body: BodyView): BodyView {
   };
 }
 
-/** `BodyView.commodity` of `entity`: only a cargo body with contents has one. */
+/**
+ * `BodyView.commodity` of `entity`: only a cargo body with contents has one,
+ * a pod or plate, or a live escape capsule (plan 32-08), whose one unit of
+ * slaves Oolite's salvage test reads as `CLASS_CARGO` with a commodity
+ * (`oolite-priorityai.js:2331-2336`).
+ */
 function commodityFact(entity: Entity): Pick<BodyView, "commodity"> {
   const { kind, podCommodity, podAmount } = entity;
-  return kind === "cargo" && podCommodity !== "" && podAmount > 0
+  const cargo = kind === "cargo" || isEscapeCapsule(entity);
+  return cargo && podCommodity !== "" && podAmount > 0
     ? { commodity: podCommodity }
     : {};
 }

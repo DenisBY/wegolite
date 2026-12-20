@@ -258,7 +258,7 @@ export function stepWorld(
   // (Phase 31); a stale id that names another ship reaches the pass as none.
   // An escape capsule in tow is pulled and moved forward first, once
   // (`stepTowedCapsules`, plan 32-08), and its drift is not braked.
-  const tow = towContext(player, npc, playerCaptures, getView);
+  const tow = towContext(tick, player, npc, playerCaptures, getView);
   stepTowedCapsules(world, dt, tow);
   stepShipDrift(
     world,
@@ -576,6 +576,8 @@ function stepTowedCapsules(
 
 /** What the debris pass needs to tow pods to a ship (CBT-11, AI-12). */
 interface TowContext {
+  /** The tick being stepped: a capsule let go first thinks on the next. */
+  readonly tick: number;
   /** Where the masses of the pods come from. */
   readonly content: DebrisContent;
   /** Absent: a pod in tow by the player is left as it is. */
@@ -609,13 +611,13 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   if (mass === undefined) return;
   if (pod.nav.targetId === PLAYER_ID) {
     if (tow.player !== undefined) {
-      towPodToPlayer(world, pod, tow.player, tow.getView, mass, dt);
+      towPodToPlayer(world, pod, tow, tow.player, mass, dt);
     }
     return;
   }
   const ship = world.store.get(pod.nav.targetId);
   if (ship?.kind !== "ship") {
-    releaseTow(pod);
+    releaseTow(pod, tow.tick);
     return;
   }
   towPodToNpc(world, pod, ship, tow, mass, dt);
@@ -634,15 +636,15 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
 function towPodToPlayer(
   world: World,
   pod: Entity,
+  { tick, getView }: TowContext,
   { state, facts, captures }: PlayerTow,
-  getView: () => WorldView,
   mass: number,
   dt: number,
 ): void {
   const hauler = playerTractorHauler(state);
   const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (full) releaseTow(pod);
+    if (full) releaseTow(pod, tick);
     else scoopUp(world, pod, captures, getView);
     return;
   }
@@ -651,7 +653,7 @@ function towPodToPlayer(
     !facts.working ||
     outOfTractorRange(pod, hauler.point, playerCollisionRadius(state.mode))
   ) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
   }
 }
 
@@ -666,22 +668,22 @@ function towPodToNpc(
   world: World,
   pod: Entity,
   ship: Entity,
-  { flight, kinds, getView }: TowContext,
+  { tick, flight, kinds, getView }: TowContext,
   mass: number,
   dt: number,
 ): void {
   const facts = npcScoopFacts(world, ship, kinds);
   if (facts === undefined) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
     return;
   }
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (facts.held >= facts.capacityPods) releaseTow(pod);
+    if (facts.held >= facts.capacityPods) releaseTow(pod, tick);
     else scoopUpByNpc(world, ship, pod, getView);
     return;
   }
-  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod);
+  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod, tick);
 }
 
 /**
@@ -690,7 +692,8 @@ function towPodToNpc(
  * world (`STATUS_IN_HOLD`, `11344`, makes it no valid target), and only then the
  * scooper hears `shipScoopedOther` (`11351`) and its rivals lose the pod
  * (`11360-11375`). A pod with no contents goes into no hold, but the event is
- * sent ("always fire, even without commodity").
+ * sent ("always fire, even without commodity"). A salvaged escape capsule's
+ * crew goes into the hold with it (plan 32-08; `npcHoldScoop` copies it).
  */
 function scoopUpByNpc(
   world: World,
@@ -698,9 +701,15 @@ function scoopUpByNpc(
   pod: Entity,
   getView: () => WorldView,
 ): void {
-  const { podCommodity: commodity, podAmount: amount } = pod;
+  const { podCommodity: commodity, podAmount: amount, crew } = pod;
   const hasContents = commodity !== "" && amount > 0;
-  if (hasContents) npcHoldScoop(ship, { commodity, amount });
+  if (hasContents) {
+    npcHoldScoop(ship, {
+      commodity,
+      amount,
+      ...(crew === null ? {} : { crew }),
+    });
+  }
   world.store.kill(pod.id);
   postAiEvent(world, {
     to: ship.id,
@@ -716,6 +725,7 @@ function scoopUpByNpc(
  * The player tows only with its scoop facts and the caller's accumulator.
  */
 function towContext(
+  tick: number,
   player: FlightState,
   npc: NpcStepFacts | undefined,
   captures: PlayerCapture[] | undefined,
@@ -725,6 +735,7 @@ function towContext(
   if (content === undefined) return undefined;
   const facts = npc?.playerScoop;
   return {
+    tick,
     content,
     flight: npc?.flight,
     kinds: npc?.system?.shipKinds,
