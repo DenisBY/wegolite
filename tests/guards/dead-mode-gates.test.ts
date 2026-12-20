@@ -112,8 +112,9 @@ function countComparisons(source: string): Counts {
  *   plan 31-06 closes at the eject.
  * - `src/app/session/flight-start.ts:162` stops: the seam starts only from
  *   docked.
- * - `src/app/session/probe-publisher.ts:242`, `:273`, `:303`, `:339`, `:366`
- *   stop: no test spawn hook during the ride.
+ * - `src/app/session/probe-publisher.ts:245`, `:276`, `:306`, `:342`, `:369`,
+ *   `:399` stop: no test spawn hook during the ride (`:399`, the capsule hook,
+ *   plan 32-04).
  * - `src/sim/world/departure.ts:1013` passes, and so does `:1313` (a positive
  *   comparison under a negation, which this guard does not count): the pod is
  *   in the station's departure checks as any ship that is not docked, as
@@ -140,7 +141,7 @@ function countComparisons(source: string): Counts {
  *   pod (D-11).
  *
  * Two positive ternaries that the pod reaches:
- * `src/app/session/probe-publisher.ts:590` passes (the dock probe's outcome
+ * `src/app/session/probe-publisher.ts:631` passes (the dock probe's outcome
  * reads inFlight during the ride, benign), and
  * `src/sim/world/control-impl.ts:287` passes (the pod keeps `playerLaw`, as
  * Oolite's `markTargetForFines` refuses only a dead or docked target,
@@ -174,7 +175,7 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // each refuse unless the mode is "inFlight", so "dead" and "launching" fail
   // closed (the anarchy hook, plan 21-16, reviewed 2026-11-26; the pods hook,
   // plan 24-17, reviewed 2026-12-08).
-  "src/app/session/probe-publisher.ts": 5,
+  "src/app/session/probe-publisher.ts": 6,
   "src/app/session/render-driver.ts": 0,
   // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
   // "docked" state, so "launching", "inFlight" and a later mode fail closed
