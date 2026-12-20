@@ -49,3 +49,7 @@ setting, so the derived list never holds it.
   `bc6e93f8` (three runs each), so the plan does not slow it.
 - **Fix (not made by 32-08, timeouts are not changed without a decision):** give the case its own timeout, or make the
   twin it launches from cheaper; until then a remote full-suite failure of this one case alone is load.
+
+**Item 3 resolved by the orchestrator after the wave 6 merge:** the case simulates three minutes of play and failed
+the remote full suite again at the merge (15.98 s); it now carries its own 60 s limit, as other long simulation
+cases do (`spawn.test.ts`, `census.test.ts`). It asserts nothing about speed.

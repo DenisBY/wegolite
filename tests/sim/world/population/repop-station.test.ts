@@ -395,7 +395,9 @@ describe("the groups of the station's launches", () => {
     expect(twin.world.groups).toEqual([
       { id: founder, leader: founder, addedAsGroup: true },
     ]);
-  });
+    // Three minutes of play (QUEUE_TICKS): 2 to 4 s alone, past the 15 s
+    // default when the whole suite shares the machine (Phase 32 waves 4 to 6).
+  }, 60_000);
 
   it("should take a freighter the dock refuses out of the queue with her escorts and nothing else", () => {
     // Arrange
