@@ -455,21 +455,23 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 32-07-PLAN.md — the abandonment behind `combat.ejection`: Oolite's trigger, the pod fitting, the crew draw, the capsule launch, the hulk hand-off in Oolite's order (AI-10)
-- [ ] 32-08-PLAN.md — scooping and towing a capsule, the crew carried through the hold, the three scoop messages, the app's crew tables
 
 **Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 32-08-PLAN.md — scooping and towing a capsule, the crew carried through the hold, the three scoop messages, the app's crew tables
+
+**Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 32-09-PLAN.md — the police and defender self-destruct of a hulk after 10 s, the hulk's coast, ROADMAP SC1 and AI-10 reworded (D-01, D-02)
 - [ ] 32-11-PLAN.md — a jettisoned or NPC-dumped crewed pod launches a capsule with a fresh shuttle AI (D-10)
 - [ ] 32-12-PLAN.md — the rescue settlement on docking by Oolite's rules and the docking report with the rescue lines first (LAW-05, D-11, D-12), with a browser journey
 
-**Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 32-10-PLAN.md — the hulk's consequences: full bounty and a counted kill (D-03), derelict for the AI, the pod in the world view, no proximity alert
-
 **Wave 8** *(blocked on Wave 7 completion)*
-- [ ] 32-13-PLAN.md — the first-use capsule hint (D-13) and the FIDELITY rows for the hint and the crew names
+- [ ] 32-10-PLAN.md — the hulk's consequences: full bounty and a counted kill (D-03), derelict for the AI, the pod in the world view, no proximity alert, capsules and hulks drawn as cargo on the scanner
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 32-14-PLAN.md — the switch-on: ejection in every AI-on step, E-195 closed, the pod decision amended, the changelog, the acceptance runs and `test:oolite-src`
+- [ ] 32-13-PLAN.md — the first-use capsule hint (D-13) and the FIDELITY rows for the hint and the crew names
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 32-14-PLAN.md — the switch-on: ejection in every AI-on step, E-195 closed, the pod decision amended, the changelog, the companion ejection run for SC2, the acceptance runs and `test:oolite-src`
 **UI hint**: yes
 
 ### Phase 33: Milestone Acceptance
