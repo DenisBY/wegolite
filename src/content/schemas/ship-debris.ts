@@ -38,6 +38,12 @@ export const DebrisRecordSchema = z.strictObject({
   radius: z.number().positive().max(MAX_FLIGHT_MAGNITUDE_BOUND),
   maxFlightRoll: z.number().nonnegative().max(MAX_FLIGHT_RATE_BOUND),
   maxFlightPitch: z.number().nonnegative().max(MAX_FLIGHT_RATE_BOUND),
+  // `explosion_type` (ShipEntity.m:491), resolved through `like_ship`: the
+  // authored list of explosion effect names, or null when the key is absent
+  // (Oolite's nil, never folded into []), as on the NPC record. The wrecks name
+  // the wreckage cloud and the fragment settings (plan 32-01, D-08); the render
+  // reads it from plan 32-05.
+  explosionType: z.array(z.string().min(1)).nullable(),
 });
 
 export const DebrisCatalogueSchema = z

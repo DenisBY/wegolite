@@ -252,6 +252,7 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
           kind: "wreckExploded",
           position: vec(1, 2, 3),
           radius: 20,
+          specKey: "wreckage-component",
           velocity: vec(0, 0, 0),
         },
       ]);
@@ -264,6 +265,7 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
       kind: "wreckExploded",
       position: vec(1, 2, 3),
       radius: 20,
+      specKey: "wreckage-component",
       velocity: vec(0, 0, 0),
     };
     const noSetting = rig({ setting: false });
@@ -288,6 +290,7 @@ describe("a wreck that burns out shows one wreckage cloud (QUAL-14, D-05)", () =
           kind: "wreckExploded",
           position: vec(0, 0, 0),
           radius,
+          specKey: "wreckage-component",
           velocity: vec(0, 0, 0),
         },
       ]);
@@ -302,6 +305,7 @@ describe("docking empties the explosion and laser shot layers (Phase 29 review, 
     kind: "wreckExploded",
     position: vec(1, 2, 3),
     radius: 20,
+    specKey: "wreckage-component",
     velocity: vec(0, 0, 0),
   };
   const SHIP_DESTROYED: SimEvent = {

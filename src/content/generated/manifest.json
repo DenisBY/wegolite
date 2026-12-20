@@ -1076,9 +1076,9 @@
       "sha256": "1c3d7e88940ae95718f92363411a60a18d48de2e6b12c2f4d0cc142cefbc8826"
     },
     {
-      "bytes": 1784,
+      "bytes": 2372,
       "path": "src/content/generated/ships-debris.json",
-      "sha256": "e20006a38fa71ba9cb557b82204813e15e8e39923f530f094a5b5a4b4d5fb0af"
+      "sha256": "de5de25ae66ea8f606c4cb4ae73157a62715985d6157794109804f03662447bb"
     },
     {
       "bytes": 163254,
