@@ -40,10 +40,25 @@
  * `dumpItem:`'s branch for a pod with a crew (`:10958-10961`), which points the
  * pod away from the ship instead of letting it tumble.
  *
+ * A scooped capsule thrown out of a hold (D-10, plan 32-11) takes that branch
+ * too. Oolite keeps the scooped capsule as the ship itself in the hold; Wegolite
+ * keeps its crew on the hold entry (`HoldPod.crew`), so `ejectPod` rebuilds the
+ * ship from the entry: for a pod with a crew it launches the capsule model the
+ * caller adds to the source (`EjectSource.capsule`) through `launchCapsule`,
+ * with the same `eject` fork for the jitter and no tumble draws. The capsule
+ * gets a fresh shuttle AI and no owner: `dumpItem:` exits the suspended state
+ * machine and sets `setOwner:jetto` (`:10977-10983`), and `NO_ENTITY` is
+ * Wegolite's self-owner (`./formation.ts`). Being a jettison, it then sends the
+ * `podEjected` event and the cargo-dumped broadcast of `dumpCargoItem:`
+ * (`:10891-10900`), as for any pod. A salvager destroyed with a scooped capsule
+ * aboard releases it through `releaseCrewedCapsule` (`releaseCargoPodsDebris`,
+ * `:7863-7873`), at the scatter pose of `./debris.ts`, not at an eject point.
+ *
  * Total: content that is not usable makes the spawn refuse, and a refusal
  * changes nothing; no function here throws.
  */
 
+import { createShuttleAi } from "../ai/priority.js";
 import type { AiComponent } from "../ai/types.js";
 import type { HoldPod } from "../economy/cargo.js";
 import type { SimEvent } from "../events.js";
@@ -71,7 +86,7 @@ import {
   debrisAdmitted,
   spawnCargoPiece,
 } from "./debris.js";
-import type { DebrisModel } from "./debris.js";
+import type { DebrisModel, Scatter } from "./debris.js";
 import type { Entity } from "./entity.js";
 import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
@@ -109,6 +124,13 @@ export interface EjectSource {
   readonly box: { readonly min: Vec3; readonly max: Vec3 };
   /** The pod model (`DebrisContent.pod`); its radius is Oolite's `jcr`. */
   readonly model: DebrisModel;
+  /**
+   * The escape capsule model (`DebrisContent.capsule`, plan 32-11): the model
+   * of a pod with a crew, which leaves as a capsule (`ejectPod`'s crew branch),
+   * and then its radius is the push's `jcr`. Absent, a pod with a crew is
+   * refused.
+   */
+  readonly capsule?: CapsuleModel;
   /** The dumper's mass in kg, which its reaction divides by. */
   readonly mass: number;
 }
@@ -213,6 +235,11 @@ function broadcastDump(
  * scanned ships, or returns undefined when the world is too full or the spawn
  * was refused (`spawnCargoPiece`), which changes nothing. `getView` gives the view the broadcast scans with; a refusal never
  * calls it.
+ *
+ * A pod with a crew (a scooped capsule, D-10) leaves as an escape capsule
+ * through `launchCapsule` with `source.capsule`, a fresh shuttle AI and no
+ * owner, then sends the same event and broadcast; without `source.capsule` it
+ * is refused before anything is drawn.
  */
 export function ejectPod(
   world: World,
@@ -223,11 +250,31 @@ export function ejectPod(
   getView: () => WorldView,
 ): Entity | undefined {
   if (!debrisAdmitted(world)) return undefined;
+  const crew = pod?.crew;
+  if (crew !== undefined && source.capsule === undefined) return undefined;
   const { id, position, orientation, speed } = motionOf(dumper);
-  const offset = rotate(orientation, clearOfBox(source));
   const stream = createRngState(
     mix32(forkSeed(world.worldSeed, id, "eject"), tick >>> 0),
   );
+  if (crew !== undefined && source.capsule !== undefined) {
+    // `dumpItem:`'s crew branch: the six jitter draws of the same fork, no
+    // tumble, a fresh shuttle AI due on the next tick and the self-owner.
+    const capsule = launchCapsule(
+      world,
+      dumper,
+      source,
+      crew,
+      source.capsule,
+      tick,
+      stream,
+      createShuttleAi(tick + 1),
+      NO_ENTITY,
+    );
+    if (capsule === undefined) return undefined;
+    announceDump(world, getView, id, capsule);
+    return capsule;
+  }
+  const offset = rotate(orientation, clearOfBox(source));
   const jitter = (): number =>
     (rngNext(stream) - rngNext(stream)) / CARGO_EJECT_SPEED;
   const direction = add(
@@ -254,14 +301,27 @@ export function ejectPod(
   );
   if (spawned === undefined) return undefined;
   recoil(dumper, direction, source);
+  announceDump(world, getView, id, spawned);
+  return spawned;
+}
+
+/**
+ * Queue the `podEjected` event of `spawned`, thrown out by `dumper`, and tell
+ * the ships the dumper scans (`broadcastDump`).
+ */
+function announceDump(
+  world: World,
+  getView: () => WorldView,
+  dumper: EntityId,
+  spawned: Entity,
+): void {
   world.podEjections.push({
     kind: "podEjected",
     pod: spawned.id,
-    owner: id,
+    owner: dumper,
     commodity: spawned.podCommodity,
   });
-  broadcastDump(world, getView(), id, spawned.id);
-  return spawned;
+  broadcastDump(world, getView(), dumper, spawned.id);
 }
 
 /**
@@ -363,6 +423,42 @@ export function launchCapsule(
   if (id === NO_ENTITY) return undefined;
   recoil(dumper, direction, from);
   return world.store.get(id);
+}
+
+/**
+ * Release a scooped escape capsule with `crew` from a destroyed salvager's
+ * hold at `tick` (D-10, plan 32-11): `releaseCargoPodsDebris`
+ * (`ShipEntity.m:7814-7879`), which releases the capsule entity itself at the
+ * scatter position, velocity and random orientation every surviving entry gets
+ * (`piece`, drawn by `./debris.ts`), sets `CLASS_CARGO`, restores its AI and
+ * makes it its own owner (`:7863-7873`). Here it is spawned through
+ * `spawnCapsule` (which asks `debrisAdmitted` first) with the model's
+ * `CLASS_CARGO`, a copy of `crew`, a fresh shuttle AI due on the next tick,
+ * `NO_ENTITY` as the self-owner and temperature 0 (the ejecta temperature is
+ * not drawn, FIDELITY E-353). Not `launchCapsule`: there is no eject point.
+ *
+ * `killShip` hands this to `releaseDebris` (`./kill.ts`), so `./debris.ts`
+ * imports neither this module nor `./capsule.ts`. Returns the capsule, or
+ * undefined when the spawn was refused, which changes nothing.
+ */
+export function releaseCrewedCapsule(
+  world: World,
+  model: CapsuleModel,
+  crew: CrewRecord,
+  piece: Scatter,
+  tick: number,
+): Entity | undefined {
+  const id = spawnCapsule(world, model, {
+    position: piece.position,
+    orientation: piece.orientation,
+    velocity: piece.velocity,
+    tick,
+    crew,
+    ownerId: NO_ENTITY,
+    temperature: 0,
+    ai: createShuttleAi(tick + 1),
+  });
+  return id === NO_ENTITY ? undefined : world.store.get(id);
 }
 
 /**
