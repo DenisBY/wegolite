@@ -102,8 +102,10 @@ const BLUR_TEXTURE = urlPath("textures/oolite-particle-blur.png");
 
 // About 300 single-tick advances, each waiting for a rendered frame, while
 // playwright.config.ts sets no timeout, so Playwright's 30 s default would
-// apply (R6-6); tests/e2e/combat.spec.ts sets the same budget.
-test.setTimeout(240_000);
+// apply (R6-6). The spec took 3.3 min on the remote beside one other spec, and
+// it ran past 240 s inside verify-full's parallel suite (snapshot 663077b8),
+// so its bound is 10 min, a correctness bound and not a time assertion.
+test.setTimeout(600_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
