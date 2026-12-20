@@ -108,13 +108,20 @@ describe("a hulk's coast", () => {
     hulk.steer.flightRoll = 0.5;
     hulk.steer.flightPitch = -0.25;
     const start = hulk.position;
-    const nose = rotate(hulk.orientation, vec(0, 0, -1));
 
-    // Act
+    // Act: each tick's move and the nose it ends with.
     const speeds: number[] = [];
+    const offNose: number[] = [];
+    let travelled = 0;
     for (let tick = 1; tick <= stopTick + 10; tick += 1) {
+      const before = hulk.position;
       scene.step();
       speeds.push(hulk.speed);
+      const moved = sub(hulk.position, before);
+      const nose = rotate(hulk.orientation, vec(0, 0, -1));
+      const along = dot(moved, nose);
+      travelled += along;
+      offNose.push(length(sub(moved, scale(nose, along))));
     }
 
     // Assert
@@ -124,14 +131,11 @@ describe("a hulk's coast", () => {
     expect(speeds[479]).toBeCloseTo(100, 6);
     expect(speeds[stopTick - 2]).toBeGreaterThan(0);
     expect(speeds[stopTick - 1]).toBe(0);
-    const travelled = sub(hulk.position, start);
-    const along = dot(travelled, nose);
     // Half of 200 m/s over 8 s, within one tick's step.
-    expect(along).toBeGreaterThan(800 - 2);
-    expect(along).toBeLessThan(800 + 2);
-    expect(length(sub(travelled, scale(nose, along)))).toBeLessThan(
-      1e-6 * along,
-    );
+    expect(travelled).toBeGreaterThan(800 - 2);
+    expect(travelled).toBeLessThan(800 + 2);
+    expect(Math.max(...offNose)).toBeLessThan(1e-6);
+    expect(length(sub(hulk.position, start))).toBeGreaterThan(800 - 10);
     expect([hulk.steer.flightRoll, hulk.steer.flightPitch]).toEqual([0, 0]);
   });
 

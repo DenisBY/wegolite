@@ -62,7 +62,7 @@ import {
   statsFor,
 } from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
-import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
@@ -80,7 +80,7 @@ import { isEscapeCapsule } from "./capsule.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { liveDoppelgangerId } from "./doppelganger.js";
-import { stepBuoyDrift, stepShipDrift } from "./drift.js";
+import { hulkThrust, stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
@@ -238,8 +238,11 @@ export function stepWorld(
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
     keepPoliceClean(world, entity);
-    if (entity.ai === null) continue;
+    if (entity.ai === null && !entity.hulk) continue;
     steerEntity(world, entity, getView(), dt, npc, port);
+    // A hulk has released its escorts (`ShipEntity.m:11609-11632`) and leads
+    // nobody: a ship that still names it as owner is not re-aimed.
+    if (entity.hulk) continue;
     // The escort leader refresh (ShipEntity.m:2427-2436): right after the
     // leader's own update, every steered ship it owns gets its formation
     // destination. It writes other ships, so it lives here and not in
@@ -892,14 +895,16 @@ function steerEntity(
   const docking =
     port === undefined ? undefined : dockingSteerFor(port, entity);
   // D-05: `ctx.fire` and `ctx.fireAft` exist only for a pilot that opted in
-  // through its AI params (`fire: true`). A ship with no AI is never steered, so
-  // an inert or populated ship has no way to ask. Each call queues the ship's id
+  // through its AI params (`fire: true`). A ship with no AI is never steered
+  // (a hulk is, but has no AI either), so an inert, populated or abandoned ship
+  // has no way to ask. Each call queues the ship's id
   // and facing through the one push `ShipControl.fire` shares and takes no draw:
   // the gate at the drain draws (CBT-19, plan 23.1-04 for the aft request).
   const fires = entity.ai?.params["fire"] === true;
+  const stats = statsFor(npc?.flight, entity.specKey);
   steerShip(entity, {
     view,
-    stats: statsFor(npc?.flight, entity.specKey),
+    stats: entity.hulk ? hulkStatsOf(stats) : stats,
     dt,
     draw: () => rngNext(stream),
     emit: (event) => {
@@ -919,6 +924,24 @@ function steerEntity(
     ...(docking === undefined ? {} : { docking }),
   });
   entity.rng.combat = stream.s;
+}
+
+/** The hulk stats per flight table row (`hulkStatsOf`). */
+const HULK_STATS = new WeakMap<NpcFlightStats, NpcFlightStats>();
+
+/**
+ * The flight stats of a hulk of the kind `stats` describes: the same with the
+ * thrust replaced by its hulk thrust (`hulkThrust`, `ShipEntity.m:11601-11603`),
+ * so the thrust ramp of its IDLE coast slows it at `SHIP_THRUST_FACTOR` times
+ * that. The stats object is the flight table's shared row, so the copy is
+ * cached per row (a `WeakMap`): no allocation per tick.
+ */
+function hulkStatsOf(stats: NpcFlightStats): NpcFlightStats {
+  const cached = HULK_STATS.get(stats);
+  if (cached !== undefined) return cached;
+  const copy: NpcFlightStats = { ...stats, thrust: hulkThrust(stats.thrust) };
+  HULK_STATS.set(stats, copy);
+  return copy;
 }
 
 /**
