@@ -84,7 +84,7 @@ export const AI_EVENT_NAMES = [
   // renamed. Oolite's `shipBeingAttacked` is the existing `shipAttacked`. Each
   // comment names the `oolite-priorityai.js` response (pin 7437f22) the name
   // stands for; the events have no producer until Phase 23.
-  /** responseComponent_standard_approachingPlanetSurface (:4890, :4981). */
+  /** responseComponent_standard_approachingPlanetSurface (:4890, :4981); nothing posts it (plan 32-06). */
   "approachingPlanetSurface",
   /** responseComponent_standard_cargoDumpedNearby (:4891, :4998). */
   "cargoDumpedNearby",

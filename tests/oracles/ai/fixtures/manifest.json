@@ -1079,10 +1079,9 @@
       "handlers": [
         "responseComponent_standard_approachingPlanetSurface"
       ],
-      "owner": "plan 23-19 (Phase 23)",
-      "producer": [
-        "src/sim/world/departure.ts"
-      ],
+      "note": "Oolite's engine sends shipApproachingPlanetSurface (ShipEntity.m:6685) and the library registers the handler as approachingPlanetSurface (oolite-priorityai.js:4890), so the handler never runs there (measured in headless Oolite: 250 engine events, 0 handler calls); plan 23-19 posted it from departure.ts until plan 32-06 stopped it",
+      "owner": "none: Oolite never delivers it, and since plan 32-06 (Phase 32) Wegolite does not either",
+      "producer": "none",
       "roles": [
         "trader",
         "escort",

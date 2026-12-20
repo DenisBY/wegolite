@@ -21,10 +21,22 @@
  *   main-planet radii;
  * - with a station selected it approaches, then docks once the station is on
  *   its scanner (`oolite-shuttleAI.js:59-74`), and a docking ship leaves
- *   through the station without dying (`enterDock:`, WORLD-09).
+ *   through the station without dying (`enterDock:`, WORLD-09);
+ * - with the planet selected it approaches and, near the surface, lands
+ *   (`:76-90`, `behaviourLandOnPlanet`, `oolite-priorityai.js:3604-3609`); a
+ *   landing ship wholly inside the planet leaves without dying
+ *   (`landOnPlanet:`, `ShipEntity.m:12219-12233`; `retireShip(id, "landed")`);
+ * - nearing the surface alone lands nothing: the engine's
+ *   `shipApproachingPlanetSurface` (`ShipEntity.m:6685`) never reaches the
+ *   handler the library registers as `approachingPlanetSurface` (`:4890`), so
+ *   a capsule bound for the station keeps flying there.
  *
  * The capsule starts on the dock's side of the station. The oracle replays of
  * the tree are `shuttle.replay.test.ts`.
+ *
+ * The populator's shuttles do not fly this tree yet: its gate is cut and
+ * `oolite-shuttleAI.js` maps to no tree at spawn (todo
+ * `.planning/todos/pending/2026-12-19-population-shuttles-shuttle-tree.md`).
  */
 
 import { describe, expect, it } from "vitest";
@@ -54,18 +66,29 @@ import {
 import type { Vec3 } from "../../../../src/sim/math.js";
 import { spawnCapsule } from "../../../../src/sim/world/capsule.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
-import { MAIN_STATION_ID, NO_ENTITY } from "../../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLANET_ID,
+} from "../../../../src/sim/world/ids.js";
 import { isScanClass } from "../../../../src/sim/world/populate.js";
+import {
+  createPlannedShip,
+  finishShips,
+} from "../../../../src/sim/world/population/kit.js";
+import { priorityTreeOf } from "../../../../src/sim/world/population/spawn.js";
 import { killEntity, spawnEntity } from "../../../../src/sim/world/world.js";
 import type { World } from "../../../../src/sim/world/world.js";
 import {
   aiWorldTwin,
+  committedAiTrafficContent,
   debrisCount,
   distanceBetween,
   parkPlayer,
   runTwin,
 } from "../../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../../helpers/ai-world.js";
+import { committedPopulationRecords } from "../../../helpers/population-fixtures.js";
 
 /**
  * The world epoch whose AI stream makes the capsule's destination draw take
@@ -75,6 +98,12 @@ import type { AiWorldTwin } from "../../../helpers/ai-world.js";
  * selection, so a moved stream fails there and names this constant.
  */
 const STATION_EPOCH = 1;
+
+/**
+ * The world epoch whose AI stream makes the same draw, from the same start,
+ * take the planet. The landing test asserts the selection too.
+ */
+const PLANET_EPOCH = 2;
 
 /** How far from the main station the capsule starts, in metres. */
 const START_DISTANCE = 30_000;
@@ -87,6 +116,21 @@ const SELECT_BOUND_TICKS = 5 * TICKS_PER_SECOND;
  * capsule's 50 m/s is ten minutes, and the corridor's stages add two.
  */
 const JOURNEY_BOUND_TICKS = 20 * 60 * TICKS_PER_SECOND;
+
+/**
+ * The zone `checkForAegis` calls near the surface: closer than 500 m
+ * (`(d2 - r2) < 250000 + 1000 x r` is `d < r + 500`, `ShipEntity.m:6681`).
+ */
+const NEAR_SURFACE_HEIGHT = 500;
+
+/** A start just above that zone, in metres above the surface. */
+const ABOVE_ZONE = 505;
+
+/** The capsule's drift toward the planet at that start, in m/s: its top speed. */
+const DRIFT_SPEED = 50;
+
+/** A minute near the surface: a hundred of the capsule's 0.6 s wakes. */
+const NEAR_SURFACE_TICKS = 60 * TICKS_PER_SECOND;
 
 /** A journey runs some ninety thousand world steps. */
 const SCENARIO_TIMEOUT_MS = 120_000;
@@ -115,20 +159,34 @@ function dockSidePoint(twin: AiWorldTwin, metres: number): Vec3 {
   return add(station.position, scale(toPlanet, metres));
 }
 
+/** The point `height` metres above the planet's surface on the station's side. */
+function abovePlanet(twin: AiWorldTwin, height: number): Vec3 {
+  const { planet, station } = twin.layout;
+  const toStation = normalizeVec(sub(station.position, planet.position));
+  return add(planet.position, scale(toStation, planet.radius + height));
+}
+
 /** The AI component of a ship that has one. */
 function aiOf(ship: Entity): AiComponent {
   if (ship.ai === null) throw new Error("the ship has no AI");
   return ship.ai;
 }
 
-/** Spawn an escape capsule at rest at `position` with the shuttle AI, due now. */
-function spawnShuttleCapsule(twin: AiWorldTwin, position: Vec3): Entity {
+/**
+ * Spawn an escape capsule at `position` with the shuttle AI, due now: at
+ * rest, or drifting with `velocity`.
+ */
+function spawnShuttleCapsule(
+  twin: AiWorldTwin,
+  position: Vec3,
+  velocity: Vec3 = vec(0, 0, 0),
+): Entity {
   const model = twin.content.debris?.capsule;
   if (model === undefined) throw new Error("the content has no capsule model");
   const id = spawnCapsule(twin.world, model, {
     position,
     orientation: identity(),
-    velocity: vec(0, 0, 0),
+    velocity,
     tick: twin.state.tick,
     crew: {
       seed: [1, 2, 3, 4, 5, 6],
@@ -295,4 +353,131 @@ describe("a capsule with the shuttle AI near the main station", () => {
     },
     SCENARIO_TIMEOUT_MS,
   );
+});
+
+describe("a capsule with the shuttle AI near the planet", () => {
+  it("should keep flying to its selected station when it drifts into the planet's near-surface zone, not land", () => {
+    // Arrange: 505 m up, drifting down at 50 m/s. The planet is nearer than
+    // the 10 km a destination must be away (`oolite-priorityai.js:4279`), so
+    // the station is the only candidate whatever the draw.
+    const twin = emptyTwin(STATION_EPOCH);
+    const { planet, station } = twin.layout;
+    const start = abovePlanet(twin, ABOVE_ZONE);
+    const down = normalizeVec(sub(planet.position, start));
+    const capsule = spawnShuttleCapsule(twin, start, scale(down, DRIFT_SPEED));
+
+    // Act: the drift carries it into the zone while its AI turns it away.
+    const behaviours = new Set<string>();
+    let lowest = Number.POSITIVE_INFINITY;
+    const run = runTwin(twin, NEAR_SURFACE_TICKS, () => {
+      behaviours.add(capsule.nav.behaviour);
+      lowest = Math.min(
+        lowest,
+        distanceBetween(capsule.position, planet.position) - planet.radius,
+      );
+      return false;
+    });
+
+    // Assert: it was inside the zone and above the surface.
+    expect(lowest).toBeLessThan(NEAR_SURFACE_HEIGHT);
+    expect(lowest).toBeGreaterThan(0);
+    // It never landed and is still flying.
+    expect(behaviours.has("LAND_ON_PLANET")).toBe(false);
+    expect(run.removedAt.has(capsule.id)).toBe(false);
+    expect(capsule.dead).toBe(false);
+    // Its AI still wakes and holds the station, not the planet.
+    expect(aiOf(capsule).wakeTick).toBeGreaterThan(0);
+    expect(readSlot(aiOf(capsule).params, "stn")).toBe(MAIN_STATION_ID);
+    expect(readSlot(aiOf(capsule).params, "pln")).toBeNull();
+    // It left the zone on its way to the station.
+    expect(
+      distanceBetween(capsule.position, planet.position) - planet.radius,
+    ).toBeGreaterThan(NEAR_SURFACE_HEIGHT);
+    expect(distanceBetween(capsule.position, station.position)).toBeLessThan(
+      distanceBetween(start, station.position),
+    );
+  });
+
+  it(
+    'should select the planet, approach it and land, leaving as "landed" without a kill, a hit or debris',
+    () => {
+      // Arrange
+      const twin = emptyTwin(PLANET_EPOCH);
+      const planet = twin.layout.planet;
+      const debrisBefore = debrisCount(twin.world);
+      const killsBefore = twin.combat.standing.kills;
+      const capsule = spawnShuttleCapsule(
+        twin,
+        dockSidePoint(twin, START_DISTANCE),
+      );
+
+      // Act: the first wake selects, then the journey.
+      runTwin(twin, SELECT_BOUND_TICKS, () => hasSelected(capsule));
+      const selectedStation = readSlot(aiOf(capsule).params, "stn");
+      const selectedPlanet = readSlot(aiOf(capsule).params, "pln");
+      let landingFrom: number | null = null;
+      const journey = runTwin(twin, JOURNEY_BOUND_TICKS, (run) => {
+        if (
+          landingFrom === null &&
+          capsule.nav.behaviour === "LAND_ON_PLANET"
+        ) {
+          landingFrom = distanceBetween(capsule.position, planet.position);
+        }
+        return run.removedAt.has(capsule.id);
+      });
+
+      // Assert: the planet is selected, the station is not (PLANET_EPOCH).
+      expect(selectedPlanet).toBe(PLANET_ID);
+      expect(selectedStation).toBeNull();
+      // It began to land above the surface, under its own AI.
+      expect(landingFrom).not.toBeNull();
+      expect(landingFrom ?? 0).toBeGreaterThan(planet.radius);
+      // It left under the surface, on the step that took it wholly inside
+      // the planet (`ShipEntity.m:4981`; the log holds the position before
+      // that step). Only the landing takes a ship there: the planet's
+      // collision destroys any other ship at the surface.
+      expect(journey.removedAt.has(capsule.id)).toBe(true);
+      const last = journey.lastPosition.get(capsule.id) ?? capsule.position;
+      expect(distanceBetween(last, planet.position)).toBeLessThan(
+        planet.radius,
+      );
+      // WORLD-09: landed, not destroyed.
+      expect(
+        journey.events.filter(
+          (event) => event.kind === "shipDestroyed" || event.kind === "shipHit",
+        ),
+      ).toEqual([]);
+      expect(journey.maxDebris).toBe(debrisBefore);
+      expect(twin.combat.standing.kills).toBe(killsBefore);
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+});
+
+describe("the populator's shuttles", () => {
+  it("should still give a ship added as shuttle no tree, though its AI is oolite-shuttleAI.js (todo 2026-12-19-population-shuttles-shuttle-tree)", () => {
+    // Arrange: `autoAImap.plist` names the shuttle script for the role; the
+    // populator's shuttle gate is cut (FIDELITY E-390), so nothing plans one.
+    const table = committedAiTrafficContent().ai?.autoAiMap;
+    if (table === undefined) throw new Error("no committed AI table");
+    const records = committedPopulationRecords();
+    const draft = createPlannedShip("shuttle", records, 7, {
+      next: () => 0.5,
+      nextU32: () => 10,
+    });
+    if (draft === undefined) throw new Error("no record for shuttle");
+    const ships = finishShips([draft]);
+    const shipRecords = ships.map((ship) => {
+      const record = records.find((entry) => entry.key === ship.recordKey);
+      if (record === undefined) throw new Error(`no ${ship.recordKey}`);
+      return record;
+    });
+
+    // Act
+    const tree = priorityTreeOf(ships, shipRecords, 0, table, 7);
+
+    // Assert: the todo's first step is to change this expectation.
+    expect(table.get("shuttle")).toBe("oolite-shuttleAI.js");
+    expect(tree).toBeNull();
+  });
 });

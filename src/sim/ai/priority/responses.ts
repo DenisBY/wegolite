@@ -710,6 +710,11 @@ function standardOffenceCommittedNearby(ctx: AiContext, args: Args): void {
  * its pending wake and its handlers and says so; any other ship
  * reconsiders. Only the shuttle tree allows landing (`TREE_CONSTANTS`, plan
  * 32-06).
+ *
+ * Nothing posts its event (plan 32-06), as in Oolite, whose engine sends
+ * `shipApproachingPlanetSurface` (`ShipEntity.m:6685`) while the handler is
+ * registered as `approachingPlanetSurface` (`:4890`): the handler and its
+ * table entry stay as the script has them, and never run.
  */
 function standardApproachingPlanetSurface(ctx: AiContext): void {
   if (!treeFlag(ctx, "allowPlanetaryLanding")) {
