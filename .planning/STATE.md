@@ -6,15 +6,15 @@ current_phase: 32
 current_phase_name: NPC Escape Capsules and Rescue
 status: executing
 stopped_at: Phase 32 context gathered
-last_updated: "2026-12-20T12:37:01.435Z"
+last_updated: "2026-12-20T14:27:45.020Z"
 last_activity: 2026-12-20
 last_activity_desc: Phase 32 execution started
-state_head: d60f5d9932a7e16e70d2f770dd005ff67af73caf
+state_head: 844adf277d37818c03745069f8b5f9e79bc5afb9
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 54
-  completed_plans: 44
+  completed_plans: 45
   percent: 71
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-19)
 ## Current Position
 
 Phase: 32 (NPC Escape Capsules and Rescue) — EXECUTING
-Plan: 5 of 14
+Plan: 6 of 14
 Status: Ready to execute
 Last activity: 2026-12-20 — Phase 32 execution started
 
