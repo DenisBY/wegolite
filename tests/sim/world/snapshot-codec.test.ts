@@ -108,6 +108,7 @@ const BAD_CREWS: readonly (readonly [string, unknown])[] = [
   ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
   ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
   ["an insurance of 1.5", { ...CREW, insuranceCredits: 1.5 }],
+  ["an insurance of 1000", { ...CREW, insuranceCredits: 1000 }],
   ["an extra key", { ...CREW, name: "Ronald" }],
   ["a missing origin system", { ...CREW, originSystem: undefined }],
   ["a number", 7],

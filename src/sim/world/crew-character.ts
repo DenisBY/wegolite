@@ -399,6 +399,14 @@ export const CREW_TEXT_KEYS = [
 export type CrewTextKey = (typeof CREW_TEXT_KEYS)[number];
 
 /**
+ * The texts by key, verbatim. The description is one string: Oolite expands
+ * it with the species and planet as overrides and no draw (`OOCharacter.m:182`).
+ */
+export type CrewTexts = Readonly<
+  Record<Exclude<CrewTextKey, "character-generic-description">, CrewText>
+> & { readonly "character-generic-description": string };
+
+/**
  * What the crew character reads, as plain data: the name tables reachable from
  * `nom`, the digram table, the 256 systems of the current galaxy (index =
  * system index) and the description and reward texts verbatim.
@@ -407,7 +415,7 @@ export interface CrewContent {
   readonly names: ReadonlyMap<string, CrewText>;
   readonly digrams: string;
   readonly systems: readonly CrewSystem[];
-  readonly texts: Readonly<Record<CrewTextKey, CrewText>>;
+  readonly texts: CrewTexts;
 }
 
 /** One compiled comms entry, as `comms.json` holds it. */
@@ -475,8 +483,14 @@ export function crewContentFrom(
     names.set(key, frozenText(value));
     pending.push(...referencedKeys(value));
   }
-  const texts: Record<CrewTextKey, CrewText> = {
-    "character-generic-description": required("character-generic-description"),
+  const description = required("character-generic-description");
+  if (typeof description !== "string") {
+    throw new Error(
+      'crew content: "character-generic-description" must be one string',
+    );
+  }
+  const texts: CrewTexts = {
+    "character-generic-description": description,
     "rescue-reward-for-@@-@-credits": required(
       "rescue-reward-for-@@-@-credits",
     ),
@@ -490,11 +504,6 @@ export function crewContentFrom(
       "capture-reward-for-@@-@-credits-@-alt",
     ),
   };
-  if (typeof texts["character-generic-description"] !== "string") {
-    throw new Error(
-      'crew content: "character-generic-description" must be one string',
-    );
-  }
   if (digrams === undefined || digrams.length < MIN_DIGRAMS_LENGTH) {
     throw new Error(
       `crew content: the digram table must hold at least ${String(MIN_DIGRAMS_LENGTH)} characters`,
@@ -558,7 +567,7 @@ export const NAME_ORDER: NameOrder = "first-name-first";
 /**
  * The order in which the criminal legal status
  * `criminalTendency + criminalTendency * (draw & 3) + (draw & draw & 0x7f)`
- * (`OOCharacter.m:191`) draws its operands; C leaves the `+` operand order
+ * (`OOCharacter.m:192`) draws its operands; C leaves the `+` operand order
  * unspecified. Plan 32-02's crew oracle measures it.
  */
 export type CriminalOperandOrder = "left-to-right" | "right-to-left";

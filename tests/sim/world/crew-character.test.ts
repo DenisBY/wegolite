@@ -18,8 +18,11 @@ import {
   rngNext,
 } from "../../../src/sim/rng.js";
 import {
+  basicSetUp,
+  castInRole,
   CREW_TEXT_KEYS,
   crewContentFrom,
+  crewSpecies,
   genRndNumber,
   legalAndInsuranceFrom,
   makeCrew,
@@ -233,6 +236,108 @@ describe("makeCrew", () => {
 
   it("should OR the ship's bounty into the legal status", () => {
     expect(makeCrew({ ...input, bounty: 37 }, content).legalStatus).toBe(37);
+  });
+
+  it("should OR the bounty into a pirate's own legal status", () => {
+    // Act
+    const crew = makeCrew({ ...input, role: "pirate", bounty: 64 }, content);
+
+    // Assert
+    const [a, b] = crew.seed;
+    expect(crew.legalStatus).toBe(((0x08 | (a & b)) & 0x7f) | 64);
+  });
+
+  it("should take a home origin without drawing it", () => {
+    // Arrange
+    const bytes = crewStreamBytes(input.worldSeed, input.shipId, input.tick, 7);
+
+    // Act
+    const crew = makeCrew(
+      { ...input, origin: { kind: "home", system: 7 } },
+      content,
+    );
+
+    // Assert: the seed starts at the first draw, the trader's draw follows.
+    expect(crew.originSystem).toBe(7);
+    expect(crew.seed).toEqual(bytes.slice(0, 6));
+    expect(crew.insuranceCredits).toBe([0, 125, 250, 500][(bytes[6] ?? 0) & 3]);
+  });
+});
+
+describe("castInRole", () => {
+  /** basicSetUp's values for a character cast in a role that keeps them. */
+  const BASE = { legalStatus: 40, insuranceCredits: 250 };
+  /** a = 0xf0, b = 0xb0: a & b = 0xb0, whose top bit the 0x7f mask drops. */
+  const SEED = [0xf0, 0xb0, 1, 2, 3, 4] as const;
+  const drawing = (byte: number) => (): number => byte;
+
+  it.each([
+    ["pirate-light-freighter", 0, { legalStatus: 0x38, insuranceCredits: 250 }],
+    ["trader", 2, { legalStatus: 0, insuranceCredits: 250 }],
+    ["trader-courier", 5, { legalStatus: 0, insuranceCredits: 125 }],
+    ["Trader", 4, { legalStatus: 0, insuranceCredits: 0 }],
+    ["hunter", 7, { legalStatus: 0, insuranceCredits: 500 }],
+    ["hunter-medium", 6, { legalStatus: 0, insuranceCredits: 250 }],
+    ["police-interceptor", 3, { legalStatus: 0, insuranceCredits: 125 }],
+    ["miner", 3, { legalStatus: 0, insuranceCredits: 25 }],
+    ["miners", 3, BASE],
+    ["passenger", 0, { legalStatus: 0, insuranceCredits: 25 }],
+    ["passenger", 3, { legalStatus: 0, insuranceCredits: 500 }],
+    ["slave", 3, { legalStatus: 0, insuranceCredits: 0 }],
+    ["thargoid", 3, { legalStatus: 100, insuranceCredits: 0 }],
+    ["escort", 3, BASE],
+  ] as const)(
+    "should cast a %s with a draw of %i as Oolite does",
+    (role, byte, expected) => {
+      expect(castInRole(role, SEED, BASE, drawing(byte))).toEqual(expected);
+    },
+  );
+
+  it("should keep basicSetUp's insurance for a hunter whose draw is not 3", () => {
+    // Arrange: draw & 3 = 1.
+    const base = { legalStatus: 0, insuranceCredits: 125 };
+
+    // Act
+    const cast = castInRole("hunter", SEED, base, drawing(5));
+
+    // Assert
+    expect(cast).toEqual({ legalStatus: 0, insuranceCredits: 125 });
+  });
+});
+
+describe("crewSpecies", () => {
+  const content = committedCrewContent();
+
+  it("should take the origin's inhabitant, singular and lowercased", () => {
+    // Lave (7) is a Human Colonial world; f & 3 = 0.
+    expect(crewSpecies([1, 2, 3, 4, 5, 0], 7, content)).toBe("human colonial");
+  });
+
+  it("should take system e's inhabitant when f & 3 is 3", () => {
+    // f = 7: f & 3 = 3, so system e = 5, Tiraor, a Blue Fat Insect world.
+    expect(crewSpecies([1, 2, 3, 4, 5, 7], 7, content)).toBe("blue fat insect");
+  });
+});
+
+describe("basicSetUp", () => {
+  it("should walk a non-human's two %R names, which can change the legal draws", () => {
+    // Arrange: the same seeds with every inhabitant human, then none.
+    const human = syntheticContent({ nom: ["Smith", "[nom2]"], nom2: ["son"] });
+    const alien = { ...human, systems: syntheticSystems("Rodent") };
+    const seeds = Array.from(
+      { length: 64 },
+      (_, i) => [i, 2 * i, 3 * i, (5 * i) & 255, (7 * i) & 255, 0] as const,
+    );
+
+    // Act
+    const differing = seeds.filter(
+      (seed) =>
+        JSON.stringify(basicSetUp(seed, 0, human)) !==
+        JSON.stringify(basicSetUp(seed, 0, alien)),
+    );
+
+    // Assert
+    expect(differing.length).toBeGreaterThan(0);
   });
 });
 

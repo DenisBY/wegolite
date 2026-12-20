@@ -22,7 +22,7 @@
  */
 
 import {
-  MAX_CREW_INSURANCE,
+  CREW_INSURANCE_VALUES,
   MAX_CREW_LEGAL_STATUS,
   MAX_CREW_SEED_BYTE,
   MAX_SYSTEM_INDEX,
@@ -46,7 +46,7 @@ export interface CrewRecord {
   readonly originSystem: number;
   /** `_legalStatus`: 0 to `MAX_CREW_LEGAL_STATUS`. */
   readonly legalStatus: number;
-  /** `_insuranceCredits` in whole credits: 0 to `MAX_CREW_INSURANCE`. */
+  /** `_insuranceCredits` in whole credits: one of `CREW_INSURANCE_VALUES`. */
   readonly insuranceCredits: number;
 }
 
@@ -89,9 +89,10 @@ function isSeed(seed: unknown): boolean {
 /**
  * Whether `value` is a valid crew record: an object whose own keys are exactly
  * the record's four, whose `seed` is an array of exactly six own integer bytes
- * in `0..MAX_CREW_SEED_BYTE` (no hole), and whose origin system, legal status
- * and insurance are integers within `MAX_SYSTEM_INDEX`, `MAX_CREW_LEGAL_STATUS`
- * and `MAX_CREW_INSURANCE`. Reads only own properties and never throws.
+ * in `0..MAX_CREW_SEED_BYTE` (no hole), whose origin system and legal status
+ * are integers within `MAX_SYSTEM_INDEX` and `MAX_CREW_LEGAL_STATUS`, and whose
+ * insurance is one of `CREW_INSURANCE_VALUES`. Reads only own properties and
+ * never throws.
  */
 export function isCrewRecord(value: unknown): value is CrewRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -112,7 +113,8 @@ export function isCrewRecord(value: unknown): value is CrewRecord {
     isSeed(seed) &&
     isIntegerIn(originSystem, MAX_SYSTEM_INDEX) &&
     isIntegerIn(legalStatus, MAX_CREW_LEGAL_STATUS) &&
-    isIntegerIn(insuranceCredits, MAX_CREW_INSURANCE)
+    typeof insuranceCredits === "number" &&
+    CREW_INSURANCE_VALUES.includes(insuranceCredits)
   );
 }
 

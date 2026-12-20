@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { crewNameWalk, makeCrew } from "../../src/sim/world/crew-character.js";
-import { crewName } from "../../src/ui/crew-name.js";
+import { crewDescription, crewName } from "../../src/ui/crew-name.js";
 import { committedCrewContent } from "../helpers/crew-content.js";
 
 const content = committedCrewContent();
@@ -48,5 +48,35 @@ describe("crewName", () => {
     // Assert
     expect(name).toBe(ui.name);
     expect(ui.state).toEqual(sim.state);
+  });
+});
+
+describe("crewDescription", () => {
+  it("should describe a crew member by species and origin system", () => {
+    // Arrange: Lave (7), a Human Colonial world; f & 3 = 0.
+    const lave = {
+      seed: [1, 2, 3, 4, 5, 0],
+      originSystem: 7,
+      legalStatus: 0,
+      insuranceCredits: 0,
+    } as const;
+
+    // Act / Assert
+    expect(crewDescription(lave, content)).toBe("a human colonial from Lave");
+  });
+
+  it("should name the species of system e when f & 3 is 3, and still the origin", () => {
+    // Arrange: f = 7 selects system e = 5, Tiraor's Blue Fat Insects.
+    const insect = {
+      seed: [1, 2, 3, 4, 5, 7],
+      originSystem: 7,
+      legalStatus: 0,
+      insuranceCredits: 0,
+    } as const;
+
+    // Act / Assert
+    expect(crewDescription(insect, content)).toBe(
+      "a blue fat insect from Lave",
+    );
   });
 });

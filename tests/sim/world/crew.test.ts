@@ -17,7 +17,7 @@ import {
 } from "../../../src/sim/world/crew.js";
 import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import {
-  MAX_CREW_INSURANCE,
+  CREW_INSURANCE_VALUES,
   MAX_CREW_LEGAL_STATUS,
   MAX_CREW_SEED_BYTE,
   MAX_SYSTEM_INDEX,
@@ -42,7 +42,7 @@ describe("isCrewRecord", () => {
         seed: [0, 0, 0, 0, 0, MAX_CREW_SEED_BYTE],
         originSystem: MAX_SYSTEM_INDEX,
         legalStatus: MAX_CREW_LEGAL_STATUS,
-        insuranceCredits: MAX_CREW_INSURANCE,
+        insuranceCredits: 500,
       }),
     ).toBe(true);
   });
@@ -67,6 +67,20 @@ describe("isCrewRecord", () => {
     expect(isCrewRecord(value)).toBe(false);
   });
 
+  it.each([0, 25, 125, 250, 500])(
+    "should accept Oolite's insurance of %i credits",
+    (insuranceCredits) => {
+      expect(isCrewRecord({ ...TRADER, insuranceCredits })).toBe(true);
+    },
+  );
+
+  it.each([1, 124, 1000])(
+    "should reject an insurance of %i credits, which no character holds",
+    (insuranceCredits) => {
+      expect(isCrewRecord({ ...TRADER, insuranceCredits })).toBe(false);
+    },
+  );
+
   it("should always accept a record built inside the bounds", () => {
     fc.assert(
       fc.property(crewArb(), (crew) => {
@@ -84,7 +98,7 @@ describe("isCrewRecord", () => {
         if (field < 6) seed[field] = MAX_CREW_SEED_BYTE + 1;
         else if (field === 6) broken.originSystem = MAX_SYSTEM_INDEX + 1;
         else if (field === 7) broken.legalStatus = MAX_CREW_LEGAL_STATUS + 1;
-        else broken.insuranceCredits = MAX_CREW_INSURANCE + 1;
+        else broken.insuranceCredits = 501;
 
         // Act / Assert
         expect(isCrewRecord(broken)).toBe(false);
@@ -140,7 +154,7 @@ function crewArb(): fc.Arbitrary<CrewRecord> {
     seed: fc.tuple(byte, byte, byte, byte, byte, byte),
     originSystem: fc.integer({ min: 0, max: MAX_SYSTEM_INDEX }),
     legalStatus: fc.integer({ min: 0, max: MAX_CREW_LEGAL_STATUS }),
-    insuranceCredits: fc.integer({ min: 0, max: MAX_CREW_INSURANCE }),
+    insuranceCredits: fc.constantFrom(...CREW_INSURANCE_VALUES),
   });
 }
 

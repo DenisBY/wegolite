@@ -844,6 +844,16 @@ describe("the held pods' crew (FOUND-21)", () => {
     ).toBe(false);
   });
 
+  it("should reject a pod whose crew holds an insurance no character holds", () => {
+    expect(
+      isHeldPod({
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, insuranceCredits: 1000 },
+      }),
+    ).toBe(false);
+  });
+
   it("should strip an invalid crew from a held pod, keep the pod and count one repair", () => {
     // Arrange
     const state = createPlayerCombatState();
