@@ -27,10 +27,7 @@ import { createSeededRandom, identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
-import {
-  DEBRIS_ENTITY_LIMIT,
-  WRECKAGE_ENTITY_LIMIT,
-} from "../../../src/sim/world/debris.js";
+import { DEBRIS_ENTITY_LIMIT } from "../../../src/sim/world/debris.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES, PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { killShip } from "../../../src/sim/world/kill.js";
@@ -128,15 +125,12 @@ function seedWithPods(n: number): number {
 }
 
 describe("the debris cap thresholds (D16-05)", () => {
-  it("are 0.95 and 0.5 of the 256 cap: 243.2 and 128", () => {
+  it("is 0.95 of the 256 cap: 243.2", () => {
     expect(MAX_ENTITIES).toBe(256);
     expect(DEBRIS_ENTITY_LIMIT).toBe(243.2);
-    expect(WRECKAGE_ENTITY_LIMIT).toBe(128);
     // The integer consequences of the strict `<`.
     expect(243 < DEBRIS_ENTITY_LIMIT).toBe(true);
     expect(244 < DEBRIS_ENTITY_LIMIT).toBe(false);
-    expect(127 < WRECKAGE_ENTITY_LIMIT).toBe(true);
-    expect(128 < WRECKAGE_ENTITY_LIMIT).toBe(false);
   });
 
   it("spawns one pod at 243 live and refuses the next; spawns none at 244", () => {
@@ -215,7 +209,7 @@ describe("the debris cap thresholds (D16-05)", () => {
   });
 });
 
-describe("the wreckage cap (D16-05)", () => {
+describe("the wreckage cap: the debris gate (D16-05, Phase 32 D-04/D-05)", () => {
   /** A world seed whose cargo-0 victim throws out at least `n` wrecks uncapped. */
   function seedWithWrecks(n: number): number {
     for (let seed = 1; seed < 1000; seed += 1) {
@@ -226,30 +220,59 @@ describe("the wreckage cap (D16-05)", () => {
     throw new Error("no seed found");
   }
 
-  it("spawns a wreck at 127 live and refuses the next; spawns none at 128", () => {
-    const seed = seedWithWrecks(2);
-    const at127 = createWorld(seed);
-    const victim127 = spawnVictim(at127, 0);
-    fill(at127, 127);
-    kill(at127, victim127);
-    // 127 live before the first wreck, 128 after it: the second is refused.
-    expect(wrecksOf(at127)).toHaveLength(1);
+  it("throws every wreck in a busy world of 134 live, as in an empty one", () => {
+    // Dizaoner starts with 134 live entities; the old 128 gate refused every
+    // wreck there (todo 2026-12-11-wrecks-never-spawn-in-busy-systems).
+    const seed = seedWithWrecks(1);
+    const free = createWorld(seed);
+    const freeVictim = spawnVictim(free, 0);
+    kill(free, freeVictim);
+    const freeWrecks = wrecksOf(free);
+    expect(freeWrecks.length).toBeGreaterThanOrEqual(1);
 
-    const at128 = createWorld(seed);
-    const victim128 = spawnVictim(at128, 0);
-    fill(at128, 128);
-    kill(at128, victim128);
-    expect(wrecksOf(at128)).toHaveLength(0);
+    const busy = createWorld(seed);
+    const victim = spawnVictim(busy, 0);
+    fill(busy, 134);
+    kill(busy, victim);
+    expect(victim.rng.combat).toBe(freeVictim.rng.combat);
+    const wrecks = wrecksOf(busy);
+    expect(wrecks).toHaveLength(freeWrecks.length);
+    wrecks.forEach((wreck, i) => {
+      const twin = freeWrecks[i];
+      if (twin === undefined) throw new Error("missing twin");
+      expect(wreck.position).toEqual(twin.position);
+      expect(wreck.radius).toBe(twin.radius);
+      expect(wreck.energy).toBe(twin.energy);
+    });
+  });
+
+  it("spawns a wreck at 243 live and refuses the next; spawns none at 244", () => {
+    const seed = seedWithWrecks(2);
+    const at243 = createWorld(seed);
+    const victim243 = spawnVictim(at243, 0);
+    fill(at243, 243);
+    kill(at243, victim243);
+    // 243 live before the first wreck, 244 after it: the second is refused,
+    // as a pod or plate would be.
+    expect(wrecksOf(at243)).toHaveLength(1);
+    expect(liveEntityCount(at243)).toBe(244);
+
+    const at244 = createWorld(seed);
+    const victim244 = spawnVictim(at244, 0);
+    fill(at244, 244);
+    kill(at244, victim244);
+    expect(wrecksOf(at244)).toHaveLength(0);
+    expect(liveEntityCount(at244)).toBe(244);
     // The gate moves no draw.
-    expect(victim128.rng.combat).toBe(victim127.rng.combat);
+    expect(victim244.rng.combat).toBe(victim243.rng.combat);
 
     const free = createWorld(seed);
     const freeVictim = spawnVictim(free, 0);
     kill(free, freeVictim);
     expect(wrecksOf(free).length).toBeGreaterThanOrEqual(2);
-    expect(freeVictim.rng.combat).toBe(victim127.rng.combat);
+    expect(freeVictim.rng.combat).toBe(victim243.rng.combat);
     const first = wrecksOf(free)[0];
-    const capped = wrecksOf(at127)[0];
+    const capped = wrecksOf(at243)[0];
     if (first === undefined || capped === undefined)
       throw new Error("no wreck");
     expect(capped.position).toEqual(first.position);

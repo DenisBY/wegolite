@@ -69,8 +69,10 @@
  * uniformly to `0.1 x victim mass x (0.75 .. 1.25)`, so its radius is
  * `model.radius x cbrt(expected mass / model.mass)`; its velocity is the
  * victim's total velocity plus `normal(dir) x u x radius`. It burns down in
- * `stepDebris` (`./step.ts`, D16-11) and leaves through `killShip`. Wreckage
- * spawns only while fewer than `WRECKAGE_ENTITY_LIMIT` entities are live.
+ * `stepDebris` (`./step.ts`, D16-11) and leaves through `killShip`. A wreck
+ * shares the debris gate: it spawns only while fewer than `DEBRIS_ENTITY_LIMIT`
+ * entities are live, tested per wreck after its draws (Phase 32 D-05, FIDELITY
+ * E-74; Oolite's separate `0.50 * UNIVERSE_MAX_ENTITIES` is not scaled down).
  *
  * Debris is no laser, ident, scanner, mass-lock or jump-blockage candidate in
  * this phase (D16-03, OC-3): the existing `kind === "ship"` and
@@ -281,13 +283,6 @@ export const DEFAULT_FRAGMENT_CHANCE = Math.fround(0.9);
  */
 export const DEBRIS_ENTITY_LIMIT = 0.95 * MAX_ENTITIES;
 
-/**
- * The live-entity limit below which a wreck spawns (`ShipEntity.m:8047`,
- * `0.5 * UNIVERSE_MAX_ENTITIES`), 128: wreckage spawns while at most 127
- * entities are live (`wreckAdmitted`).
- */
-export const WRECKAGE_ENTITY_LIMIT = 0.5 * MAX_ENTITIES;
-
 /** Draws per surviving pod: box 3, jitter 3, velocity 3, quaternion 4. */
 export const POD_DRAWS_PER_SURVIVOR = 13;
 
@@ -472,10 +467,15 @@ export function debrisAdmitted(world: World): boolean {
 
 /**
  * True when the cap admits one more wreck: the live count is below
- * `WRECKAGE_ENTITY_LIMIT` (128, which also keeps it below the debris limit).
+ * `DEBRIS_ENTITY_LIMIT`, the same gate as a pod or plate (Phase 32 D-05,
+ * FIDELITY E-74). Oolite's wreck gate is `0.50 * UNIVERSE_MAX_ENTITIES`
+ * (`ShipEntity.m:8047`, 1,024), which no stock system reaches, so Oolite throws
+ * wrecks whenever its debris gate admits debris; scaled to 128 it refused every
+ * wreck in a busy system (Dizaoner starts with 134 live). Asked once per wreck
+ * after its draws, so no draw moves.
  */
 function wreckAdmitted(world: World): boolean {
-  return liveEntityCount(world) < WRECKAGE_ENTITY_LIMIT;
+  return liveEntityCount(world) < DEBRIS_ENTITY_LIMIT;
 }
 
 /**
@@ -526,9 +526,10 @@ function finiteVecOrZero(v: Vec3): Vec3 {
 }
 
 /**
- * Attempt one wreck's spawn behind the wreckage gate (D16-05). As for a pod,
- * the result is never read: a missing model, a non-finite or non-positive
- * radius or energy, or the cap leaves `nextId` and every later draw untouched.
+ * Attempt one wreck's spawn behind the debris gate (`wreckAdmitted`, D16-05).
+ * As for a pod, the result is never read: a missing model, a non-finite or
+ * non-positive radius or energy, or the cap leaves `nextId` and every later
+ * draw untouched.
  */
 function spawnWreck(
   world: World,
