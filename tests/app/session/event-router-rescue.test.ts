@@ -181,6 +181,16 @@ describe("the settlement of rescued crews at docking", () => {
     expect(new Set(paid)).toEqual(new Set([reward, 5000 - reward]));
   });
 
+  it("should clear the rescue lines at the launch", () => {
+    const player = dockingSession({ hold: [crewedPod(INSURED)] });
+    player.router.dispatch(DOCKED);
+    expect(player.ctx.core.dockReport?.rescue).toHaveLength(1);
+
+    player.router.dispatch({ kind: "launched" });
+
+    expect(player.ctx.core.dockReport).toBeNull();
+  });
+
   it("should end the world after the settlement, so the draw saw it live", () => {
     const player = dockingSession({ hold: [crewedPod(INSURED)] });
 

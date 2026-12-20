@@ -255,7 +255,7 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
   // The header of the block: the title and the legal status after the fine.
   const title = report.locator(".home-card-header > span").first();
   const tag = report.locator('[data-field="home-report-tag"]');
-  await expect(title).toHaveText("GalCop Fine");
+  await expect(title).toHaveText("Docking Report");
   await expect(tag).toHaveText("LEGAL STATUS: OFFENDER");
   await expect(tag).toHaveAttribute("data-legal-status", "offender");
 
@@ -274,7 +274,7 @@ test("an offender's Shift+C in a corporate state, on a tick whose roll marks, do
   );
 });
 
-test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine block", async ({
+test("a fine paid in full docks with the green CLEAN tag on the red Docking Report block", async ({
   page,
 }) => {
   test.setTimeout(FINED_DOCKING_BUDGET_MS);
@@ -297,7 +297,7 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
 
   const tag = report.locator('[data-field="home-report-tag"]');
   await expect(report.locator(".home-card-header > span").first()).toHaveText(
-    "GalCop Fine",
+    "Docking Report",
   );
   await expect(tag).toHaveText("LEGAL STATUS: CLEAN");
   await expect(tag).toHaveAttribute("data-legal-status", "clean");
@@ -309,7 +309,7 @@ test("a fine paid in full docks with the green CLEAN tag on the red GalCop Fine 
   expect(await styleOf(report, "border-top-color")).toBe(FRAME_RED);
 });
 
-test("a clean docking at Leesti shows Home without the GalCop Fine block", async ({
+test("a clean docking at Leesti shows Home without the Docking Report block", async ({
   page,
 }) => {
   test.setTimeout(FINED_DOCKING_BUDGET_MS);
