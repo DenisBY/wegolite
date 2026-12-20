@@ -107,10 +107,18 @@
  * compiled settings name the same file, so a later setting naming another one
  * would still draw with the first. `dispose` frees the shared quad,
  * both materials and every texture it loaded.
+ *
+ * **The escape capsule's collapse** (Phase 32, D-06 amended, D-06b): the layer
+ * owns one collapse layer (`./collapse.ts`), whose one instanced sprite mesh
+ * sits under `root` beside the cloud and the flash; `addCollapse` adds one,
+ * and `update`, `clear` and `dispose` drive it with the rest. Its two
+ * textures come through this layer's loader, shared by URL, so the flash
+ * texture is requested once for both and freed here.
  */
 
 import * as THREE from "three";
 import { fnv1a32 } from "../../sim/hash.js";
+import { createCollapseLayer } from "./collapse.js";
 import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 
@@ -306,6 +314,16 @@ export interface ExplosionLayer {
     options?: ExplosionAddOptions,
   ): void;
   /**
+   * Add the escape capsule's collapse at `position` (world space), starting at
+   * `flightTime` and drifting at `options.velocity` (D-06, `./collapse.ts`).
+   * Non-finite input is skipped.
+   */
+  addCollapse(
+    position: Vec3,
+    flightTime: number,
+    options?: { readonly velocity?: Vec3 },
+  ): void;
+  /**
    * Rewrite the live particles camera-relative, facing the camera, and retire
    * the expired explosions. `flightTime` is the clock they were added with.
    */
@@ -321,7 +339,7 @@ export interface ExplosionLayer {
   clear(): void;
   /**
    * Free both instanced meshes' instance buffers, the shared quad, both
-   * materials and every loaded texture.
+   * materials, the collapse layer and every loaded texture.
    */
   dispose(): void;
 }
@@ -457,6 +475,8 @@ export function createExplosionLayer(
   // The one unit quad every instance of both meshes scales.
   const geometry = new THREE.PlaneGeometry(1, 1);
   const textures: THREE.Texture[] = [];
+  // Every texture loaded, by URL: the collapse shares the flash texture.
+  const loaded = new Map<string, THREE.Texture>();
   let cloudTexture: THREE.Texture | undefined;
 
   const cloudMaterial = new THREE.MeshBasicMaterial({
@@ -510,9 +530,11 @@ export function createExplosionLayer(
   flash.count = 0;
   flash.visible = false;
 
+  const collapse = createCollapseLayer(loadUrl, baseUrl);
+
   const root = new THREE.Group();
   root.name = "explosions";
-  root.add(cloud, flash);
+  root.add(cloud, flash, collapse.mesh);
 
   // Reused for every instance: no allocation per particle.
   const place = new THREE.Vector3();
@@ -520,12 +542,19 @@ export function createExplosionLayer(
   const scale = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
 
-  function loadOnce(file: string): THREE.Texture {
-    const texture = loadTexture(`${baseUrl}textures/${file}`);
+  function loadUrl(url: string): THREE.Texture {
+    const known = loaded.get(url);
+    if (known !== undefined) return known;
+    const texture = loadTexture(url);
     // A coverage mask: the raw stored value, no colour-space decode.
     texture.colorSpace = THREE.NoColorSpace;
     textures.push(texture);
+    loaded.set(url, texture);
     return texture;
+  }
+
+  function loadOnce(file: string): THREE.Texture {
+    return loadUrl(`${baseUrl}textures/${file}`);
   }
 
   function hide(): void {
@@ -709,8 +738,13 @@ export function createExplosionLayer(
         }
       }
     },
+    addCollapse(position, flightTime, options): void {
+      if (disposed) return;
+      collapse.add(position, flightTime, options?.velocity);
+    },
     update(cameraWorld, cameraQuaternion, flightTime): void {
       if (disposed) return;
+      collapse.update(cameraWorld, cameraQuaternion, flightTime);
       if (!finiteVec(cameraWorld) || !Number.isFinite(flightTime)) {
         hide();
         return;
@@ -823,6 +857,7 @@ export function createExplosionLayer(
     clear(): void {
       startTime.fill(Number.NaN);
       hide();
+      collapse.clear();
     },
     dispose(): void {
       if (disposed) return;
@@ -835,8 +870,10 @@ export function createExplosionLayer(
       geometry.dispose();
       cloudMaterial.dispose();
       flashMaterial.dispose();
+      collapse.dispose();
       for (const texture of textures) texture.dispose();
       textures.length = 0;
+      loaded.clear();
       root.clear();
     },
   };

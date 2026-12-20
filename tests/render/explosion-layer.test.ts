@@ -997,13 +997,13 @@ describe("createExplosionLayer: the flash (OOFlashEffectEntity.m)", () => {
 });
 
 describe("createExplosionLayer: a fixed number of draw objects", () => {
-  it("has exactly two draw objects, both hidden with nothing live", () => {
+  it("has exactly three draw objects (the cloud, the flash and the capsule's collapse, Phase 32), all hidden with nothing live", () => {
     const { layer } = recorded();
     let meshes = 0;
     layer.root.traverse((object) => {
       if (object instanceof THREE.Mesh) meshes += 1;
     });
-    expect(meshes).toBe(2);
+    expect(meshes).toBe(3);
     layer.update(ORIGIN, FACING, 1);
     expect(drawObjects(layer)).toBe(0);
   });

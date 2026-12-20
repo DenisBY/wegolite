@@ -1145,6 +1145,7 @@ describe("SystemScene owns only what it created", () => {
     const layer: ExplosionLayer = {
       root: real.root,
       add: () => undefined,
+      addCollapse: () => undefined,
       update: () => undefined,
       clear: () => undefined,
       dispose: () => {
