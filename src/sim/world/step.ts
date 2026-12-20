@@ -24,6 +24,19 @@
  * Every think draws only from the thinking entity's own "ai" stream, so
  * spawning or killing another entity never changes its draws (D-04).
  *
+ * Abandoned hulls (AI-10, plan 32-09). A hulk has no AI but is still steered:
+ * Oolite's `abandonShip` leaves it `BEHAVIOUR_IDLE` with desired speed 0 and
+ * its thrust halved and capped at 5 (`ShipEntity.m:11597-11603`), so it takes
+ * its sticks to 0 (`behaviour_idle:`, `:3708-3722`) and slows to a stop at that
+ * thrust (`applyThrust:`, `:5808-5843`; `hulkThrust`, `./drift.ts`); having
+ * released its escorts (`:11609-11632`) it re-aims nobody. A hull whose
+ * `selfDestructTick` the escape-pod response set (police and station
+ * defenders, `oolite-priorityai.js:5579-5589`) is destroyed with no killer
+ * once the absolute tick has come (`OOJSShip.m:3123-3125`), in the pass after
+ * the debris drift where a burnt-out wreck explodes; the tick is absolute, so
+ * a save and a load keep the hull's moment, and the sanitizer unsets it on a
+ * ship that is no hulk before the pass reads it.
+ *
  * Fault containment (FOUND-15, D-04): `invoke` is the only containment point.
  * A throw from an AI module's `think` or `onEvent` is caught there, the entity
  * becomes nullAI (`ai = null`, hash line `ai:none`), one `aiFaulted` event is
@@ -238,6 +251,8 @@ export function stepWorld(
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
     keepPoliceClean(world, entity);
+    // A ship with no AI is not steered, except a hulk, which coasts on IDLE
+    // at its reduced thrust (`ShipEntity.m:11597-11603`, `steerEntity`).
     if (entity.ai === null && !entity.hulk) continue;
     steerEntity(world, entity, getView(), dt, npc, port);
     // A hulk has released its escorts (`ShipEntity.m:11609-11632`) and leads

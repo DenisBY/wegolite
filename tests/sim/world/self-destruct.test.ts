@@ -33,11 +33,13 @@ import type { AiComponent } from "../../../src/sim/ai/types.js";
 import type { HitReaction, HitRecord } from "../../../src/sim/combat/ledger.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { add, identity, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
-import { npcStepFactsFor } from "../../../src/sim/sim.js";
+import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
 import { shouldAbandon } from "../../../src/sim/world/abandon.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
@@ -47,9 +49,17 @@ import {
   NO_ENTITY,
   PLAYER_ID,
 } from "../../../src/sim/world/ids.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
+import {
+  SnapshotError,
+  parseWorldSnapshot,
+  restoreWorld,
+  snapshotWorld,
+} from "../../../src/sim/world/snapshot.js";
 import { queueDefender } from "../../../src/sim/world/station-launch.js";
 import { stepView } from "../../../src/sim/world/view-impl.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import { aiWorldTwin } from "../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../helpers/ai-world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
@@ -219,6 +229,72 @@ describe("a trader's hulk (D-01)", () => {
     // Assert
     expect(handlerSetOf(police)).not.toBeNull();
     expect(targets.has(ship.id)).toBe(false);
+  });
+});
+
+describe("the self-destruct timer across a save and a load", () => {
+  it("explodes a police hulk saved 5 s after ejecting and loaded at its own tick, not 10 s after the load", () => {
+    // Arrange: the hulk 5 s into its timer, saved and loaded.
+    const { twin, ship } = policeScene();
+    stepUntil(twin, () => handlerSetOf(ship) !== null, 30);
+    const source = spawnInert(twin, add(ship.position, vec(0, 0, 2_000)));
+    const { tick } = abandon(twin, ship, source);
+    stepTo(twin, tick + SELF_DESTRUCT_TICKS / 2);
+    const saved = hashWorld(twin.state, twin.world, twin.combat);
+    const loaded = loadedCopy(twin);
+    const due = loaded.world.store.get(ship.id)?.selfDestructTick;
+
+    // Act
+    const alive: boolean[] = [];
+    const events: SimEvent[] = [];
+    while (loaded.state.tick < tick + SELF_DESTRUCT_TICKS) {
+      alive.push(loaded.world.store.get(ship.id) !== undefined);
+      events.push(...loaded.step());
+    }
+
+    // Assert
+    expect(loaded.hash).toBe(saved);
+    expect(due).toBe(tick + SELF_DESTRUCT_TICKS);
+    expect(alive.length).toBe(SELF_DESTRUCT_TICKS / 2);
+    expect(alive.every((value) => value)).toBe(true);
+    expect(loaded.world.store.get(ship.id)).toBeUndefined();
+    expect(
+      events.filter(
+        (event) => event.kind === "shipDestroyed" && event.id === ship.id,
+      ),
+    ).toEqual([expect.objectContaining({ killer: NO_ENTITY })]);
+  });
+
+  it("refuses a save whose ship has a self-destruct tick and is no hulk", () => {
+    // Arrange
+    const { twin, ship } = traderScene();
+    const snapshot = JSON.parse(JSON.stringify(snapshotWorld(twin.world))) as {
+      entities: Record<string, unknown>[];
+    };
+    const saved = snapshot.entities.find((entity) => entity["id"] === ship.id);
+    if (saved === undefined) throw new Error("the ship is not in the save");
+    saved["selfDestructTick"] = twin.state.tick + 10;
+
+    // Act / Assert
+    expect(saved["hulk"]).toBe(false);
+    expect(() => parseWorldSnapshot(snapshot)).toThrow(SnapshotError);
+  });
+
+  it("unsets the tick of a live ship that is no hulk, which stays alive past it", () => {
+    // Arrange: state written past the decoder.
+    const { twin, ship } = traderScene();
+    const due = twin.state.tick + 10;
+    ship.selfDestructTick = due;
+
+    // Act
+    twin.step();
+    const afterOne = ship.selfDestructTick;
+    stepTo(twin, due + TICKS_PER_SECOND);
+
+    // Assert
+    expect(afterOne).toBeUndefined();
+    expect(ship.hulk).toBe(false);
+    expect(twin.world.store.get(ship.id)).toBe(ship);
   });
 });
 
@@ -460,4 +536,43 @@ function commsFrom(events: readonly SimEvent[], ship: number): SimEvent[] {
   return events.filter(
     (event) => event.kind === "commsMessage" && event.from === ship,
   );
+}
+
+/** A loaded copy of the twin's session, stepped on its own. */
+interface LoadedCopy {
+  readonly state: FlightState;
+  readonly world: World;
+  /** `hashWorld` of the copy right after the load. */
+  readonly hash: string;
+  step(): SimEvent[];
+}
+
+/**
+ * The twin's world saved through its JSON snapshot and loaded again
+ * (`snapshotWorld`, `parseWorldSnapshot`, `restoreWorld`), with copies of the
+ * player's flight and combat state; its steps take the twin's options.
+ */
+function loadedCopy(twin: AiWorldTwin): LoadedCopy {
+  const json: unknown = JSON.parse(JSON.stringify(snapshotWorld(twin.world)));
+  const world = restoreWorld(parseWorldSnapshot(json));
+  const state = structuredClone(twin.state);
+  const combat = structuredClone(twin.combat);
+  const hash = hashWorld(state, world, combat);
+  return {
+    state,
+    world,
+    hash,
+    step: () =>
+      stepSim(
+        state,
+        world,
+        twin.layout,
+        twin.config,
+        ZERO_INTENT,
+        [],
+        DT,
+        twin.options,
+        combat,
+      ),
+  };
 }
