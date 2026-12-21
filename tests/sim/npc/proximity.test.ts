@@ -20,7 +20,6 @@ import { identity, quat, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { behaviourAvoidCollision } from "../../../src/sim/npc/behaviours/avoid-collision.js";
 import {
-  SHIPS_ARE_CREWED,
   pairTriggers,
   proximityAlertFor,
 } from "../../../src/sim/npc/proximity.js";
@@ -187,8 +186,14 @@ describe("setProximityAlert: who alerts (ShipEntity.m:6098-6117)", () => {
     expect(result.entity.steer.proximityAlert).toBe(0);
   });
 
-  it("names the crew assumption: every listed ship is crewed", () => {
-    expect(SHIPS_ARE_CREWED).toBe(true);
+  it("alerts an ordinary ship, which has a crew, and not a crewless hulk in the same place (6116)", () => {
+    const crewed = pilot();
+    proximityAlertFor(crewed, 160, body(7, vec(0, 0, -20), 20), 5000, NONE);
+    expect(crewed.steer.proximityAlert).toBe(7);
+    const hulk = pilot();
+    hulk.hulk = true;
+    proximityAlertFor(hulk, 160, body(7, vec(0, 0, -20), 20), 5000, NONE);
+    expect(hulk.steer.proximityAlert).toBe(0);
   });
 
   it("an alert already held is replaced by a later one that passes the zone", () => {

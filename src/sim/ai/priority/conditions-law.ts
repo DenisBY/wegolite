@@ -20,6 +20,7 @@ import { TICKS_PER_SECOND } from "../time.js";
 import type { EntityId, ScanClass } from "../../world/ids.js";
 import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
+import { conditionCanScoopCargo } from "./conditions-pirate.js";
 import { distance, getParameter, setParameter } from "./engine.js";
 import {
   SCANNER_RANGE,
@@ -59,13 +60,29 @@ export function conditionMothershipIsAttackingHostileTarget(
 }
 
 /**
- * `conditionScannerContainsEscapePods` (`:2177-2186`): always false, as no ship
- * leaves an escape capsule (FIDELITY E-368, AI-10). No police hull can scoop
- * either, so Oolite's answer for one is false before its scan (`:2179-2182`)
- * and draws nothing.
+ * `conditionScannerContainsEscapePods` (`:2177-2186`, FIDELITY E-368): false
+ * when the ship cannot scoop cargo (`conditionCanScoopCargo`, `:2179-2182`),
+ * before the scan and its draw; the police hulls of the base game have no
+ * scoops and no hold, so their answer is always false. Else a scan for an
+ * escape capsule slower than the ship's top speed: the view's
+ * `escapeCapsule` fact is Oolite's `primaryRole == "escape-capsule"`, the
+ * class `CLASS_CARGO`, and the speed the total velocity's magnitude
+ * (`velocity.magnitude()`). Every body the scan holds is in space, a capsule
+ * in another ship's tow too (`isInSpace` includes `STATUS_BEING_SCOOPED`,
+ * `Entity.m:1033-1048`).
  */
-export function conditionScannerContainsEscapePods(): boolean {
-  return false;
+export function conditionScannerContainsEscapePods(ctx: AiContext): boolean {
+  return (
+    conditionCanScoopCargo(ctx) &&
+    checkScannerWithPredicate(ctx, (c, s) => {
+      const body = c.view.body(s);
+      return (
+        body?.escapeCapsule === true &&
+        body.scanClass === "CLASS_CARGO" &&
+        body.totalSpeed < (c.view.ship(c.self)?.maxSpeed ?? 0)
+      );
+    })
+  );
 }
 
 /**

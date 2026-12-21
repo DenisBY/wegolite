@@ -108,6 +108,18 @@ interface FrozenOldContinue {
 // `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
 // 15 km) and one `__cache` slot (`friendlyStationExists`, which only the station
 // branch sets); no other line moves.
+//
+// Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval; Node only, no
+// browser copy): the two `worldHash` values after 240 ticks, death ram
+// "3fc856d8" to "80de6e2e" and Onisqu "88677759" to "39283c27", and no other
+// field. Cause, measured by answering the police capsule scan's scoop check
+// without the cache write (which gives both old values again): the scan asks
+// `conditionCanScoopCargo` first (`oolite-priorityai.js:2179-2182`, FIDELITY
+// E-368), which caches its false answer for a police hull without scoops as
+// Oolite does (`:2484-2497`). Diffing the whole input of `hashWorld` after 240
+// ticks against that run: only the station patrol differs (death ram `e116`,
+// Onisqu `e179`), in one `__cache` slot (`conditionCanScoopCargo`, -1 to 0);
+// no other line moves.
 
 const FROZEN_DEATH_RAM: FrozenOldContinue = {
   start: {
@@ -238,7 +250,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "471af4af",
-    worldHash: "3fc856d8",
+    worldHash: "80de6e2e",
   },
 };
 
@@ -377,7 +389,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       doppelgangerId: 0,
     },
     flightHash: "047f08c4",
-    worldHash: "88677759",
+    worldHash: "39283c27",
   },
 };
 

@@ -24,6 +24,11 @@ export interface KillVictim {
   readonly scanClass: ScanClass;
   /** In credits, an integer of 0 or more. */
   readonly bounty: number;
+  /**
+   * Whether the victim is an abandoned hulk (Oolite's `isHulk`); absent means
+   * not a hulk. A hulk is `CLASS_CARGO` but no cargo to the reward (D-03).
+   */
+  readonly hulk?: boolean;
 }
 
 export interface KillReward {
@@ -38,9 +43,16 @@ export interface KillReward {
  * cargo pod or plate, a buoy and a rock pay a tenth of that and do not count
  * (`PlayerEntity.m:6071-6078`). Oolite counts an empty barrel as a full kill;
  * Wegolite's pods and plates all hold something.
+ *
+ * A hulk pays its full bounty and counts (D-03): Oolite's `killIsCargo` is
+ * `CLASS_CARGO` with contents and not a hulk (`PlayerEntity.m:6071`), so the
+ * hulk branch comes before the cargo class. An escape capsule is
+ * `CLASS_CARGO` with one slave aboard and no hulk, so it pays a tenth of its
+ * bounty and does not count (0 for the stock capsule, whose bounty is 0).
  */
 export function killReward(victim: KillVictim): KillReward {
   const score = 10 * victim.bounty;
+  if (victim.hulk === true) return { decicredits: score, counted: true };
   switch (victim.scanClass) {
     case "CLASS_CARGO":
     case "CLASS_BUOY":

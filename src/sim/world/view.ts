@@ -67,6 +67,12 @@ export interface BodyView {
    * `./capsule.js` nor spell the key (plan 32-06).
    */
   readonly escapeCapsule?: true;
+  /**
+   * Present, and true, only on an abandoned hulk (`Entity.hulk`): Oolite's
+   * `isHulk`, which its `isDerelict` returns (`OOJSShip.m:994`). A per-step
+   * view field, not state (plan 32-10).
+   */
+  readonly hulk?: true;
 }
 
 /** A dynamic entity: a body plus its navigation state. */

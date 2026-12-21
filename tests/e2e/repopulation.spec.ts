@@ -46,7 +46,10 @@ const FIRST_CREATED_FIRE_TICK = 8565;
 // Follows the Node twin's re-pin in plan 30-09, from "0ec035a1": the courier
 // mother ship `e112` flies to the sun for fuel (D-05), so its course, pose,
 // steering and cache are the only difference.
-const REPOP_HASH = "f4955389";
+// Follows the Node twin's re-pin in plan 32-10, from "f4955389": the station
+// patrol `e189` caches the police capsule scan's false scoop check (E-368),
+// so one cache slot is the only difference.
+const REPOP_HASH = "109b5495";
 const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
 

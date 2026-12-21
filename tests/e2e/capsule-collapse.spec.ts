@@ -152,6 +152,18 @@ async function advanceOneTick(page: Page): Promise<number> {
   return tick;
 }
 
+/**
+ * The scanner's visible cargo blips in the published probe: pods, plates and,
+ * from plan 32-10, every `CLASS_CARGO` ship, the escape capsule among them.
+ */
+async function cargoBlips(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      (window.__wegolite?.hud.contacts ?? []).filter((id) => id === "cargo")
+        .length,
+  );
+}
+
 /** The published live-entity count and the last frame's draw calls. */
 async function readFrame(
   page: Page,
@@ -206,6 +218,10 @@ test("a destroyed test capsule draws the collapse within the draw-call budget, i
     `pin: world epoch; ${REPIN}`,
   ).toBe(PIN_EPOCH);
 
+  // The cargo blips before the spawn: the scene spawns no test pods, so this
+  // is 0 unless something else drops cargo; the capsule adds one (R3-10).
+  const podBlips = await cargoBlips(page);
+
   // One capsule at rest on the nose line, 200 m ahead, in the laser's line.
   expect(
     await page.evaluate(() =>
@@ -229,6 +245,10 @@ test("a destroyed test capsule draws the collapse within the draw-call budget, i
     requested.includes(BLUR_TEXTURE),
     "the blur texture is not requested before the kill",
   ).toBe(false);
+  expect(
+    await cargoBlips(page),
+    "the capsule is a cargo blip on the scanner (plan 32-10)",
+  ).toBe(podBlips + 1);
 
   // Hold the fire key one tick at a time until the capsule is gone.
   await page.keyboard.down("KeyA");
@@ -275,7 +295,13 @@ test("a destroyed test capsule draws the collapse within the draw-call budget, i
       withinBudget(frame.calls, DRAW_CALL_BUDGET),
       `calls ${String(frame.calls)} on tick ${String(tick)} after the kill`,
     ).toBe(true);
-    if (after === EARLY_SAMPLE_TICKS) early = frame.calls;
+    if (after === EARLY_SAMPLE_TICKS) {
+      early = frame.calls;
+      expect(
+        await cargoBlips(page),
+        "the destroyed capsule's cargo blip is gone",
+      ).toBe(podBlips);
+    }
     if (after === LATE_SAMPLE_TICKS) late = frame.calls;
   }
   expect(

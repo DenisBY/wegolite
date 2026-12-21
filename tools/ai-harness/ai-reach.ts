@@ -485,13 +485,6 @@ const MISSILES: Cut = {
     "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
   owner: "after v2.4 (FIDELITY E-194)",
 };
-/** The police script's capsule scan (plan 25-10). */
-const CAPSULE_SCAN: Cut = {
-  reason:
-    "no escape capsules in v2.4: the scan is always false, and no police hull of the base game can scoop, so Oolite's is false for them before its draw",
-  owner: "AI-10 (deferred)",
-  fidelity: "E-368",
-};
 const WORMHOLE_SEARCH: Cut = {
   reason:
     "no wormhole entity is visible to third parties (the D-02 jump stand-in leaves no wormhole object)",
@@ -546,7 +539,6 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   fireECM: MISSILES,
   responseComponent_standard_shipAttackedWithMissile: MISSILES,
   responseComponent_standard_shipFiredMissile: MISSILES,
-  conditionScannerContainsEscapePods: CAPSULE_SCAN,
   conditionWormholeNearby: WORMHOLE_SEARCH,
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
   conditionInInterstellarSpace: INTERSTELLAR,
@@ -628,6 +620,8 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
   "waypointsWitchpointPatrol",
   "responseComponent_standard_shipLaunchedEscapePod",
   "explode",
+  // The police capsule scan (plan 32-10, FIDELITY E-368).
+  "conditionScannerContainsEscapePods",
 ]);
 
 /**
@@ -646,10 +640,7 @@ const PATROL_REPORT: Cut = {
  * `unreached` (or `deferred-25`, before plan 25-13): their cuts replace the
  * committed labels on a rerun.
  */
-const NOW_CUT: ReadonlySet<string> = new Set([
-  "conditionScannerContainsEscapePods",
-  "patrolReportIn",
-]);
+const NOW_CUT: ReadonlySet<string> = new Set(["patrolReportIn"]);
 
 /** Recorded cuts, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {

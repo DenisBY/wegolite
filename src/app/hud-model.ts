@@ -148,9 +148,12 @@ function scannerTargets(
 }
 
 /**
- * The HUD kind of a ship contact: police or not, and whether it fights the
- * player (Oolite's scanner `isHostile`, `HeadUpDisplay.m:1212-1215`). The id
- * stays `ship` for all four, so the probe's list does not change.
+ * The HUD kind of a ship contact that is not cargo: police or not, and whether
+ * it fights the player (Oolite's scanner `isHostile`,
+ * `HeadUpDisplay.m:1212-1215`). The id stays `ship` for these four. A
+ * `CLASS_CARGO` ship (an escape capsule, a hulk) is a cargo blip instead,
+ * whatever its hostility, as Oolite tests `CLASS_CARGO` first
+ * (`ShipEntity.m:5654-5657`); `buildContacts` draws it as a pod.
  */
 function shipContactKind(contact: NpcContact): HudContact["kind"] {
   if (contact.kind === "police") {
@@ -187,6 +190,8 @@ function buildContacts(
       layout.scannerRange,
       contact.radius,
     );
+    if (contact.kind === "cargo")
+      return { id: "cargo", kind: "cargo", ...blip };
     return { id: "ship", kind: shipContactKind(contact), ...blip };
   });
   const pods = cargo.map((contact): HudContact => {

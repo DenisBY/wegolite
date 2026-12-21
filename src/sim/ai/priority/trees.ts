@@ -1022,9 +1022,10 @@ const AEGIS_RAIDER_TREES = interceptorTrees(conditionScannerContainsCleanShip);
 /**
  * The police priority list (`oolite-policeAI.js:65-206`), one for the three
  * role branches: the fight with the lamps lit, the distress call, the
- * offenders, the capsules (a recorded cut, FIDELITY E-368: the condition is
- * always false), regrouping, then the patrol of a station's ship or of a group
- * with a flying leader, whose other ships escort or follow it.
+ * offenders, the capsules (ported in plan 32-10, FIDELITY E-368: a police
+ * hull of the base game has no scoop, so the condition is false before its
+ * scan), regrouping, then the patrol of a station's ship or of a group with a
+ * flying leader, whose other ships escort or follow it.
  */
 const POLICE_LIST: PriorityList = Object.freeze([
   /* Fight */

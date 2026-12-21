@@ -16,9 +16,15 @@
 import { describe, expect, it } from "vitest";
 
 import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import { TEST_CAPSULE_CREWS } from "../../../src/sim/ai/test-spawn.js";
 import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { vec } from "../../../src/sim/math.js";
+import {
+  ESCAPE_CAPSULE_KEY,
+  spawnCapsule,
+} from "../../../src/sim/world/capsule.js";
+import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
 import {
   cargoContacts,
   debrisContacts,
@@ -55,6 +61,23 @@ import {
 } from "../../helpers/scoop-scenario.js";
 
 const IDENTITY = { w: 1, x: 0, y: 0, z: 0 };
+
+/** The compiled capsule's facts (`tests/contract/capsule-model.test.ts` pins them). */
+const CAPSULE: CapsuleModel = {
+  key: ESCAPE_CAPSULE_KEY,
+  mass: 618.8812255859375,
+  radius: 5.892836570739746,
+  maxEnergy: 25,
+  energyRechargeRate: 2,
+  heatInsulation: 1,
+  scanClass: "CLASS_CARGO",
+  thrust: 5,
+  maxSpeed: 50,
+};
+
+function fail(message: string): never {
+  throw new Error(message);
+}
 
 function spawnShip(
   world: World,
@@ -119,6 +142,38 @@ describe("npcContacts", () => {
       "neutral",
       "neutral",
       "neutral",
+    ]);
+  });
+
+  it("gives a hulk and an escape capsule, both CLASS_CARGO ships, the cargo kind (ShipEntity.m:5654-5657)", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnShip(world, "viper", "CLASS_POLICE", 1);
+    spawnShip(world, "cobra3", "CLASS_NEUTRAL", 2);
+    spawnShip(world, "cobra3", "CLASS_NEUTRAL", 3);
+    const hulk = world.store.live[2];
+    if (hulk === undefined) throw new Error("no hulk");
+    // The hand-off's writes (`abandonShip`): a hulk of the cargo class.
+    hulk.hulk = true;
+    hulk.scanClass = "CLASS_CARGO";
+    const capsule = spawnCapsule(world, CAPSULE, {
+      position: vec(4, 8, 12),
+      orientation: IDENTITY,
+      velocity: vec(0, 0, 0),
+      tick: 0,
+      crew: TEST_CAPSULE_CREWS[0] ?? fail("no test crew"),
+      ownerId: NO_ENTITY,
+      temperature: 0,
+      ai: null,
+    });
+    expect(capsule).not.toBe(NO_ENTITY);
+
+    expect(
+      npcContacts(world).map(({ specKey, kind }) => [specKey, kind]),
+    ).toEqual([
+      ["viper", "police"],
+      ["cobra3", "neutral"],
+      ["cobra3", "cargo"],
+      [ESCAPE_CAPSULE_KEY, "cargo"],
     ]);
   });
 

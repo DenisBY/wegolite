@@ -483,7 +483,10 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 30-09, from "a14d03ec": the two
 // courier mother ships fly to the sun for fuel (D-05), so their course, pose,
 // steering and one cache slot are the only difference.
-const POPULATED_AI_HASH = "885ccf0a";
+// Follows the Node twin's re-pin in plan 32-10, from "885ccf0a": the police
+// ships e124-e128 cache the capsule scan's false scoop check (E-368), so one
+// cache slot is the only difference.
+const POPULATED_AI_HASH = "e313afa8";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,

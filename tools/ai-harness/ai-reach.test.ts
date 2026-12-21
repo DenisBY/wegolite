@@ -233,13 +233,13 @@ describe("the reachability walk (synthetic library)", () => {
     expect(m.engineCalls.launchDefenseShip).toMatchObject(port);
   });
 
-  it("the capsule scan is cut with its FIDELITY row, and a rerun writes the cut over the label it had (plan 25-10)", () => {
+  it("the capsule scan is ported, and a rerun writes the port over the label it had (plan 32-10)", () => {
     // Arrange
     const first = syntheticManifest();
     const scan = first.functions.conditionScannerContainsEscapePods;
     if (scan === undefined) throw new Error("no capsule scan");
     const { kind, lines, place, roles, engineCalls } = scan;
-    const cut = { status: "cut", owner: "AI-10 (deferred)", fidelity: "E-368" };
+    const port = { status: "port" };
 
     // Act
     const again = syntheticManifest({
@@ -259,7 +259,8 @@ describe("the reachability walk (synthetic library)", () => {
     });
 
     // Assert
-    expect(scan).toMatchObject(cut);
+    expect(scan).toMatchObject(port);
+    expect(scan).not.toHaveProperty("fidelity");
     expect(again.functions.conditionScannerContainsEscapePods).toEqual(scan);
   });
 

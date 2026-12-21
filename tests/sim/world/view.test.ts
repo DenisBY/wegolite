@@ -153,11 +153,12 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
 
 /**
  * The exhaustive member set of ShipView (Phase 21 added the roster reads);
- * `commodity` is there only for a pod or plate with contents and
- * `escapeCapsule` only for a live escape capsule (plan 32-06).
+ * `commodity` is there only for a pod or plate with contents,
+ * `escapeCapsule` only for a live escape capsule (plan 32-06) and `hulk` only
+ * for an abandoned hulk (plan 32-10).
  */
 const SHIP_MEMBERS: Record<
-  Exclude<keyof ShipView, "commodity" | "escapeCapsule">,
+  Exclude<keyof ShipView, "commodity" | "escapeCapsule" | "hulk">,
   true
 > = {
   id: true,
@@ -1404,7 +1405,7 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     expect(view.equipment(fitted.id, "EQ_CARGO_SCOOPS")).toBe(true);
   });
 
-  it("should report no escape pod, ECM or missile for any ship", () => {
+  it("should report no ECM or missile for any ship, and no escape pod for a kind without a pod chance", () => {
     // Arrange
     const world = createWorld(1);
     const ship = spawnOk(world, {
