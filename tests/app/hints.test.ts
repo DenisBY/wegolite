@@ -36,6 +36,7 @@ function context(overrides: Partial<HintContext>): HintContext {
     pitchRollInput: false,
     flightTime: 2,
     inDockingRange: false,
+    capsuleNearby: false,
     gauges: CALM_HINT_GAUGES,
     ...overrides,
   };
@@ -108,6 +109,7 @@ describe("the safe-zone hint (quick task 261118-cyn, D-07)", () => {
       "cabinTemp",
       "fuel",
       "altitude",
+      "escapeCapsule",
     ]);
     expect(hintText("aegis", bindings)).toBe(AEGIS);
   });
@@ -391,12 +393,14 @@ describe("every hint reaches the HUD whole (plan 23-31)", () => {
 
 describe("the hint list in the stored settings (Phase 30, plan 30-06)", () => {
   /** The eleven ids a settings blob could hold before the ALT hint existed. */
-  const BEFORE_ALT = HINT_IDS.filter((id) => id !== "altitude");
+  const BEFORE_ALT = HINT_IDS.filter(
+    (id) => id !== "altitude" && id !== "escapeCapsule",
+  );
 
   it("has the ALT hint as a twelfth id, after the other gauge hints", () => {
     expect(BEFORE_ALT).toHaveLength(11);
-    expect(HINT_IDS).toHaveLength(12);
-    expect(HINT_IDS.at(-1)).toBe("altitude");
+    expect(HINT_IDS).toHaveLength(13);
+    expect(HINT_IDS.at(-2)).toBe("altitude");
   });
 
   it("gives a pilot who has seen the eleven older hints the new one, once, and no old one again", () => {
@@ -407,5 +411,66 @@ describe("the hint list in the stored settings (Phase 30, plan 30-06)", () => {
       hintText("altitude", bindings),
     );
     expect(hints.maybeShow(context({ gauges: low }))).toBeNull();
+  });
+});
+
+describe("the escape capsule hint (Phase 32, D-13)", () => {
+  const CAPSULE =
+    "Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station.";
+  /** Every id but the capsule hint, so only it can come back. */
+  const BEFORE_CAPSULE = HINT_IDS.filter((id) => id !== "escapeCapsule");
+
+  it("has the D-13 text, reaches the HUD whole and names no key", () => {
+    expect(hintText("escapeCapsule", bindings)).toBe(CAPSULE);
+    expect(cutsOf(CAPSULE, throughHud(CAPSULE).rows)).toEqual([]);
+  });
+
+  it("is the thirteenth and last id, within the cap", () => {
+    expect(HINT_IDS).toHaveLength(13);
+    expect(HINT_IDS.at(-1)).toBe("escapeCapsule");
+  });
+
+  it("shows once in flight when a capsule is near, and is marked seen", () => {
+    const persisted: HintId[] = [];
+    const hints = createHintController({
+      bindings,
+      seen: BEFORE_CAPSULE,
+      onSeen: (id) => persisted.push(id),
+    });
+    expect(hints.maybeShow(context({}))).toBeNull();
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBe(CAPSULE);
+    expect(hints.isSeen("escapeCapsule")).toBe(true);
+    expect(persisted).toEqual(["escapeCapsule"]);
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBeNull();
+  });
+
+  it("is not shown while docked or with no capsule near", () => {
+    const hints = createHintController({ bindings, seen: BEFORE_CAPSULE });
+    expect(
+      hints.maybeShow(
+        context({ mode: "docked", capsuleNearby: true, flightTime: 3 }),
+      ),
+    ).toBeNull();
+    expect(hints.maybeShow(context({ capsuleNearby: false }))).toBeNull();
+    expect(hints.isSeen("escapeCapsule")).toBe(false);
+  });
+
+  it("comes after the gauge hints when both trigger on one frame", () => {
+    const hints = createHintController({ bindings, seen: [...NON_GAUGE] });
+    const gauges = { ...CALM_HINT_GAUGES, shields: 0.5 };
+    const frame = context({ capsuleNearby: true, gauges });
+    expect(hints.maybeShow(frame)).toBe(hintText("shields", bindings));
+    expect(hints.maybeShow(frame)).toBe(CAPSULE);
+  });
+
+  it("is never shown once its id is in the seen list", () => {
+    const hints = createHintController({ bindings, seen: [...HINT_IDS] });
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBeNull();
+  });
+
+  it("still comes to a pilot whose stored list holds the twelve older ids", () => {
+    const hints = createHintController({ bindings, seen: BEFORE_CAPSULE });
+    expect(BEFORE_CAPSULE).toHaveLength(12);
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBe(CAPSULE);
   });
 });

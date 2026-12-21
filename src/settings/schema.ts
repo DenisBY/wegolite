@@ -48,7 +48,8 @@ export type HintId =
   | "energy"
   | "cabinTemp"
   | "fuel"
-  | "altitude";
+  | "altitude"
+  | "escapeCapsule";
 
 /**
  * Every hint id, in the order the controller offers them. "aegis" is the
@@ -57,7 +58,9 @@ export type HintId =
  * stored blob without them stays valid. So is "altitude", the last one (Phase
  * 30, D-07): the reader keeps the ids it knows and at most `MAX_HINTS_SEEN`, a
  * blob of the eleven older ids stays valid, and its pilot has not seen the new
- * hint, so it still comes.
+ * hint, so it still comes. "escapeCapsule" is the thirteenth and last (Phase
+ * 32, D-13), additive in the same way: a blob of the twelve older ids stays
+ * valid and its pilot still gets the hint.
  */
 export const HINT_IDS: readonly HintId[] = [
   "launch",
@@ -72,6 +75,7 @@ export const HINT_IDS: readonly HintId[] = [
   "cabinTemp",
   "fuel",
   "altitude",
+  "escapeCapsule",
 ];
 
 const HINT_ID_SET: ReadonlySet<string> = new Set(HINT_IDS);

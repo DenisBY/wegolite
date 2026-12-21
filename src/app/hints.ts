@@ -136,6 +136,12 @@ export interface HintContext {
    */
   readonly inDockingRange: boolean;
   /**
+   * Whether a live escape capsule, not in tow, is inside the scanner's range of
+   * the ship (`capsuleNearPlayer`, Phase 32, D-13). A boolean, so no entity id
+   * reaches the app.
+   */
+  readonly capsuleNearby: boolean;
+  /**
    * The HUD's drawn bars of this frame, so a hint explains what the player
    * sees (quick task 261118-ioj).
    */
@@ -194,6 +200,10 @@ export function hintText(id: HintId, bindings: BindingMap): string {
     case "altitude":
       // Phase 30, D-07: the planet's air heats a ship that flies fast low down.
       return "ALT: altitude — fly slowly near a planet, or the ship overheats";
+    case "escapeCapsule":
+      // Phase 32, D-13: Oolite shows nothing; the capsule is a cargo blip
+      // until scooped (FIDELITY.md).
+      return "Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station.";
   }
 }
 
@@ -294,6 +304,15 @@ export function createHintController(options: HintOptions): HintController {
         if (gaugeHint !== null) {
           markSeen(id);
           return gaugeHint;
+        }
+      }
+      // The capsule hint teaches a fact too: marked seen as soon as it is
+      // shown (Phase 32, D-13).
+      if (context.capsuleNearby) {
+        const capsule = take("escapeCapsule");
+        if (capsule !== null) {
+          markSeen("escapeCapsule");
+          return capsule;
         }
       }
       return null;

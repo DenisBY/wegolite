@@ -42,6 +42,7 @@ import { holdPodsUsed } from "../../sim/economy/cargo.js";
 import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
+import { capsuleNearPlayer } from "../../sim/world/capsule.js";
 import {
   cargoContacts,
   debrisContacts,
@@ -1048,6 +1049,11 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       inDockingRange:
         currentLayout !== undefined &&
         aegisStatus(currentState.position, currentLayout) === "dockingRange",
+      // D-13: a live capsule inside the scanner's range, as a boolean.
+      capsuleNearby: capsuleNearPlayer(
+        ctx.core.worldLifecycle?.world,
+        currentState.position,
+      ),
       // The bars `buildHudModel` stored for this frame (quick task 261118-ioj).
       // The ALT hint reads the planet's dial of the live state, never the bar
       // (D-08).
