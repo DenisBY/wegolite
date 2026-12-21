@@ -3,8 +3,8 @@ phase: 33
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-21
 plans_reviewed: [33-01-PLAN.md, 33-02-PLAN.md, 33-03-PLAN.md, 33-04-PLAN.md, 33-05-PLAN.md, 33-06-PLAN.md, 33-07-PLAN.md, 33-08-PLAN.md, 33-09-PLAN.md, 33-10-PLAN.md]
-reviewed_commit: 4edf0c47
-round: 3
+reviewed_commit: a0a46f4b
+round: 4
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -143,3 +143,19 @@ full round; the fix gets a narrow check.
 
 Votes: X1 (site J) agree four, object Codex (attitude, R3-01). X2 (correction route) agree five. X3 (no further full round)
 agree five.
+
+## Round 4 (check of the fixes, the diff `d34ed177..a0a46f4b`)
+
+Brief and reports in `.review-diagnostics/20261221-round4/`. Opus (`claude-opus-5-6`) NON-BLOCKING (3), Codex NON-BLOCKING (2),
+SubQ NON-BLOCKING (0), DeepSeek NON-BLOCKING (2). Fable was not asked (its round 3 verdict was NON-BLOCKING). Vote Y1 (the
+plans can be executed now, small findings fixed in place): agree four of four. The plan review ends here.
+
+| Id | Severity | Finding | Found by | Verdict | Fix |
+|----|----------|---------|----------|---------|-----|
+| R4-01 | LOW | The directions of the grid's rows are not stated, and rows along the nose fail at J | O3 | CONFIRMED | plan 01, Part 1 |
+| R4-02 | LOW | A rehearsal session that ends `gone` has no rule | O1 | CONFIRMED | plans 01 and 06 |
+| R4-03 | LOW | `derive.mjs` would still count a series voided by the instrument rule | O2 | CONFIRMED | plan 05: moved to `void-<n>/` |
+| R4-04 | MEDIUM | In a rehearsal the used-up allowance contradicts the check for full counts | C2 | CONFIRMED | plan 06: exits non-zero |
+| R4-05 | MEDIUM | 33-04's prohibition still forbids the correction route | D1 | CONFIRMED | plan 04 |
+| R4-06 | LOW | 33-04's `fails_when` still says "refuses" for a void session | D2 | CONFIRMED | plan 04 |
+| R4-07 | MEDIUM | Two rows of the change table give conflicting rules for Vitest configs | C1 | REFUTED: a Vitest config stands in one row only (33-10:69) | none |
