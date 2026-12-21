@@ -436,7 +436,7 @@ Plans:
 **Pitfalls to address**: 18 (the frozen acceptance runs), 19 (ejection inline in the ledger), 20 (crew, legal status and reward computed the easy way), 21 (capsules modelled as plain pods or plain ships), 22 (the entity budget and the debris reserve), 23 (stale "nothing ejects" assumptions)
 **Decisions to settle**: the capsule explosion look (the flash only, its fragment bursts recorded beside E-173, as the research recommends); the split above
 **Todos**: candidate at triage: `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (the wreck gate and the debris reserve share the entity-budget recompute)
-**Plans**: 8/14 plans executed
+**Plans**: 11/14 plans executed
 
 Plans:
 **Wave 1**
@@ -460,9 +460,9 @@ Plans:
 - [x] 32-08-PLAN.md — scooping and towing a capsule, the crew carried through the hold, the three scoop messages, the app's crew tables
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 32-09-PLAN.md — the police and defender self-destruct of a hulk after 10 s, the hulk's coast, ROADMAP SC1 and AI-10 reworded (D-01, D-02)
-- [ ] 32-11-PLAN.md — a jettisoned or NPC-dumped crewed pod launches a capsule with a fresh shuttle AI (D-10)
-- [ ] 32-12-PLAN.md — the rescue settlement on docking by Oolite's rules and the docking report with the rescue lines first (LAW-05, D-11, D-12), with a browser journey
+- [x] 32-09-PLAN.md — the police and defender self-destruct of a hulk after 10 s, the hulk's coast, ROADMAP SC1 and AI-10 reworded (D-01, D-02)
+- [x] 32-11-PLAN.md — a jettisoned or NPC-dumped crewed pod launches a capsule with a fresh shuttle AI (D-10)
+- [x] 32-12-PLAN.md — the rescue settlement on docking by Oolite's rules and the docking report with the rescue lines first (LAW-05, D-11, D-12), with a browser journey
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 32-10-PLAN.md — the hulk's consequences: full bounty and a counted kill (D-03), derelict for the AI, the pod in the world view, no proximity alert, capsules and hulks drawn as cargo on the scanner
@@ -549,7 +549,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
-| 32. NPC Escape Capsules and Rescue | v2.5 | 8/14 | In Progress | - |
+| 32. NPC Escape Capsules and Rescue | v2.5 | 11/14 | In Progress | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
 
 ## Backlog
