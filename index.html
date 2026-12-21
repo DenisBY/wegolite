@@ -697,27 +697,28 @@
       }
 
       /*
-       * The fine block in red (G-25-4, owner 2026-12-10, sketch variant E): a
-       * red frame and corner marks, a dark red background and a card header
-       * with the legal status after the fine. Each override has a higher
+       * The report of a fine in red (G-25-4, owner 2026-12-10, sketch variant
+       * E): a red frame and corner marks, a dark red background and a card
+       * header with the legal status after the fine. A report with no fine
+       * keeps the green card (owner 2026-12-21). Each override has a higher
        * specificity than the green .home-card rule it replaces.
        */
-      .home-card.home-report {
+      .home-card.home-report[data-fined] {
         border-color: #ff3b3b;
         background: rgba(60, 0, 0, 0.78);
       }
 
-      .home-card.home-report::before {
+      .home-card.home-report[data-fined]::before {
         border-top-color: #ff3b3b;
         border-left-color: #ff3b3b;
       }
 
-      .home-card.home-report::after {
+      .home-card.home-report[data-fined]::after {
         border-bottom-color: #ff3b3b;
         border-right-color: #ff3b3b;
       }
 
-      .home-report .home-card-header {
+      .home-report[data-fined] .home-card-header {
         border-bottom-color: #ff3b3b;
         color: #ff5c5c;
       }

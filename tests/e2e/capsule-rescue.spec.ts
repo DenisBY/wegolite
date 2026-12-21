@@ -237,6 +237,9 @@ test("three scooped capsules dock into a rescue, a capture and a slave on the Do
     "Docking Report",
   );
   await expect(report.locator('[data-field="home-report-tag"]')).toBeHidden();
+  // No fine, so the card keeps the plain green look (owner, 2026-12-21).
+  await expect(report).toHaveCSS("border-top-color", "rgb(47, 138, 71)");
+  await expect(report).toHaveCSS("background-color", "rgba(0, 10, 4, 0.78)");
   const lines = await report
     .locator('[data-field="home-report-lines"] p')
     .allTextContents();

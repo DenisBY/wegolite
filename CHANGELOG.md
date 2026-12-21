@@ -103,7 +103,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fragments, some only one of them.
 - The station's "GalCop Fine" card is now the "Docking Report" card: besides a
   fine it lists the escape-capsule crews you rescued or captured and what each
-  one paid, and it shows the legal-status tag only when you were fined.
+  one paid. It is red and shows the legal-status tag only when you were fined;
+  otherwise it is green.
 
 ### Fixed
 

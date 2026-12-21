@@ -143,6 +143,9 @@ export function createDockedPanel(root: HTMLElement): DockedPanel {
       if (reportBlock !== null && reportKey !== shownReport) {
         shownReport = reportKey;
         reportBlock.hidden = report === null;
+        // Red is for a fine; a report of rescues alone keeps the green card.
+        if (fine === null) reportBlock.removeAttribute("data-fined");
+        else reportBlock.setAttribute("data-fined", "");
         // Text through textContent only; the status is a closed union (T-25-55).
         // Only a fine carries the tag (D-11): without one it is hidden.
         if (reportTag !== null) {

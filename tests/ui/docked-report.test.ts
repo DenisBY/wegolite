@@ -117,6 +117,30 @@ describe("the docking report card", () => {
     expect(card.tag()).toBeNull();
   });
 
+  it.each([
+    ["rescues alone", { rescue: [RESCUE], fine: null }, false],
+    ["a fine alone", { rescue: [], fine: FINE }, true],
+    ["rescues and a fine", { rescue: [RESCUE], fine: FINE }, true],
+  ])(
+    "should mark the card as a fine's only with one: %s",
+    (_name, report, fined) => {
+      const card = dockedCard();
+
+      card.render(report);
+
+      expect(card.fined()).toBe(fined);
+    },
+  );
+
+  it("should drop the fine's mark when a later report has none", () => {
+    const card = dockedCard();
+    card.render({ rescue: [], fine: FINE });
+
+    card.render({ rescue: [RESCUE], fine: null });
+
+    expect(card.fined()).toBe(false);
+  });
+
   it("should keep an apostrophe and the currency sign as they are", () => {
     const card = dockedCard();
 
@@ -216,6 +240,7 @@ class ButtonDouble extends ElementDouble {
 interface DockedCard {
   render(report: DockingReport | null): void;
   shown(): boolean;
+  fined(): boolean;
   lines(): string[];
   tag(): { readonly text: string; readonly status: string | null } | null;
 }
@@ -237,6 +262,7 @@ function dockedCard(): DockedCard {
       panel.setHome?.(homeModel(report));
     },
     shown: () => !block.hidden,
+    fined: () => block.getAttribute("data-fined") !== null,
     lines: () =>
       lines.children.map((child) =>
         child instanceof ElementDouble ? child.textContent : String(child),
