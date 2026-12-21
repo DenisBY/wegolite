@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  journeySessions,
   parseAbandonmentReference,
   readAbandonmentReference,
   REFERENCE_VARIABLE,
@@ -199,6 +200,73 @@ describe("stagedSessions", () => {
     // Act and assert
     expect(stagedSessions(parsed).map(({ id }) => id)).toEqual(["smoke-1"]);
   });
+
+  it("should leave out the journeys", () => {
+    // Arrange
+    const parsed = parseAbandonmentReference(
+      reference([journeySession("smoke-3"), stagedSession()]),
+    );
+
+    // Act and assert
+    expect(stagedSessions(parsed).map(({ id }) => id)).toEqual(["smoke-1"]);
+  });
+});
+
+describe("journeySessions", () => {
+  it("should return the ten valid sessions of a judged file", () => {
+    // Arrange
+    const parsed = parseAbandonmentReference(judged(10, 2));
+
+    // Act
+    const sessions = journeySessions(parsed);
+
+    // Assert
+    expect(sessions).toHaveLength(10);
+  });
+
+  it("should call a judged file not measured when three sessions are gone", () => {
+    // Arrange
+    const parsed = parseAbandonmentReference(judged(9, 3));
+
+    // Act and assert
+    expect(journeySessions(parsed)).toBe("not measured");
+  });
+
+  it.each([
+    ["nine valid sessions with two gone", 9, 2],
+    ["ten valid sessions with three gone", 10, 3],
+    ["eleven valid sessions", 11, 0],
+  ])("should refuse a judged file of %s", (_what, valid, gone) => {
+    // Act and assert
+    expect(() => parseAbandonmentReference(judged(valid, gone))).toThrow(
+      /type B session/u,
+    );
+  });
+
+  it("should refuse a session without its four capsules", () => {
+    // Arrange
+    const session = journeySession("smoke-3");
+    const journeys = session.journeys.slice(1);
+
+    // Act and assert
+    expect(() =>
+      parseAbandonmentReference(reference([{ ...session, journeys }])),
+    ).toThrow(/four capsules/u);
+  });
+
+  it("should refuse a capsule that is gone in a valid session", () => {
+    // Arrange
+    const session = journeySession("smoke-3");
+    const journeys = session.journeys.map((journey) => ({
+      ...journey,
+      outcome: "gone",
+    }));
+
+    // Act and assert
+    expect(() =>
+      parseAbandonmentReference(reference([{ ...session, journeys }])),
+    ).toThrow(/outcome/u);
+  });
 });
 
 // Helpers
@@ -212,7 +280,7 @@ function reference(sessions: readonly object[]) {
       oolite: "1.93.1-255",
       appimageSha256: HASH,
       imageId: `sha256:${HASH}`,
-      probeSha256: { A: HASH },
+      probeSha256: { A: HASH, B: HASH },
       deriveSha256: HASH,
       hashCheck: { files: 73, equal: true },
       date: "2026-12-22",
@@ -228,44 +296,48 @@ function without(record: object, key: string): Record<string, unknown> {
   );
 }
 
+// Every number below is invented; none comes from a session.
+
 function fits() {
+  const hull = { fitted: 1, ships: 2 };
   return {
-    "cobra3-trader": { fitted: 5, ships: 5 },
-    "cobra3-pirate": { fitted: 4, ships: 5 },
-    python: { fitted: 4, ships: 5 },
-    ferdelance: { fitted: 1, ships: 5 },
-    viper: { fitted: 5, ships: 5 },
-    adder: { fitted: 0, ships: 5 },
+    "cobra3-trader": hull,
+    "cobra3-pirate": hull,
+    python: hull,
+    ferdelance: hull,
+    viper: hull,
+    adder: hull,
   };
 }
 
 function hits() {
+  const hit = { launches: 1, rolls: 3 };
   return {
-    c1a: { launches: 10, rolls: 40 },
-    c1b: { launches: 9, rolls: 40 },
-    "c1c-eighth": { launches: 0, rolls: 40 },
-    "c1c-sixty-four": { launches: 0, rolls: 40 },
-    "c1c-no-pod": { launches: 0, rolls: 40 },
+    c1a: hit,
+    c1b: hit,
+    "c1c-eighth": hit,
+    "c1c-sixty-four": hit,
+    "c1c-no-pod": hit,
   };
 }
 
 function launches() {
   const hull = {
-    launches: 5,
+    launches: 2,
     violations: 0,
-    worstCapsule: 0.9,
-    worstRecoil: 0.01,
+    worstCapsule: 0.5,
+    worstRecoil: 0.25,
   };
   return { viper: hull, "cobra3-trader": hull, python: hull };
 }
 
 function flights() {
   const hull = {
-    firstChoice: { capsules: 5, meanSeconds: 0.7 },
+    firstChoice: { capsules: 2, meanSeconds: 0.5 },
     samples: FLIGHT_SAMPLE_SECONDS.map((seconds) => ({
       seconds,
-      capsules: 5,
-      meanDistance: 60 * seconds,
+      capsules: 2,
+      meanDistance: 100 * seconds,
       meanSpeed: 50,
     })),
   };
@@ -274,19 +346,19 @@ function flights() {
 
 function hulks() {
   return {
-    viper: { ships: 2, stateMismatches: 0, explosions: [10.1, 10.1] },
+    viper: { ships: 2, stateMismatches: 0, explosions: [11, 12] },
     "cobra3-trader": { ships: 2, stateMismatches: 0, explosions: [] },
   };
 }
 
 function stagedSession() {
   const steps = { frames: 20, seconds: 4, largest: 0.25 };
-  const chosen = { station: 2, planet: 3, none: 0 };
+  const chosen = { station: 1, planet: 1, none: 1 };
   return {
     id: "smoke-1",
     type: "A",
     status: "valid",
-    lengthSeconds: 265,
+    lengthSeconds: 100,
     frames: {
       c0: steps,
       c1a: steps,
@@ -305,6 +377,39 @@ function stagedSession() {
     flights: flights(),
     choices: { N: chosen, W0: chosen, P: chosen },
     hulks: hulks(),
+  };
+}
+
+/** A judged file with so many valid type B sessions and so many lost ones. */
+function judged(valid: number, gone: number) {
+  const ids = Array.from(
+    { length: valid + gone },
+    (_, index) => `b${String(index + 1).padStart(2, "0")}`,
+  );
+  const sessions = ids.map((id, index) =>
+    index < valid
+      ? journeySession(id)
+      : { ...voidSession(), id, type: "B", reason: "gone" },
+  );
+  return { ...reference(sessions), kind: "judged" };
+}
+
+function journeySession(id: string) {
+  const start = { distance: 44_160, speed: 50, drift: 0 };
+  const landed = { body: "planet", start, outcome: "landed", seconds: 200 };
+  const docked = {
+    body: "station",
+    start: { ...start, distance: 3_000 },
+    outcome: "docked",
+    seconds: 340,
+  };
+  return {
+    id,
+    type: "B",
+    status: "valid",
+    lengthSeconds: 500,
+    frames: { c5: { frames: 2_000, seconds: 380, largest: 0.25 } },
+    journeys: [docked, landed, landed, landed],
   };
 }
 
