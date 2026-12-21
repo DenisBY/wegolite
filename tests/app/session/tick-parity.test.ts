@@ -804,8 +804,20 @@ const POPULATED_AI_PIN_TICK = 1804;
  * 15 km) and one `__cache` slot (`friendlyStationExists`, which the station
  * branch had set and the sun branch never reads); no other line moves. The
  * browser row follows it.
+ *
+ * Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval), from "885ccf0a"
+ * to "e313afa8". Cause, measured by answering the scan's scoop check without
+ * the cache write (which gives "885ccf0a" again and all of this file green):
+ * the police capsule scan asks `conditionCanScoopCargo` before its scan
+ * (`oolite-priorityai.js:2179-2182`, plan 32-10, FIDELITY E-368), which caches
+ * its false answer for a police hull without scoops as Oolite does
+ * (`:2484-2497`; every recorded police fixture with an entry holds
+ * `oolite_conditionCanScoopCargo: false`). Diffing the whole input of
+ * `hashWorld` at N against that run: only the police ships `e124`..`e128`
+ * differ, in one `__cache` slot (`conditionCanScoopCargo`, -1 to 0); no other
+ * field or line moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "885ccf0a";
+const POPULATED_AI_HASH = "e313afa8";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
