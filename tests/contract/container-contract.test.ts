@@ -436,7 +436,7 @@ describe("FOUND-03 container-only verification", () => {
     const fullStages = normalise("verify-full").split(" && ");
     const checksStages = normalise("verify-checks").split(" && ");
 
-    // CI runs the Chromium suite as four shards beside this service, so the
+    // CI runs the Chromium suite as six shards beside this service, so the
     // only stage it may drop is verify-full's one full Chromium run. The
     // expectation is derived from verify-full, so a stage added there alone
     // fails here.
@@ -452,16 +452,16 @@ describe("FOUND-03 container-only verification", () => {
     );
   });
 
-  it("runs CI as one checks job and four Chromium shards behind one aggregate verify job", () => {
+  it("runs CI as one checks job and six Chromium shards behind one aggregate verify job", () => {
     const workflow = read(".github/workflows/verify.yml");
 
     // pages.yml triggers on the workflow name, so it must not change.
     expect(workflow).toMatch(/^name: verify$/m);
     expect(workflow).toContain("docker compose run --rm verify-checks");
     expect(workflow).toContain("fail-fast: false");
-    expect(workflow).toContain("shard: [1, 2, 3, 4]");
+    expect(workflow).toContain("shard: [1, 2, 3, 4, 5, 6]");
     expect(workflow).toContain(
-      "npm run build:e2e && npm run test:e2e -- --shard=${{ matrix.shard }}/4",
+      "npm run build:e2e && npm run test:e2e -- --shard=${{ matrix.shard }}/6",
     );
     expect(workflow).toContain("needs: [checks, e2e]");
 
