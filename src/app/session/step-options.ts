@@ -47,6 +47,7 @@ import {
 } from "../../sim/player/outfitting.js";
 import type { EscapePodStatus } from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
+import type { CrewContent } from "../../sim/world/crew-character.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
@@ -82,6 +83,13 @@ export interface AiStepContent {
    * launches nothing.
    */
   readonly launchRecords?: readonly PopulationRecord[];
+  /**
+   * The crew tables of the current galaxy for the NPC abandonment (Phase 32,
+   * AI-10; `crewContentOf`): the tables an escape capsule's crew is made from.
+   * Absent means the step carries no `combat.ejection`, and no NPC abandons
+   * its ship.
+   */
+  readonly crew?: CrewContent;
 }
 
 /**
@@ -456,7 +464,9 @@ export function repopulationFactsFor(
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
  * 23-24, D-19), and `stationLaunch` only with the AI content and its launch
- * records (`stationLaunchFactsFor`, plan 25-14). `repopulation` is present
+ * records (`stationLaunchFactsFor`, plan 25-14). `combat.ejection` is present
+ * only with the AI content and its crew tables (`AiStepContent.crew`, Phase
+ * 32, AI-10): without it no NPC abandons its ship. `repopulation` is present
  * only when `repop` is true and both the traffic and the AI content are given
  * (`repopulationFactsFor`, Phase 26; research open question 4).
  */
@@ -521,6 +531,9 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
           skim: { working: scoop.working, fuel, capacity: FUEL_CAPACITY },
         }),
     ...(heatInsulation === undefined ? {} : { heatInsulation }),
+    // The one switch of the NPC abandonment (Phase 32, AI-10): only with the
+    // AI content's crew tables.
+    ...(ai?.crew === undefined ? {} : { ejection: { crew: ai.crew } }),
   };
   const base = {
     equipment,

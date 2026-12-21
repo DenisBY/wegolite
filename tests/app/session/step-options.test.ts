@@ -60,6 +60,7 @@ import {
   systemFactsFrom,
 } from "../../../src/sim/world/population/plan.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { committedCrewContent } from "../../helpers/crew-content.js";
 import { galaxySystems } from "../../helpers/population-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { committedTrafficContent } from "../../helpers/tick-script.js";
@@ -629,6 +630,51 @@ describe("the priority AI's system facts (plan 23-24, D-19)", () => {
 
     // Assert
     expect(b).toBe(a);
+  });
+});
+
+describe("the NPC abandonment's crew tables (Phase 32, AI-10)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+  const ai: AiStepContent = {
+    galaxy: galaxySystems(0),
+    commodities: commoditiesFixture(),
+    roleCategories: [],
+    shipKinds: [],
+  };
+  const crew = committedCrewContent();
+
+  it("should carry the crew tables as combat.ejection when the AI content has them", () => {
+    // Act
+    const options = buildStepOptions({ ...input, ai: { ...ai, crew } });
+
+    // Assert
+    expect(options.combat?.ejection).toEqual({ crew });
+    expect(options.combat?.ejection?.crew).toBe(crew);
+  });
+
+  it("should carry no combat.ejection without the AI content (the AI flag off)", () => {
+    // Act
+    const options = buildStepOptions(input);
+
+    // Assert
+    expect(options.combat).not.toHaveProperty("ejection");
+  });
+
+  it("should carry no combat.ejection when the AI content has no crew tables", () => {
+    // Act
+    const options = buildStepOptions({ ...input, ai });
+
+    // Assert
+    expect(options.combat).not.toHaveProperty("ejection");
+    expect(options).toHaveProperty("aiSystem");
   });
 });
 

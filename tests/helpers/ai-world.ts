@@ -39,6 +39,7 @@ import {
 } from "../../src/app/session/traffic.js";
 import type { TrafficContent } from "../../src/app/session/traffic.js";
 import { createWorldLifecycle } from "../../src/app/session/world-lifecycle.js";
+import { parseComms } from "../../src/content/comms.js";
 import { AutoAiMapSchema } from "../../src/content/schemas/auto-ai-map.js";
 import { CommoditySchema } from "../../src/content/schemas/commodity.js";
 import { EquipmentSchema } from "../../src/content/schemas/equipment.js";
@@ -67,6 +68,8 @@ import type { Vec3 } from "../../src/sim/math.js";
 import { newProfile } from "../../src/sim/player/profile.js";
 import { stepSim } from "../../src/sim/sim.js";
 import { DT } from "../../src/sim/time.js";
+import { crewContentFrom } from "../../src/sim/world/crew-character.js";
+import type { CrewContent } from "../../src/sim/world/crew-character.js";
 import type { Entity } from "../../src/sim/world/entity.js";
 import type { EntityId } from "../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../src/sim/world/layout.js";
@@ -137,8 +140,32 @@ export function committedAiTrafficContent(): TrafficContent {
   return cachedContent;
 }
 
+let cachedCrew: CrewContent | undefined;
+
+/**
+ * The crew tables of the committed comms and galaxy 0 (Phase 32, plan 32-14):
+ * built as the app's `crewContentOf` builds them, each system as
+ * `{ name, government, inhabitant }` in index order, so the twin's NPCs
+ * abandon ship as a session's do.
+ */
+function crewContent(): CrewContent {
+  if (cachedCrew === undefined) {
+    const comms = parseComms(committedJson("comms.json"));
+    cachedCrew = crewContentFrom(
+      comms.entries,
+      comms.digrams,
+      galaxy0().map(({ name, government, inhabitant }) => ({
+        name,
+        government,
+        inhabitant,
+      })),
+    );
+  }
+  return cachedCrew;
+}
+
 /** The AI step content the sim driver passes with the flag on. */
-function aiStepContent(content: TrafficContent): AiStepContent {
+export function aiStepContent(content: TrafficContent): AiStepContent {
   const ai = content.ai;
   if (ai === undefined) throw new Error("the content carries no AI tables");
   return {
@@ -147,6 +174,7 @@ function aiStepContent(content: TrafficContent): AiStepContent {
     roleCategories: ai.roleCategories,
     shipKinds: ai.shipKinds,
     launchRecords: ai.launchRecords,
+    crew: crewContent(),
   };
 }
 

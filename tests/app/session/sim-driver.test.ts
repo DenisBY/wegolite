@@ -24,6 +24,7 @@ import {
   type EventRouterSubscribers,
 } from "../../../src/app/session/event-router.js";
 import { createSessionState } from "../../../src/app/session/context.js";
+import { crewContentOf } from "../../../src/app/session/crew-content.js";
 import type { SessionState } from "../../../src/app/session/context.js";
 import { createFrameLoop } from "../../../src/app/session/frame-loop.js";
 import { createRedrawGate } from "../../../src/app/redraw-gate.js";
@@ -66,6 +67,7 @@ import { MAX_STEPS_PER_FRAME } from "../../../src/sim/step.js";
 import { DT, MAX_FRAME_DELTA } from "../../../src/sim/time.js";
 import { committedAiTrafficContent, galaxy0 } from "../../helpers/ai-world.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { committedComms } from "../../helpers/crew-content.js";
 import { sessionSources } from "../../helpers/session-source.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
@@ -144,6 +146,11 @@ function harness(
      * manual-clock path, so the drain launches directly.
      */
     readonly preRoll?: boolean;
+    /**
+     * The session's galaxy list (`SimDriverDeps.galaxy`). The driver reads
+     * `holder.list` on every step, so a case can replace the list.
+     */
+    readonly galaxy?: { list: readonly System[] };
   } = {},
 ): Harness {
   const ctx = createSessionState({
@@ -211,7 +218,7 @@ function harness(
     options.preRoll === true
       ? createLaunchSequence()
       : createLaunchSequence(() => 0);
-  const driver = createSimDriver(ctx, {
+  const deps: Parameters<typeof createSimDriver>[1] = {
     pending,
     player: {
       update: (view, frame) => {
@@ -267,7 +274,15 @@ function harness(
       log.push("markHookMutation");
       ctx.runtime.testTainted = true;
     },
-  });
+  };
+  const holder = options.galaxy;
+  if (holder !== undefined) {
+    Object.defineProperty(deps, "galaxy", {
+      enumerable: true,
+      get: () => holder.list,
+    });
+  }
+  const driver = createSimDriver(ctx, deps);
   return {
     ctx,
     driver,
@@ -606,6 +621,126 @@ describe("stepOnce, the single flight step", () => {
     h.driver.stepOnce([], IDLE);
 
     expect(charts).toEqual([[lave.system], [next]]);
+  });
+
+  describe("the crew tables of the NPC abandonment (Phase 32, AI-10)", () => {
+    /** The `combat.ejection` of every step a case takes. */
+    function seenEjections(): unknown[] {
+      const seen: unknown[] = [];
+      hooks.onOptions = (options) => {
+        seen.push(
+          (options as { combat?: { ejection?: unknown } }).combat?.ejection,
+        );
+      };
+      return seen;
+    }
+
+    /** An AI-on session with the committed comms and `galaxy`. */
+    function aiSession(galaxy: { list: readonly System[] }): Harness {
+      const h = harness({ mode: "inFlight", galaxy });
+      h.ctx.runtime.testFlags = parseTestFlags("?test=1&traffic=1&ai=1");
+      h.ctx.core.npcTraffic = committedAiTrafficContent();
+      h.ctx.core.commodities = commoditiesFixture();
+      h.ctx.core.comms = committedComms();
+      return h;
+    }
+
+    it("should hand every step the crew tables of the comms and the 256-system galaxy, one object across steps", () => {
+      // Arrange
+      const seen = seenEjections();
+      const galaxy = { list: galaxy0() };
+      const h = aiSession(galaxy);
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      const crew = crewContentOf(h.ctx.core.comms, galaxy.list);
+      expect(crew).toBeDefined();
+      expect(seen).toEqual([{ crew }, { crew }]);
+      expect((seen[1] as { crew: unknown }).crew).toBe(
+        (seen[0] as { crew: unknown }).crew,
+      );
+    });
+
+    it("should rebuild the crew tables for a new comms object", () => {
+      // Arrange
+      const seen = seenEjections();
+      const galaxy = { list: galaxy0() };
+      const h = aiSession(galaxy);
+      const next = committedComms();
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+      h.ctx.core.comms = next;
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      const [first, second] = seen as { crew: unknown }[];
+      expect(second?.crew).toBe(crewContentOf(next, galaxy.list));
+      expect(second?.crew).not.toBe(first?.crew);
+    });
+
+    it("should rebuild the crew tables for a new galaxy list", () => {
+      // Arrange
+      const seen = seenEjections();
+      const galaxy = { list: galaxy0() };
+      const h = aiSession(galaxy);
+      const next = [...galaxy0()];
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+      galaxy.list = next;
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      const [first, second] = seen as { crew: unknown }[];
+      expect(second?.crew).toBe(crewContentOf(h.ctx.core.comms, next));
+      expect(second?.crew).not.toBe(first?.crew);
+    });
+
+    it("should hand the step no crew tables once the galaxy list is one system", () => {
+      // Arrange
+      const seen = seenEjections();
+      const galaxy = { list: galaxy0() };
+      const h = aiSession(galaxy);
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+      galaxy.list = [lave.system];
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      expect(seen[0]).toBeDefined();
+      expect(seen[1]).toBeUndefined();
+    });
+
+    it("should hand the step no crew tables without the comms", () => {
+      // Arrange
+      const seen = seenEjections();
+      const h = aiSession({ list: galaxy0() });
+      h.ctx.core.comms = undefined;
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      expect(seen).toEqual([undefined]);
+    });
+
+    it("should hand the step no crew tables with the AI off", () => {
+      // Arrange
+      const seen = seenEjections();
+      const h = aiSession({ list: galaxy0() });
+      h.ctx.runtime.testFlags = parseTestFlags("?test=1&traffic=1");
+
+      // Act
+      h.driver.stepOnce([], IDLE);
+
+      // Assert
+      expect(seen).toEqual([undefined]);
+    });
   });
 
   // The facts' rates cost a rates script run, so they are derived once per

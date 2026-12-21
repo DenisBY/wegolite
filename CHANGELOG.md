@@ -65,6 +65,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lines, and the view looks ahead from the pod: you watch the abandoned ship
   drifting away and exploding before the rescue. The ride can be paused, as
   flight can.
+- Other ships that are losing a fight may abandon ship, as in Oolite: the crew
+  leaves in an escape capsule and the ship stays behind as a drifting hulk.
+  Only ships fitted with an escape pod do this. An abandoned police ship
+  destroys itself after 10 seconds.
+- An escape capsule flies to the station and docks, or to the planet and
+  lands.
+- Fuel Scoops pick an escape capsule up like a cargo pod. When you dock, the
+  Docking Report says what each crew brought you: the insurance for a rescued
+  crew, or the bounty for a captured offender. A crew with neither insurance
+  nor a bounty adds one tonne of Slaves to your hold.
+- A first-use hint explains escape capsules the first time one comes within
+  scanner range.
 
 ### Changed
 
