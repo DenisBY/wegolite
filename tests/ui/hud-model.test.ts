@@ -304,6 +304,34 @@ describe("buildHudModel NPC contacts (WORLD-15)", () => {
     ]);
   });
 
+  it("draws a CLASS_CARGO ship (a hulk, an escape capsule) as a cargo blip, even when it is flagged hostile (plan 32-10)", () => {
+    const fixture = laveFixture();
+    const state = initFlightState(fixture.layout);
+
+    const model = buildHudModel(
+      state,
+      fixture.layout,
+      fixture.config,
+      "",
+      70,
+      0,
+      "",
+      [
+        contactAt(state.position, 10_000, "cargo"),
+        { ...contactAt(state.position, 11_000, "cargo"), hostile: true },
+        contactAt(state.position, 12_000, "neutral"),
+        contactAt(state.position, 13_000, "police"),
+      ],
+    );
+
+    expect(model.contacts.slice(3).map(({ id, kind }) => [id, kind])).toEqual([
+      ["cargo", "cargo"],
+      ["cargo", "cargo"],
+      ["ship", "ship"],
+      ["ship", "police"],
+    ]);
+  });
+
   it("keeps a ship beyond the scanner range and its radius in the list, not visible", () => {
     const fixture = laveFixture();
     const state = initFlightState(fixture.layout);
