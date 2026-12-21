@@ -436,7 +436,7 @@ Plans:
 **Pitfalls to address**: 18 (the frozen acceptance runs), 19 (ejection inline in the ledger), 20 (crew, legal status and reward computed the easy way), 21 (capsules modelled as plain pods or plain ships), 22 (the entity budget and the debris reserve), 23 (stale "nothing ejects" assumptions)
 **Decisions to settle**: the capsule explosion look (the flash only, its fragment bursts recorded beside E-173, as the research recommends); the split above
 **Todos**: candidate at triage: `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (the wreck gate and the debris reserve share the entity-budget recompute)
-**Plans**: 12/14 plans executed
+**Plans**: 13/14 plans executed
 
 Plans:
 **Wave 1**
@@ -468,7 +468,7 @@ Plans:
 - [x] 32-10-PLAN.md — the hulk's consequences: full bounty and a counted kill (D-03), derelict for the AI, the pod in the world view, no proximity alert, capsules and hulks drawn as cargo on the scanner
 
 **Wave 9** *(blocked on Wave 8 completion)*
-- [ ] 32-13-PLAN.md — the first-use capsule hint (D-13) and the FIDELITY rows for the hint and the crew names
+- [x] 32-13-PLAN.md — the first-use capsule hint (D-13) and the FIDELITY rows for the hint and the crew names
 
 **Wave 10** *(blocked on Wave 9 completion)*
 - [ ] 32-14-PLAN.md — the switch-on: ejection in every AI-on step, E-195 closed, the pod decision amended, the changelog, the companion ejection run for SC2, the acceptance runs and `test:oolite-src`
@@ -549,7 +549,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
-| 32. NPC Escape Capsules and Rescue | v2.5 | 12/14 | In Progress | - |
+| 32. NPC Escape Capsules and Rescue | v2.5 | 13/14 | In Progress | - |
 | 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
 
 ## Backlog
