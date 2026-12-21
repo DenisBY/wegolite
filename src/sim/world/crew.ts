@@ -10,7 +10,7 @@
  * ship's legal status ORed into its own (`launchEscapeCapsule`,
  * `ShipEntity.m:10827-10838`); when the player docks with the pod in the hold,
  * the legal status, the insurance and the generated name decide the rescue
- * (`processEscapePods`, `PlayerEntityContracts.m:61-140`). Phase 32 creates the
+ * (`processEscapePods`, `PlayerEntityContracts.m:61-145`). Phase 32 creates the
  * record at abandonment, from the reserved stateless "crew" RNG purpose, and
  * settles it at docking; Phase 27 only carries it.
  *

@@ -524,7 +524,7 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: loaded.manifest });
   };
   /**
-   * LAW-05, D-12, Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-140`),
+   * LAW-05, D-12, Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-145`),
    * first at docking (`PlayerEntity.m:6325-6370`): the crewed hold entries
    * leave the hold and their crews are settled (`settleRescuees`), keyed by
    * the live world's seed and the docked tick (the world is still live:

@@ -4,7 +4,7 @@
 /**
  * The settlement of rescued crews at docking (LAW-05, D-12, plan 32-12).
  *
- * Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-140` at 7437f22)
+ * Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-145` at 7437f22)
  * runs first when the player docks (`PlayerEntity.m:6325-6370`), before the
  * hold is unloaded: every cargo entry with a crew leaves the hold, in hold
  * order (`:73-85`), and each crew member is settled by four branches
