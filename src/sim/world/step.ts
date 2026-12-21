@@ -24,6 +24,19 @@
  * Every think draws only from the thinking entity's own "ai" stream, so
  * spawning or killing another entity never changes its draws (D-04).
  *
+ * Abandoned hulls (AI-10, plan 32-09). A hulk has no AI but is still steered:
+ * Oolite's `abandonShip` leaves it `BEHAVIOUR_IDLE` with desired speed 0 and
+ * its thrust halved and capped at 5 (`ShipEntity.m:11597-11603`), so it takes
+ * its sticks to 0 (`behaviour_idle:`, `:3708-3722`) and slows to a stop at that
+ * thrust (`applyThrust:`, `:5808-5843`; `hulkThrust`, `./drift.ts`); having
+ * released its escorts (`:11609-11632`) it re-aims nobody. A hull whose
+ * `selfDestructTick` the escape-pod response set (police and station
+ * defenders, `oolite-priorityai.js:5579-5589`) is destroyed with no killer
+ * once the absolute tick has come (`OOJSShip.m:3123-3125`), in the pass after
+ * the debris drift where a burnt-out wreck explodes; the tick is absolute, so
+ * a save and a load keep the hull's moment, and the sanitizer unsets it on a
+ * ship that is no hulk before the pass reads it.
+ *
  * Fault containment (FOUND-15, D-04): `invoke` is the only containment point.
  * A throw from an AI module's `think` or `onEvent` is caught there, the entity
  * becomes nullAI (`ai = null`, hash line `ai:none`), one `aiFaulted` event is
@@ -62,7 +75,7 @@ import {
   statsFor,
 } from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
-import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
@@ -80,7 +93,7 @@ import { isEscapeCapsule } from "./capsule.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
 import { liveDoppelgangerId } from "./doppelganger.js";
-import { stepBuoyDrift, stepShipDrift } from "./drift.js";
+import { hulkThrust, stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
@@ -238,8 +251,13 @@ export function stepWorld(
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
     keepPoliceClean(world, entity);
-    if (entity.ai === null) continue;
+    // A ship with no AI is not steered, except a hulk, which coasts on IDLE
+    // at its reduced thrust (`ShipEntity.m:11597-11603`, `steerEntity`).
+    if (entity.ai === null && !entity.hulk) continue;
     steerEntity(world, entity, getView(), dt, npc, port);
+    // A hulk has released its escorts (`ShipEntity.m:11609-11632`) and leads
+    // nobody: a ship that still names it as owner is not re-aimed.
+    if (entity.hulk) continue;
     // The escort leader refresh (ShipEntity.m:2427-2436): right after the
     // leader's own update, every steered ship it owns gets its formation
     // destination. It writes other ships, so it lives here and not in
@@ -268,14 +286,18 @@ export function stepWorld(
     tick,
   );
   stepBuoyDrift(world, dt);
-  stepDebris(
-    world,
+  const blast = heatDeathBlastContext(
     tick,
-    dt,
-    events,
-    heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    tow,
+    layout,
+    player,
+    npc?.debris,
+    playerPush,
   );
+  stepDebris(world, tick, dt, events, blast, tow);
+  // The self-destruct of an abandoned police or defence hull (plan 32-09,
+  // D-01), where a burnt-out wreck explodes: Oolite's timer fires between two
+  // updates, so the hull has moved this tick and explodes before any think.
+  stepSelfDestructs(world, tick, events, selfDestructContext(blast, npc));
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
   // so never in the middle of one. Here, after everything moved and before the
@@ -533,6 +555,54 @@ export function stepDebris(
       killShip(world, entity.id, NO_ENTITY, events, blast);
     }
   }
+}
+
+/**
+ * The self-destruct pass (AI-10, plan 32-09, D-01): every live ship whose
+ * `selfDestructTick` has come (`tick >= selfDestructTick`, an absolute tick, so
+ * a save and a load keep it) is destroyed through `killShip` with no killer.
+ * That is Oolite's `ship.explode()` from the timer the
+ * `shipLaunchedEscapePod` response starts (`oolite-priorityai.js:5579-5589`),
+ * whose `RemoveOrExplodeShip` sets the energy to 1 and deals 500,000,000 of
+ * damage from nil (`OOJSShip.m:3123-3125`): a normal explosion with its
+ * `shipDestroyed` event, its blast and its debris (`debris`), and no kill
+ * credit and no bounty for anyone. Only a hulk carries the tick (the
+ * sanitizer unsets it on any other ship and the snapshot decoder refuses it),
+ * and the kill marks the hull dead, so it explodes once. One ascending pass
+ * over a length snapshot of the live store; a ship killed earlier in the tick
+ * is skipped.
+ */
+function stepSelfDestructs(
+  world: World,
+  tick: number,
+  events: SimEvent[],
+  debris: DebrisContext | undefined,
+): void {
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    const due = entity.selfDestructTick;
+    if (due === undefined || tick < due) continue;
+    killShip(world, entity.id, NO_ENTITY, events, debris);
+  }
+}
+
+/**
+ * The debris context of a self-destruct on this tick (plan 32-09): the burn-
+ * out wrecks' blast context with the hull octrees when they are loaded, so an
+ * exploding hull's wrecks lie on its hull as a kill's do (`../combat/step.ts`
+ * `debrisContext`); undefined without debris content, and then the hull is
+ * only destroyed.
+ */
+function selfDestructContext(
+  blast: DebrisContext | undefined,
+  npc: NpcStepFacts | undefined,
+): DebrisContext | undefined {
+  const octrees = npc?.octrees;
+  if (blast === undefined || octrees === undefined) return blast;
+  return { ...blast, octrees };
 }
 
 /**
@@ -840,14 +910,16 @@ function steerEntity(
   const docking =
     port === undefined ? undefined : dockingSteerFor(port, entity);
   // D-05: `ctx.fire` and `ctx.fireAft` exist only for a pilot that opted in
-  // through its AI params (`fire: true`). A ship with no AI is never steered, so
-  // an inert or populated ship has no way to ask. Each call queues the ship's id
+  // through its AI params (`fire: true`). A ship with no AI is never steered
+  // (a hulk is, but has no AI either), so an inert, populated or abandoned ship
+  // has no way to ask. Each call queues the ship's id
   // and facing through the one push `ShipControl.fire` shares and takes no draw:
   // the gate at the drain draws (CBT-19, plan 23.1-04 for the aft request).
   const fires = entity.ai?.params["fire"] === true;
+  const stats = statsFor(npc?.flight, entity.specKey);
   steerShip(entity, {
     view,
-    stats: statsFor(npc?.flight, entity.specKey),
+    stats: entity.hulk ? hulkStatsOf(stats) : stats,
     dt,
     draw: () => rngNext(stream),
     emit: (event) => {
@@ -867,6 +939,24 @@ function steerEntity(
     ...(docking === undefined ? {} : { docking }),
   });
   entity.rng.combat = stream.s;
+}
+
+/** The hulk stats per flight table row (`hulkStatsOf`). */
+const HULK_STATS = new WeakMap<NpcFlightStats, NpcFlightStats>();
+
+/**
+ * The flight stats of a hulk of the kind `stats` describes: the same with the
+ * thrust replaced by its hulk thrust (`hulkThrust`, `ShipEntity.m:11601-11603`),
+ * so the thrust ramp of its IDLE coast slows it at `SHIP_THRUST_FACTOR` times
+ * that. The stats object is the flight table's shared row, so the copy is
+ * cached per row (a `WeakMap`): no allocation per tick.
+ */
+function hulkStatsOf(stats: NpcFlightStats): NpcFlightStats {
+  const cached = HULK_STATS.get(stats);
+  if (cached !== undefined) return cached;
+  const copy: NpcFlightStats = { ...stats, thrust: hulkThrust(stats.thrust) };
+  HULK_STATS.set(stats, copy);
+  return copy;
 }
 
 /**

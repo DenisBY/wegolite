@@ -205,6 +205,7 @@ export function brakeShipDrift(
  *
  * A ship in tow (an escape capsule, `TRACTORED`, plan 32-08) is moved but not
  * braked: Oolite's tractor leaves its thrust at 0 (`ShipEntity.m:3799-3802`).
+ * A hulk is braked at its reduced thrust (`hulkThrust`, plan 32-09).
  *
  * The player's abandoned ship (Phase 31, DEATH-02): `doppelgangerId` names it,
  * already through the identity check (`liveDoppelgangerId`, `./doppelganger.ts`),
@@ -237,19 +238,34 @@ export function stepShipDrift(
     // (`thrust = 0.0`, ShipEntity.m:4991), so its drift is not braked
     // (`if (thrust)`, :5816; plan 23-19, D-03). Nor is the abandoned ship's,
     // nor an escape capsule's in tow: `behaviour_tractored:` leaves its thrust
-    // at 0 (`thrust = 0.0`, :3799-3802; plan 32-08).
+    // at 0 (`thrust = 0.0`, :3799-3802; plan 32-08). A hulk brakes at its
+    // reduced thrust (`hulkThrust`, plan 32-09).
+    const recordThrust = statsFor(npc?.flight, entity.specKey).thrust;
     const thrust =
       abandoned ||
       hasCutThrustToLand(entity) ||
       entity.nav.behaviour === "TRACTORED"
         ? 0
-        : statsFor(npc?.flight, entity.specKey).thrust;
+        : entity.hulk
+          ? hulkThrust(recordThrust)
+          : recordThrust;
     const next = clampVelocity(brakeShipDrift(entity.velocity, thrust, dt));
     entity.velocity = next;
     if (isZero(next)) continue;
     const moved = advance(entity.position, next, dt, MAX_ENTITY_MAGNITUDE);
     if (moved !== undefined) entity.position = moved;
   }
+}
+
+/**
+ * A hulk's thrust (AI-10, plan 32-09): Oolite's `abandonShip` halves the live
+ * thrust once and caps it at 5, the thrust of an escape capsule
+ * (`thrust = thrust * 0.5; if (thrust > 5) thrust = 5;`,
+ * `ShipEntity.m:11601-11603`), and nothing gives a hulk its thrust back. It is
+ * derived from the record's thrust and the `hulk` flag, so it needs no field.
+ */
+export function hulkThrust(thrust: number): number {
+  return Math.min(thrust * 0.5, 5);
 }
 
 /** Brake and move one buoy; nothing for a buoy at rest. */

@@ -168,6 +168,8 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
   damageAssessment: "ctx.view.damageAssessment(",
   dockEscorts: "ctx.ctl.dockEscorts(",
   dumpCargo: "ctx.ctl.dumpCargo(",
+  // Plan 32-09: the self-destruct timer that `ship.explode()` ends.
+  explode: "ctx.ctl.startSelfDestruct(",
   exitSystem: "ctx.ctl.exitSystem(",
   findNearestStation: "nearestStation(",
   getSafeCourseToDestination: "ctx.view.safeCourse(",
@@ -706,7 +708,9 @@ describe("AI-13: every role's reach is ported or a recorded cut", () => {
       ...Object.values(REAL.manifest.engineCalls),
     ].filter((entry) => entry.status === "cut");
 
-    expect(cuts.length).toBeGreaterThan(20);
+    // 19 since plan 32-09 ported the escape-pod response and its `explode`
+    // call; the floor only keeps the check from running over nothing.
+    expect(cuts.length).toBeGreaterThan(15);
     expect(reachabilityViolations(REAL).filter(isFidelityViolation)).toEqual(
       [],
     );

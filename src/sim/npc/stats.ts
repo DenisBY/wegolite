@@ -27,7 +27,11 @@ import type { PlayerLaw } from "../law/legal-status.js";
 import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { createRngState, forkSeed, rngNext } from "../rng.js";
-import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
+import type {
+  DebrisContent,
+  DebrisContext,
+  PodMarketEntry,
+} from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
 import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
@@ -577,6 +581,12 @@ export interface NpcStepFacts {
    * the content has loaded; then no debris piece is weighed.
    */
   readonly debris?: DebrisContent;
+  /**
+   * The hull octrees (`CombatOptions.hulls`), absent until the lazy hull file
+   * has loaded: the self-destruct pass of the world step (plan 32-09) places
+   * the wrecks of an exploding hull on them, as the combat step's kills do.
+   */
+  readonly octrees?: DebrisContext["octrees"];
 }
 
 /**

@@ -32,7 +32,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### NPC escape capsules and rescue
 
-- [ ] **AI-10**: NPC ships that carry an escape pod eject a capsule by Oolite's rules when losing a fight (the energy trigger on a laser hit, Oolite's chance per hit); the abandoned ship becomes an unpowered hulk, and police and station defenders destroy it 10 s later as in Oolite.
+- [ ] **AI-10**: NPC ships that carry an escape pod eject a capsule by Oolite's rules when losing a fight (the energy trigger on a laser hit, Oolite's chance per hit); the abandoned ship becomes an unpowered hulk; an abandoned police ship or police-class defender destroys its own hull 10 s after ejecting, as in Oolite, and other hulks drift until destroyed.
 - [ ] **AI-17**: An escape capsule flies Oolite's shuttle AI to the main station or the planet and leaves the system there, holding its crew.
 - [ ] **LAW-05**: Player can scoop NPC escape capsules with Fuel Scoops and is rewarded on docking by Oolite's rules (insurance, capture bounty, or one tonne of Slaves), with Oolite's rescue texts and generated crew names.
 

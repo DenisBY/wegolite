@@ -34,6 +34,7 @@ import {
   setWormholeTargetUntil,
   wormholeTargetUntil,
 } from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
 import {
@@ -106,6 +107,12 @@ function isBounded(n: number): boolean {
 function isNonNegativeBounded(n: number): boolean {
   return isBounded(n) && n >= 0;
 }
+
+/**
+ * The self-destruct delay of an abandoned police or defence hull, 10 s
+ * (`oolite-priorityai.js:5586`), in ticks (`ShipControl.startSelfDestruct`).
+ */
+const SELF_DESTRUCT_TICKS = 10 * TICKS_PER_SECOND;
 
 /** The status bits of each offence a script can mark (`ShipControl.markOffender`). */
 const OFFENCE_BITS: Readonly<Record<ScriptOffence, number>> = {
@@ -672,6 +679,12 @@ export function createShipControl(
     dockEscorts(id: EntityId): void {
       if (actor(id) === undefined) return;
       dockEscortsFor(world, id);
+    },
+    startSelfDestruct(id: EntityId): void {
+      const self = actor(id);
+      if (self === undefined || !self.hulk) return;
+      if (self.selfDestructTick !== undefined) return;
+      self.selfDestructTick = (tick + SELF_DESTRUCT_TICKS) >>> 0;
     },
   };
 }

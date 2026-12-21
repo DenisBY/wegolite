@@ -581,12 +581,9 @@
     },
     "explode": {
       "count": 1,
-      "fidelity": "E-320",
       "functions": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
-      "owner": "AI-10 (deferred)",
-      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -600,7 +597,7 @@
         "defence",
         "shuttle"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "findNearestStation": {
       "count": 1,
@@ -5218,15 +5215,12 @@
       "engineCalls": [
         "explode"
       ],
-      "fidelity": "E-320",
       "kind": "response",
       "lines": [
         5579,
         5589
       ],
-      "owner": "AI-10 (deferred)",
       "place": "prototype",
-      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
       "roles": [
         "trader",
         "escort",
@@ -5239,7 +5233,7 @@
         "defence",
         "shuttle"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_standard_shipLaunchedFromStation": {
       "engineCalls": [

@@ -485,11 +485,6 @@ const MISSILES: Cut = {
     "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
   owner: "after v2.4 (FIDELITY E-194)",
 };
-const ESCAPE_PODS: Cut = {
-  reason:
-    "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
-  owner: "AI-10 (deferred)",
-};
 /** The police script's capsule scan (plan 25-10). */
 const CAPSULE_SCAN: Cut = {
   reason:
@@ -551,7 +546,6 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   fireECM: MISSILES,
   responseComponent_standard_shipAttackedWithMissile: MISSILES,
   responseComponent_standard_shipFiredMissile: MISSILES,
-  responseComponent_standard_shipLaunchedEscapePod: ESCAPE_PODS,
   conditionScannerContainsEscapePods: CAPSULE_SCAN,
   conditionWormholeNearby: WORMHOLE_SEARCH,
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
@@ -589,8 +583,9 @@ const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
 };
 
 /**
- * Functions ported although the committed manifest records them `unreached`
- * (or recorded them `deferred-25`, a status plan 25-13 removed): a committed
+ * Functions and engine calls ported although the committed manifest records
+ * them `unreached` or `cut` (or recorded them `deferred-25`, a status plan
+ * 25-13 removed): a committed
  * disposition is kept on a rerun, so a function
  * that becomes reachable (plan 23.1-15) or ported is listed here. The interceptor script sets its
  * generator at its start (`oolite-pirateInterceptorAI.js:49`, `:57`) and
@@ -598,7 +593,11 @@ const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
  * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11). The law
  * functions are plan 25-07's (`conditions-law.ts`, `behaviours-law.ts`,
  * `configurations-law.ts` and the shared modules there). The main station's
- * patrol entry is plan 26-11's.
+ * patrol entry is plan 26-11's. The escape-pod response and its `explode`
+ * engine call are plan 32-09's (`standardShipLaunchedEscapePod` in
+ * `src/sim/ai/priority/responses.ts`, `ShipControl.startSelfDestruct`):
+ * engine calls are looked up here too, so a ported call replaces its
+ * committed cut on a rerun.
  */
 const NOW_PORTED: ReadonlySet<string> = new Set([
   "getWaypointGenerator",
@@ -627,6 +626,8 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
   "homeStation",
   "templateLeadHuntingMission",
   "waypointsWitchpointPatrol",
+  "responseComponent_standard_shipLaunchedEscapePod",
+  "explode",
 ]);
 
 /**
@@ -653,7 +654,6 @@ const NOW_CUT: ReadonlySet<string> = new Set([
 /** Recorded cuts, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
-  explode: { status: "cut", ...ESCAPE_PODS },
   patrolReportIn: { status: "cut", ...PATROL_REPORT },
 };
 
@@ -907,8 +907,10 @@ export function buildManifest(
       roles: c.roles,
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
-      ...((NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
-        seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited)),
+      ...(NOW_PORTED.has(member)
+        ? { status: "port" as const }
+        : ((NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
+          seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited))),
     };
   }
   const events: AiManifest["events"] = {};
