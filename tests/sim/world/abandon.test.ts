@@ -92,6 +92,12 @@ import {
 import type { StationLaunchSpawn } from "../../../src/sim/world/population/spawn.js";
 import type { PopulationDraws } from "../../../src/sim/world/population/streams.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
+import {
+  parseWorldSnapshot,
+  restoreWorld,
+  snapshotWorld,
+} from "../../../src/sim/world/snapshot.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
@@ -863,7 +869,7 @@ describe("resolveShots with the ejection facts", () => {
     });
   });
 
-  it("should leave a pack it led leaderless, so a pack member appoints a new leader through its AI", () => {
+  it("should leave a pack it led without a leader through a step, a hash and a snapshot, so a pack member appoints a new one through its AI", () => {
     // Arrange: the trader leads a pack of two followers that are no escorts of
     // it (no owner), each flying the pirate tree. Oolite's pack is a group
     // apart from the leader's escort group, so `abandonShip`'s `setGroup:nil`
@@ -878,17 +884,21 @@ describe("resolveShots with the ejection facts", () => {
     });
     world.groups = [{ id: trader.id, leader: trader.id }];
     for (const member of [trader, first, second]) member.groupId = trader.id;
-
-    // Act: the trader abandons, then the first follower's AI runs the pirate
-    // tree's preconfiguration (`oolite-priorityai.js:4747-4767`).
     strike(scene, tickWithRolls(scene, [true]), [hit(pirate, trader, 8)]);
-    configurationAppointGroupLeader(contextOf(scene, first));
+
+    // Act: a world step, a hash and a snapshot's text lie between the
+    // abandonment and the first follower's run of the pirate tree's
+    // preconfiguration (`oolite-priorityai.js:4747-4767`).
+    stepWorld(world, scene.player, layout, DT, scene.registry, NPC);
+    hashWorld(scene.player, world);
+    const restored = throughSnapshotText(world);
+    configurationAppointGroupLeader(contextOf(scene, restored, first.id));
 
     // Assert: the hulk left the pack; the removal moved the last member into
     // its place (`OOShipGroup.m:285`), so `group.ships[0]`, a ship with a
     // hyperspace motor, is the second follower.
-    expect(trader.groupId).toBe(NO_ENTITY);
-    expect(world.groups).toEqual([
+    expect(restored.store.get(trader.id)?.groupId).toBe(NO_ENTITY);
+    expect(restored.groups).toEqual([
       { id: trader.id, leader: second.id, memberOrder: [second.id, first.id] },
     ]);
   });
@@ -1328,24 +1338,26 @@ function onlyCapsule(world: World): Entity {
   return capsule;
 }
 
-/** The AI context of `self` in the scene's world, at the scene's tick. */
-function contextOf(scene: Fight, self: Entity): AiContext {
-  if (self.ai === null) throw new Error("the ship has no AI");
-  const view = createWorldView(
-    scene.world,
-    scene.player,
-    layout,
-    0,
-    undefined,
-    NPC,
-  );
+/** The AI context of the ship `id` in `world`, at the scene's tick. */
+function contextOf(scene: Fight, world: World, id: EntityId): AiContext {
+  const self = world.store.get(id);
+  if (self === undefined || self.ai === null) {
+    throw new Error("the ship has no AI");
+  }
+  const view = createWorldView(world, scene.player, layout, 0, undefined, NPC);
   return {
-    self: self.id,
+    self: id,
     view,
-    ctl: createShipControl(scene.world, self.id, scene.player.tick, view),
+    ctl: createShipControl(world, id, scene.player.tick, view),
     ai: self.ai,
     random: () => 0.5,
   };
+}
+
+/** `world` restored from its snapshot's JSON text. */
+function throughSnapshotText(world: World): World {
+  const text: unknown = JSON.parse(JSON.stringify(snapshotWorld(world)));
+  return restoreWorld(parseWorldSnapshot(text));
 }
 
 /** Put `members` in the group `founder` founds, each owned by the founder. */

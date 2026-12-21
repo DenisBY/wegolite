@@ -51,9 +51,11 @@
  *    also clears the primary target, which Oolite leaves set and nothing reads
  *    on a ship without an AI. The halved thrust of `:11601-11603` is derived
  *    from `hulk` where the hulk coasts (plan 32-09).
- * 7. The ship leaves its group and its owner (`:11605-11608`); a ship that
- *    led its group leaves it leaderless (`leaveGroupLed`, `setGroup:`'s
- *    `setLeader:nil`, `:5979-5980`).
+ * 7. The ship leaves its group and its owner (`:11605-11608`). A ship that
+ *    led its group stays the record's stored leader, which reads as none once
+ *    it is out of the group (`groupLeader`, `./view.ts`; `setGroup:`'s
+ *    `setLeader:nil`, `:5979-5980`, and `removeShip:`, `OOShipGroup.m:
+ *    277-278`), so a member appoints another.
  * 8. Every escort listed in step 2 leaves the group when it is still in the
  *    ship's noted group, and loses the ship as owner when it still has it
  *    (`:11609-11624`, Oolite's `setOwner:escort`, a ship owning itself, which
@@ -88,7 +90,6 @@ import type { Entity } from "./entity.js";
 import { escortIdsOf } from "./escort-order.js";
 import { addGroupMember } from "./group-members.js";
 import { NO_ENTITY } from "./ids.js";
-import type { EntityId } from "./ids.js";
 import { MAX_SYSTEM_INDEX } from "./limits.js";
 import { npcHasEscapePod } from "./pod-fit.js";
 import { parseRoleToken } from "./populate.js";
@@ -328,25 +329,6 @@ function ejectSourceOf(
 }
 
 /**
- * `setGroup:nil`'s leader write for the abandoning ship `id` (`ShipEntity.m:
- * 5975-5981`): when its group is not its escort group, a ship that leads it
- * leaves it leaderless (`[_group setLeader:nil]`), so a member that runs
- * `configurationAppointGroupLeader` (`oolite-priorityai.js:4747-4767`)
- * appoints another. Wegolite's merged model (FIDELITY E-206) cannot tell the
- * two cases apart, and need not: when the group is the escort group, Oolite
- * keeps the leader but every other member is an escort that `abandonShip`
- * releases next (`:11609-11624`), so the group the record names is left with
- * no ship and its leader is never read; the members that stay are a pirate
- * pack's followers, whose pack Oolite keeps apart from the leader's escort
- * group, where the leader is cleared. A record that names another leader is
- * left as it is.
- */
-function leaveGroupLed(world: World, id: EntityId, groupId: EntityId): void {
-  const record = world.groups.find((group) => group.id === groupId);
-  if (record !== undefined && record.leader === id) record.leader = NO_ENTITY;
-}
-
-/**
  * `ship` abandons at `tick`: the crew leaves in a capsule and the ship is a
  * hulk (see the module comment for the order and the Oolite lines). `stream`
  * is the open stream `shouldAbandon` returned, `context` the tick's immediate
@@ -412,7 +394,6 @@ export function abandonShip(
   ship.nav.desiredSpeed = 0;
   ship.nav.targetId = NO_ENTITY;
 
-  leaveGroupLed(world, ship.id, escortGroup);
   addGroupMember(world, NO_ENTITY, ship.id);
   ship.ownerId = NO_ENTITY;
   for (const id of escorts) {

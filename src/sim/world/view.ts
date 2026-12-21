@@ -181,7 +181,14 @@ export interface WorldView {
    * the stored leader is dead, retired or missing: Oolite's group holds its
    * leader through a weak reference (`OOShipGroup.m:146-156`), so a dead
    * leader reads as nil, which releases the escorts (plan 23-34, the escort
-   * release Phase 17 left for this phase).
+   * release Phase 17 left for this phase). A live stored leader that is no
+   * longer a member reads `NO_ENTITY` too: Oolite's `removeShip:` clears the
+   * leader it removes (`OOShipGroup.m:277-278`), as `setGroup:` does
+   * (`ShipEntity.m:5979-5980`), so the leader of a group an NPC left by
+   * abandoning its ship (Phase 32) reads as none and a member appoints another
+   * (`configurationAppointGroupLeader`). The record keeps the stored id until
+   * then; Oolite's escort-group case, where `setGroup:` keeps the leader, has
+   * no counterpart in the merged model (FIDELITY E-206, E-301).
    *
    * The main station's group (`STATION_GROUP_ID`, 3) answers the main
    * station, a leader outside the store, with or without its record (plan
@@ -203,7 +210,8 @@ export interface WorldView {
    * `STATUS_ENTERING_WITCHSPACE` (`oolite-priorityai.js:3261-3264`), which
    * the departure stand-in has already retired, so a fleeing follower can
    * still tell its own leader's wormhole apart. The main station's group
-   * answers the main station, as `groupLeader` does.
+   * answers the main station, as `groupLeader` does. A live stored leader that
+   * is no longer a member answers `NO_ENTITY`, as in `groupLeader`.
    */
   groupRecordLeader(groupId: EntityId): EntityId;
   /**
