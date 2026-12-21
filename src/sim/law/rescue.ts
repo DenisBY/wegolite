@@ -18,7 +18,7 @@
  * 2. insurance only: `10 x insurance` decicredits, a rescue (`:115-120`);
  * 3. a legal status only: `(5 + government) x legal` decicredits, a capture
  *    (`:123-129`);
- * 4. neither: one tonne of Slaves in the manifest and no line (`:130-133`).
+ * 4. neither: one tonne of Slaves in the manifest and no line (`:132-135`).
  *
  * Each crew member gives a record whose `kind` is the type of Oolite's
  * `playerRescuedEscapePod` script event: `insurance`, `bounty` or `slave`.

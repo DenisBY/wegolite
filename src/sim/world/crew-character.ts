@@ -554,7 +554,7 @@ function systemAt(content: CrewContent, index: number): CrewSystem {
 /**
  * The order in which Oolite evaluates the two name parts of
  * `[NSString stringWithFormat:@"%@ %@", first, surname]`
- * (`OOCharacter.m:167-176`). C leaves argument evaluation order unspecified,
+ * (`OOCharacter.m:171`). C leaves argument evaluation order unspecified,
  * and both parts draw from the one name state, so the order decides which part
  * takes the first draws and, through the surname's draw count, the legal
  * status and insurance of about 45% of human seeds. The string always reads
