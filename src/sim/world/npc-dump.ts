@@ -79,7 +79,7 @@ export function dumpOneNpcPod(
   const capsule = content.capsule;
   const crewed = front?.crew !== undefined;
   if (crewed && capsule === undefined) return undefined;
-  // Oolite's `jcr` is the radius of what leaves (`ShipEntity.m:10917`).
+  // Oolite's `jcr` is the radius of what leaves (`ShipEntity.m:10922`).
   const leaving = crewed && capsule !== undefined ? capsule : model;
   const box = wegoliteShipBox(hull.boundingBox);
   const position =
