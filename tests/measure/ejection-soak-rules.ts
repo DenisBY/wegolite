@@ -66,7 +66,7 @@ export const EJECTION_SOAK_TICKS = 72_000;
 export const EJECTION_SOAK_RUNS = 2;
 
 /** The commit of the staging module and its proofs, whose remote run named the proven classes. */
-export const STAGING_COMMIT = "0a16104a55f6f991d4772badbb0b580c7d1ea7f7";
+export const STAGING_COMMIT = "298be87e5debde9f1ad6fff4915eb7e7fbc5b291";
 
 /**
  * The classes whose staging proof passed at `STAGING_COMMIT` (remote run of
