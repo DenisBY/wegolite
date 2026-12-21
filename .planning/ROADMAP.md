@@ -502,7 +502,7 @@ Plans:
 - [ ] 33-04-PLAN.md — the probe, the log reader and one scenario from Oolite's log to a verdict
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 33-06-PLAN.md — the Wegolite side of every scenario on smoke data, and the freeze of all instruments (runs before 33-05)
+- [ ] 33-06-PLAN.md — the Wegolite side of every scenario on smoke data, a full-size rehearsal, and the freeze of all instruments (runs before 33-05)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 33-05-PLAN.md — thirteen Oolite sessions on the remote and the pinned derived numbers
