@@ -28,7 +28,7 @@
  *   added to `SHUTTLE_BUILDER_FILES` on purpose, in the plan that adds the
  *   call, with its flag story: the abandonment behind `combat.ejection` (plan
  *   32-07, listed), the tow release (plan 32-08, listed), the jettison relaunch and
- *   the salvager-death release (plan 32-11).
+ *   the salvager-death release (plan 32-11, listed).
  *
  * Plan 23-24 lifted the Phase 21 rule ("nothing spawns a priority AI") after
  * the comms entity params resolve in the HUD (todo
@@ -76,15 +76,23 @@ const BUILDER_RULE =
  *   `combat.ejection`, which plan 32-14 switches on with the AI flag, or
  *   through the `?test=1` capsule hook of plan 32-04, which taints the
  *   session first; with neither, no capsule is ever towed or let go.
+ * - `src/sim/world/eject.ts` (plan 32-11): the crew branch of `ejectPod` (the
+ *   player's jettison and an NPC's dump of a scooped capsule) and
+ *   `releaseCrewedCapsule` (a salvager's death) give the capsule they relaunch
+ *   a fresh AI. Both need a hold entry with a crew, which exists only after a
+ *   capsule was scooped, and a capsule exists only through `combat.ejection`
+ *   (switched on by plan 32-14 with the AI flag) or the `?test=1` capsule hook
+ *   of plan 32-04; with neither, no hold entry has a crew.
  */
 const SHUTTLE_BUILDER_FILES: readonly string[] = [
   "src/sim/ai/priority.ts",
   "src/sim/world/abandon.ts",
   "src/sim/combat/scoop.ts",
+  "src/sim/world/eject.ts",
 ];
 
 const SHUTTLE_BUILDER_RULE =
-  "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release of a capsule, which exists only behind combat.ejection or the ?test=1 capsule hook, plan 32-08; the jettison relaunch and the salvager-death release, plan 32-11)";
+  "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release of a capsule, which exists only behind combat.ejection or the ?test=1 capsule hook, plan 32-08; the jettison relaunch, the NPC dump and the salvager-death release of a scooped capsule, which exists only behind the same two, plan 32-11)";
 
 interface SourceFile {
   readonly path: string;

@@ -85,7 +85,9 @@
  * a ship's debris is released here, after `shipDestroyed` and the kill
  * notifications, into the same tick: `releaseDebris` draws from the victim's own
  * `combat` stream and spawns the pieces, the pods with the contents of the
- * victim's current hold (`currentHold`, `./npc-hold.ts`, Phase 24 D-08). They are spawned after `stepWorld`'s
+ * victim's current hold (`currentHold`, `./npc-hold.ts`, Phase 24 D-08); a
+ * scooped escape capsule in it leaves as a capsule (`releaseCrewedCapsule`,
+ * `./eject.ts`, D-10, plan 32-11). They are spawned after `stepWorld`'s
  * sanitise pass, are in the domain by construction, post no event and stay live
  * through the caller's second commit. Without a context (every Phase 15 caller)
  * nothing is released, and a non-ship victim never releases debris.
@@ -108,6 +110,7 @@ import type { Vec3 } from "../math.js";
 import { blastBuoy, blastDebrisPiece, releaseDebris } from "./debris.js";
 import type { DebrisContext } from "./debris.js";
 import { shipVelocity } from "./drift.js";
+import { releaseCrewedCapsule } from "./eject.js";
 import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
@@ -234,7 +237,8 @@ export function killShip(
   notifyKill(world, id, credited);
   if (debris !== undefined) {
     const hold = currentHold(world, entity, debris.content);
-    releaseDebris(world, entity, hold, debris);
+    // A scooped capsule in the hold flies again (D-10, plan 32-11).
+    releaseDebris(world, entity, hold, debris, releaseCrewedCapsule);
   }
   return true;
 }

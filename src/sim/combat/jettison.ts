@@ -18,7 +18,13 @@
  * empty hold and the wait for the spacing say nothing, as in Oolite.
  *
  * Without the debris content or the docking geometry there is no pod model or
- * no hull box, and a request does nothing. The app loads the catalogue only
+ * no hull box, and a request does nothing.
+ *
+ * A front entry with a crew is a scooped escape capsule (D-10, plan 32-11): it
+ * leaves as a capsule with the debris content's capsule model
+ * (`EjectSource.capsule`, `ejectPod`'s crew branch). Without that model a
+ * request does nothing, as without a pod model; refused at the debris gate it
+ * names the cap; either way the entry stays in the hold with its crew. The app loads the catalogue only
  * with traffic on (`src/app/session/start-session.ts`); production always has
  * it, and a browser spec that ejects boots with `traffic=1`.
  *
@@ -107,14 +113,22 @@ export function stepPlayerJettison(
   }
   if (combat.cargoDumpTicks <= CARGO_DUMP_SPACING_TICKS) return [];
   const model = options?.combat?.debris?.pod;
+  const capsule = options?.combat?.debris?.capsule;
   const box = options?.dock?.ship;
   if (model === undefined || box === undefined) return [];
+  if (pod.crew !== undefined && capsule === undefined) return [];
   const ejected = ejectPod(
     world,
     { kind: "player", flight: player },
     pod,
     player.tick,
-    { position: PLAYER_AFT_EJECT_POSITION, box, model, mass: PLAYER_MASS_KG },
+    {
+      position: PLAYER_AFT_EJECT_POSITION,
+      box,
+      model,
+      ...(capsule === undefined ? {} : { capsule }),
+      mass: PLAYER_MASS_KG,
+    },
     () => stepView(world, player, layout, combat, undefined),
   );
   if (ejected === undefined) {
