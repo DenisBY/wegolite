@@ -24,6 +24,7 @@ import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   MAX_ENTITIES,
+  NO_ENTITY,
   SCAN_CLASSES,
 } from "../../../src/sim/world/ids.js";
 import {
@@ -4540,6 +4541,27 @@ describe("the station's traffic and patrol launches through every persistence la
 
     // Assert
     expect(line).toBe("station:3,4,100/101/205;pend:traffic.3.17.0.102");
+    expect(restored.station).toEqual(world.station);
+    expect(hashWorld(initFlightState(layout), restored)).toBe(before);
+  });
+
+  it("should print the nil group of an escort its abandoning mother released, keep it through the sanitizer and round-trip it (Phase 32)", () => {
+    // Arrange
+    const world = queueWorld([
+      { kind: "traffic", roll: 3, gate: 17, member: 1, group: NO_ENTITY },
+    ]);
+    const before = hashWorld(initFlightState(layout), world);
+    const queue = structuredClone(world.station.pending);
+
+    // Act
+    const repairs = sanitizeStation(world);
+    const line = serializeStation(world.station);
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    expect(repairs).toBe(0);
+    expect(world.station.pending).toEqual(queue);
+    expect(line).toBe("station:3,4,100/101/205;pend:traffic.3.17.1.0");
     expect(restored.station).toEqual(world.station);
     expect(hashWorld(initFlightState(layout), restored)).toBe(before);
   });

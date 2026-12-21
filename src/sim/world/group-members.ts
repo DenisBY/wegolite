@@ -36,12 +36,14 @@
  *   the `MAX_WORLD_GROUPS` edge, `dockEscortsFor` (`./requests.ts`, the
  *   engine's `dockEscorts`, `ShipEntity.m:12105-12135`, each escort
  *   `setGroup:nil` and its owner reset; quick task 261209-mow), and
- *   `abandonShip` (`./abandon.ts`, :11605-11624, Phase 32), which first
- *   leaves a group the ship led leaderless (:5979-5980). A live ship's own
- *   leave from the AI (`configurationLeaveEscortGroup` is unreachable, JS
- *   `group.removeShip` has no port) and the other engine leave (the
- *   scan-class check of an escort group, :2438-2443) have no caller today: a
- *   future one goes through `addGroupMember`
+ *   `abandonShip` (`./abandon.ts`, :11605-11624, Phase 32). A leader that
+ *   leaves keeps its id in the record, which reads as no leader while the
+ *   ship is out of the group (`groupLeader`, `./view.ts`; `setGroup:`'s
+ *   `setLeader:nil`, :5979-5980, and `OOShipGroup.m:277-278`). A live
+ *   ship's own leave from the AI (`configurationLeaveEscortGroup` is
+ *   unreachable, JS `group.removeShip` has no port) and the other engine
+ *   leave (the scan-class check of an escort group, :2438-2443) have no
+ *   caller today: a future one goes through `addGroupMember`
  *   (`tests/guards/group-membership.test.ts`).
  * - Oolite's escort group is an `OOShipGroup` too, the same one as the
  *   mother's group when the mother has no other group (`acceptAsEscort:`,
@@ -70,8 +72,9 @@
  * - A mother whose group is its own escort group is not told apart in the
  *   merged model (FIDELITY E-206), so `setGroup:`'s skip of that removal
  *   (`ShipEntity.m:5978`) has no counterpart and the general rule applies;
- *   the old group's leader stays as written on a group change (FIDELITY
- *   E-301).
+ *   the old group's leader stays as written on a group change and reads as
+ *   none while it is out of the group, where Oolite keeps it for an escort
+ *   group (FIDELITY E-301).
  * - E-206's merge: a mother whose group also holds pack followers or another
  *   mother's escorts reads its escorts as their subsequence of the one merged
  *   array, where Oolite keeps a separate escort array; the two can differ

@@ -1007,17 +1007,24 @@ export function createWorldView(
       for (const group of world.groups) {
         if (group.id !== groupId) continue;
         // `OOShipGroup.leader` is a weak reference (`OOShipGroup.m:146-156`):
-        // a dead or retired leader reads as none.
-        return world.store.get(group.leader) === undefined
-          ? NO_ENTITY
-          : group.leader;
+        // a dead or retired leader reads as none; and a leader's removal
+        // clears it (`:277-278`), so a live leader out of the group does too.
+        return world.store.get(group.leader)?.groupId === group.id
+          ? group.leader
+          : NO_ENTITY;
       }
       return NO_ENTITY;
     },
     groupRecordLeader(groupId: EntityId): EntityId {
       if (groupId === STATION_GROUP_ID) return MAIN_STATION_ID;
       for (const group of world.groups) {
-        if (group.id === groupId) return group.leader;
+        if (group.id !== groupId) continue;
+        // A live leader that left the group was cleared (`OOShipGroup.m:
+        // 277-278`); a dead or retired one is kept, as the record holds it.
+        const leader = world.store.get(group.leader);
+        return leader === undefined || leader.groupId === group.id
+          ? group.leader
+          : NO_ENTITY;
       }
       return NO_ENTITY;
     },

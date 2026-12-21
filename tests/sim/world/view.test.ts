@@ -1218,6 +1218,8 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
       { id: founder.id, leader: founder.id },
       { id: other.id, leader: successor.id },
     );
+    founder.groupId = founder.id;
+    successor.groupId = other.id;
     const view = createWorldView(world, inFlight(), layout);
 
     expect(view.groupLeader(founder.id)).toBe(founder.id);
@@ -1248,18 +1250,23 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
         fc.uniqueArray(fc.integer({ min: 101, max: 400 }), { maxLength: 12 }),
         fc.array(fc.integer({ min: 0, max: 400 }), { maxLength: 12 }),
         fc.array(fc.boolean(), { maxLength: 12 }),
+        fc.array(fc.integer({ min: 0, max: 400 }), { maxLength: 12 }),
         fc.anything(),
-        (groupIds, leaders, alive, arbitrary) => {
+        (groupIds, leaders, alive, memberships, arbitrary) => {
           const world = createWorld(1);
           // Spawned ships take ids from the first dynamic id up; the ones
           // flagged false die, so a leader id may name a live ship, a dead
-          // one or none.
+          // one or none; each ship is in the group its membership names, so
+          // a live leader may be in its group or out of it.
           const live = new Set<EntityId>();
-          for (const keep of alive) {
+          const groupOf = new Map<EntityId, EntityId>();
+          alive.forEach((keep, index) => {
             const ship = spawnOk(world);
+            ship.groupId = memberships[index] ?? NO_ENTITY;
+            groupOf.set(ship.id, ship.groupId);
             if (keep) live.add(ship.id);
             else killEntity(world, ship.id);
-          }
+          });
           groupIds.forEach((id, index) => {
             world.groups.push({ id, leader: leaders[index] ?? NO_ENTITY });
           });
@@ -1282,7 +1289,9 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
             expect(result).toBe(
               probe === 3
                 ? 3
-                : match === undefined || !live.has(match.leader)
+                : match === undefined ||
+                    !live.has(match.leader) ||
+                    groupOf.get(match.leader) !== match.id
                   ? NO_ENTITY
                   : match.leader,
             );
@@ -1687,11 +1696,29 @@ describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
     const world = createWorld(1);
     const leader = spawnOk(world);
     world.groups.push({ id: leader.id, leader: leader.id });
+    leader.groupId = leader.id;
 
     // Act / Assert
     expect(
       createWorldView(world, inFlight(), layout).groupLeader(leader.id),
     ).toBe(leader.id);
+  });
+
+  it("should return NO_ENTITY for a live leader that left its group, as Oolite's removeShip: clears it", () => {
+    // Arrange: the leader left the group alive, as a ship that abandons does
+    // (`OOShipGroup.m:277-278`); the record still names it.
+    const world = createWorld(1);
+    const leader = spawnOk(world);
+    const member = spawnOk(world);
+    world.groups.push({ id: leader.id, leader: leader.id });
+    member.groupId = leader.id;
+
+    // Act
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert
+    expect(view.groupLeader(leader.id)).toBe(NO_ENTITY);
+    expect(view.groupRecordLeader(leader.id)).toBe(NO_ENTITY);
   });
 
   it("should return NO_ENTITY on the next view once the leader is killed", () => {

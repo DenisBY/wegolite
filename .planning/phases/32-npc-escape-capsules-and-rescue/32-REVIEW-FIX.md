@@ -3,7 +3,7 @@ phase: 32
 fixed_at: 2026-12-21
 review_path: .planning/phases/32-npc-escape-capsules-and-rescue/32-REVIEW.md
 external_findings: .planning/phases/32-npc-escape-capsules-and-rescue/.review-diagnostics/20261221-code-review/external-findings.md
-iteration: 1
+iteration: 2
 base: 51e09a3f
 findings_in_scope: 17
 fixed: 12
@@ -51,7 +51,7 @@ change has a test that failed before the fix and passes after it (the failing va
 
 ### EX-01: an abandoning group leader stayed its group record's leader
 
-**Verdict:** fixed. **Commit:** 54c15433.
+**Verdict:** fixed. **Commit:** 54c15433. (The fix below was replaced in the second pass; see its EX-01.)
 **Evidence:** Oolite's `abandonShip` (`ShipEntity.m:11589-11632`) calls `setGroup:nil`, and `setGroup:`
 (`ShipEntity.m:5975-5989`) clears the group's leader when the group is not the ship's escort group
 (`_escortGroup != _group`). Wegolite's `abandonShip` removed the hulk from the member order but left
@@ -61,7 +61,7 @@ change has a test that failed before the fix and passes after it (the failing va
 just before `addGroupMember(world, NO_ENTITY, ship.id)`. In the merged model (E-206) the escort-group case needs no
 separate branch: there every other member is an escort that `abandonShip` releases in the same call
 (`:11609-11624`), so nobody reads the leader. FIDELITY E-301 point (3) and the E-448 mechanic say so; the
-`abandon.ts` references in E-439..E-442 follow the shifted lines.
+`abandon.ts` references in E-447..E-450 follow the shifted lines.
 **Test:** the trader leads followers on the `pirate` tree; after it abandons, a follower runs the real
 `configurationAppointGroupLeader` and the record becomes `{leader: <follower>, memberOrder: [...]}`. Before the fix:
 the leader stayed the hulk (101 where 104 was expected).
@@ -100,7 +100,8 @@ new hashed field in the hold record, which the closed v2.5 field set rules out (
 
 ### EX-05: a queued escort could take an abandoned mother
 
-**Verdict:** fixed (lone reviewer, confirmed). **Commit:** 0e95c095.
+**Verdict:** fixed (lone reviewer, confirmed). **Commit:** 0e95c095. (The fix below was replaced in the second
+pass; see its EX-05.)
 **Evidence:** `setUpOneEscort:` (`ShipEntity.m:1748-1752`) puts a queued escort in its mother's escort group with her
 as owner; `abandonShip` releases every escort (`:11609-11624`) and leaves the hulk no group. `liveMotherOf` in
 `src/sim/world/station-launch.ts` returned the hulk, so the escort launched with the hulk as owner and joined its
@@ -125,9 +126,14 @@ unclamped.
 **Verdict:** report only (confirmed as a detector weakness, not a plain harness bug).
 **Evidence:** in `tests/measure/ejection-soak.measure.ts:742-756` the `towed` flag stays true once set, and a later
 disappearance of the capsule is classified `"scooped"` (`:754`); the judge at `:941-955` accepts `"scooped"`. So a
-capsule that was towed, let go, and then vanished for another reason passes as scooped. This is a classification
-rule of the companion run, whose rules are frozen (changing them needs the owner's
-`Detector-change-approved-by-owner` trailer); nothing changed. Suggested follow-up for the owner: classify by the
+capsule that was towed, let go, and then vanished for another reason passes as scooped. Nothing changed.
+(Reason corrected in the second pass, after the fix review: the classification is code of the measure file
+`tests/measure/ejection-soak.measure.ts`, not of its rules file `ejection-soak-rules.ts`, and neither is pinned by
+the frozen-harness guard `tests/guards/frozen-harness.test.ts`, which covers the acceptance runs' harness and the
+repopulation soak, so the `Detector-change-approved-by-owner` trailer does not apply to it. The change would tighten
+the judgement, not loosen it. It stays a report because the companion run is the evidence of plan 32-14, whose
+staging module says it does not change after the rules' commit and whose rules file is frozen from its first run by
+its own header.) Suggested follow-up for the owner: classify by the
 tow state at the moment of the disappearance, not by "ever towed".
 
 ### EX-08: FIDELITY E-84 stated ten particles always
@@ -269,8 +275,163 @@ unchanged. The inert-world pin, the acceptance thresholds and the detectors were
   frozen rules file).
 - The cargo-pod owner residual of EX-10 (above).
 
+## Second pass (fix review of 2026-12-21)
+
+The fix review (Opus, Fable, Codex, SubQ, DeepSeek) of the commits above returned EX-01 and EX-05 as incomplete,
+two FIDELITY rows with wrong reasons, and five small items. Base `7f5495b3`; head `08517b37`. Worktree
+`/home/opencode/git/wegolite/.claude/worktrees/agent-a13f007514860873d`, branch
+`worktree-agent-a13f007514860873d`.
+
+### EX-01: the first fix wrote a leader the codecs refuse
+
+**Verdict:** fixed again, with option (b). **Commit:** 7f1f59db.
+**Evidence:** the first pass set `record.leader = NO_ENTITY`. `sanitizeGroups`, the snapshot parser and the hash
+accept a group leader of a dynamic id only, so the cleared record was dropped at the next sanitise or restore, and
+with it the rest of the pack's member order.
+**Choice:** (a) would keep the write and widen `GroupRecord.leader` to `NO_ENTITY` in the sanitiser, the parser and
+the hash: a new persisted value of a v6 field and three validators to change. (b) persists nothing new: the record
+keeps the stored leader, and the view reads a live stored leader that is not a member of the group as none
+(`groupLeader` and `groupRecordLeader`, `src/sim/world/view-impl.ts`). In Wegolite membership is `Entity.groupId`,
+so "a live leader that is not a member" is exactly Oolite's leader that `removeShip:` cleared
+(`OOShipGroup.m:277-278`, reached from `setGroup:nil`, `ShipEntity.m:5979-5980`). (b) is the smaller change and the
+more faithful one, because it holds for any path that takes a leader out of its group, not only `abandonShip`.
+A dead or retired leader keeps its old reading (weak reference, none in `groupLeader`, the stored id in
+`groupRecordLeader`). `leaveGroupLed` and its call are gone.
+**Docs:** E-301 point (3) and the Wegolite cell (`view-impl.ts:1002`), E-448 ("whose record keeps it as leader, read
+as none once it is out of the group"), the `abandon.ts` header step 7, the `view.ts` docs, and the
+`group-members.ts` doc and Residuals bullet.
+**Test:** `tests/sim/world/abandon.test.ts`: the trader leads a pack; it abandons under a real hit, then the world
+crosses `stepWorld`, `hashWorld` and a snapshot text round trip (`snapshotWorld`, `parseWorldSnapshot`,
+`restoreWorld`), and only then a follower runs `configurationAppointGroupLeader` on the restored world; the record
+becomes `{id: <trader>, leader: <second follower>, memberOrder: [<second>, <first>]}`, the second follower being
+the one with a hyperspace motor. It fails on the first pass's code (`expected [] to
+deeply equal [{ id: 101, leader: 104, … }]`: the record was dropped) and on the code before it (the leader stays
+101). `tests/sim/world/view.test.ts` gains a case for a live leader that left its group (both reads) and the
+`groupLeader is total` property gains memberships in its oracle; three existing fixtures whose leaders were not
+members were made members.
+
+### EX-05: the release of queued escorts did not outlive the hulk
+
+**Verdict:** fixed again. **Commit:** 5b444367.
+**Evidence:** the first pass inferred the release at launch time from a live hulk (`motherOf`). If the hulk was
+destroyed before the escorts left, the dead-mother path ran and the first escort founded a group of its own, where
+Oolite had released them all at the abandonment (`ShipEntity.m:11609-11624`).
+**Fix:** `abandonShip` calls `releaseQueuedEscorts` (`src/sim/world/abandon.ts`): when the abandoning ship founded a
+group of her own escorts (a record of her id without `addedAsGroup`, she not an escort herself), every queued
+`traffic` entry naming her as its group takes the nil group. `releaseTraffic` launches such an entry with no group
+and no owner and founds none. No field is added: the entry's existing `group` widens to `NO_ENTITY` in the
+sanitiser, the snapshot parser and the hash token (`.0`), inside snapshot version 6. The first pass's `motherOf` and
+hulk check are gone; `liveMotherOf` is back to its earlier form.
+**Tests:** `tests/sim/world/population/repop-station.test.ts`: the queued-escort case now abandons through a real
+laser hit (`resolveShots`, `shouldAbandon`, `abandonShip`) instead of a hand-built hulk; a new case destroys the hulk
+and round-trips the world through its snapshot text before the remaining escorts launch through the step. Before the
+fix the new case failed (`groupId: 135`, a founded group); the live-hulk case passes on both. A codec case in
+`tests/sim/world/snapshot-codec.test.ts` prints the nil group (`pend:traffic.3.17.1.0`), sanitises it with no repair
+and round-trips it with an equal hash.
+**Docs:** E-448 names the queued release; the `abandon.ts` (E-447..E-450, E-457) and `station-launch.ts`
+(E-375, E-376, E-384, E-395) references and the two comment references in `tests/measure/ejection-staging.ts` follow the
+moved lines.
+**Bound kept:** an escort queued with no group because the world was at `MAX_WORLD_GROUPS` when its mother was
+queued is not linked to her and is not released; unchanged from before Phase 32.
+
+### E-456: the relaunched capsule's energy
+
+**Verdict:** row corrected. **Commit:** de650dd2.
+The reason no longer says the save holds the player's hold: format 7 saves a docked state only and holds no pod
+(`src/persistence/save.ts`). The energy would need a field of the hold entry (`HoldPod`,
+`src/sim/economy/cargo.ts`), hashed and snapshotted on an NPC's hold (`Entity.holdScooped`, its hash segment in
+`src/sim/world/serialize.ts`, `HoldPodSnapshot` in `src/sim/world/snapshot.ts`) and hashed on the player's in-flight
+hold (`PlayerCombatState.hold`, `src/sim/combat/state.ts`). The 12.5 s convergence now carries its condition (no hit
+on the capsule in between).
+
+### E-457: a ship that abandons during its station launch
+
+**Verdict:** row kept and corrected; not made faithful. **Commit:** 2798e8f8.
+The thrust is now "halved and capped at 5" (`ShipEntity.m:11601-11603`; `hulkThrust`, `src/sim/world/drift.ts`).
+**Could the hulk keep `launchEndTick` without a new field?** Only by keeping its AI component, which holds the launch
+end (`src/sim/ai/priority/state.ts`). Every reader in `src/sim/` that tests `ai !== null` or `ai === null` (59 sites
+in 23 files: the think loop, AI event delivery, the launch-end think and start-up events of
+`src/sim/world/departure.ts:770-776`, the view) would then treat the hulk as a ship with an AI and need a hulk
+exception, against Oolite's `nullAI.plist` switch (`ShipEntity.m:11597`) that the removal models. A launch end
+anywhere else is a new entity field. The reason now says so. No code changed.
+
+### Companion ejection run (once, after the code fixes)
+
+`wegolite-remote-run.sh run --rm test npx vitest run --config vitest.measure.config.ts
+tests/measure/ejection-staging.measure.ts tests/measure/ejection-soak.measure.ts`, snapshot 08517b37: **exit 0**,
+7 passed, 4 skipped, 460 s (Dizaoner 385 s, Lave 73 s). Rules and staging unchanged.
+
+| Floor | Needed | Got |
+|---|---|---|
+| hit-triggered abandonments | 8 | 9 (Dizaoner 3, Lave 6) |
+| placed capsule retired `docked` | 1 | 1 (Lave 134, docked at 49,462) |
+| placed capsule retired `landed` | 1 | 1 (Lave 137, landed at 30,949) |
+| trader mother | 1 | 2 |
+| survival hulk alive at the window | 1 | 2 |
+| self-destruct fully observed (reading, floor not applied) | - | 6 |
+
+R1 to R8 breaches none, cohort faults none, handlerless hulks none, debris-gate refusals 0, both runs of each world
+equal. The floors equal the 32-14 rerun's. The final hashes moved from that rerun (snapshot 49f590b2: Dizaoner
+`7283d19e` to `4e2df370`, Lave `03733180` to `237aad37`), and so did some capsule ends (Dizaoner 239 scooped at 15,381
+instead of 19,077; Lave 137 landed at 30,949 instead of 30,557; Lave's later capsules have other ids). These hashes are
+readings of the measure run, pinned nowhere (`rg` finds neither old value outside `.planning/`). Between the two
+snapshots lie the first pass's behaviour fixes, among them EX-02 (the tractor matches a pod's whole velocity), which
+changes when towed capsules are scooped. How much of the move each pass caused was not measured, because the run
+was to be made once.
+
+### LOW items
+
+- **IN-02** (ca560609): `src/app/probe.ts` and `src/sim/ai/test-spawn.ts` now say the batch check covers the debris
+  gate only; a later refusal (a pose outside the domain, a spent id range) keeps the capsules spawned before it.
+- **E-147** (c04c91bd): the Wegolite cell points at the push gate, `player.mode === "inFlight"` in `debrisContext`
+  (`src/sim/combat/step.ts:1376`), instead of `:1282`.
+- **EX-07** (this commit): the reason above is corrected; the verdict "report only" stands.
+- **EX-10 residual** (08517b37): `.planning/todos/pending/2026-12-21-cargo-pod-owner-during-and-after-a-tow.md`.
+- **Reviewer status of E-456 and E-457** (in de650dd2 and 2798e8f8): each row now names the five reviewers of the
+  Phase 32 fix review of 2026-12-21 for the parts they agreed to and marks the rewritten parts as not yet reviewed.
+- **Prettier** (9f265da7): the column padding of the four FIDELITY rows this pass lengthened.
+
+### Checks
+
+Local (this worktree, Docker):
+
+| Check | Result |
+|---|---|
+| EX-01 test on the first pass's code and on the code before it | failed as stated above |
+| `tests/sim` and `tests/guards` after EX-01 | exit 0, 366 files, 11148 passed |
+| EX-05 destroyed-hulk test on HEAD's `abandon.ts` and `station-launch.ts` | failed (`groupId: 135`) |
+| population, station-launch, abandon, snapshot-codec, sanitize, `tests/contract`, `tests/guards` after EX-05 | exit 0, 84 files, 2970 passed, 2 skipped |
+| `tests/contract` after every FIDELITY change | exit 0, 100 passed, 1 skipped |
+| `tests/contract` with `OOLITE_SRC` (`git archive 7437f22 src Resources`, read-only) | exit 0, 101 passed |
+| `docker compose run --rm typecheck` (final) | exit 0 |
+| Prettier and ESLint on every changed file | exit 0 |
+
+Remote (snapshot 08517b37, the committed HEAD before this report, so the runs used the remote test machine):
+
+| Check | Exit | Result |
+|---|---|---|
+| `run --rm test` (full suite) | 0 | 602 files passed, 1 skipped; 19606 tests passed, 184 skipped; 651 s |
+| `run --rm lint` | 0 | ESLint clean, Prettier clean; 74 s |
+| `run --rm verify` | 0 | unit 19606 passed, e2e smoke 33 passed; 900 s |
+| `run --rm test npm run test:acceptance` | 0 | 21 passed; 20 seeds stuck 0, frozen 0, hull crossings 0, hash failures 0; arrivals 40/40/40; 92 s |
+| `run --rm test npm run test:acceptance:collisions` | 0 | 21 passed; no flyer deaths; same totals; 96 s |
+| `run --rm test npm run test:acceptance:traffic` | 0 | 21 passed; R1..R8 and player 0 on all 20 seeds; witchpoint arrivals 12, station traffic launches 35, planet launches 41, ships destroyed 17 (as in the first pass); 1970 s |
+| companion ejection run | 0 | see above |
+
+### Re-pins
+
+None. No twin hash, combat golden or debris golden moved: the full suite passed on the remote with every pin
+unchanged. The inert-world pin, the acceptance thresholds and the detectors were not touched. The companion run's
+final hashes moved, but they are pinned nowhere (see above).
+
+### Not yet reviewed
+
+- The EX-01 fix (option b) and the EX-05 fix, with their tests and the E-301 and E-448 wording.
+- The rewritten reason and convergence condition of E-456, and the rewritten thrust and reason of E-457.
+- The IN-02 doc, the E-147 reference, the corrected EX-07 reason and the cargo-pod todo.
+
 ---
 
 _Fixed: 2026-12-21_
 _Fixer: Claude (gsd-code-fixer)_
-_Iteration: 1_
+_Iteration: 2_

@@ -51,13 +51,16 @@
  *    also clears the primary target, which Oolite leaves set and nothing reads
  *    on a ship without an AI. The halved thrust of `:11601-11603` is derived
  *    from `hulk` where the hulk coasts (plan 32-09).
- * 7. The ship leaves its group and its owner (`:11605-11608`); a ship that
- *    led its group leaves it leaderless (`leaveGroupLed`, `setGroup:`'s
- *    `setLeader:nil`, `:5979-5980`).
+ * 7. The ship leaves its group and its owner (`:11605-11608`). A ship that
+ *    led its group stays the record's stored leader, which reads as none once
+ *    it is out of the group (`groupLeader`, `./view.ts`; `setGroup:`'s
+ *    `setLeader:nil`, `:5979-5980`, and `removeShip:`, `OOShipGroup.m:
+ *    277-278`), so a member appoints another.
  * 8. Every escort listed in step 2 leaves the group when it is still in the
  *    ship's noted group, and loses the ship as owner when it still has it
  *    (`:11609-11624`, Oolite's `setOwner:escort`, a ship owning itself, which
- *    is Wegolite's no owner).
+ *    is Wegolite's no owner). Her escorts still in the station's launch queue
+ *    are released as well, in the queue (`releaseQueuedEscorts`).
  *
  * Passenger pods (`:10842-10846`) are not launched: every compiled
  * `has_escape_pod` is a chance in 0..1, which Oolite's count reads as at most
@@ -88,7 +91,6 @@ import type { Entity } from "./entity.js";
 import { escortIdsOf } from "./escort-order.js";
 import { addGroupMember } from "./group-members.js";
 import { NO_ENTITY } from "./ids.js";
-import type { EntityId } from "./ids.js";
 import { MAX_SYSTEM_INDEX } from "./limits.js";
 import { npcHasEscapePod } from "./pod-fit.js";
 import { parseRoleToken } from "./populate.js";
@@ -328,22 +330,30 @@ function ejectSourceOf(
 }
 
 /**
- * `setGroup:nil`'s leader write for the abandoning ship `id` (`ShipEntity.m:
- * 5975-5981`): when its group is not its escort group, a ship that leads it
- * leaves it leaderless (`[_group setLeader:nil]`), so a member that runs
- * `configurationAppointGroupLeader` (`oolite-priorityai.js:4747-4767`)
- * appoints another. Wegolite's merged model (FIDELITY E-206) cannot tell the
- * two cases apart, and need not: when the group is the escort group, Oolite
- * keeps the leader but every other member is an escort that `abandonShip`
- * releases next (`:11609-11624`), so the group the record names is left with
- * no ship and its leader is never read; the members that stay are a pirate
- * pack's followers, whose pack Oolite keeps apart from the leader's escort
- * group, where the leader is cleared. A record that names another leader is
- * left as it is.
+ * The release of `ship`'s escorts that wait in the station's launch queue
+ * (`abandonShip`'s loop, `ShipEntity.m:11609-11624`): Oolite put each in her
+ * escort group with her as owner when it was queued (`setUpOneEscort:`,
+ * `:1748-1752`), so the loop takes them out too. A queued traffic entry names
+ * the founder of its group once she has launched (`StationTrafficLaunch.group`);
+ * when `ship` founded a group of her own escorts (a record of her id without
+ * `addedAsGroup`: a freighter, courier or smuggler, every other ship of whose
+ * group is her escort), each entry that names her takes the nil group, which
+ * launches its escort with no group and no owner and founds none
+ * (`releaseTraffic`, `./station-launch.ts`), whatever becomes of the hulk
+ * before then. A pack's founder (`addedAsGroup`) and an escort that founded the
+ * group after its mother's death release nobody: their queued ships are no
+ * escorts of theirs.
  */
-function leaveGroupLed(world: World, id: EntityId, groupId: EntityId): void {
-  const record = world.groups.find((group) => group.id === groupId);
-  if (record !== undefined && record.leader === id) record.leader = NO_ENTITY;
+function releaseQueuedEscorts(world: World, ship: Entity): void {
+  const { pending } = world.station;
+  if (pending === undefined || ship.role === ESCORT_PRIMARY_ROLE) return;
+  const record = world.groups.find(({ id }) => id === ship.id);
+  if (record === undefined || record.addedAsGroup === true) return;
+  world.station.pending = pending.map((entry) =>
+    entry.kind === "traffic" && entry.group === ship.id
+      ? { ...entry, group: NO_ENTITY }
+      : entry,
+  );
 }
 
 /**
@@ -412,7 +422,6 @@ export function abandonShip(
   ship.nav.desiredSpeed = 0;
   ship.nav.targetId = NO_ENTITY;
 
-  leaveGroupLed(world, ship.id, escortGroup);
   addGroupMember(world, NO_ENTITY, ship.id);
   ship.ownerId = NO_ENTITY;
   for (const id of escorts) {
@@ -421,5 +430,6 @@ export function abandonShip(
     if (escort.groupId === escortGroup) addGroupMember(world, NO_ENTITY, id);
     if (escort.ownerId === ship.id) escort.ownerId = NO_ENTITY;
   }
+  releaseQueuedEscorts(world, ship);
   return launched;
 }

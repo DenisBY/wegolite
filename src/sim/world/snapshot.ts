@@ -48,6 +48,7 @@ import {
   ENTITY_KINDS,
   FIRST_DYNAMIC_ID,
   MAX_ENTITIES,
+  NO_ENTITY,
   PLAYER_ID,
   SCAN_CLASSES,
 } from "./ids.js";
@@ -1818,7 +1819,9 @@ function parseStationPending(
  * from the player's up. A patrol launch: a known role, no target. A traffic
  * launch (plan 26-07): a uint32 roll, a gate index below `REPOP_GATE_COUNT`, a
  * member 0 to `MAX_ESCORTS` and, when present, a group id in
- * `FIRST_DYNAMIC_ID..MAX_UINT32`.
+ * `FIRST_DYNAMIC_ID..MAX_UINT32` or `NO_ENTITY`, the group of an escort its
+ * mother released by abandoning her ship (Phase 32, widen-only inside
+ * version 6).
  */
 function parseStationPendingEntry(
   item: unknown,
@@ -1859,12 +1862,15 @@ function parseStationPendingEntry(
         ...(group === undefined
           ? {}
           : {
-              group: integerIn(
-                group,
-                `${at}.group`,
-                FIRST_DYNAMIC_ID,
-                MAX_UINT32,
-              ),
+              group:
+                group === NO_ENTITY
+                  ? NO_ENTITY
+                  : integerIn(
+                      group,
+                      `${at}.group`,
+                      FIRST_DYNAMIC_ID,
+                      MAX_UINT32,
+                    ),
             }),
       };
     }

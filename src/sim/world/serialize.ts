@@ -420,8 +420,9 @@ export function serializeStation(station: StationRecord): string {
 /**
  * One queued launch of the `;pend:` segment: `kind.role.id` for a police or
  * defence launch (plan 25-12), `patrol.role` for a patrol launch and
- * `traffic.roll.gate.member`, then `.group` only when present, for a traffic
- * launch (plan 26-07). The kind leads, so no shape can forge another.
+ * `traffic.roll.gate.member`, then `.group` only when present (`.0` for an
+ * escort its abandoning mother released, Phase 32), for a traffic launch
+ * (plan 26-07). The kind leads, so no shape can forge another.
  */
 function pendingToken(entry: StationPending): string {
   switch (entry.kind) {
