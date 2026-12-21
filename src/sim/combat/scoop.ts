@@ -297,7 +297,10 @@ export type TractorOutcome = "inReach" | "pulled";
  * `mass` kg. It changes the pod's velocity by exactly three terms, with
  * `tf = TRACTOR_FORCE / mass` and `dp` from the pod to the tractor point:
  *
- * - the velocity difference times `0.25 x tf x dt` (`3743-3748`);
+ * - the velocity difference times `0.25 x tf x dt` (`3743-3748`): the
+ *   hauler's total velocity less the pod's (`[self velocity]`, its drift plus
+ *   its forward axis times its speed, `11158-11166`; a capsule in tow keeps
+ *   its forward speed), added to the pod's drift;
  * - `dp` times `0.5 x tf x dt` (`3751-3755`);
  * - `dp` times `5 x tf x dt / |dp|^2`, none at the point itself (`3757-3763`).
  *
@@ -324,8 +327,13 @@ export function tractorStep(
   const spring = f(dt * 0.5 * tf);
   const d2 = f(distanceSq);
   const inverse = d2 > 0 ? f((dt * 5 * tf) / d2) : 0;
-  const pull = (podV: number, haulerV: number, d: number): number => {
-    const matched = f(f(podV) + f(matching * f(f(haulerV) - f(podV))));
+  const pull = (
+    podV: number,
+    podTotalV: number,
+    haulerV: number,
+    d: number,
+  ): number => {
+    const matched = f(f(podV) + f(matching * f(f(haulerV) - f(podTotalV))));
     const sprung = f(matched + spring * d);
     const pulled = f(sprung + inverse * d);
     const bounded = Math.max(
@@ -335,10 +343,11 @@ export function tractorStep(
     return bounded === 0 ? 0 : bounded;
   };
   const { velocity } = pod;
+  const total = shipVelocity(pod);
   pod.velocity = vec(
-    pull(velocity.x, hauler.velocity.x, dp.x),
-    pull(velocity.y, hauler.velocity.y, dp.y),
-    pull(velocity.z, hauler.velocity.z, dp.z),
+    pull(velocity.x, total.x, hauler.velocity.x, dp.x),
+    pull(velocity.y, total.y, hauler.velocity.y, dp.y),
+    pull(velocity.z, total.z, hauler.velocity.z, dp.z),
   );
   return "pulled";
 }
