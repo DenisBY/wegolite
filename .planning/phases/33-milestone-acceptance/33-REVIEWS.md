@@ -3,8 +3,8 @@ phase: 33
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-21
 plans_reviewed: [33-01-PLAN.md, 33-02-PLAN.md, 33-03-PLAN.md, 33-04-PLAN.md, 33-05-PLAN.md, 33-06-PLAN.md, 33-07-PLAN.md, 33-08-PLAN.md, 33-09-PLAN.md, 33-10-PLAN.md]
-reviewed_commit: 7a878a69
-round: 2
+reviewed_commit: 4edf0c47
+round: 3
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 2, 6); was BLOCKING (round 1, 9)"
-  claude-fable: "NON-BLOCKING (round 2, 8); NON-BLOCKING (round 1, 11)"
-  codex: "BLOCKING (round 2, 17); BLOCKING (round 1, 19)"
-  opencode-subq: "BLOCKING (round 2, 5); BLOCKING (round 1, 12)"
-  opencode-deepseek: "BLOCKING (round 2, 6); BLOCKING (round 1, 7)"
+  claude-opus: "NON-BLOCKING (round 3, 6); NON-BLOCKING (round 2, 6); was BLOCKING (round 1, 9)"
+  claude-fable: "NON-BLOCKING (round 3, 8); NON-BLOCKING (round 2, 8); NON-BLOCKING (round 1, 11)"
+  codex: "BLOCKING (round 3, 9); BLOCKING (round 2, 17); BLOCKING (round 1, 19)"
+  opencode-subq: "NON-BLOCKING (round 3, 3); BLOCKING (round 2, 5); BLOCKING (round 1, 12)"
+  opencode-deepseek: "BLOCKING (round 3, 5); BLOCKING (round 2, 6); BLOCKING (round 1, 7)"
 ---
 
 # Phase 33 plan review
@@ -117,3 +117,29 @@ revised again. Round 1's findings are resolved apart from the leftovers below. V
 | W2 only ships with a pod | agree | agree | agree | agree | agree | kept; R2-03 |
 | W3 C5 moves capsules in flight | agree | agree | object | agree | agree | kept; R2-04 |
 | W4 rehearsal readings | agree | agree | object | agree | object | kept, with R2-09 |
+
+## Round 3 (narrow, the diff `ead7656d..4edf0c47`)
+
+Brief `.review-diagnostics/20261221-round3/brief.md`; reports in the same folder. Opus ran as `claude-opus-5-5`, Fable as
+`claude-fable-5-2`. Verdicts: Opus NON-BLOCKING (6), Fable NON-BLOCKING (8), SubQ NON-BLOCKING (3), Codex BLOCKING (9),
+DeepSeek BLOCKING (5). No majority blocks, and all five agree (X3) that the findings are fixed in place without another
+full round; the fix gets a narrow check.
+
+| Id | Severity | Finding | Found by | Verdict and evidence | Direction of the fix |
+|----|----------|---------|----------|----------------------|----------------------|
+| R3-01 | HIGH | At J the attitude rule is degenerate: the top points at the station along the same axis from which the nose is derived | C1 | CONFIRMED, 33-01:80-81 | one fixed world attitude for every place, equal to the present one at F, so C3's computation still holds |
+| R3-02 | HIGH | "Gone" is read through `isValid`, but a scooped capsule stays valid with `STATUS_IN_HOLD` | C2 D1 S1 | CONFIRMED, `O/src/Core/Scripting/OOJSEntity.m:228-234`, `O/src/Core/Entities/ShipEntity.m:11344` | no outcome event and `isInSpace` false; a smoke control that ends "gone" |
+| R3-03 | MEDIUM | `derive.mjs`, the reader, the measure and the report are not told to support a "gone" session and the end of the allowance; "refuses" contradicts the void row; the fixture test wants full C5 trials in the branch without them | C3 F1 O3 S2 | CONFIRMED, 33-04:83, :191; 33-05:91, :99, :117, :119; 33-06:112; 33-07:110 | "gone" is its own void reason, kept as a status row; all four accept "C5 not measured"; a reader test |
+| R3-04 | MEDIUM | The correction route cannot be reached: 33-04 forbids the edit, 33-07 wants one commit, no plan has a stop rule; Part 1 numbers are left open | C4 F2 O1 | CONFIRMED, 33-01:189, 33-04:25, :32, :76, 33-06:81, 33-07:129 | the task stops and hands back; the later checks accept correction commits before the freeze; say which numbers of Part 1 are fixed |
+| R3-05 | MEDIUM | The three control capsules have no switch, so they would fly in judged Oolite sessions only; `DONE B` after four contradicts seven END lines | O2 D3 | CONFIRMED, 33-04:191, :199, :206; 33-06:146, :175 | a probe constant, on in smoke only, set off with the judged counts; `DONE B` waits for every capsule of the session |
+| R3-06 | MEDIUM | A judged rerun after 33-09 leaves FIDELITY and the Key Decisions row stale | C8 F3 O4 D4 S3 | CONFIRMED, 33-07:116, 33-09:121, 33-10:77, :96 | the rerun's commit also brings those rows in line |
+| R3-07 | MEDIUM | The change table still misses shared simulation files, generated content the acceptance runs load, and measure files and config | C5 D2 F7 O5 | CONFIRMED, `tests/acceptance/detectors.ts:54`, `tests/helpers/lave.ts:44-60` | one broad rule instead of more rows: `src/sim/**` and `src/content/generated/**` repeat everything |
+| R3-08 | MEDIUM | The rehearsal's length is printed by `run-remote.sh` and by timestamped END records | C6 | CONFIRMED, `tools/oolite-reference/run-remote.sh:172`, 33-06:177 | raw output goes to a file; only the approved fields are shown |
+| R3-09 | MEDIUM | `delayReading` is printed and reported by no plan; its window is centred on zero while a faithful D is about +1.5 steps | F4 F6 | CONFIRMED, 33-01:123, :137; 33-06:108; 33-07:114 | print and report it; centre it, or state the limit in the frozen text |
+| R3-10 | MEDIUM | The docking control at 1,500 m stands in the dock's back-off zone (about 1,785 m) and is sent out to 5,000 m | F5 | CONFIRMED, `O/src/Core/Entities/DockEntity.m:268-279` | full cap, and no claim that it previews nothing; only its outcome is noted |
+| R3-11 | LOW | After a new frozen commit the old "Final runs" rows break the acceptance line | C7 D5 | CONFIRMED, 33-10:96, :132 | move them to a section for the earlier commit |
+| R3-12 | LOW | The 14.1 % loses its independence qualification in two places | C9 | CONFIRMED, 33-01:177, 33-07:114 | qualify both |
+| R3-13 | LOW | 33-10's last verify excludes fewer paths than its table; 33-05 cites a type B length estimate that 33-04 never gives | F8 O6 | CONFIRMED | align both |
+
+Votes: X1 (site J) agree four, object Codex (attitude, R3-01). X2 (correction route) agree five. X3 (no further full round)
+agree five.
