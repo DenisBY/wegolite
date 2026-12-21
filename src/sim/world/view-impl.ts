@@ -80,6 +80,7 @@ import { routeFromSystem } from "./neighbourhood.js";
 import { currentHold, npcHoldCount } from "./npc-hold.js";
 import { locationByCode, randomSpatial } from "./placement.js";
 import type { LocationCode } from "./placement.js";
+import { npcHasEscapePod } from "./pod-fit.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
@@ -141,6 +142,7 @@ function copyBody(body: BodyView): BodyView {
     radius: body.radius,
     ...(body.commodity === undefined ? {} : { commodity: body.commodity }),
     ...(body.escapeCapsule === true ? { escapeCapsule: true } : {}),
+    ...(body.hulk === true ? { hulk: true } : {}),
   };
 }
 
@@ -161,6 +163,11 @@ function commodityFact(entity: Entity): Pick<BodyView, "commodity"> {
 /** `BodyView.escapeCapsule` of `entity`: only a live escape capsule has it. */
 function capsuleFact(entity: Entity): Pick<BodyView, "escapeCapsule"> {
   return isEscapeCapsule(entity) ? { escapeCapsule: true } : {};
+}
+
+/** `BodyView.hulk` of `entity`: only an abandoned hulk has it (plan 32-10). */
+function hulkFact(entity: Entity): Pick<BodyView, "hulk"> {
+  return entity.hulk ? { hulk: true } : {};
 }
 
 function distanceSquared(a: Vec3, b: Vec3): number {
@@ -576,6 +583,7 @@ export function createWorldView(
       radius: entity.radius,
       ...commodityFact(entity),
       ...capsuleFact(entity),
+      ...hulkFact(entity),
     };
   }
 
@@ -591,6 +599,7 @@ export function createWorldView(
       radius: entity.radius,
       ...commodityFact(entity),
       ...capsuleFact(entity),
+      ...hulkFact(entity),
       behaviour: entity.nav.behaviour,
       targetId: entity.nav.targetId,
       destination: copyVec(entity.nav.destination),
@@ -1136,6 +1145,9 @@ export function createWorldView(
           );
         }
         case "EQ_ESCAPE_POD":
+          // Oolite's `hasEscapePod` (`ShipEntity.m:3613-3616`): the fitting
+          // roll, a stateless fork, unless the ship has abandoned (plan 32-10).
+          return npcHasEscapePod(world, entity, facts?.system?.shipKinds);
         case "EQ_ECM":
         case "EQ_MISSILE":
           return false;

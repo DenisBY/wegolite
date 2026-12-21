@@ -795,9 +795,13 @@ function findHomeStation(ctx: AiContext): EntityId {
   return ships.find(isHome) ?? NO_ENTITY;
 }
 
-/** Oolite's `isDerelict`: a wreck. */
+/**
+ * Oolite's `isDerelict`, which is `isHulk` (`OOJSShip.m:994`): an abandoned
+ * hulk (plan 32-10), or a wreck.
+ */
 export function isDerelict(ctx: ViewContext, id: EntityId): boolean {
-  return ctx.view.body(id)?.kind === "wreckage";
+  const body = ctx.view.body(id);
+  return body?.hulk === true || body?.kind === "wreckage";
 }
 
 /**

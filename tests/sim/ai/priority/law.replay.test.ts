@@ -121,7 +121,8 @@ const CONDITION_ROWS: readonly Row[] = [
   { name: "conditionScannerContainsSeriousOffender", atLeast: 55 },
   { name: "conditionScannerContainsHuntableOffender", atLeast: 19 },
   { name: "conditionScannerContainsSuspiciousShip", atLeast: 2 },
-  // A recorded cut, always false (FIDELITY E-368), as Oolite's is for a police hull.
+  // Ported (plan 32-10, FIDELITY E-368): false for every recorded police hull,
+  // which cannot scoop, before the scan and its draw, as in Oolite.
   { name: "conditionScannerContainsEscapePods", atLeast: 42 },
   { name: "conditionCoinFlip", atLeast: 28 },
   { name: "conditionGroupLeaderIsStation", atLeast: 40 },
