@@ -128,6 +128,7 @@ import type { DockingInstructions } from "./control.js";
 import { debrisMassOf } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
 import type { SimEvent } from "../events.js";
+import { canCollide } from "./entity.js";
 import type { Entity, SpawnInit } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
@@ -709,8 +710,11 @@ function captureDockingShips(
     // `pullInShipIfPermitted:` for any ship 90 % inside the lane or the band,
     // and the collision stage exempts every such ship from the station's hull
     // (`visitDockingCorridor`), so a ship without instructions must not stay
-    // parked in the lane (review finding F1).
-    if (!isCaptured(port, entity)) continue;
+    // parked in the lane (review finding F1). The C asks only about a ship in
+    // a collision chain (`CollisionRegion.m:314-338`), so a ship that cannot
+    // collide, a capsule in tow (`canCollide`, `ShipEntity.m:1858-1863`), is
+    // never taken in.
+    if (!canCollide(entity) || !isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
     countDockedShip(world, entity, hooks);
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,
