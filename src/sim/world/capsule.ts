@@ -22,6 +22,8 @@
  */
 
 import type { AiComponent } from "../ai/types.js";
+import { SCANNER_MAX_RANGE } from "../flight/torus.js";
+import { lengthSquared, sub } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { CrewRecord } from "./crew.js";
 import { debrisAdmitted } from "./debris.js";
@@ -144,4 +146,29 @@ export function spawnCapsule(
     init.tick,
   );
   return result.ok ? result.entity.id : NO_ENTITY;
+}
+
+/**
+ * Whether a live escape capsule that is not in tow lies inside the scanner's
+ * range of `position` (`SCANNER_MAX_RANGE`, 25,600 m, by squared distance): the
+ * trigger of the first-use capsule hint (plan 32-13, D-13). Read-only and
+ * answering a boolean, so the app reads it every frame and no entity id leaves
+ * the simulation. A capsule in tow (`TRACTORED`), a dead one, a hulk and a cargo
+ * pod do not count; no world means none.
+ */
+export function capsuleNearPlayer(
+  world: World | undefined,
+  position: Vec3,
+): boolean {
+  if (world === undefined) return false;
+  const rangeSquared = SCANNER_MAX_RANGE * SCANNER_MAX_RANGE;
+  for (const entity of world.store.live) {
+    if (!isEscapeCapsule(entity) || entity.nav.behaviour === "TRACTORED") {
+      continue;
+    }
+    if (lengthSquared(sub(entity.position, position)) < rangeSquared) {
+      return true;
+    }
+  }
+  return false;
 }
