@@ -95,6 +95,7 @@ import {
   STATION_PATROL_ROLE,
   WITCHPOINT_PATROL_ROLE,
 } from "./population/police.js";
+import { STATION_LAUNCH_TREE } from "./population/spawn.js";
 import { deliverAiEventNow } from "./step.js";
 import type { ImmediateDelivery } from "./step.js";
 import type { World } from "./world.js";
@@ -156,14 +157,6 @@ export function shouldAbandon(
   if (capsule === undefined || !debrisAdmitted(world)) return undefined;
   return stream;
 }
-
-/**
- * The tree of a police or defence launch
- * (`switchAITo:@"oolite-defenseShipAI.js"`): the value of
- * `STATION_LAUNCH_TREE`, which is private to `./population/spawn.ts` (line
- * 937).
- */
-const STATION_LAUNCH_TREE: TreeId = "defense-ship";
 
 /** The police script's space-lane tree (`policeTreeFor`, `../ai/priority/trees.ts`). */
 const LANE_PATROL_TREE: TreeId = "police";
@@ -279,7 +272,8 @@ export function crewRuleOf(
   if (tree === STATION_PATROL_ROLE) {
     // The creation marker: a launched patrol has no escort capacity, the
     // populator's has 16. A change of the populator's capacity must keep it
-    // apart from 0, or this rule needs another marker.
+    // apart from 0, or this rule needs another marker; the populator's patrol
+    // cases of `tests/sim/world/abandon.test.ts` fail when the two meet.
     if (ship.ai !== null && maxEscorts(ship.ai) === 0) {
       return { role: "police", origin: homeOrigin(ship) };
     }

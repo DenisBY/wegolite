@@ -933,8 +933,12 @@ export interface StationLaunchSpawn {
   readonly accuracy: number;
 }
 
-/** The tree of a police or defence launch (`switchAITo:@"oolite-defenseShipAI.js"`). */
-const STATION_LAUNCH_TREE = "defense-ship";
+/**
+ * The tree of a police or defence launch (`switchAITo:@"oolite-defenseShipAI.js"`).
+ * The abandonment reads it to cast such a ship's crew (`crewRuleOf`,
+ * `../abandon.ts`).
+ */
+export const STATION_LAUNCH_TREE: TreeId = "defense-ship";
 
 /**
  * The ship of one station launch (`StationEntity.m:1311-1364` for a police
