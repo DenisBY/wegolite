@@ -5,7 +5,7 @@
  * The switch-on of the NPC abandonment (Phase 32, plan 32-14, AI-10): the
  * session's step options carry `combat.ejection` once the AI content has the
  * crew tables, and only then does an NPC losing a fight abandon ship
- * (`shouldAbandon`, Oolite's `ShipEntity.m:14131-14168`).
+ * (`shouldAbandon`, Oolite's `ShipEntity.m:11569-11572`).
  *
  * The fight is staged, not waited for: a pod-fitted trader of the populated
  * Lave twin is held just above the abandonment threshold and a pirate is put
@@ -75,7 +75,7 @@ const NO_ABANDON_TICK = 5;
 const STEPS_TO_HIT = 3;
 /** The pirate's distance astern of the trader, in metres. */
 const ATTACK_RANGE = 600;
-/** Oolite's abandonment threshold as a share of the full energy (`:14134`). */
+/** Oolite's abandonment threshold as a share of the full energy (`:11569`). */
 const ABANDON_ENERGY_SHARE = 0.125;
 /** The steps the traffic rules judge after the launch. */
 const JUDGED_STEPS = 600;
