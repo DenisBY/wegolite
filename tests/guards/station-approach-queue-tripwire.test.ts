@@ -15,8 +15,9 @@
  * `shipsOnApproach`, `id_lock` and `HOLD_POSITION`, so two ships can share the
  * last stages. Plan 23.1-03 measured what that costs on the populated soak:
  * three docking ships died at the mouth in 31 final approaches over 45.2 min
- * (g0-s166 epoch 2). The owner kept the divergence and placed the faithful
- * queue (WORLD-13) in milestone v2.5.
+ * (g0-s166 epoch 2). The owner kept the divergence and first placed the
+ * faithful queue (WORLD-13) in milestone v2.5, then deferred it again on
+ * 2026-12-13 (S10) with no milestone set.
  *
  * Seam: the station's answer to a docking request, `requestDockingInstructions`
  * on `ShipControl` (the WORLD-09 seam the priority AI calls, backed by the
@@ -52,7 +53,7 @@ import { dockingFacts } from "../helpers/docking-port.js";
 import { laveFixture } from "../helpers/lave.js";
 
 const RULE =
-  "the docking stand-in now holds a ship back while another holds the stages ahead (an approach queue, WORLD-13, v2.5): " +
+  "the docking stand-in now holds a ship back while another holds the stages ahead (an approach queue, WORLD-13): " +
   "remove FIDELITY E-343 and its Key Decisions row, the soak's class-4 station-mouth allowance, " +
   "the todo .planning/todos/pending/2026-12-05-station-queue-congestion-deaths.md and this guard";
 
@@ -136,7 +137,7 @@ function queueViolation(answer: AnswerShape | null): string | null {
   return `${RULE} (B was answered ${answer === null ? "nothing" : `${answer.aiMessage} with stage ${String(answer.dockingStage)}`})`;
 }
 
-describe("tripwire: the docking stand-in has no approach queue (D-28, E-343, WORLD-13 in v2.5)", () => {
+describe("tripwire: the docking stand-in has no approach queue (D-28, E-343, WORLD-13)", () => {
   it("hands ship B stage 7 although ship A holds stage 9, where Oolite's id_lock answers HOLD_POSITION", () => {
     const world = createWorld(1);
     const a = spawnTrader(world, along(5_000));

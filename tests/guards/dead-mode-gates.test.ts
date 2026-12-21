@@ -75,39 +75,39 @@ function countComparisons(source: string): Counts {
  * moved no count, because the pod's own gates are positive comparisons, so
  * every negative gate got a verdict for the pod instead: "passes" (the code
  * runs in the pod, and that is right), "stops" (the gate fails closed for the
- * pod, and that is right) or "rewrite" (a later plan changes it). The lines
- * are those of commit `ec12eb54`, before the plan; find a moved one by its
- * expression.
+ * pod, and that is right) or "rewrite" (a later plan changes it). The review
+ * was of commit `ec12eb54`, before the plan. The lines are those of
+ * `330c334e`, read again in Phase 33; find a moved one by its expression.
  *
  * - `src/sim/flight/controller.ts:92` stops: no control intent in the pod
  *   (D-03).
  * - `src/sim/flight/launch.ts:104` stops: no launch from the pod.
- * - `src/sim/flight/step.ts:267` and `:308` (two comparisons) stop: no docking
+ * - `src/sim/flight/step.ts:304` and `:345` (two comparisons) stop: no docking
  *   computer and no jump; the pod drains no command anyway.
- * - `src/sim/flight/step.ts:518` passes: the clock runs through the ride, as
+ * - `src/sim/flight/step.ts:583` passes: the clock runs through the ride, as
  *   Oolite's `updateClocks` does in every status.
  * - `src/sim/dock/step.ts:177` and `src/sim/dock/computer.ts:59` stop: the
  *   rescue docks through the pod branch of `stepFlight`, never through the
  *   manual or the computer docking.
- * - `src/app/session/start-session.ts:465`, `:1043`, `:1070` stop: the launch
+ * - `src/app/session/start-session.ts:465`, `:1047`, `:1074` stop: the launch
  *   pre-roll, the Launch and the refuel buttons.
- * - `src/app/session/save-controller.ts:238`, `:857` and
+ * - `src/app/session/save-controller.ts:237`, `:856` and
  *   `src/persistence/autosave.ts:101` stop: the pod is never saved (D-12).
  * - `src/ui/station-tabs.ts:151` and `src/ui/station-nav.ts:173` stop: no
  *   station tabs, the chart nav hidden.
- * - `src/app/hints.ts:246` passes: it marks the launch hint seen, which a
- *   player who launched has seen. `:256` and `:260` stop: no in-flight hints
+ * - `src/app/hints.ts:256` passes: it marks the launch hint seen, which a
+ *   player who launched has seen. `:266` and `:270` stop: no in-flight hints
  *   with the HUD hidden (D-04).
- * - `src/sim/npc/proximity.ts:379` is "rewrite": the pod passes the gate, and
+ * - `src/sim/npc/proximity.ts:386` is "rewrite": the pod passes the gate, and
  *   plan 31-04 pushes its body with `canCollide: false` through a positive pod
  *   comparison (Oolite's collision filter, `Universe.m:6726-6730`).
  * - `src/app/session/station-controller.ts:875`, `:1036`, `:1088`, `:1113`,
  *   `:1205` stop: station screens and keys.
- * - `src/app/session/sim-driver.ts:489` passes (benign): the ride steps at
- *   `:482-484`, because no pre-roll runs in the pod (a pre-roll runs only while
- *   docked on the home screen before a launch); the `:489` branch is reached
+ * - `src/app/session/sim-driver.ts:515` passes (benign): the ride steps at
+ *   `:508-510`, because no pre-roll runs in the pod (a pre-roll runs only while
+ *   docked on the home screen before a launch); the `:515` branch is reached
  *   only while a pre-roll runs, and there it cancels the pre-roll and still
- *   steps (`:492-494`). `:711` passes: the manual-clock advance hook runs the
+ *   steps (`:518-520`). `:737` passes: the manual-clock advance hook runs the
  *   ride; it refuses only with the chart or the status overlay open, which
  *   plan 31-06 closes at the eject.
  * - `src/app/session/flight-start.ts:162` stops: the seam starts only from
@@ -115,14 +115,14 @@ function countComparisons(source: string): Counts {
  * - `src/app/session/probe-publisher.ts:245`, `:276`, `:306`, `:342`, `:369`,
  *   `:399` stop: no test spawn hook during the ride (`:399`, the capsule hook,
  *   plan 32-04).
- * - `src/sim/world/departure.ts:1013` passes, and so does `:1313` (a positive
+ * - `src/sim/world/departure.ts:966` passes, and so does `:1266` (a positive
  *   comparison under a negation, which this guard does not count): the pod is
  *   in the station's departure checks as any ship that is not docked, as
  *   Oolite's `DockEntity.m:939` reads `[ship status] != STATUS_DOCKED`.
- * - `src/sim/combat/ident.ts:231` stops: no ident step in the pod. Oolite polls
+ * - `src/sim/combat/ident.ts:295` stops: no ident step in the pod. Oolite polls
  *   no ident control in the escape sequence, and `enterDock:` clears the ident
  *   at the rescue (`PlayerEntity.m:6271`), as the rescue's `dockReset` does.
- * - `src/sim/combat/step.ts:1518-1519` passes: the post-world
+ * - `src/sim/combat/step.ts:1682-1683` passes: the post-world
  *   `updateIdentTarget` call under the world gate, which holds no mode literal.
  *   In the pod it drops every lock that is no longer valid (gone, destroyed or
  *   beyond scanner range) and acquires nothing. It posts `identLost` only when
@@ -143,7 +143,7 @@ function countComparisons(source: string): Counts {
  * Two positive ternaries that the pod reaches:
  * `src/app/session/probe-publisher.ts:631` passes (the dock probe's outcome
  * reads inFlight during the ride, benign), and
- * `src/sim/world/control-impl.ts:287` passes (the pod keeps `playerLaw`, as
+ * `src/sim/world/control-impl.ts:294` passes (the pod keeps `playerLaw`, as
  * Oolite's `markTargetForFines` refuses only a dead or docked target,
  * `ShipEntityAI.m:1814-1823`; benign). Every other
  * positive comparison with `"inFlight"` fails closed for the pod by

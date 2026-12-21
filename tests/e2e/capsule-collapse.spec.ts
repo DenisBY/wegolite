@@ -104,8 +104,11 @@ const BLUR_TEXTURE = urlPath("textures/oolite-particle-blur.png");
 // playwright.config.ts sets no timeout, so Playwright's 30 s default would
 // apply (R6-6). The spec took 3.3 min on the remote beside one other spec, and
 // it ran past 240 s inside verify-full's parallel suite (snapshot 663077b8),
-// so its bound is 10 min, a correctness bound and not a time assertion.
-test.setTimeout(600_000);
+// so its bound was 10 min. It now takes 258 s on the remote, which is about
+// 650 s at CI's median ratio to the remote (2.5 times) and 1,066 s at its 90th
+// percentile (4.1 times). The bound is 30 min (59 % used at the latter), a
+// correctness bound and not a time assertion.
+test.setTimeout(1_800_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

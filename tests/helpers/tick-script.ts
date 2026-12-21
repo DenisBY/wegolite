@@ -20,31 +20,32 @@
  * diagnosable setup drift, not a false failure; review 10b4108 L400):
  *
  * - the New-game state: `initFlightState(layout)` over the Lave layout, as
- *   src/app/session/start-session.ts:423 (`initFlightState(systemLayout)`);
- * - the New-game profile: `newProfile()`, as start-session.ts:431; its fuel is
+ *   src/app/session/start-session.ts:726 (`initFlightState(systemLayout)`);
+ * - the New-game profile: `newProfile()`, as start-session.ts:748; its fuel is
  *   NEW_GAME_FUEL (70) and its equipment is empty, so the equipment set is empty;
- * - the market seed: `marketSeedForSystem("g0-s7")`, as start-session.ts:450-451
- *   (the world lifecycle derives its seed from it, event-router.ts:358);
+ * - the market seed: `marketSeedForSystem("g0-s7")`, as start-session.ts:765-766
+ *   (the world lifecycle derives its seed from it, event-router.ts:1664-1666);
  * - the dock geometry: `laveDockGeometry()`, the committed dock port converted at
- *   the Lave layout's `dockOffset`, as start-session.ts:391-394;
+ *   the Lave layout's `dockOffset`, as station-install.ts:118 converts it at the
+ *   station spec's `dockOffset` (station-install.test.ts holds the two equal);
  * - the controllers: a fresh `PlayerController` and `ScriptedLaunchController`;
  *   the scripted one drives while the mode is `launching`, the player one
- *   otherwise, as src/app/session/sim-driver.ts:111;
+ *   otherwise, as src/app/session/sim-driver.ts:359;
  * - the input frame: one idle frame per `TickStep`, `{ pitch: 0, roll: 0,
  *   speed: 0, precision: false }`, as the keyboard source returns outside a
- *   held key (src/input/keyboard.ts:222) and as sim-driver.ts advanceTicks takes
- *   one frame per call;
+ *   held key (src/input/keyboard.ts:398-414) and as sim-driver.ts advanceTicks
+ *   takes one frame per call;
  * - the drain: a `launch` command passes only while the state is docked (the
- *   station is on its home screen in a New game), as sim-driver.ts:157-162; the
+ *   station is on its home screen in a New game), as sim-driver.ts:606-611; the
  *   commands go to the first tick of the step only (sim-driver.ts advanceTicks);
  * - the `StepOptions`: `buildStepOptions` with the profile's fuel, the Lave
  *   system, no committed target, the equipment set and the dock geometry, the
- *   same pure builder the driver calls at sim-driver.ts:115-121;
+ *   same pure builder the driver calls at sim-driver.ts:366-422;
  * - the step: `stepSim(state, lifecycle.world, layout, config, intent, commands,
- *   DT, options)`, as sim-driver.ts:124-133, with the world read live each tick;
+ *   DT, options)`, as sim-driver.ts:425-437, with the world read live each tick;
  * - the lifecycle reactions: `launched` begins a world from the market seed and
  *   `docked` ends it, after the step that emitted the event, as
- *   event-router.ts:354-362 (the one-tick latency of world-lifecycle.ts rule
+ *   event-router.ts:1661-1683 (the one-tick latency of world-lifecycle.ts rule
  *   (i): a world made in the launch step is first stepped on the next tick).
  *
  * - the populated world (Phase 12, plan 12-09; Phase 8 deferred populated parity
@@ -210,7 +211,7 @@ export interface TickScriptResult {
   readonly fuelScoopedTicks: readonly number[];
 }
 
-/** The idle keyboard frame (src/input/keyboard.ts:222). */
+/** The idle keyboard frame (src/input/keyboard.ts:398-414). */
 const IDLE_FRAME: InputFrame = {
   pitch: 0,
   roll: 0,
