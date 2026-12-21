@@ -1,0 +1,17 @@
+# Abandonment comparison (Phase 33, plan 33-04), session type A: the staged cases C0 to C4 and C6 of
+# the staging contract in tests/measure/abandonment-thresholds.ts (who carries a pod, when a ship is
+# abandoned, the launch and the first 30 seconds, the capsule's choice, the hulk). Needs the
+# throwaway probe OXP (outside the repository, never committed), passed with
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+#     --steps tools/oolite-reference/steps/abandonment-staged.steps \
+#     --addons /home/opencode/oolite-probes/abandonment-src/type-a --out DIR --timeout 1200
+# Normal Start docks the player at Lave and the player stays docked. The probe stops the
+# repopulator, removes every foreign ship, stages one case after another from a frame callback, logs
+# one record per line on the channel wegolite-abandonment, and logs DONE A at the end.
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 900 DONE A
+sleep 3
