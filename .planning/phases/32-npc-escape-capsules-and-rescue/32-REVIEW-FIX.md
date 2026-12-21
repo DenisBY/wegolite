@@ -264,7 +264,7 @@ unchanged. The inert-world pin, the acceptance thresholds and the detectors were
 ## Unreviewed
 
 - FIDELITY **E-456** (EX-04, the relaunched capsule's energy) and **E-457** (EX-09, the hulk's lost launching state)
-  were written by this fix pass; no reviewer model has agreed to them yet. Both quote PROJECT.md "World snapshot
+  were written by this fix pass; no reviewer model has agreed to them yet. (Superseded: agreed in the fix review, see "Fix review rounds 2 and 3".) Both quote PROJECT.md "World snapshot
   version 6: the one v2.5 field set, pristine-omit hashing" as the reason.
 - The fixes themselves have not had a narrow re-review.
 
@@ -436,3 +436,29 @@ final hashes moved, but they are pinned nowhere (see above).
 _Fixed: 2026-12-21_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 2_
+
+## Fix review rounds 2 and 3 (2026-12-21)
+
+Round 2 reviewed the second pass (`git diff 7f5495b3 43a8ecf5`). Opus, Fable, SubQ and DeepSeek returned
+NON-BLOCKING; Fable and Opus measured the new EX-01 test failing on both earlier versions and the EX-05
+destroyed-hulk test failing on the first pass. Codex objected (HIGH on E-448's succession wording; MEDIUM on
+`setPrimaryRole`'s raw leader read, on the unbounded abandonment search in `repop-station.test.ts`, and on earlier v6
+snapshots with a released escort's positive group). Commit be4ada68 fixed:
+
+- `setPrimaryRole` (`src/sim/world/control-impl.ts`) accepts only a leader that is still a member of the actor's group,
+  as `WorldView.groupLeader` reads it; a new case in `tests/sim/world/control.test.ts` fails on the old guard.
+- E-448 and the `abandon.ts` header: succession only for a ship that led its group, with Oolite's escort-group
+  exception (`ShipEntity.m:5978`); E-301 point (3), E-450's fall-through reference, E-457's cost argument; the leader
+  and released-escort comments; the capsule hook's batch doc; a bounded search in `repop-station.test.ts`; the EX-07
+  reason above (the frozen-harness guard also pins the Oolite comparison's thresholds and samples).
+
+Disposed, not fixed: the earlier-v6-snapshot point. World snapshots have no production caller outside
+`src/sim/world/snapshot.ts`, save format 7 is docked-only, and the project is pre-release; Codex and SubQ agreed in
+round 3.
+
+Remote checks at be4ada68, all exit 0: `verify` (19,607 unit tests, 33 e2e), `lint`, `test:acceptance`,
+`test:acceptance:traffic` (1,953 s). No re-pin.
+
+Round 3 (Codex, SubQ) on be4ada68: NON-BLOCKING, G3 agreed by both; Codex's two LOW points on E-301 (a stale
+`requests.ts` reference and "out of reach" before its counter-examples) were fixed with the reviewer records of E-456
+and E-457.
