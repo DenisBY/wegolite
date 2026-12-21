@@ -56,7 +56,31 @@ created: "2026-12-21"
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| filled by the planner | | | QUAL-16 | | | | | | ⬜ pending |
+| 33-01-01 | 01 | 1 | QUAL-16 | T-33-01, T-33-02 | the rules exist before any result | unit | `docker compose run --rm test npx vitest run tests/measure/abandonment-thresholds.test.ts` | ❌ W0 | ⬜ pending |
+| 33-01-02 | 01 | 1 | QUAL-16 | T-33-01 | the rules cannot change unseen | guard | `docker compose run --rm test npx vitest run tests/guards/frozen-harness.test.ts` | ✅ | ⬜ pending |
+| 33-02-01 | 02 | 1 | QUAL-16 | T-33-03, T-33-04 | the capsule scenario is not vacuous; pinned helper untouched | unit | `docker compose run --rm test npx vitest run tests/sim/world/ai-cadence.test.ts tests/sim/world/ejection-switch.test.ts` | ❌ W0 | ⬜ pending |
+| 33-02-02 | 02 | 1 | QUAL-16 | - | - | browser (remote) | `docker compose run --rm e2e sh -lc "npm run build:e2e && npx playwright test cabin-heat"` | ❌ W0 | ⬜ pending |
+| 33-03-01 | 03 | 1 | QUAL-16 | T-33-05, T-33-06 | workflow permissions and pinned actions unchanged | contract | `docker compose run --rm test npx vitest run tests/contract/container-contract.test.ts tests/contract/readme.test.ts` | ✅ | ⬜ pending |
+| 33-03-02 | 03 | 1 | QUAL-16 | - | - | guard | `docker compose run --rm test npx vitest run tests/guards/station-approach-queue-tripwire.test.ts tests/guards/dead-mode-gates.test.ts` | ✅ | ⬜ pending |
+| 33-04-01 | 04 | 2 | QUAL-16 | T-33-07, T-33-08 | reference scripts equal the checkout; strict reader | unit + measure (smoke) | `docker compose run --rm test npx vitest run tests/measure/abandonment-reference.test.ts`, then `derive.mjs --out` on the smoke session and `npx vitest run --config vitest.measure.config.ts tests/measure/abandonment.measure.ts -t C1a` | ❌ W0 | ⬜ pending |
+| 33-04-02 | 04 | 2 | QUAL-16 | T-33-08, T-33-09 | no probe or log in the repository | unit + log check | `docker compose run --rm test npx vitest run tests/measure/abandonment-reference.test.ts`, then `derive.mjs --check` on the smoke session | ❌ (33-04-01) | ⬜ pending |
+| 33-04-03 | 04 | 2 | QUAL-16 | T-33-08 | instruments frozen by hash | unit + log check | as above on the type B smoke session, then `derive.mjs --out` | ❌ (33-04-01) | ⬜ pending |
+| 33-06-01 | 06 | 3 | QUAL-16 | T-33-13 | staged on the smoke epoch and the smoke sessions only | measure (smoke) | `npx vitest run --config vitest.measure.config.ts tests/measure/abandonment.measure.ts -t "C0\|C1\|C2\|C3\|C6"` | ❌ (33-04) | ⬜ pending |
+| 33-06-02 | 06 | 3 | QUAL-16 | T-33-13 | - | measure (smoke) | `npx vitest run --config vitest.measure.config.ts tests/measure/abandonment.measure.ts -t "C4\|C5"` | ❌ (33-04) | ⬜ pending |
+| 33-06-03 | 06 | 3 | QUAL-16 | T-33-13 | ten instruments frozen before any judged number | hash check | `sha256sum --check --strict` over the instrument lines of 33-RUNS.md | ❌ (33-06-02) | ⬜ pending |
+| 33-05-01 | 05 | 4 | QUAL-16 | T-33-10 | every session has a ledger row; instruments unchanged | by hand (remote) + log check | `sha256sum --check --strict` over the instrument lines of 33-RUNS.md, then `derive.mjs --check-all` over the sessions | ❌ (33-06) | ⬜ pending |
+| 33-05-02 | 05 | 4 | QUAL-16 | T-33-11, T-33-12 | fixture pinned in its own commit | unit + guard | `docker compose run --rm test npx vitest run tests/measure/abandonment-reference.test.ts tests/guards/frozen-harness.test.ts` | ❌ (33-04) | ⬜ pending |
+| 33-05-03 | 05 | 4 | QUAL-16 | T-33-12 | - | text check + lint | `rg` for the section heading, `docker compose run --rm lint` | ✅ | ⬜ pending |
+| 33-07-01 | 07 | 5 | QUAL-16 | T-33-14 | instruments unchanged; two identical runs of committed code | by hand (remote) | `sha256sum --check --strict` over the instrument lines of 33-RUNS.md, then `npx vitest run --config vitest.measure.config.ts tests/measure/abandonment.measure.ts` | ❌ (33-06) | ⬜ pending |
+| 33-07-02 | 07 | 5 | QUAL-16 | T-33-15 | verdicts only from pinned functions and unchanged instruments | hash check + text check + guard | `sha256sum --check --strict` over the instrument lines of 33-RUNS.md, then `docker compose run --rm test npx vitest run tests/guards/frozen-harness.test.ts`, and one row per scenario in 33-COMPARISON.md | ❌ | ⬜ pending |
+| 33-07-03 | 07 | 5 | QUAL-16 | T-33-16 | conditional; failing test first | unit | `docker compose run --rm test npx vitest run tests/sim/world tests/sim/ai/priority/shuttle.test.ts tests/guards` | ✅ | ⬜ pending |
+| 33-08-01 | 08 | 6 | QUAL-16 | T-33-17 to T-33-20 | secrets scan before every push, over the commits it sends; branch only; `origin/main` unmoved | by hand (GitHub) | `gh pr list --head ci/v2.5-draft` shows a draft; `origin/main` is an ancestor of HEAD | - | ⬜ pending |
+| 33-08-02 | 08 | 6 | QUAL-16 | T-33-17, T-33-20 | later pushes scanned as the first | CI | `gh pr checks ci/v2.5-draft`: job `verify` is SUCCESS | ✅ | ⬜ pending |
+| 33-09-01 | 09 | 7 | QUAL-16 | T-33-21 | records match code and source | contract + source | `docker compose run --rm test npx vitest run tests/contract/fidelity.test.ts`, then `docker compose run --rm -e OOLITE_SRC=/oolite -v /tmp/oolite-7437f22:/oolite:ro test npm run test:oolite-src` | ✅ | ⬜ pending |
+| 33-09-02 | 09 | 7 | QUAL-16 | T-33-21 | - | contract + guard | `docker compose run --rm test npx vitest run tests/contract tests/guards` | ✅ | ⬜ pending |
+| 33-09-03 | 09 | 7 | QUAL-16 | T-33-22 | every added asset has its licence line | contract + source + assets | `docker compose run --rm test npx vitest run tests/contract tests/guards`, `docker compose run --rm -e OOLITE_SRC=/oolite -v /tmp/oolite-7437f22:/oolite:ro test npm run test:oolite-src`, `docker compose run --rm assets npm run assets:check` | ✅ | ⬜ pending |
+| 33-10-01 | 10 | 8 | QUAL-16 | T-33-23 | one commit in every row | by hand (local, then remote) | `npm run test:oolite-src`, `npm run test:acceptance`, `npm run test:acceptance:collisions`, `docker compose run --rm e2e-cross` | ✅ | ⬜ pending |
+| 33-10-02 | 10 | 8 | QUAL-16 | T-33-23, T-33-24 | frozen harness in the same gate | by hand (remote) | `npm run test:acceptance:traffic`, `docker compose run --rm verify-full` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -64,8 +88,11 @@ created: "2026-12-21"
 
 ## Wave 0 Requirements
 
-- [ ] the new thresholds file, its unit test and its pins
-- [ ] the capsule staging helper shared by `ejection-switch.test.ts` and `ai-cadence.test.ts`
+- [ ] `tests/measure/abandonment-thresholds.ts`, its unit test and its pin (33-01)
+- [ ] `tests/helpers/staged-abandonment.ts`, shared by `ejection-switch.test.ts` and `ai-cadence.test.ts` (33-02)
+- [ ] `tests/measure/abandonment-reference.ts` with its test, and the measure's first scenario (33-04, task 1)
+
+Each is created by the first task that needs it, with its test first; no separate Wave 0 plan exists.
 
 No framework install is needed.
 
@@ -76,6 +103,8 @@ No framework install is needed.
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
 | The Oolite sessions and the reading of their logs | QUAL-16 / SC3 | the reference container must not enter a gate | `tools/oolite-reference/README.md`; derived numbers are committed, logs are not |
+| The verdicts of the comparison | QUAL-16 / SC3 | the measure prints a verdict and never fails on one | read 33-COMPARISON.md against `tests/measure/abandonment-thresholds.ts` |
+| Whether the four existing cadence tests and the new one cover every new hazard (the unresolved edge row of QUAL-16) | QUAL-16 / SC1 | an assumption, flagged in 33-02 | the sun's contact has no case of its own because it runs the planet's contact code |
 | The CI run on GitHub's runners | QUAL-16 / SC4 | needs a push; the owner approved a draft pull request (D-04) | read each spec's share of its timeout and the longest shard's time |
 
 ---

@@ -490,7 +490,34 @@ Plans:
 **Gate**: `verify-full` on the remote.
 **Research flag**: none; existing gates. The comparison follows Phase 26's design (scripts hashed first, several runs per scenario, thresholds first).
 **Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items)
-**Plans**: TBD
+**Plans**: 10 plans
+
+Plans:
+**Wave 1**
+- [ ] 33-01-PLAN.md — the thresholds of the comparison with headless Oolite, frozen and pinned before any run
+- [ ] 33-02-PLAN.md — the NPC capsule's cadence case and the browser story of a death at the planet
+- [ ] 33-03-PLAN.md — CI margins (two timeouts, six Chromium shards) and stale comments in test files
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 33-04-PLAN.md — the probe, the log reader and one scenario from Oolite's log to a verdict
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 33-06-PLAN.md — the Wegolite side of every scenario on smoke data, and the freeze of all instruments (runs before 33-05)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 33-05-PLAN.md — thirteen Oolite sessions on the remote and the pinned derived numbers
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 33-07-PLAN.md — the judged Wegolite run, the verdicts, the comparison report and, only if a port error is found, its fix
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 33-08-PLAN.md — the draft pull request's CI run on GitHub and the measured margins
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 33-09-PLAN.md — the close-out records: the capsule from behind, WORLD-13, the comparison, the changelog and provenance checks
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 33-10-PLAN.md — the final runs, once, at one commit
 
 ### Coverage
 
@@ -550,7 +577,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
-| 33. Milestone Acceptance | v2.5 | 0/TBD | Not started | - |
+| 33. Milestone Acceptance | v2.5 | 0/10 | Not started | - |
 
 ## Backlog
 
