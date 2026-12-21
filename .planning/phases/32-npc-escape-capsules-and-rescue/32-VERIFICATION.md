@@ -49,7 +49,7 @@ covered_files:
   - "src/sim/world/eject.ts"
   - "src/sim/world/step.ts"
   - "src/ui/rescue-report.ts"
-covered_digest: "v4:sha256:e223de23a8481ce4d02276442f40a5e0116488e68490b3e97b75c76c208b0ff5"
+covered_digest: "v4:sha256:9b50f63066c084e2b59d5dc38981e53bbd3f1ee9057fc2764f58a3e9e6bf5c26"
 behavior_unverified: 0
 overrides_applied: 0
 human_verification:
@@ -187,7 +187,7 @@ No stub, empty implementation or hollow prop found in the phase's artifacts.
 
 ### Gaps Summary
 
-No gaps. Every success criterion has code, wiring and behavioural tests that pass in Docker locally, and the remote acceptance, `verify`, `lint`, collisions and companion runs given by the orchestrator are green. `npm run test:oolite-src` and `verify-full` passed afterwards (see the summary above). Open for the owner: the three UAT items above.
+No gaps. Every success criterion has code, wiring and behavioural tests that pass in Docker locally, and the remote acceptance, `verify`, `lint`, collisions and companion runs given by the orchestrator are green. `npm run test:oolite-src` and `verify-full` passed afterwards (see the summary above). The digest was refreshed with `verification.fingerprint` after e4260af0: of the covered files only FIDELITY.md changed since be4ada68, in the wording of E-301 and the reviewer records of E-456 and E-457 (Residual 1). Open for the owner: the three UAT items above.
 
 ---
 
