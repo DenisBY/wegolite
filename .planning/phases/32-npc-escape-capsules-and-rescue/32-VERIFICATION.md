@@ -1,7 +1,7 @@
 ---
 phase: 32-npc-escape-capsules-and-rescue
-verified: 2026-12-21T12:45:00Z
-status: human_needed
+verified: 2026-12-21T15:20:00Z
+status: passed
 score: 5/5 must-haves verified
 covered_files:
   - ".planning/phases/32-npc-escape-capsules-and-rescue/32-01-PLAN.md"
@@ -33,6 +33,7 @@ covered_files:
   - ".planning/phases/32-npc-escape-capsules-and-rescue/32-14-PLAN.md"
   - ".planning/phases/32-npc-escape-capsules-and-rescue/32-14-SUMMARY.md"
   - "FIDELITY.md"
+  - "index.html"
   - "src/app/session/event-router.ts"
   - "src/app/session/step-options.ts"
   - "src/content/generated/comms.json"
@@ -48,30 +49,45 @@ covered_files:
   - "src/sim/world/crew.ts"
   - "src/sim/world/eject.ts"
   - "src/sim/world/step.ts"
+  - "src/ui/docked.ts"
   - "src/ui/rescue-report.ts"
-covered_digest: "v4:sha256:9b50f63066c084e2b59d5dc38981e53bbd3f1ee9057fc2764f58a3e9e6bf5c26"
+  - "tests/ui/docked-report.test.ts"
+covered_digest: "v4:sha256:52567feef00232d193c049b1980a70fb2768bd59a282bad8f1b1c3bda5acb52e"
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "Fly a Cobra with Fuel Scoops near an escape capsule (in a system with traffic, or the `?test=1&traffic=1` capsule hook) and read the hint text"
-    expected: "The hint reads 'Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station.' and is shown once, in wording the owner accepts (src/app/hints.ts:206, FIDELITY divergence D-13: Oolite shows nothing)"
-    why_human: "Wording and tone for a new player are an owner judgement; the specs assert the text and the one-shot, not whether it reads well"
-  - test: "Scoop two or three capsules with different crews, dock at the main station and look at the Docking Report card on the docked home screen"
-    expected: "The card frame, line spacing and the rescue lines (rescue / capture / `-alt` texts with a generated crew name and the amounts) look right and fit the card; a Slaves-only crew adds one tonne of Slaves and no line"
-    why_human: "Visual layout of the card; the e2e spec checks DOM text and the probe, never a pixel (PROJECT.md D-08)"
-  - test: "Shoot an NPC with an escape pod until it abandons, and watch the capsule being destroyed"
-    expected: "The destroyed capsule shows the owner's approved 'Collapse' explosion (32-EXPLOSION-MOCKUP.md, FIDELITY divergence from Oolite's flash and bursts, D-06), and the five wreck models show their fragment bursts"
-    why_human: "Look and feel of an effect; no pixel evidence is allowed"
+re_verification:
+  previous_status: human_needed
+  previous_score: 5/5
+  gaps_closed: []
+  gaps_remaining: []
+  regressions: []
+  human_items_resolved: 3
 ---
 
 # Phase 32: NPC Escape Capsules and Rescue Verification Report
 
 **Phase Goal:** NPC ships that are losing a fight abandon ship as in Oolite: the crew escapes in a capsule that flies to safety, the law destroys the empty hull, and the player can scoop the capsule and be paid for the rescue on docking
-**Verified:** 2026-12-21T12:45:00Z
-**Status:** human_needed
-**Re-verification:** No, initial verification
+**Verified:** 2026-12-21T15:20:00Z (initial verdict 2026-12-21T12:45:00Z at be4ada68)
+**Status:** passed
+**Re-verification:** Yes, after the owner UAT and the Docking Report colour change (6c2f14ef)
 
-All five roadmap success criteria hold in the code at HEAD be4ada68. Nothing failed. The status is `human_needed` only because of three owner UAT items (hint wording, Docking Report card frame, Collapse look). The orchestrator's two remaining gates passed after this verdict: `verify-full` on the remote test machine at be4ada68 (exit 0; 234 Chromium e2e, the seam specs and the production smoke) and `npm run test:oolite-src` against the pinned tree 7437f22 (8 files, 1,629 tests, exit 0; run locally in Docker because the remote copy of the pinned tree is empty).
+All five roadmap success criteria hold in the code at HEAD 40a79683. Nothing failed. The initial verdict (be4ada68) was `human_needed` only for three owner UAT items; `32-UAT.md` (status complete, 3 passed, 0 issues) now records the owner's verdict on all three, so the human-verification section is empty. The initial verdict's remaining gates passed after it: `verify-full` on the remote at be4ada68 (exit 0; 234 Chromium e2e, the seam specs and the production smoke) and `npm run test:oolite-src` against the pinned tree 7437f22 (8 files, 1,629 tests, exit 0; run locally in Docker because the remote copy of the pinned tree is empty).
+
+## Re-verification (2026-12-21, after the UAT)
+
+**Change since the previous verdict** (`git diff be4ada68 HEAD -- . ':!.planning'`): commit 6c2f14ef (the Docking Report card is red only with a fine) and the wording of FIDELITY.md in e4260af0 (the reviewer records of E-456 and E-457 and E-301, already accepted in the initial report, Residual 1; a whole-file table re-padding makes the raw diff 870 lines, `--ignore-all-space` shows 5 rows). Files outside `.planning/`: `src/ui/docked.ts` (+3), `index.html`, `tests/ui/docked-report.test.ts` (+26), `tests/e2e/capsule-rescue.spec.ts` (+3), `CHANGELOG.md`, `FIDELITY.md`. No file under `src/sim/`, `src/content/`, `src/app/` or `tests/acceptance/` changed, so success criteria 1, 2, 3 (sim, settlement, texts), 4 (streams, budget) and 5 (acceptance harness, thresholds) rest on the code and evidence of the initial verdict unchanged.
+
+**The colour change, verified in full.**
+
+- The mark. `setHome` in `src/ui/docked.ts:143-148` sets or removes `data-fined` on the report block inside the `reportKey !== shownReport` branch: set when `fine !== null`, removed when `fine === null`. `reportKey` includes `fine?.status`, `fine?.tagText`, `fine?.lines`, so a report that changes from a fine to rescues alone (or to none) changes the key, re-enters the branch and drops the mark; a rescues-only to fine report sets it. A `null` report gives key `""`, hides the block, and the branch removes the mark (`fine` is `null`). The initial markup (`index.html:1799-1803`) has no `data-fined`, so a first report with no fine is green.
+- The CSS. Every red rule of the card is now behind `[data-fined]` (`index.html:706-724`: frame and tint, both corner marks, header border and text), at specificity (0,3,0) over the green `.home-card` (0,1,0) and `::before/::after` rules. The green values (`border #2f8a47`, `background rgba(0, 10, 4, 0.78)`, `index.html:655-661`) are what the card shows without the mark. `.home-report-tag:not([data-legal-status="clean"])` (`index.html:727`) is the tag's own red; the tag is hidden without a fine, so it never shows on a green card. `rg home-report` over `src/` and `index.html`: `.home-report` is used by this one card only, so there is no other use of the red style.
+- Tests, behaviour not implementation. `tests/ui/docked-report.test.ts` (12, run locally in Docker, passed) drives `setHome` and reads the mark back: rescues alone give no mark, a fine alone and rescues with a fine give it, and a later report with no fine drops it (the fine-to-no-fine transition). Both polarities are paired, so the test can see the attribute either way. The binding of the attribute to the colours is asserted in the browser by computed styles (no pixels, D-08): `tests/e2e/capsule-rescue.spec.ts` asserts the green frame `rgb(47, 138, 71)` and the green background for a rescues-only report, and `tests/e2e/law-docking.spec.ts` (unchanged, the red values `rgb(255, 59, 59)`, `rgba(60, 0, 0, 0.78)`, header and tag colours for a fine, and the red frame with the green CLEAN tag) still covers the red side. Both specs exit 0 on the remote at 6c2f14ef (orchestrator evidence, not re-run here).
+- Documents agree with the code. `FIDELITY.md` row E-364 (line 345) says the block has "a red frame with a fine, a green one without (G-25-4, plan 25-20; owner, 2026-12-21)", the tag "shown only with a fine", and lists `tests/ui/docked-report.test.ts`. Its code reference `src/ui/docked.ts:158` is the line of the `reportLines?.replaceChildren(...)` statement that renders the rescue lines before the fine's lines, the same statement the row described at `:155` before the three added lines, so the reference moved by exactly the change and is right. `PROJECT.md:442` (Key Decisions, "The fine is reported in a block on docked Home") ends with the 2026-12-21 amendment "the card is red only when there was a fine; a report of rescues alone keeps the green card, because a reward must not look like an alarm" and is consistent with the code. `CHANGELOG.md` (Unreleased, Changed) says "It is red and shows the legal-status tag only when you were fined; otherwise it is green." Plan 32-12's must-have (D-11: rescue lines first, tag only with a fine) is unchanged and its "keep the existing red styling for the fine" instruction still holds.
+- Local checks at HEAD (Docker, targeted): `tests/ui/docked-report.test.ts` (12), `tests/ui/rescue-report.test.ts`, `tests/ui/station-footer.test.ts`, `tests/ui/game-over.test.ts`, `tests/compliance.test.ts`, `tests/guards/status-panel-single-source.test.ts` (the files that read `index.html`): 5 files, 75 tests passed; `docker compose run --rm typecheck` printed no error.
+
+**Human-verification evidence (`32-UAT.md`, complete, 3 passed, 0 issues, 2026-12-21).** (1) Capsule hint wording: pass; note: the hint shows near any capsule, with or without Fuel Scoops, so the UAT test text "when Fuel Scoops are fitted" was imprecise (the code behaviour is unchanged and was not the owner's complaint). (2) Docking Report card frame: pass; the owner first saw the card in red with rewards only and asked for another colour, which is the change verified above (green without a fine, red with one); the owner then sent a screenshot of the green card without a typed verdict and it was recorded as a pass and the owner told so. This verdict rests on a screenshot reply, not on an explicit statement, and is the weakest of the three. (3) Collapse explosion look: pass.
+
+**Recorded by the orchestrator afterwards.** `verify` at 6c2f14ef passed on the remote (exit 0; 19,611 unit tests and the 348 of the second run, 33 e2e, 973 s); it was still running when this re-verification was written. The remote specs `capsule-rescue` and `law-docking` at 6c2f14ef passed (exit 0). Nothing in this report depends on `verify` finishing, because the only change since be4ada68 is the UI colour and the changed spec is the one already run.
 
 ## Goal Achievement
 
@@ -82,7 +98,7 @@ All five roadmap success criteria hold in the code at HEAD be4ada68. Nothing fai
 | 1 | An NPC with an escape pod ejects a capsule by Oolite's energy trigger and chance per laser hit; the abandoned ship becomes an unpowered hulk that leaves its group and AI; an abandoned police ship or police-class defender destroys its hull 10 s after ejecting, other hulks drift; shooting the hulk still pays its bounty | VERIFIED | `shouldAbandon` (`src/sim/world/abandon.ts:142-165`) is Oolite's `ShipEntity.m:11569` test: energy < max/8, or < 64 and < 2x the damage; `npcHasEscapePod` (fuzzy roll in `pod-fit.ts`); `(draw & 3) == 0` from a stateless "abandon" fork keyed by ship, tick and hit ordinal. It is called from `postCombatReactions` (`src/sim/combat/step.ts:1210`) after the owner filter, and runs only when `combat.ejection` is set, which `buildStepOptions` does when the crew tables exist (`src/app/session/step-options.ts:536`; `crewContentOf` in `sim-driver.ts:232`). `abandonShip` (`abandon.ts:371-437`) follows `ShipEntity.m:11576-11638`: crew, `launchCapsule`, `hulk = true`, `shipLaunchedEscapePod` delivered inline before `ai = null`, IDLE, `CLASS_CARGO`, speed 0, leaves group and owner, releases escorts and queued escorts. The police and defence trees run `standardShipLaunchedEscapePod` (`responses.ts:760-764`), which calls `startSelfDestruct` (10 s = `SELF_DESTRUCT_TICKS`, `control-impl.ts:692-700`, saturating at uint32); `stepSelfDestructs` (`world/step.ts:575-592`) kills it with no killer. Hulk bounty: `settleKill` carries `hulk` through `killVictimOf` (`kill-credit.ts:48`) and `bounty.ts:55` pays full bounty and counts it. Targeted tests pass locally in Docker: `abandon.test.ts` (66), `hulk-motion.test.ts` (7), `escort-capsule.test.ts` (5), `bounty.test.ts`, `ejection-switch.test.ts` (7, includes the app's step options). Companion ejection run (remote, `49f590b2`): 9 abandonments, 6 police hulks destroyed at exactly T + 1,200 with no credit, trader-mother hulks persisted. |
 | 2 | The capsule flies Oolite's shuttle AI to the main station or the planet and leaves the system there with its crew; no capsule or hulk shows a faulted AI or a silent idle in the traffic acceptance run | VERIFIED | `abandonShip` launches the capsule with `createShuttleAi(tick + 1)`. The `shuttle` priority list (`src/sim/ai/priority/trees.ts:1321-`) ports `oolite-shuttleAI.js:48-99` (flee combat, leave hostile station, dock when near else approach, land when near the planet, select a destination). `shuttle.test.ts` (8, local, 20 s) docks a capsule at the main station and lands one on the planet, leaving with no kill, hit or debris, and keeps a capsule near the planet flying to its station. The companion run (remote): one capsule docked (Lave 134), one landed (Lave 137), the rest scooped or destroyed, `cohort faults: none`, `handlerless hulks: none`, `seedBreaches R1 to R8: none`. Traffic run at HEAD (orchestrator evidence): exit 0, `shipsPerTree.shuttle` 1 in 3 of 20 seeds, 0 violations. |
 | 3 | With Fuel Scoops the player scoops a capsule; on docking the rescue is settled by Oolite's rules (insurance, capture bounty, or one tonne of Slaves) with Oolite's rescue texts and a generated crew name | VERIFIED | Scoop: `scoop.ts` accepts a live capsule (`isEscapeCapsule`), keeps its crew in `HoldPod.crew` (copy, `scoop.ts:421-468`); the HUD line follows `ShipEntity.m:11321-11328` (`scoopedCrewLine`, `event-router.ts:384-430`). Docking: `settleHold` runs before `unloadHold` (`event-router.ts:537, 712-715`), the order of `PlayerEntity.m:6325-6340`. `settleRescuees` (`src/sim/law/rescue.ts:164`) is line for line `PlayerEntityContracts.m:61-135`: the four branches, `(5+government) x legal`, `10 x insurance`, capture when `government > (draw & 7)` or `reward >= insurance`, one tonne of Slaves otherwise, with the `-alt` amounts the right way round. Texts: `src/content/generated/comms.json` holds the `rescue-reward-for-*`, `capture-reward-for-*` (plain and `-alt`) and the three scoop texts, matching `descriptions.plist:542-544, 2127-2136`; `rescueLines` (`src/ui/rescue-report.ts`) fills them with a generated name and description (`crewName`, `crewDescription`). Local Docker tests pass: `rescue.test.ts` (22), `scoop-capsule.test.ts` (7), `rescue-report.test.ts` (13), `crew-character.test.ts`, `crew-name.test.ts`. Browser: `tests/e2e/capsule-rescue.spec.ts` scoops three capsules, docks, and asserts the two report lines, the credits, `cargo { slaves: 1 }` and an empty hold (passed in remote `verify`). |
-| 4 | A destroyed capsule shows the "Collapse" explosion (recorded divergence, D-06); abandonment and crew draw only from new stateless keyed streams; the entity budget and debris reserve are recomputed with capsules and hulks; the stale "nothing ejects" FIDELITY rows are closed | VERIFIED (look: human item 3) | Collapse: `src/render/bodies/collapse.ts` and `explosions.ts` (the capsule's collapse, D-06 amended), `tests/e2e/capsule-collapse.spec.ts`. Streams: `v25-seams-tripwire.test.ts` passes (the "abandon", "crew", "podfit" and "rescue" purposes each have exactly one consumer: `abandon.ts`, `crew-character.ts`, `pod-fit.ts`, `escape-pod.ts`; "settle" is keyed in `rescue.ts`), and no stored stream moves. Budget: `debris-reserve.test.ts` passes locally; `POPULATION_DEBRIS_RESERVE` stays 104 (W 21; with one capsule more per worst kill W 22 still gives 104, plan 32-14 task 2). The wreck gate now shares the 95 % debris gate (plan 32-03; the todo `2026-12-11-wrecks-never-spawn-in-busy-systems.md` is in `todos/completed`). `shouldAbandon` also asks `debrisAdmitted` before launching. FIDELITY: E-195 now states the pod fit and the abandonment; no row still says nothing ejects (rg over FIDELITY.md and src); new rows E-447 to E-457 record the divergences. |
+| 4 | A destroyed capsule shows the "Collapse" explosion (recorded divergence, D-06); abandonment and crew draw only from new stateless keyed streams; the entity budget and debris reserve are recomputed with capsules and hulks; the stale "nothing ejects" FIDELITY rows are closed | VERIFIED (look: owner UAT test 3, pass) | Collapse: `src/render/bodies/collapse.ts` and `explosions.ts` (the capsule's collapse, D-06 amended), `tests/e2e/capsule-collapse.spec.ts`. Streams: `v25-seams-tripwire.test.ts` passes (the "abandon", "crew", "podfit" and "rescue" purposes each have exactly one consumer: `abandon.ts`, `crew-character.ts`, `pod-fit.ts`, `escape-pod.ts`; "settle" is keyed in `rescue.ts`), and no stored stream moves. Budget: `debris-reserve.test.ts` passes locally; `POPULATION_DEBRIS_RESERVE` stays 104 (W 21; with one capsule more per worst kill W 22 still gives 104, plan 32-14 task 2). The wreck gate now shares the 95 % debris gate (plan 32-03; the todo `2026-12-11-wrecks-never-spawn-in-busy-systems.md` is in `todos/completed`). `shouldAbandon` also asks `debrisAdmitted` before launching. FIDELITY: E-195 now states the pod fit and the abandonment; no row still says nothing ejects (rg over FIDELITY.md and src); new rows E-447 to E-457 record the divergences. |
 | 5 | The 20-seed, collisions and traffic runs, rerun on the remote, pass against their frozen thresholds | VERIFIED (orchestrator evidence, not re-run here) | Given at HEAD be4ada68 (exit 0): `npm run test:acceptance` and `npm run test:acceptance:traffic` (1,953 s); at 08517b37 the collisions run and the companion ejection run. Plan 32-14 reports the same three at `3dac7e5c`. Frozen harness: `git log` shows no change to `tests/acceptance/**` or its thresholds since Phase 26 (`0b540529` is the last), and the frozen-harness guard is unchanged. Note: the 20-seed and collisions harnesses never set `combat.ejection` (by design, the harnesses are frozen); only the traffic twin abandons, so the abandonment evidence is the traffic run (3 shuttle capsules in 20 seeds) plus the companion ejection run. |
 
 **Score:** 5/5 truths verified (0 present, behavior-unverified)
@@ -105,7 +121,8 @@ None. The residuals below are recorded by the phase itself and none is a success
 | `src/sim/law/rescue.ts` | `settleRescuees` | VERIFIED | Matches `processEscapePods`; called by `event-router.ts:544` |
 | `src/ui/rescue-report.ts` | Rescue lines of the Docking Report | VERIFIED | Wired through `dockReportOf` into `ctx.core.dockReport` |
 | `src/content/generated/comms.json` | Surname tables, rescue and scoop texts | VERIFIED | Texts match `descriptions.plist` |
-| `src/render/bodies/collapse.ts` | Capsule Collapse explosion | VERIFIED (look: human) | Spec asserts probe, not pixels |
+| `src/render/bodies/collapse.ts` | Capsule Collapse explosion | VERIFIED (look: owner UAT test 3, pass) | Spec asserts probe, not pixels |
+| `src/ui/docked.ts` (`data-fined`), `index.html` (`[data-fined]` rules) | Docking Report card red only with a fine | VERIFIED | Re-verification above; wired through `setHome`, covered by `docked-report.test.ts` and both e2e specs |
 | `src/app/session/step-options.ts` | The switch `combat.ejection` | VERIFIED | Set only with crew tables |
 
 ### Key Link Verification
@@ -123,6 +140,7 @@ None. The residuals below are recorded by the phase itself and none is a success
 
 | Artifact | Data Variable | Source | Produces Real Data | Status |
 | -------- | ------------- | ------ | ------------------ | ------ |
+| Docking Report colour | `fine` of the `DockingReport` | `dockReportOf` through `setHome`, set and removed with the report key | Yes (fine from the docking fine, null without) | FLOWING |
 | Docking Report rescue lines | `settled.records` | `settleRescuees(combat.hold, system.government, worldSeed, tick)` over holds filled by `scoop.ts` | Yes (crew from `makeCrew` at abandonment) | FLOWING |
 | HUD scoop line | `crew` of the scooped body | capsule `crew` from `launchCapsule` | Yes | FLOWING |
 | Capsule crew | `makeCrew(...)` | stateless "crew" stream and the compiled crew tables | Yes | FLOWING |
@@ -165,31 +183,15 @@ No stub, empty implementation or hollow prop found in the phase's artifacts.
 4. Open todo `2026-12-21-cargo-pod-owner-during-and-after-a-tow.md` (EX-10 residual for cargo pods, not capsules).
 5. Plan 32-14 notes that the police self-destruct floor is not applied in the companion run (`SELF_DESTRUCT_FLOOR_APPLIES` false); it was observed anyway in 6 cases, and is unit-tested (`control.test.ts`, `abandon.test.ts`).
 
-### Human Verification Required
+### Human Verification
 
-#### 1. Capsule hint wording
-
-**Test:** Fly with Fuel Scoops within scanner range of an escape capsule (test hook `spawnTestCapsules` under `?test=1&traffic=1`, or real traffic) and read the hint.
-**Expected:** "Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station." appears once and reads well to a newcomer (divergence D-13).
-**Why human:** Wording is the owner's call; the spec asserts only the text and its one-shot.
-
-#### 2. Docking Report card frame
-
-**Test:** Scoop two or three capsules (insured, wanted, plain), dock at the main station and read the card on the docked home screen.
-**Expected:** Frame, spacing and the lines of the `rescue-reward-for-*` / `capture-reward-for-*` texts with generated names fit the card; a Slaves-only crew adds a tonne of Slaves and no line.
-**Why human:** Visual layout; the e2e spec asserts DOM text and the probe only (D-08, no pixel evidence).
-
-#### 3. Collapse explosion look
-
-**Test:** Destroy an escape capsule and a wreck-model ship near the camera.
-**Expected:** The approved "Collapse" look (32-EXPLOSION-MOCKUP.md) for the capsule and the Oolite fragment bursts for the wrecks.
-**Why human:** Look and feel of an effect.
+None open. The three owner items of the initial verdict were walked through in `32-UAT.md` (complete, 3 passed, 0 issues): the capsule hint wording (D-13), the Docking Report card frame (accepted after the colour change; the verdict of that test is a screenshot reply, see the re-verification) and the Collapse look (D-06).
 
 ### Gaps Summary
 
-No gaps. Every success criterion has code, wiring and behavioural tests that pass in Docker locally, and the remote acceptance, `verify`, `lint`, collisions and companion runs given by the orchestrator are green. `npm run test:oolite-src` and `verify-full` passed afterwards (see the summary above). The digest was refreshed with `verification.fingerprint` after e4260af0: of the covered files only FIDELITY.md changed since be4ada68, in the wording of E-301 and the reviewer records of E-456 and E-457 (Residual 1). Open for the owner: the three UAT items above.
+No gaps. Every success criterion has code, wiring and behavioural tests that pass in Docker locally, and the remote acceptance, `verify`, `lint`, collisions and companion runs given by the orchestrator are green. `npm run test:oolite-src` and `verify-full` passed afterwards (see the summary above). The digest was refreshed with `verification.fingerprint` after e4260af0: of the covered files only FIDELITY.md changed since be4ada68, in the wording of E-301 and the reviewer records of E-456 and E-457 (Residual 1). The three owner UAT items are closed by `32-UAT.md`. Open for the orchestrator only: the result of `verify` at 6c2f14ef, still running when this was written. Digest refreshed with `verification.fingerprint` after adding `src/ui/docked.ts`, `index.html` and `tests/ui/docked-report.test.ts`.
 
 ---
 
-_Verified: 2026-12-21T12:45:00Z_
+_Verified: 2026-12-21T15:20:00Z (re-verification; initial 2026-12-21T12:45:00Z)_
 _Verifier: Claude (gsd-verifier)_
