@@ -1055,9 +1055,12 @@ function nearMissOf(
  *   of the tick inside that hit, and the ship has no AI once it is a hulk, so
  *   first the events this call has queued for the ship are delivered at once,
  *   in order, then this hit's `shipAttacked` (not for an owner's hit), then
- *   `abandonShip` runs. `shouldAbandon` passes only when the launch will be
- *   admitted, so a hit that does not abandon is answered through the queue
- *   exactly as without `ejection`.
+ *   `abandonShip` runs. `shouldAbandon` passes only with a capsule model and
+ *   the debris gate open, so a hit that fails it is answered through the
+ *   queue exactly as without `ejection`; a launch the spawn still refuses
+ *   after it passed (a full store, a spent id range, an eject point outside
+ *   the spawn domain) leaves the ship as it was, its events of the tick
+ *   already delivered inline.
  * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
  *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
  *   Wegolite AI module answers as a JavaScript AI does.

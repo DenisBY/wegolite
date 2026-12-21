@@ -19,8 +19,10 @@
  * hits of one tick roll apart. `shouldAbandon` also asks what `abandonShip`
  * needs to succeed, the capsule model and the debris gate: Oolite's
  * `abandonShip` does nothing when no capsule can be launched (`:11589`), and
- * the caller delivers the ship's events of the tick inline only when the
- * launch will be admitted.
+ * the caller delivers the ship's events of the tick inline only once both
+ * pass. The spawn can still refuse the launch after that (a full store, a
+ * spent id range, an eject point outside the spawn domain): the ship stays as
+ * it was, its events already delivered inline.
  *
  * The hand-off (`abandonShip`), in Oolite's order:
  *
@@ -49,7 +51,9 @@
  *    also clears the primary target, which Oolite leaves set and nothing reads
  *    on a ship without an AI. The halved thrust of `:11601-11603` is derived
  *    from `hulk` where the hulk coasts (plan 32-09).
- * 7. The ship leaves its group and its owner (`:11605-11608`).
+ * 7. The ship leaves its group and its owner (`:11605-11608`); a ship that
+ *    led its group leaves it leaderless (`leaveGroupLed`, `setGroup:`'s
+ *    `setLeader:nil`, `:5979-5980`).
  * 8. Every escort listed in step 2 leaves the group when it is still in the
  *    ship's noted group, and loses the ship as owner when it still has it
  *    (`:11609-11624`, Oolite's `setOwner:escort`, a ship owning itself, which
@@ -84,6 +88,7 @@ import type { Entity } from "./entity.js";
 import { escortIdsOf } from "./escort-order.js";
 import { addGroupMember } from "./group-members.js";
 import { NO_ENTITY } from "./ids.js";
+import type { EntityId } from "./ids.js";
 import { MAX_SYSTEM_INDEX } from "./limits.js";
 import { npcHasEscapePod } from "./pod-fit.js";
 import { parseRoleToken } from "./populate.js";
@@ -92,6 +97,7 @@ import {
   STATION_PATROL_ROLE,
   WITCHPOINT_PATROL_ROLE,
 } from "./population/police.js";
+import { STATION_LAUNCH_TREE } from "./population/spawn.js";
 import { deliverAiEventNow } from "./step.js";
 import type { ImmediateDelivery } from "./step.js";
 import type { World } from "./world.js";
@@ -153,14 +159,6 @@ export function shouldAbandon(
   if (capsule === undefined || !debrisAdmitted(world)) return undefined;
   return stream;
 }
-
-/**
- * The tree of a police or defence launch
- * (`switchAITo:@"oolite-defenseShipAI.js"`): the value of
- * `STATION_LAUNCH_TREE`, which is private to `./population/spawn.ts` (line
- * 937).
- */
-const STATION_LAUNCH_TREE: TreeId = "defense-ship";
 
 /** The police script's space-lane tree (`policeTreeFor`, `../ai/priority/trees.ts`). */
 const LANE_PATROL_TREE: TreeId = "police";
@@ -276,7 +274,8 @@ export function crewRuleOf(
   if (tree === STATION_PATROL_ROLE) {
     // The creation marker: a launched patrol has no escort capacity, the
     // populator's has 16. A change of the populator's capacity must keep it
-    // apart from 0, or this rule needs another marker.
+    // apart from 0, or this rule needs another marker; the populator's patrol
+    // cases of `tests/sim/world/abandon.test.ts` fail when the two meet.
     if (ship.ai !== null && maxEscorts(ship.ai) === 0) {
       return { role: "police", origin: homeOrigin(ship) };
     }
@@ -329,13 +328,33 @@ function ejectSourceOf(
 }
 
 /**
+ * `setGroup:nil`'s leader write for the abandoning ship `id` (`ShipEntity.m:
+ * 5975-5981`): when its group is not its escort group, a ship that leads it
+ * leaves it leaderless (`[_group setLeader:nil]`), so a member that runs
+ * `configurationAppointGroupLeader` (`oolite-priorityai.js:4747-4767`)
+ * appoints another. Wegolite's merged model (FIDELITY E-206) cannot tell the
+ * two cases apart, and need not: when the group is the escort group, Oolite
+ * keeps the leader but every other member is an escort that `abandonShip`
+ * releases next (`:11609-11624`), so the group the record names is left with
+ * no ship and its leader is never read; the members that stay are a pirate
+ * pack's followers, whose pack Oolite keeps apart from the leader's escort
+ * group, where the leader is cleared. A record that names another leader is
+ * left as it is.
+ */
+function leaveGroupLed(world: World, id: EntityId, groupId: EntityId): void {
+  const record = world.groups.find((group) => group.id === groupId);
+  if (record !== undefined && record.leader === id) record.leader = NO_ENTITY;
+}
+
+/**
  * `ship` abandons at `tick`: the crew leaves in a capsule and the ship is a
  * hulk (see the module comment for the order and the Oolite lines). `stream`
  * is the open stream `shouldAbandon` returned, `context` the tick's immediate
  * delivery, `kinds` the system's ship kinds.
  *
  * Returns the capsule, or undefined when the launch was refused, which leaves
- * the ship as it was.
+ * the ship as it was (its events of the tick already delivered inline by the
+ * caller).
  */
 export function abandonShip(
   world: World,
@@ -393,6 +412,7 @@ export function abandonShip(
   ship.nav.desiredSpeed = 0;
   ship.nav.targetId = NO_ENTITY;
 
+  leaveGroupLed(world, ship.id, escortGroup);
   addGroupMember(world, NO_ENTITY, ship.id);
   ship.ownerId = NO_ENTITY;
   for (const id of escorts) {

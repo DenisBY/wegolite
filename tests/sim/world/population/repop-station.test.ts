@@ -31,6 +31,7 @@ import { DT } from "../../../../src/sim/time.js";
 import { dockingPortOf } from "../../../../src/sim/world/departure.js";
 import type { DockingPort } from "../../../../src/sim/world/departure.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
+import { addGroupMember } from "../../../../src/sim/world/group-members.js";
 import { NO_ENTITY, PLAYER_ID } from "../../../../src/sim/world/ids.js";
 import {
   LAUNCH_DELAY_TICKS,
@@ -526,6 +527,30 @@ describe("the groups of the station's launches", () => {
     expect(twin.world.groups).toEqual([{ id: first.id, leader: first.id }]);
   });
 
+  it("should launch the escorts still queued when their freighter abandoned her ship with no group and no owner", () => {
+    // Arrange: the freighter left the dock, then abandoned her ship. In Oolite
+    // her queued escorts were in her escort group with her as owner
+    // (`setUpOneEscort:`, `ShipEntity.m:1748-1749`), and `abandonShip` took
+    // each out of it and made it its own owner (`:11609-11624`).
+    const twin = releaseTwin();
+    queueOnly(twin, escortedRoll(twin), FREIGHTER_GATE);
+    const mother = releaseNext(twin);
+    becomeHulk(twin, mother);
+
+    // Act
+    const first = releaseNext(twin);
+    const second = releaseNext(twin);
+
+    // Assert
+    if (first === undefined || second === undefined) {
+      throw new Error("no two escorts left");
+    }
+    for (const escort of [first, second]) {
+      expect(escort).toMatchObject({ groupId: NO_ENTITY, ownerId: NO_ENTITY });
+    }
+    expect(twin.world.groups).toEqual([]);
+  });
+
   it("should launch a ship without a group when the world has no room for its record", () => {
     // Arrange
     const twin = releaseTwin();
@@ -828,6 +853,19 @@ function releaseNext(
 function destroy(twin: AiWorldTwin, ship: Entity | undefined): void {
   if (ship === undefined) throw new Error("no ship left");
   killEntity(twin.world, ship.id);
+  commitWorld(twin.world);
+}
+
+/**
+ * Leave `ship` as `abandonShip` leaves it (`../../../../src/sim/world/abandon.ts`):
+ * a live hulk with no AI, out of its group, then commit the step.
+ */
+function becomeHulk(twin: AiWorldTwin, ship: Entity | undefined): void {
+  if (ship === undefined) throw new Error("no ship left");
+  ship.hulk = true;
+  ship.ai = null;
+  ship.scanClass = "CLASS_CARGO";
+  addGroupMember(twin.world, NO_ENTITY, ship.id);
   commitWorld(twin.world);
 }
 

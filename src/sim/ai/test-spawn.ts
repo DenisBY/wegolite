@@ -593,8 +593,10 @@ export type TestCapsuleLine = "scoop" | "nose";
  * It returns false and leaves the world untouched when `count` is not an
  * integer 1 to `MAX_TEST_PODS`, when `line` is neither line, when the debris
  * gate would refuse any of the capsules, or when the first capsule is refused
- * (a pose or a model outside the world's domain). Reachable only from the
- * `?test=1` hook, which taints the session first, and from tests.
+ * (a pose or a model outside the world's domain). A later capsule refused
+ * (its pose further along the nose outside the domain) returns false too and
+ * keeps the capsules spawned before it. Reachable only from the `?test=1`
+ * hook, which taints the session first, and from tests.
  */
 export function spawnTestCapsules(
   world: World,

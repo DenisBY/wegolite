@@ -127,11 +127,12 @@ describe("a capsule let go of a tow", () => {
     expect(length(capsule.velocity)).toBeLessThan(before);
   });
 
-  it("no longer names the hulk it left as its owner, and the hulk owns no ship", () => {
+  it("names neither its hauler nor the hulk it left as its owner, and the hulk owns no ship", () => {
+    // The tow made its hauler its owner (`getTractoredBy:`, `ShipEntity.m:11220`).
     const scene = sceneWith(workingScoop());
     const hulk = scene.ship({ hulk: true });
     const capsule = scene.towedByPlayer(OUT_OF_RANGE, { ownerId: hulk.id });
-    expect(owned(scene.world, hulk.id)).toEqual([capsule.id]);
+    expect(capsule.ownerId).toBe(PLAYER_ID);
 
     scene.step();
 

@@ -305,8 +305,11 @@ export interface WorldView {
    * `ShipEntity.m:2803-2818`) for a live dynamic entity: `EQ_FUEL_INJECTION`
    * from its injector state, `EQ_FUEL_SCOOPS` and `EQ_CARGO_SCOOPS` (which the
    * scoops provide, `equipment.plist`) from its own roll of its kind's
-   * `has_scoop` (`npcHasScoop`); false for `EQ_ESCAPE_POD` (no escape pods,
-   * E-194), `EQ_ECM` and `EQ_MISSILE`, and for any other id.
+   * `has_scoop` (`npcHasScoop`); `EQ_ESCAPE_POD` (`hasEscapePod`,
+   * `ShipEntity.m:3613-3616`) from its own roll of its kind's `has_escape_pod`
+   * (`npcHasEscapePod`, Phase 32), false for a hulk, a ship that launched its
+   * pod and an escape capsule; false for `EQ_ECM` and `EQ_MISSILE`, and for
+   * any other id.
    */
   equipment(id: EntityId, key: AiEquipmentKey): boolean;
   /**

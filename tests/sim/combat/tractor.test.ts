@@ -86,6 +86,29 @@ describe("tractorStep", () => {
 
     expect(pod.velocity).toEqual(vec(0, 5, 0));
   });
+
+  it("should match the hauler's velocity against the pod's total velocity, its forward speed included", () => {
+    // `[self velocity]` of a ship is its drift plus `v_forward x flightSpeed`
+    // (`ShipEntity.m:11158-11166`), so a pod flying its nose (-Z) at 50 m/s
+    // with no drift, under a hauler at rest 100 m straight above it, differs
+    // from it by +50 along z: 0.3125 x 50 = 15.625 goes into its drift, which
+    // the spring and inverse-square terms, along y only, leave alone. The
+    // forward speed itself is not changed (`applyThrust:` with thrust 0).
+    const pod = spawnPiece(createWorld(1), vec(0, 0, 0));
+    pod.speed = 50;
+
+    tractorStep(
+      pod,
+      { point: add(FAR, vec(0, 100, 0)), velocity: vec(0, 0, 0) },
+      1000,
+      0.5,
+    );
+
+    expect(pod.velocity.x).toBe(0);
+    expect(pod.velocity.y).toBeCloseTo(62.5625, 5);
+    expect(pod.velocity.z).toBeCloseTo(15.625, 5);
+    expect(pod.speed).toBe(50);
+  });
 });
 
 describe("a pod ahead of and below a slow player", () => {

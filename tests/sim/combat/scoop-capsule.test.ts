@@ -73,6 +73,9 @@ const INSURED: CrewRecord = TEST_CAPSULE_CREWS[0] ?? fail("no test crew");
 /** Ahead of the nose and a little low: the hull of a slow ship reaches it. */
 const AHEAD_AND_BELOW = vec(0, -10, -60);
 
+/** The id of a hulk that launched a capsule; no entity of the scene has it. */
+const LAUNCHING_HULK_ID = 4_321;
+
 /** On top of the hull, where the scoop refuses a body (above the ship). */
 const ON_THE_HULL = vec(25, 4, -10);
 
@@ -95,6 +98,24 @@ describe("the player's scoop and an escape capsule", () => {
     });
     expect(capsule.ai).toBeNull();
     expect(capsule.dead).toBe(false);
+  });
+
+  it("makes the player the owner of a capsule it tows, in place of the hulk that launched it", () => {
+    // `getTractoredBy:` sets the hauler as the owner (`ShipEntity.m:11220`).
+    const { world, step } = scene({ collisions: true, speed: 10 });
+    const capsule = capsuleAt(world, AHEAD_AND_BELOW, {
+      ai: createShuttleAi(1_000_000),
+    });
+    capsule.ownerId = LAUNCHING_HULK_ID;
+
+    let ticks = 0;
+    while (capsule.nav.behaviour !== "TRACTORED" && ticks < 600) {
+      step();
+      ticks += 1;
+    }
+
+    expect(capsule.nav.behaviour).toBe("TRACTORED");
+    expect(capsule.ownerId).toBe(PLAYER_ID);
   });
 
   it("scoops it into the hold as a tonne of slaves that carries a copy of its crew, and says so with the crew", () => {

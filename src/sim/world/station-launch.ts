@@ -56,6 +56,7 @@ import {
   launchFromStation,
 } from "./departure.js";
 import type { DockingPort, LaunchPlayer, LaunchRefusal } from "./departure.js";
+import type { Entity } from "./entity.js";
 import { ensureStationGroup } from "./group-members.js";
 import {
   MAIN_STATION_ID,
@@ -428,7 +429,11 @@ function isFullWorld(reason: LaunchRefusal): boolean {
  * (`oolite-populator.js:2390-2400`). When the record is gone because every
  * ship that joined it is, the next one founds it anew; at `MAX_WORLD_GROUPS`
  * a ship launches without one. An escort belongs to its mother while she
- * lives.
+ * lives. An escort still queued when its mother abandoned her ship launches
+ * with no group and no owner and founds none: Oolite put it in her escort
+ * group with her as owner when it was queued (`setUpOneEscort:`,
+ * `ShipEntity.m:1748-1752`), and `abandonShip` took every escort out of that
+ * group and made it its own owner (`:11609-11624`).
  *
  * A ship that can never launch leaves the queue, with its escorts if it has
  * any: Oolite sets escorts up only for a ship the dock has taken.
@@ -447,8 +452,11 @@ function releaseTraffic(
     dropFirst(world);
     return;
   }
-  const joined = liveGroupOf(world, entry);
+  const released =
+    planned.ownerIndex !== null && motherOf(world, entry)?.hulk === true;
+  const joined = released ? NO_ENTITY : liveGroupOf(world, entry);
   const founds =
+    !released &&
     planned.groupRecord &&
     joined === NO_ENTITY &&
     world.groups.length < MAX_WORLD_GROUPS;
@@ -522,15 +530,28 @@ function liveGroupOf(world: World, entry: StationTrafficLaunch): EntityId {
 }
 
 /**
- * The mother of the queued escort `entry` while she is alive, else
- * `NO_ENTITY`. She founded the group, unless she died before any escort left:
+ * The mother of the queued escort `entry` while she is in the world, else
+ * undefined. She founded the group, unless she died before any escort left:
  * then an escort did.
  */
-function liveMotherOf(world: World, entry: StationTrafficLaunch): EntityId {
-  if (entry.group === undefined) return NO_ENTITY;
+function motherOf(
+  world: World,
+  entry: StationTrafficLaunch,
+): Entity | undefined {
+  if (entry.group === undefined) return undefined;
   const founder = world.store.get(entry.group);
-  if (founder === undefined || founder.dead) return NO_ENTITY;
-  return founder.role === ESCORT_PRIMARY_ROLE ? NO_ENTITY : founder.id;
+  if (founder === undefined || founder.dead) return undefined;
+  return founder.role === ESCORT_PRIMARY_ROLE ? undefined : founder;
+}
+
+/**
+ * The mother of the queued escort `entry` while she is alive and crewed, else
+ * `NO_ENTITY`: a hulk released her escorts, the queued ones included
+ * (`abandonShip`, `ShipEntity.m:11609-11624`).
+ */
+function liveMotherOf(world: World, entry: StationTrafficLaunch): EntityId {
+  const mother = motherOf(world, entry);
+  return mother === undefined || mother.hulk ? NO_ENTITY : mother.id;
 }
 
 /** Remove the first queued launch, `entry`, and the escorts it leads in `plan`. */

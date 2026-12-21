@@ -77,6 +77,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   nor a bounty adds one tonne of Slaves to your hold.
 - A first-use hint explains escape capsules the first time one comes within
   scanner range.
+- An escape capsule that is destroyed has an explosion of its own: its glow
+  collapses into a point, then bursts in a white flash and a ring of cold blue
+  light. Oolite uses its usual ship explosion there.
+- A scooped escape capsule that you jettison from the hold flies off again with
+  its crew, and so does one that another ship drops or loses when it is
+  destroyed.
 
 ### Changed
 

@@ -533,10 +533,12 @@ export interface WegoliteSimTestHook {
    * neither, in turn) and no AI. It works only in flight with a live world and
    * traffic content (the capsule model loads with it); otherwise it returns
    * false and changes nothing. It marks the session tainted before it mutates
-   * the world, so no autosave can make a capsule durable. It is all or
-   * nothing: an invalid count or line or a world without room for every
-   * capsule spawns none and returns false, with the session tainted. It
-   * returns a boolean only and exposes no entity id.
+   * the world, so no autosave can make a capsule durable. An invalid count or
+   * line or a world without room for every capsule spawns none and returns
+   * false, with the session tainted; a capsule the spawn refuses after the
+   * first (a pose outside the world's domain, 200-380 m along the nose) also
+   * returns false but keeps the capsules spawned before it. It returns a
+   * boolean only and exposes no entity id.
    */
   spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;
 }

@@ -17,9 +17,17 @@
 import { describe, expect, it } from "vitest";
 
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
-import { createShuttleAi } from "../../../src/sim/ai/priority.js";
+import {
+  createPriorityAi,
+  createShuttleAi,
+} from "../../../src/sim/ai/priority.js";
+import { configurationAppointGroupLeader } from "../../../src/sim/ai/priority/configurations-pirate.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
-import type { AiEvent, AiModule } from "../../../src/sim/ai/types.js";
+import type {
+  AiContext,
+  AiEvent,
+  AiModule,
+} from "../../../src/sim/ai/types.js";
 import type { HitReaction, HitRecord } from "../../../src/sim/combat/ledger.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
@@ -48,6 +56,7 @@ import {
   isEscapeCapsule,
 } from "../../../src/sim/world/capsule.js";
 import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
+import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import { makeCrew } from "../../../src/sim/world/crew-character.js";
 import { DEBRIS_ENTITY_LIMIT } from "../../../src/sim/world/debris.js";
 import type { DebrisContent } from "../../../src/sim/world/debris.js";
@@ -84,6 +93,7 @@ import type { StationLaunchSpawn } from "../../../src/sim/world/population/spawn
 import type { PopulationDraws } from "../../../src/sim/world/population/streams.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
+import { createWorldView } from "../../../src/sim/world/view-impl.js";
 import {
   createWorld,
   liveEntityCount,
@@ -853,6 +863,36 @@ describe("resolveShots with the ejection facts", () => {
     });
   });
 
+  it("should leave a pack it led leaderless, so a pack member appoints a new leader through its AI", () => {
+    // Arrange: the trader leads a pack of two followers that are no escorts of
+    // it (no owner), each flying the pirate tree. Oolite's pack is a group
+    // apart from the leader's escort group, so `abandonShip`'s `setGroup:nil`
+    // clears the leader before the removal (`ShipEntity.m:5978-5981`).
+    const scene = fight();
+    const { world, trader, pirate } = scene;
+    const first = spawnShip(world, vec(300, 0, -3_000), {
+      ai: createPriorityAi("pirate", 0),
+    });
+    const second = spawnShip(world, vec(600, 0, -3_000), {
+      ai: createPriorityAi("pirate", 0),
+    });
+    world.groups = [{ id: trader.id, leader: trader.id }];
+    for (const member of [trader, first, second]) member.groupId = trader.id;
+
+    // Act: the trader abandons, then the first follower's AI runs the pirate
+    // tree's preconfiguration (`oolite-priorityai.js:4747-4767`).
+    strike(scene, tickWithRolls(scene, [true]), [hit(pirate, trader, 8)]);
+    configurationAppointGroupLeader(contextOf(scene, first));
+
+    // Assert: the hulk left the pack; the removal moved the last member into
+    // its place (`OOShipGroup.m:285`), so `group.ships[0]`, a ship with a
+    // hyperspace motor, is the second follower.
+    expect(trader.groupId).toBe(NO_ENTITY);
+    expect(world.groups).toEqual([
+      { id: trader.id, leader: second.id, memberOrder: [second.id, first.id] },
+    ]);
+  });
+
   it("should leave a hulk as it is when it is hit again", () => {
     // Arrange: the first hit of the call makes the trader abandon.
     const scene = fight();
@@ -1286,6 +1326,26 @@ function onlyCapsule(world: World): Entity {
     throw new Error(`${String(rest.length + 1)} capsules, or none`);
   }
   return capsule;
+}
+
+/** The AI context of `self` in the scene's world, at the scene's tick. */
+function contextOf(scene: Fight, self: Entity): AiContext {
+  if (self.ai === null) throw new Error("the ship has no AI");
+  const view = createWorldView(
+    scene.world,
+    scene.player,
+    layout,
+    0,
+    undefined,
+    NPC,
+  );
+  return {
+    self: self.id,
+    view,
+    ctl: createShipControl(scene.world, self.id, scene.player.tick, view),
+    ai: self.ai,
+    random: () => 0.5,
+  };
 }
 
 /** Put `members` in the group `founder` founds, each owned by the founder. */

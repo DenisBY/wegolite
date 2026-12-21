@@ -684,7 +684,10 @@ export function createShipControl(
       const self = actor(id);
       if (self === undefined || !self.hulk) return;
       if (self.selfDestructTick !== undefined) return;
-      self.selfDestructTick = (tick + SELF_DESTRUCT_TICKS) >>> 0;
+      // Held at the clock's last tick, as the station's launch block is
+      // (`blockLaunches`, `./departure.ts`): a wrapped uint32 would be a
+      // moment already past.
+      self.selfDestructTick = Math.min(MAX_UINT32, tick + SELF_DESTRUCT_TICKS);
     },
   };
 }

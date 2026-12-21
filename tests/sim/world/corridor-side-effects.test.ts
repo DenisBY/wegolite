@@ -44,7 +44,9 @@ import type { FlightState } from "../../../src/sim/flight/state.js";
 import { add, dot, rotate, scale, sub, vec } from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { stepSim } from "../../../src/sim/sim.js";
+import { ESCAPE_CAPSULE_RADIUS_M } from "../../../src/sim/npc/stats.js";
 import { DT } from "../../../src/sim/time.js";
+import { ESCAPE_CAPSULE_KEY } from "../../../src/sim/world/capsule.js";
 import { DEBRIS_MAX_ENERGY } from "../../../src/sim/world/debris.js";
 import {
   LAUNCH_DELAY_TICKS,
@@ -52,7 +54,11 @@ import {
   launchFromStation,
 } from "../../../src/sim/world/departure.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { MAIN_STATION_ID, NO_ENTITY } from "../../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -620,5 +626,48 @@ describe.each([
         },
       ),
     );
+  });
+});
+
+/**
+ * A capsule in tow (`STATUS_BEING_SCOOPED`) cannot collide (`canCollide`,
+ * `ShipEntity.m:1858-1863`), so it is in no collision chain
+ * (`Universe.m:6729`) and `shipIsInDockingCorridor:` is never asked about it
+ * (`CollisionRegion.m:314-338`): a hauler may tow it through the lane without
+ * the station taking it in. A free capsule at the same pose docks.
+ */
+describe("an escape capsule 90 % inside the docking lane", () => {
+  it.each([
+    { towed: false, docks: true, says: "should dock when it flies free" },
+    { towed: true, docks: false, says: "should not dock while it is in tow" },
+  ])("$says", ({ towed, docks }) => {
+    // Arrange: on the axis, slot-matched, its centre 10 m past the mouth.
+    const world = createWorld(23_28);
+    const player = farPlayer();
+    const result = spawnEntity(
+      world,
+      {
+        kind: "ship",
+        specKey: ESCAPE_CAPSULE_KEY,
+        scanClass: "CLASS_CARGO",
+        position: onAxis(-10),
+        orientation: MATCHED,
+        radius: ESCAPE_CAPSULE_RADIUS_M,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    const capsule = result.entity;
+    if (towed) {
+      capsule.nav.behaviour = "TRACTORED";
+      capsule.nav.targetId = PLAYER_ID;
+    }
+
+    // Act
+    player.tick = 1;
+    stepWorld(world, player, layout, DT, QUIET, dockingFacts());
+
+    // Assert
+    expect(world.store.get(capsule.id) === undefined).toBe(docks);
   });
 });
