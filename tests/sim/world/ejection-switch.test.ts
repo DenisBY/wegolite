@@ -7,14 +7,10 @@
  * crew tables, and only then does an NPC losing a fight abandon ship
  * (`shouldAbandon`, Oolite's `ShipEntity.m:11569-11572`).
  *
- * The fight is staged, not waited for: a pod-fitted trader of the populated
- * Lave twin is held just above the abandonment threshold and a pirate is put
- * astern of it, nose on, already attacking, so its next laser shot is a hit
- * that leaves the trader below the threshold. The one thing searched is the
- * 1-in-4 abandon roll, which is keyed by the ship, the tick and the hit's
- * ordinal: the staging tick was stepped from 2 to 17 and the hits of ticks 8,
- * 13, 15 and 18 passed the roll (2026-12-21, committed content). The cases
- * below use tick 8, and tick 5 for a roll that fails.
+ * The fight is staged, not waited for, by
+ * `tests/helpers/staged-abandonment.ts`, whose header gives the ticks measured
+ * for the abandon roll. The cases below use tick 8, and tick 5 for a roll that
+ * fails.
  *
  * The steps after the launch are judged by the frozen traffic harness's own
  * `TrafficObserver` (imported, never copied).
@@ -25,32 +21,14 @@ import { describe, expect, it } from "vitest";
 import { crewContentOf } from "../../../src/app/session/crew-content.js";
 import { buildStepOptions } from "../../../src/app/session/step-options.js";
 import type { AiStepContent } from "../../../src/app/session/step-options.js";
-import {
-  PIRATE_TREE_IDS,
-  SHUTTLE_TREE_ID,
-  TRADER_TREE_IDS,
-} from "../../../src/sim/ai/priority/trees.js";
+import { SHUTTLE_TREE_ID } from "../../../src/sim/ai/priority/trees.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import type { StepOptions } from "../../../src/sim/flight/step.js";
-import {
-  add,
-  normalizeVec,
-  quatFromUnitVectors,
-  rotate,
-  scale,
-  sub,
-  vec,
-} from "../../../src/sim/math.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
-import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
+import { stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
-import { isEscapeCapsule } from "../../../src/sim/world/capsule.js";
-import { createShipControl } from "../../../src/sim/world/control-impl.js";
-import type { Entity } from "../../../src/sim/world/entity.js";
-import { npcHasEscapePod } from "../../../src/sim/world/pod-fit.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
-import { stepView } from "../../../src/sim/world/view-impl.js";
 import {
   TrafficObserver,
   occupiedRoom,
@@ -66,17 +44,16 @@ import type { AiWorldTwin } from "../../helpers/ai-world.js";
 import { committedComms } from "../../helpers/crew-content.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
+import {
+  ABANDON_TICK,
+  capsulesOf,
+  hitsOn,
+  stageFightForHitAt,
+  stepToHit,
+} from "../../helpers/staged-abandonment.js";
 
-/** The tick whose hit passes the trader's abandon roll (see the header). */
-const ABANDON_TICK = 8;
 /** A tick whose hit fails the trader's abandon roll. */
 const NO_ABANDON_TICK = 5;
-/** The staged shot lands this many steps after the staging. */
-const STEPS_TO_HIT = 3;
-/** The pirate's distance astern of the trader, in metres. */
-const ATTACK_RANGE = 600;
-/** Oolite's abandonment threshold as a share of the full energy (`:11569`). */
-const ABANDON_ENERGY_SHARE = 0.125;
 /** The steps the traffic rules judge after the launch. */
 const JUDGED_STEPS = 600;
 
@@ -199,72 +176,6 @@ describe("the NPC abandonment through the session's step options (Phase 32, AI-1
 
 // Helpers
 
-/** The trader that is hit and the pirate that hits it. */
-interface Fight {
-  readonly victim: Entity;
-  readonly attacker: Entity;
-}
-
-/** True when `ship` flies one of the priority trees `ids`. */
-function fliesOneOf(ship: Entity, ids: readonly string[]): boolean {
-  const tree = treeOf(ship);
-  return typeof tree === "string" && ids.includes(tree);
-}
-
-/**
- * Step `twin` to `STEPS_TO_HIT` ticks before `hitTick`, then stage the fight:
- * the first pod-fitted trader gets its energy set one unit above the
- * abandonment threshold, and the first pirate is put `ATTACK_RANGE` astern of
- * it, nose on it, attacking it, with a think due on the next tick.
- */
-function stageFightForHitAt(twin: AiWorldTwin, hitTick: number): Fight {
-  while (twin.state.tick < hitTick - STEPS_TO_HIT) twin.step();
-  const { world } = twin;
-  const shipKinds = twin.options.aiSystem?.shipKinds;
-  const ships = world.store.live.filter(
-    (entity) => entity.kind === "ship" && !entity.dead,
-  );
-  const victim = ships.find(
-    (ship) =>
-      fliesOneOf(ship, TRADER_TREE_IDS) &&
-      npcHasEscapePod(world, ship, shipKinds),
-  );
-  const attacker = ships.find((ship) => fliesOneOf(ship, PIRATE_TREE_IDS));
-  if (victim === undefined || attacker === undefined) {
-    throw new Error("the twin has no pod-fitted trader or no pirate");
-  }
-
-  // Local -Z is forward, so +Z of the trader is astern of it.
-  const astern = rotate(victim.orientation, vec(0, 0, 1));
-  attacker.position = add(victim.position, scale(astern, ATTACK_RANGE));
-  attacker.orientation = quatFromUnitVectors(
-    vec(0, 0, -1),
-    normalizeVec(sub(victim.position, attacker.position)),
-  );
-  const facts = npcStepFactsFor(twin.options, twin.combat);
-  const view = stepView(
-    world,
-    twin.state,
-    twin.layout,
-    facts?.playerLaw,
-    facts,
-  );
-  const control = createShipControl(world, attacker.id, twin.state.tick, view);
-  control.setTarget(attacker.id, victim.id);
-  control.perform(attacker.id, "ATTACK_TARGET");
-  control.scheduleWake(attacker.id, 1);
-
-  victim.energy = victim.maxEnergy * ABANDON_ENERGY_SHARE + 1;
-  return { victim, attacker };
-}
-
-/** Take the `STEPS_TO_HIT` steps of a staged fight; the last step's events. */
-function stepToHit(step: () => SimEvent[]): SimEvent[] {
-  let events: SimEvent[] = [];
-  for (let taken = 0; taken < STEPS_TO_HIT; taken += 1) events = step();
-  return events;
-}
-
 /** One step of `twin`'s session with `options` in place of its own. */
 function stepWith(twin: AiWorldTwin, options: StepOptions): SimEvent[] {
   return stepSim(
@@ -324,18 +235,4 @@ function withoutNeighbourhood(options: StepOptions): unknown {
         ? undefined
         : { ...aiSystem, neighbourhood: undefined },
   };
-}
-
-/** The hits `events` report on `victim`. */
-function hitsOn(victim: Entity, events: readonly SimEvent[]): SimEvent[] {
-  return events.filter(
-    (event) => event.kind === "shipHit" && event.target === victim.id,
-  );
-}
-
-/** The live escape capsules of `twin`'s world. */
-function capsulesOf(twin: AiWorldTwin): Entity[] {
-  return twin.world.store.live.filter(
-    (entity) => !entity.dead && isEscapeCapsule(entity),
-  );
 }
