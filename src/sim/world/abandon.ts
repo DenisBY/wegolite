@@ -19,8 +19,10 @@
  * hits of one tick roll apart. `shouldAbandon` also asks what `abandonShip`
  * needs to succeed, the capsule model and the debris gate: Oolite's
  * `abandonShip` does nothing when no capsule can be launched (`:11589`), and
- * the caller delivers the ship's events of the tick inline only when the
- * launch will be admitted.
+ * the caller delivers the ship's events of the tick inline only once both
+ * pass. The spawn can still refuse the launch after that (a full store, a
+ * spent id range, an eject point outside the spawn domain): the ship stays as
+ * it was, its events already delivered inline.
  *
  * The hand-off (`abandonShip`), in Oolite's order:
  *
@@ -351,7 +353,8 @@ function leaveGroupLed(world: World, id: EntityId, groupId: EntityId): void {
  * delivery, `kinds` the system's ship kinds.
  *
  * Returns the capsule, or undefined when the launch was refused, which leaves
- * the ship as it was.
+ * the ship as it was (its events of the tick already delivered inline by the
+ * caller).
  */
 export function abandonShip(
   world: World,
