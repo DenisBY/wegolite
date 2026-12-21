@@ -4,17 +4,17 @@ milestone: v2.5
 milestone_name: Sun, Planet and Pod
 current_phase: 32
 current_phase_name: NPC Escape Capsules and Rescue
-status: executing
+status: verifying
 stopped_at: Phase 32 context gathered
-last_updated: "2026-12-21T04:27:03.536Z"
+last_updated: "2026-12-21T07:11:12.977Z"
 last_activity: 2026-12-20
 last_activity_desc: Phase 32 execution started
-state_head: 7fa335808d83faf769e09e119bc25d83ee1ff6a2
+state_head: c21789f9bd4bf58ff8ddf77413d79b079c9b7e52
 progress:
   total_phases: 7
   completed_phases: 5
   total_plans: 54
-  completed_plans: 53
+  completed_plans: 54
   percent: 71
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-19)
 
 Phase: 32 (NPC Escape Capsules and Rescue) — EXECUTING
 Plan: 14 of 14
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-20 — Phase 32 execution started
 
 Progress: [███████░░░] 71%
