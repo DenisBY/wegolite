@@ -384,11 +384,11 @@ function interceptorsAgainst(
 /**
  * Make the main station launch a defender (review R2-3, R3-1, R4-1): the
  * armed interceptor-tree ship P nearest the main station is handed to
- * `queueDefender` (`src/sim/world/station-launch.ts:189`, Oolite's
+ * `queueDefender` (`src/sim/world/station-launch.ts:188`, Oolite's
  * `launchDefenseShip`) with the twin's `options.stationLaunch` facts and a
  * `stepView` view, as `tests/sim/world/station-launch.test.ts` builds them.
  * The queued ship launches through `releasePending`, which sets its target to
- * P (`station-launch.ts:340-405`).
+ * P (`station-launch.ts:339-404`).
  *
  * With no interceptor-tree ship the staging is skipped: the defender is
  * engaged near the station, inside `HOSTILE_STATION_RANGE`, where a plain

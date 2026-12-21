@@ -1553,6 +1553,7 @@ function isStationPendingEntry(entry: unknown): entry is StationPending {
         isIntegerIn(entry["gate"], 0, REPOP_GATE_COUNT - 1) &&
         isIntegerIn(entry["member"], 0, MAX_ESCORTS) &&
         (!Object.hasOwn(entry, "group") ||
+          entry["group"] === NO_ENTITY ||
           isIdAtLeast(entry["group"], FIRST_DYNAMIC_ID))
       );
     default:

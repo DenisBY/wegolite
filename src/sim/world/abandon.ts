@@ -59,7 +59,8 @@
  * 8. Every escort listed in step 2 leaves the group when it is still in the
  *    ship's noted group, and loses the ship as owner when it still has it
  *    (`:11609-11624`, Oolite's `setOwner:escort`, a ship owning itself, which
- *    is Wegolite's no owner).
+ *    is Wegolite's no owner). Her escorts still in the station's launch queue
+ *    are released as well, in the queue (`releaseQueuedEscorts`).
  *
  * Passenger pods (`:10842-10846`) are not launched: every compiled
  * `has_escape_pod` is a chance in 0..1, which Oolite's count reads as at most
@@ -329,6 +330,33 @@ function ejectSourceOf(
 }
 
 /**
+ * The release of `ship`'s escorts that wait in the station's launch queue
+ * (`abandonShip`'s loop, `ShipEntity.m:11609-11624`): Oolite put each in her
+ * escort group with her as owner when it was queued (`setUpOneEscort:`,
+ * `:1748-1752`), so the loop takes them out too. A queued traffic entry names
+ * the founder of its group once she has launched (`StationTrafficLaunch.group`);
+ * when `ship` founded a group of her own escorts (a record of her id without
+ * `addedAsGroup`: a freighter, courier or smuggler, every other ship of whose
+ * group is her escort), each entry that names her takes the nil group, which
+ * launches its escort with no group and no owner and founds none
+ * (`releaseTraffic`, `./station-launch.ts`), whatever becomes of the hulk
+ * before then. A pack's founder (`addedAsGroup`) and an escort that founded the
+ * group after its mother's death release nobody: their queued ships are no
+ * escorts of theirs.
+ */
+function releaseQueuedEscorts(world: World, ship: Entity): void {
+  const { pending } = world.station;
+  if (pending === undefined || ship.role === ESCORT_PRIMARY_ROLE) return;
+  const record = world.groups.find(({ id }) => id === ship.id);
+  if (record === undefined || record.addedAsGroup === true) return;
+  world.station.pending = pending.map((entry) =>
+    entry.kind === "traffic" && entry.group === ship.id
+      ? { ...entry, group: NO_ENTITY }
+      : entry,
+  );
+}
+
+/**
  * `ship` abandons at `tick`: the crew leaves in a capsule and the ship is a
  * hulk (see the module comment for the order and the Oolite lines). `stream`
  * is the open stream `shouldAbandon` returned, `context` the tick's immediate
@@ -402,5 +430,6 @@ export function abandonShip(
     if (escort.groupId === escortGroup) addGroupMember(world, NO_ENTITY, id);
     if (escort.ownerId === ship.id) escort.ownerId = NO_ENTITY;
   }
+  releaseQueuedEscorts(world, ship);
   return launched;
 }

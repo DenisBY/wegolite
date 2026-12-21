@@ -376,7 +376,10 @@ export interface StationPatrolLaunch {
  *   `_addGroup` pack in order.
  * - `group`: absent until the group's founder has launched; then the
  *   founder's entity id (written by plan 26-09), from `FIRST_DYNAMIC_ID` up
- *   and below the store's `nextId`.
+ *   and below the store's `nextId`; `NO_ENTITY` once the founder, the
+ *   ship's mother, abandoned her ship (`releaseQueuedEscorts`,
+ *   `./abandon.ts`; Phase 32, a value widened inside snapshot version 6, no
+ *   new field): the ship then launches with no group and no owner.
  */
 export interface StationTrafficLaunch {
   kind: "traffic";
