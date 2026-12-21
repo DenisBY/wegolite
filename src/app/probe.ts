@@ -534,9 +534,10 @@ export interface WegoliteSimTestHook {
    * traffic content (the capsule model loads with it); otherwise it returns
    * false and changes nothing. It marks the session tainted before it mutates
    * the world, so no autosave can make a capsule durable. An invalid count or
-   * line or a world without room for every capsule spawns none and returns
-   * false, with the session tainted; a capsule the spawn refuses after the
-   * first (a pose outside the world's domain, 200-380 m along the nose) also
+   * line, or a world whose debris gate cannot admit every capsule, spawns none
+   * and returns false, with the session tainted. That check covers the debris
+   * gate only: a capsule the spawn refuses after the first (a pose outside the
+   * world's domain, 200-380 m along the nose, or a spent id range) also
    * returns false but keeps the capsules spawned before it. It returns a
    * boolean only and exposes no entity id.
    */
