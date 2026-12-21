@@ -135,8 +135,8 @@ function liveById(world: World): Entity[] {
  * The centre of the main station (`WorldView.mainStation`,
  * `src/sim/world/view.ts:162`); the origin when the world holds none.
  */
-export function stationCentre(world: World, view: WorldView): Vec3 {
-  return world.store.get(view.mainStation())?.position ?? vec(0, 0, 0);
+export function stationCentre(_world: World, view: WorldView): Vec3 {
+  return view.body(view.mainStation())?.position ?? vec(0, 0, 0);
 }
 
 /** The distance of `ship` from the main station's centre, in metres. */
