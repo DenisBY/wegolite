@@ -201,7 +201,11 @@ export function towedToPlayer(world: World | undefined): boolean {
  * An escape capsule also loses its AI and its desired speed: Oolite's
  * `desired_speed = 0.0` and `setAITo:@"nullAI.plist"`, "to prevent AI from
  * changing status or behaviour" (`11215-11216`). With no AI it is not steered;
- * the world step tows it (`stepTowedCapsules`, `../world/step.ts`).
+ * the world step tows it (`stepTowedCapsules`, `../world/step.ts`). Its hauler
+ * becomes its owner (`setOwner:other`, `11220`) until it is scooped or let go
+ * (`releaseTow`). A cargo pod keeps the owner it had: Oolite's `setOwner:`
+ * here and at its release (`3787`) apply to it too, a residual reported by
+ * the Phase 32 code review fix pass (finding EX-10) and not yet ported.
  */
 export function scoopIn(
   world: World,
@@ -215,6 +219,7 @@ export function scoopIn(
   if (isEscapeCapsule(pod)) {
     pod.nav.desiredSpeed = 0;
     pod.ai = null;
+    pod.ownerId = haulerId;
   }
   const view = getView();
   for (const id of view?.scanner(pod.id, true) ?? []) {
