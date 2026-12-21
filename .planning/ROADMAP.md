@@ -490,13 +490,13 @@ Plans:
 **Gate**: `verify-full` on the remote.
 **Research flag**: none; existing gates. The comparison follows Phase 26's design (scripts hashed first, several runs per scenario, thresholds first).
 **Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items)
-**Plans**: 10 plans
+**Plans**: 3/10 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 33-01-PLAN.md — the thresholds of the comparison with headless Oolite, frozen and pinned before any run
-- [ ] 33-02-PLAN.md — the NPC capsule's cadence case and the browser story of a death at the planet
-- [ ] 33-03-PLAN.md — CI margins (two timeouts, six Chromium shards) and stale comments in test files
+- [x] 33-01-PLAN.md — the thresholds of the comparison with headless Oolite, frozen and pinned before any run
+- [x] 33-02-PLAN.md — the NPC capsule's cadence case and the browser story of a death at the planet
+- [x] 33-03-PLAN.md — CI margins (two timeouts, six Chromium shards) and stale comments in test files
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 33-04-PLAN.md — the probe, the log reader and one scenario from Oolite's log to a verdict
@@ -577,7 +577,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
-| 33. Milestone Acceptance | v2.5 | 0/10 | Not started | - |
+| 33. Milestone Acceptance | v2.5 | 3/10 | In Progress | - |
 
 ## Backlog
 
