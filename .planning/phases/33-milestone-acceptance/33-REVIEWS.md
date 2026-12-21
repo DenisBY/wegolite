@@ -3,8 +3,8 @@ phase: 33
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-21
 plans_reviewed: [33-01-PLAN.md, 33-02-PLAN.md, 33-03-PLAN.md, 33-04-PLAN.md, 33-05-PLAN.md, 33-06-PLAN.md, 33-07-PLAN.md, 33-08-PLAN.md, 33-09-PLAN.md, 33-10-PLAN.md]
-reviewed_commit: a1887140
-round: 1
+reviewed_commit: 7a878a69
+round: 2
 models:
   claude-opus: "claude-opus-5-5"
   claude-fable: "claude-fable-5-2"
@@ -12,11 +12,11 @@ models:
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "BLOCKING (9 findings)"
-  claude-fable: "NON-BLOCKING (11 findings)"
-  codex: "BLOCKING (19 findings)"
-  opencode-subq: "BLOCKING (12 findings)"
-  opencode-deepseek: "BLOCKING (7 findings)"
+  claude-opus: "NON-BLOCKING (round 2, 6); was BLOCKING (round 1, 9)"
+  claude-fable: "NON-BLOCKING (round 2, 8); NON-BLOCKING (round 1, 11)"
+  codex: "BLOCKING (round 2, 17); BLOCKING (round 1, 19)"
+  opencode-subq: "BLOCKING (round 2, 5); BLOCKING (round 1, 12)"
+  opencode-deepseek: "BLOCKING (round 2, 6); BLOCKING (round 1, 7)"
 ---
 
 # Phase 33 plan review
@@ -81,3 +81,39 @@ the plan text. OPEN means plausible but not traced to the end: the planner check
 | V5 instrument rule | agree | agree | agree (with R1-12) | agree | agree | kept, with R1-10 |
 | V6 no cadence case for the sun | agree | agree | agree | agree | agree | kept |
 | V7 size of the comparison | agree | agree | object | agree | agree | kept |
+
+## Round 2 (narrow, the diff `a1887140..7a878a69`)
+
+Brief `.review-diagnostics/20261221-round2/brief.md`; reports in the same folder. Verdicts: Opus NON-BLOCKING (6), Fable
+NON-BLOCKING (8), Codex BLOCKING (17), SubQ BLOCKING (5), DeepSeek BLOCKING (6). Three of five block, so the plans are
+revised again. Round 1's findings are resolved apart from the leftovers below. Verdicts as in round 1.
+
+| Id | Severity | Finding | Found by | Verdict and evidence | Direction of the fix |
+|----|----------|---------|----------|----------------------|----------------------|
+| R2-01 | HIGH | Oolite sends `shipLaunchedEscapePod`, `shipDockedWithStation`, `shipLandedOnPlanet` and `shipDied` only to the ship's own `script` and `aiScript`; the probe's world script never sees them, so capsules are not registered and outcomes vanish | S1 D3 | CONFIRMED, `O/src/Core/Entities/ShipEntity.m:12837-12842`, `:10850`, `:11715`, `:12224`; only `shipSpawned` reaches the world script | name the mechanism in the contract (handlers on each parent's and capsule's `script`, recording into the world script's state, installed before the capsule's first update); the smoke shows a captured launch and a captured outcome |
+| R2-02 | HIGH | C2: a Wegolite ship without AI is not steered, so `desiredSpeed` 100 never accelerates it | C1 D2 | CONFIRMED, `src/sim/world/step.ts:254-256` | W spawns the ships at speed 100 (or with a steered idle AI) and both sides match position, speed and drift at the hand-off; correct 33-04's "still accelerates" |
+| R2-03 | HIGH | `c1c-no-pod` with a pod chance of 0 cannot pass the "only ships with a pod" selection | C2 | CONFIRMED, `src/sim/world/pod-fit.ts:45-58` | exempt that control explicitly: fitted ships first, then the pod removed on both sides |
+| R2-04 | MEDIUM | N lies inside the scanner range (25,600 m), so station-bound capsules already hold docking instructions and an approach queue when they are moved for C5 | C3 F5 | CONFIRMED, `O/Resources/Scripts/oolite-priorityai.js:1963-1970`, `O/Resources/AIs/oolite-shuttleAI.js:60-72`, `O/src/Core/Entities/DockEntity.m:267-276` | launch C5's batches where no station is within scanner range and both bodies are still candidates (for example F), or require no docking state at the move on both sides |
+| R2-05 | MEDIUM | Oolite never sends `shipWasScooped` for a capsule (only for scripted cargo), so the "Scooped" rule cannot fire there | O1 | CONFIRMED, `O/src/Core/Entities/ShipEntity.m:11263-11274` | read a scoop from the scooper's `shipScoopedOther`, or count a capsule that is gone without the other events as scooped, under the same limit |
+| R2-06 | MEDIUM | C3: `D` is not written as a magnitude (a negative value shrinks the tolerance); `D` itself is judged by nothing, so a wrong first-think delay passes | O3 F6 C4 | CONFIRMED in the text | `min(abs(D), cap)` with a test for `D` and `-D`; a tighter cap or a reading when `D` exceeds the expected noise |
+| R2-07 | MEDIUM | C3's step allowance was computed with steady frame rates; Oolite's frames vary | C4 | OPEN (W1: four agree, Codex objects) | check the computation with varying frame lengths; state the result |
+| R2-08 | MEDIUM | The change table misses `src/app/session/**` (the twin imports it), `src/sim/sim.ts` for the acceptance runs, `tools/oolite-ingest/**` and `scripts/**` (content drift), and the test data directories | O2 O4 C13 F8 | CONFIRMED, `tests/helpers/ai-world.ts:34-41`, `package.json:16` | rows by what each path really feeds, CI column included |
+| R2-09 | MEDIUM | Rehearsal: the faulty-case exception reads judged lines; a type B length and removal counts leak judged quantities; replacement epochs are the judged ones; the completion check counts lines, not distinct scenarios, and ignores the exit status | O5 C9 C10 C11 D4 F2 S5 | CONFIRMED, 33-06:30 against :180; 33-01:179; 33-06:190 | drop the exception (reproduce on smoke data); report only "within the timeout" and "removals present or none"; own rehearsal replacement epochs; check distinct ids, exit status and trials |
+| R2-10 | MEDIUM | 33-10's failure path: the table repeats a subset after a fix, but the verify demands all seven runs at one frozen commit; success lines are read anywhere in a file, and a failed `git diff` is masked | F1 C14 C15 | CONFIRMED, 33-10:60-75, :94, :96, :125 | a fix inside 33-10 names a new frozen commit and repeats all seven; read the wrapper's last line; let `git diff` fail loudly |
+| R2-11 | MEDIUM | The staging contract is pinned before any probe ran, with no route to correct a cell that a smoke shows cannot be carried out | F3 | CONFIRMED, 33-01:24, :183; 33-04:27 | a written route for Part 1 only, until 33-06's freeze, on evidence without a judged quantity, with the approval it takes |
+| R2-12 | LOW | C5 leaves open: removal of earlier batches, a second state check at the move, the plane of the 60 and 120 degree points | F4 | CONFIRMED in the text | state all three |
+| R2-13 | LOW | "Not measured" after two replacements cannot pass 33-05's checks of 10 valid type B sessions; 33-05 names only the station capsule for a scoop | F7 C7 | CONFIRMED, 33-05:91, :99, :104, :119 | let the checks accept the recorded end of the allowance; one rule for all four capsules |
+| R2-14 | MEDIUM | After a rerun the FIDELITY dispositions of 33-09 come from the first SUMMARY | C16 | CONFIRMED, 33-09:121, :132 | 33-09 reads the current classification list that every rerun updates |
+| R2-15 | MEDIUM | The secrets scan tests path names only against credential-like names, not against key shapes | C12 | CONFIRMED, 33-08:83-85 | apply the key patterns to every path too; a planted path in the proof |
+| R2-16 | MEDIUM | The family-wise figure assumes independent tests; C5's four capsules share a session | C8 | PARTLY: the figure is stated as exact | call it an estimate under independence, with C5 at its largest sizes |
+| R2-17 | LOW | Small leftovers: "four instruments in the repository" (five); 0.91 % (0.90 %); 33-04:107 without `sha256:`; the tree hash procedure in words does not give the quoted digest; the bracketed key is a weighted role, not "no role table"; `remove(true)` still reaches the AI script; Lave's geometry is not in the constant list though 33-06 reads it; the confirmation's "three new sessions" should say Oolite sessions | O6 S2 C17 D5 D6 S3 C5 C6 S4 | CONFIRMED each | correct each in place, the 33-01 ones before Task 1 runs |
+| - | HIGH | "The confirmation reuses the fixed Oolite sample, so a false differs has at least 3.1 %" | D1 | REFUTED: 33-01 Task 1 takes "the full type A sample again, three new sessions" with the frozen probe (33-07 Task 2 step 1) | clarify the wording only (R2-17) |
+
+### Votes (round 2)
+
+| Vote | O | F | C | S | D | Result |
+|------|---|---|---|---|---|--------|
+| W1 C3 tolerance, three mean steps | agree | agree | object | agree | agree | kept; R2-06, R2-07 |
+| W2 only ships with a pod | agree | agree | agree | agree | agree | kept; R2-03 |
+| W3 C5 moves capsules in flight | agree | agree | object | agree | agree | kept; R2-04 |
+| W4 rehearsal readings | agree | agree | object | agree | object | kept, with R2-09 |
