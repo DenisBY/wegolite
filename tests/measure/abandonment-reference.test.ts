@@ -13,6 +13,7 @@ import {
   REFERENCE_VARIABLE,
   stagedSessions,
 } from "./abandonment-reference.js";
+import { FLIGHT_SAMPLE_SECONDS } from "./abandonment-thresholds.js";
 
 describe("parseAbandonmentReference", () => {
   it("should return the counts of a valid session and the reason of a void one", () => {
@@ -37,9 +38,7 @@ describe("parseAbandonmentReference", () => {
 
   it("should refuse a session without a status", () => {
     // Arrange
-    const session = Object.fromEntries(
-      Object.entries(stagedSession()).filter(([key]) => key !== "status"),
-    );
+    const session = without(stagedSession(), "status");
 
     // Act and assert
     expect(() => parseAbandonmentReference(reference([session]))).toThrow(
@@ -47,19 +46,88 @@ describe("parseAbandonmentReference", () => {
     );
   });
 
-  it("should refuse a count above its trials", () => {
+  it.each([
+    [
+      "C0",
+      /more fitted ships than ships/u,
+      { fits: { ...fits(), viper: { fitted: 6, ships: 5 } } },
+    ],
+    [
+      "C1",
+      /more launches than rolls/u,
+      { hits: { ...hits(), c1a: { launches: 11, rolls: 10 } } },
+    ],
+    [
+      "C2",
+      /more violations than launches/u,
+      {
+        launches: {
+          ...launches(),
+          python: { ...launches().python, violations: 6 },
+        },
+      },
+    ],
+    [
+      "C6",
+      /more hulks counted than ships/u,
+      {
+        hulks: {
+          ...hulks(),
+          viper: { ships: 1, stateMismatches: 0, explosions: [10.1, 10.2] },
+        },
+      },
+    ],
+  ])("should refuse a count of %s above its trials", (_case, reason, wrong) => {
     // Arrange
-    const session = { ...stagedSession(), hits: { c1a: hits(11, 10) } };
+    const session = { ...stagedSession(), ...wrong };
 
     // Act and assert
     expect(() => parseAbandonmentReference(reference([session]))).toThrow(
-      /more launches than rolls/u,
+      reason,
     );
+  });
+
+  it("should refuse a session without the frame steps of C3", () => {
+    // Arrange
+    const session = stagedSession();
+    const frames = without(session.frames, "c3");
+
+    // Act and assert
+    expect(() =>
+      parseAbandonmentReference(reference([{ ...session, frames }])),
+    ).toThrow(/c3/u);
+  });
+
+  it("should refuse a session without a hull's delay to the first choice", () => {
+    // Arrange
+    const session = stagedSession();
+    const viper = without(session.flights.viper, "firstChoice");
+    const flights = { ...session.flights, viper };
+
+    // Act and assert
+    expect(() =>
+      parseAbandonmentReference(reference([{ ...session, flights }])),
+    ).toThrow(/firstChoice/u);
+  });
+
+  it("should refuse a flight that was not sampled at every time", () => {
+    // Arrange
+    const session = stagedSession();
+    const { viper } = session.flights;
+    const flights = {
+      ...session.flights,
+      viper: { ...viper, samples: viper.samples.slice(1) },
+    };
+
+    // Act and assert
+    expect(() =>
+      parseAbandonmentReference(reference([{ ...session, flights }])),
+    ).toThrow(/one sample per time/u);
   });
 
   it("should refuse a void session that still carries counts", () => {
     // Arrange
-    const session = { ...voidSession(), hits: { c1a: hits(1, 10) } };
+    const session = { ...voidSession(), hits: hits() };
 
     // Act and assert
     expect(() => parseAbandonmentReference(reference([session]))).toThrow(
@@ -153,18 +221,90 @@ function reference(sessions: readonly object[]) {
   };
 }
 
-function hits(launches: number, rolls: number) {
-  return { launches, rolls };
+/** A copy of `record` without `key`. */
+function without(record: object, key: string): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([name]) => name !== key),
+  );
+}
+
+function fits() {
+  return {
+    "cobra3-trader": { fitted: 5, ships: 5 },
+    "cobra3-pirate": { fitted: 4, ships: 5 },
+    python: { fitted: 4, ships: 5 },
+    ferdelance: { fitted: 1, ships: 5 },
+    viper: { fitted: 5, ships: 5 },
+    adder: { fitted: 0, ships: 5 },
+  };
+}
+
+function hits() {
+  return {
+    c1a: { launches: 10, rolls: 40 },
+    c1b: { launches: 9, rolls: 40 },
+    "c1c-eighth": { launches: 0, rolls: 40 },
+    "c1c-sixty-four": { launches: 0, rolls: 40 },
+    "c1c-no-pod": { launches: 0, rolls: 40 },
+  };
+}
+
+function launches() {
+  const hull = {
+    launches: 5,
+    violations: 0,
+    worstCapsule: 0.9,
+    worstRecoil: 0.01,
+  };
+  return { viper: hull, "cobra3-trader": hull, python: hull };
+}
+
+function flights() {
+  const hull = {
+    firstChoice: { capsules: 5, meanSeconds: 0.7 },
+    samples: FLIGHT_SAMPLE_SECONDS.map((seconds) => ({
+      seconds,
+      capsules: 5,
+      meanDistance: 60 * seconds,
+      meanSpeed: 50,
+    })),
+  };
+  return { viper: hull, "cobra3-trader": hull, python: hull };
+}
+
+function hulks() {
+  return {
+    viper: { ships: 2, stateMismatches: 0, explosions: [10.1, 10.1] },
+    "cobra3-trader": { ships: 2, stateMismatches: 0, explosions: [] },
+  };
 }
 
 function stagedSession() {
+  const steps = { frames: 20, seconds: 4, largest: 0.25 };
+  const chosen = { station: 2, planet: 3, none: 0 };
   return {
     id: "smoke-1",
     type: "A",
     status: "valid",
-    lengthSeconds: 40,
-    frames: { c1a: { frames: 20, seconds: 4, largest: 0.25 } },
-    hits: { c1a: hits(3, 10) },
+    lengthSeconds: 265,
+    frames: {
+      c0: steps,
+      c1a: steps,
+      c1b: steps,
+      "c1c-eighth": steps,
+      "c1c-sixty-four": steps,
+      "c1c-no-pod": steps,
+      c2: steps,
+      c3: steps,
+      c4: steps,
+      c6: steps,
+    },
+    fits: fits(),
+    hits: hits(),
+    launches: launches(),
+    flights: flights(),
+    choices: { N: chosen, W0: chosen, P: chosen },
+    hulks: hulks(),
   };
 }
 

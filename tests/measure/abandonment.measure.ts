@@ -22,6 +22,7 @@ import {
   readAbandonmentReference,
   stagedSessions,
 } from "./abandonment-reference.js";
+import type { StagedSession } from "./abandonment-reference.js";
 import { stageHitCase } from "./abandonment-stage.js";
 import type { HitCount } from "./abandonment-stage.js";
 import {
@@ -34,6 +35,9 @@ import type { Proportion } from "./oolite-comparison-thresholds.js";
 
 const reference = readAbandonmentReference();
 const sessions = stagedSessions(reference);
+
+/** What a scenario prints for the side that plan 33-06 stages. */
+const NOT_STAGED = "Wegolite not staged before plan 33-06";
 
 /** Plan 33-06 adds the judged, rehearsal and confirmation epochs. */
 function epochs(): readonly number[] {
@@ -64,6 +68,36 @@ function hitCaseOf(id: HitCase["id"]): HitCase {
   return hitCase;
 }
 
+/** The keys of a session's record, with their own type. */
+function keysOf<Key extends string>(record: Readonly<Record<Key, unknown>>) {
+  return Object.keys(record) as Key[];
+}
+
+/** One line per session; a reference without a session is not a reading. */
+function printOoliteSide(
+  scenario: string,
+  lineOf: (session: StagedSession) => string,
+): void {
+  expect(sessions.length).toBeGreaterThan(0);
+  for (const session of sessions) {
+    print(`${scenario} Oolite ${session.id}: ${lineOf(session)}`);
+  }
+  print(`${scenario} ${NOT_STAGED}`);
+}
+
+describe("C0", () => {
+  it("should read which ships carry a pod in Oolite", () => {
+    printOoliteSide("C0", ({ fits }) =>
+      keysOf(fits)
+        .map((hull) => {
+          const { fitted, ships } = fits[hull];
+          return `${hull} ${String(fitted)}/${String(ships)}`;
+        })
+        .join(", "),
+    );
+  });
+});
+
 describe("C1a", () => {
   it("should read both sides of a hit that leaves less than an eighth", () => {
     // Arrange
@@ -84,5 +118,80 @@ describe("C1a", () => {
       `C1a Oolite ${shown(oolite)}, Wegolite ${shown(wegolite)}: ` +
         hitCaseVerdict(hitCase, wegolite, oolite),
     );
+  });
+});
+
+describe("C1b and C1c", () => {
+  it("should read the other hits in Oolite", () => {
+    printOoliteSide("C1", ({ hits }) =>
+      keysOf(hits)
+        .filter((id) => id !== "c1a")
+        .map((id) => `${id} ${shown(pooled([hits[id]]))}`)
+        .join(", "),
+    );
+  });
+});
+
+describe("C2", () => {
+  it("should read how far Oolite's launches lie from the source's formula", () => {
+    printOoliteSide("C2", ({ launches }) =>
+      keysOf(launches)
+        .map((hull) => {
+          const { violations, worstCapsule, worstRecoil, ...rest } =
+            launches[hull];
+          return (
+            `${hull} ${String(violations)}/${String(rest.launches)} outside, ` +
+            `worst ${worstCapsule.toFixed(3)} and ${worstRecoil.toFixed(4)} m/s`
+          );
+        })
+        .join("; "),
+    );
+  });
+});
+
+describe("C3", () => {
+  it("should read the capsules' first 30 seconds in Oolite", () => {
+    printOoliteSide("C3", ({ flights, frames }) => {
+      const step = frames.c3.seconds / frames.c3.frames;
+      const hulls = keysOf(flights).map((hull) => {
+        const { firstChoice, samples } = flights[hull];
+        const means = samples.map(
+          (at) =>
+            `${String(at.seconds)} s ${at.meanDistance.toFixed(1)} m ` +
+            `${at.meanSpeed.toFixed(2)} m/s`,
+        );
+        return `${hull} choice after ${firstChoice.meanSeconds.toFixed(3)} s, ${means.join(", ")}`;
+      });
+      return `mean step ${step.toFixed(4)} s; ${hulls.join("; ")}`;
+    });
+  });
+});
+
+describe("C4", () => {
+  it("should read what Oolite's capsules choose", () => {
+    printOoliteSide("C4", ({ choices }) =>
+      keysOf(choices)
+        .map((point) => {
+          const { station, planet, none } = choices[point];
+          return `${point} station ${String(station)}, planet ${String(planet)}, none ${String(none)}`;
+        })
+        .join("; "),
+    );
+  });
+});
+
+describe("C6", () => {
+  it("should read what becomes of Oolite's hulks", () => {
+    printOoliteSide("C6", ({ frames, hulks }) => {
+      const kinds = keysOf(hulks).map((hull) => {
+        const { ships, stateMismatches, explosions } = hulks[hull];
+        const times = explosions.map((s) => s.toFixed(3)).join(" ");
+        return (
+          `${hull} ${String(stateMismatches)}/${String(ships)} in another state, ` +
+          `${String(explosions.length)} exploded ${times}`.trim()
+        );
+      });
+      return `largest step ${frames.c6.largest.toFixed(4)} s; ${kinds.join("; ")}`;
+    });
   });
 });
