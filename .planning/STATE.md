@@ -2,45 +2,45 @@
 gsd_state_version: "1.0"
 milestone: v2.5
 milestone_name: Sun, Planet and Pod
-current_phase: 32
-current_phase_name: NPC Escape Capsules and Rescue
-status: verifying
-stopped_at: Phase 32 context gathered
-last_updated: "2026-12-21T07:11:12.977Z"
-last_activity: 2026-12-20
-last_activity_desc: Phase 32 execution started
-state_head: c21789f9bd4bf58ff8ddf77413d79b079c9b7e52
+current_phase: 33
+current_phase_name: Milestone Acceptance
+status: planning
+stopped_at: Phase 32 complete, ready to plan Phase 33
+last_updated: "2026-12-21T15:05:45.907Z"
+last_activity: 2026-12-21
+last_activity_desc: Phase 32 complete, transitioned to Phase 33
+state_head: dd090af2614774b82ba01121bc52fb7b43662a05
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 54
   completed_plans: 54
-  percent: 71
+  percent: 86
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-19)
+See: .planning/PROJECT.md (updated 2026-12-21)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 32 — NPC Escape Capsules and Rescue
+**Current focus:** Phase 33 — Milestone Acceptance
 
 ## Current Position
 
-Phase: 32 (NPC Escape Capsules and Rescue) — EXECUTING
-Plan: 14 of 14
-Status: Phase complete — ready for verification
-Last activity: 2026-12-20 — Phase 32 execution started
+Phase: 33 — Milestone Acceptance
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-21 — Phase 32 complete, transitioned to Phase 33
 
-Progress: [███████░░░] 71%
+Progress: [█████████░] 86%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 463
+- Total plans completed: 477
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -83,6 +83,7 @@ Progress: [███████░░░] 71%
 | 29 | 3 | - | - |
 | 30 | 11 | - | - |
 | 31 | 8 | - | - |
+| 32 | 14 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -919,10 +920,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-19T14:04:47.824Z
-Stopped at: Phase 32 context gathered
-Resume file: .planning/phases/32-npc-escape-capsules-and-rescue/32-CONTEXT.md
+Last session: 2026-12-21T15:05:45.907Z
+Stopped at: Phase 32 complete, ready to plan Phase 33
+Resume file: None
 
 ## Operator Next Steps
 
-- Execute Phase 30 (`/gsd-execute-phase 30`): eleven plans in eleven waves, one after the other, reviewed in three cross-AI rounds (2026-12-17, 30-REVIEWS.md)
+- Phase 33, Milestone Acceptance (the last of v2.5): research first, then `/gsd-discuss-phase 33` with the todo triage, then the plan
