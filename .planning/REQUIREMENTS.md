@@ -32,9 +32,9 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### NPC escape capsules and rescue
 
-- [ ] **AI-10**: NPC ships that carry an escape pod eject a capsule by Oolite's rules when losing a fight (the energy trigger on a laser hit, Oolite's chance per hit); the abandoned ship becomes an unpowered hulk; an abandoned police ship or police-class defender destroys its own hull 10 s after ejecting, as in Oolite, and other hulks drift until destroyed.
-- [ ] **AI-17**: An escape capsule flies Oolite's shuttle AI to the main station or the planet and leaves the system there, holding its crew.
-- [ ] **LAW-05**: Player can scoop NPC escape capsules with Fuel Scoops and is rewarded on docking by Oolite's rules (insurance, capture bounty, or one tonne of Slaves), with Oolite's rescue texts and generated crew names.
+- [x] **AI-10**: NPC ships that carry an escape pod eject a capsule by Oolite's rules when losing a fight (the energy trigger on a laser hit, Oolite's chance per hit); the abandoned ship becomes an unpowered hulk; an abandoned police ship or police-class defender destroys its own hull 10 s after ejecting, as in Oolite, and other hulks drift until destroyed.
+- [x] **AI-17**: An escape capsule flies Oolite's shuttle AI to the main station or the planet and leaves the system there, holding its crew.
+- [x] **LAW-05**: Player can scoop NPC escape capsules with Fuel Scoops and is rewarded on docking by Oolite's rules (insurance, capture bounty, or one tonne of Slaves), with Oolite's rescue texts and generated crew names.
 
 ### Small fixes
 
@@ -100,9 +100,9 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | DEATH-02 | Phase 31 | Complete |
 | DEATH-09 | Phase 31 | Complete |
 | FOUND-22 | Phase 31 | Complete |
-| AI-10 | Phase 32 | Pending |
-| AI-17 | Phase 32 | Pending |
-| LAW-05 | Phase 32 | Pending |
+| AI-10 | Phase 32 | Complete |
+| AI-17 | Phase 32 | Complete |
+| LAW-05 | Phase 32 | Complete |
 | QUAL-16 | Phase 33 | Pending |
 
 Staged: QUAL-16 is a standing gate from Phase 27 on (the by-hand acceptance reruns after each phase that changes NPC, world or combat code) and completes in Phase 33. If Phase 32 is split at planning time, LAW-05 moves to the first part and AI-10 and AI-17 to the second (ROADMAP.md, Phase 32).
