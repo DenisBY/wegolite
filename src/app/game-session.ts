@@ -511,6 +511,7 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       autosave,
       closeChart: chartController.closeChart,
       closeFlightStatus: flightStatusController.closeFlightStatus,
+      galaxy,
     }),
     damageFlow: createDamageFlow(ctx, { commitProfile, messages }),
     hudMessages: createHudMessages({ messages, galaxy }, ctx),

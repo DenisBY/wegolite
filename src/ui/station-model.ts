@@ -1402,12 +1402,32 @@ export interface HomeFineReport extends FineReport {
   readonly tagText: string;
 }
 
+/**
+ * What the last docking reported (Phase 32, D-11, plan 32-12): the lines of
+ * the rescued or captured crews (`rescueLines`), in hold order, and the fine,
+ * or null without one.
+ */
+export interface DockingReport {
+  readonly rescue: readonly string[];
+  readonly fine: FineReport | null;
+}
+
+/**
+ * A docking report as Home shows it: the rescue lines, then the fine with its
+ * tag text. Only a fine carries a tag (D-11).
+ */
+export interface HomeDockingReport {
+  readonly rescue: readonly string[];
+  readonly fine: HomeFineReport | null;
+}
+
 export interface HomeModel {
   /**
-   * The block above the dashboard (D-05, G-25-4): the lines and the tag of
-   * the legal status after the fine. Null hides it.
+   * The block above the dashboard (D-05, G-25-4, D-11): the rescue lines,
+   * then the fine's lines and the tag of the legal status after the fine.
+   * Null, which hides it, when the docking reported neither.
    */
-  readonly report: HomeFineReport | null;
+  readonly report: HomeDockingReport | null;
   /**
    * The question before a launch with restricted cargo, near the Launch
    * button (D-07); empty hides it.
@@ -1454,10 +1474,33 @@ export interface BuildHomeModelInput {
   readonly equipment: readonly Equipment[];
   readonly commodities: readonly Commodity[];
   readonly market: Market;
-  /** What the docking's fine cost the player, or null without a fine (D-05). */
-  readonly report: FineReport | null;
+  /** What the docking reported: rescues and a fine (D-05, D-11), or null. */
+  readonly report: DockingReport | null;
   /** The open question before a launch (D-07); empty when none is open. */
   readonly launchWarning: string;
+}
+
+/** The Home form of a docking report: null when it holds neither part. */
+function homeDockingReport(
+  report: DockingReport | null,
+  labels: Labels,
+): HomeDockingReport | null {
+  if (report === null) return null;
+  const { rescue, fine } = report;
+  if (rescue.length === 0 && fine === null) return null;
+  return {
+    rescue,
+    fine:
+      fine === null
+        ? null
+        : {
+            ...fine,
+            tagText: `LEGAL STATUS: ${legalStatusLabel(
+              labels,
+              fine.status,
+            ).toUpperCase()}`,
+          },
+  };
 }
 
 /**
@@ -1620,16 +1663,7 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
     .map((entry) => entry.item);
 
   return {
-    report:
-      input.report === null
-        ? null
-        : {
-            ...input.report,
-            tagText: `LEGAL STATUS: ${legalStatusLabel(
-              labels,
-              input.report.status,
-            ).toUpperCase()}`,
-          },
+    report: homeDockingReport(input.report, labels),
     launchWarning: input.launchWarning,
     systemName: system.name,
     stationSubtitle: `${stationName} · ${DOCKED_CONDITION}`,

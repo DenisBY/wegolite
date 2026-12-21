@@ -83,6 +83,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Burning wrecks now break up into Oolite's metal fragments when they explode,
   as each wreck model does in Oolite: some show the slow cloud and the
   fragments, some only one of them.
+- The station's "GalCop Fine" card is now the "Docking Report" card: besides a
+  fine it lists the escape-capsule crews you rescued or captured and what each
+  one paid, and it shows the legal-status tag only when you were fined.
 
 ### Fixed
 

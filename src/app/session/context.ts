@@ -97,7 +97,7 @@ import type { FlightStatusMount } from "../../ui/flight-status.js";
 import type { ChartCamera } from "../../ui/chart-model.js";
 import { galaxyPreset } from "../../ui/chart-model.js";
 import type { ControlsPanel } from "../../ui/controls.js";
-import type { FineReport, MarketSort } from "../../ui/station-model.js";
+import type { DockingReport, MarketSort } from "../../ui/station-model.js";
 import type { FpsCounter } from "../../ui/fps-counter.js";
 import type { GameOverOverlay } from "../../ui/game-over.js";
 import type { PauseOverlay } from "../../ui/pause.js";
@@ -236,11 +236,11 @@ export interface SessionCore {
    */
   announcedStatus: LegalStatus;
   /**
-   * What the last docking's fine cost, for the block on docked Home (D-05,
-   * G-25-4): the lines and the legal status after the fine, or null.
-   * Session state, never saved: null after a launch and on Load.
+   * What the last docking reported, for the block on docked Home (D-05,
+   * G-25-4, D-11): the rescue lines and the fine's lines and legal status, or
+   * null. Session state, never saved: null after a launch and on Load.
    */
-  dockReport: FineReport | null;
+  dockReport: DockingReport | null;
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */
   dockFeedback: DockFeedback;
   lastModel: HudModel | undefined;

@@ -125,21 +125,31 @@ export function groupIntegerDigits(value: number): string {
 }
 
 /**
- * Format decicredits exactly: integer quotient and remainder, one decimal,
- * then Oolite's credits unit (`descriptions.plist:476` `credits-format`
- * "[value] ₢"). The integer part is grouped as Oolite's `formatCredits`
- * groups it (`groupIntegerDigits`): "10 000.0 ₢" with U+00A0.
+ * Format decicredits exactly, without the currency sign: integer quotient and
+ * remainder, one decimal, the integer part grouped as Oolite's
+ * `formatCredits` groups it (`groupIntegerDigits`): "10 000.0" with U+00A0.
+ * Oolite's `OOStringFromDeciCredits(x, YES, NO)`, the amount a text with its
+ * own ₢ sign takes (the rescue lines, plan 32-12).
  *
  * `toFixed` and `toLocaleString` are deliberately not used for money: the
  * first rounds through a binary fraction, the second follows the browser's
  * locale. The integer split keeps every balance the game can represent exact.
  */
-export function formatDecicredits(decicredits: number): string {
+export function formatDecicreditAmount(decicredits: number): string {
   const sign = decicredits < 0 ? "-" : "";
   const absolute = Math.abs(decicredits);
   const whole = Math.trunc(absolute / 10);
   const tenth = absolute % 10;
-  return `${sign}${groupIntegerDigits(whole)}.${String(tenth)} ₢`;
+  return `${sign}${groupIntegerDigits(whole)}.${String(tenth)}`;
+}
+
+/**
+ * Format decicredits exactly (`formatDecicreditAmount`), then Oolite's credits
+ * unit (`descriptions.plist:476` `credits-format` "[value] ₢"):
+ * "10 000.0 ₢" with U+00A0 in the number.
+ */
+export function formatDecicredits(decicredits: number): string {
+  return `${formatDecicreditAmount(decicredits)} ₢`;
 }
 
 /** Format decicredits for the panel: one decimal place, never `toLocaleString`. */

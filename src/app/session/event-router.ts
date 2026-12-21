@@ -70,13 +70,19 @@ import {
   SHIP_NAME,
   legalStatusLabel,
 } from "../../ui/station-model.js";
-import type { FineReport } from "../../ui/station-model.js";
-import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import type { DockingReport, FineReport } from "../../ui/station-model.js";
+import { rescueLines } from "../../ui/rescue-report.js";
+import {
+  loadCargoPods,
+  setCargo,
+  unloadCargoPods,
+} from "../../sim/economy/cargo.js";
 import { manifestPenalty } from "../../sim/law/contraband.js";
 import type { ManifestCheck } from "../../sim/law/contraband.js";
 import { dockingFine } from "../../sim/law/fine.js";
 import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
+import { SLAVES_KEY, settleRescuees } from "../../sim/law/rescue.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
 import type { CrewRecord } from "../../sim/world/crew.js";
@@ -292,6 +298,13 @@ export interface StationFlowDeps {
   readonly closeFlightStatus: () => void;
   /** The UI-side generator in [0, 1) that picks the fine's sentence; `Math.random` by default. */
   readonly commsRandom?: () => number;
+  /**
+   * The session's galaxy, the 256 systems a rescued crew is named and
+   * described from (`crewContentOf`, cross-plan contract R1-50). Absent, or a
+   * chart of other than 256 systems (a test session's), the settlement still
+   * pays and the report shows no rescue line.
+   */
+  readonly galaxy?: readonly System[];
 }
 
 /**
@@ -413,6 +426,14 @@ function scoopedCrewLine(
   return text ?? SCOOP_GOT_SLAVE_TEXT;
 }
 
+/** A docking report, or null when it holds neither rescue lines nor a fine. */
+function dockReportOf(
+  rescue: readonly string[],
+  fine: FineReport | null,
+): DockingReport | null {
+  return rescue.length === 0 && fine === null ? null : { rescue, fine };
+}
+
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
 const FINE_SECONDS = 24 * 3600;
 
@@ -503,15 +524,97 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: loaded.manifest });
   };
   /**
+   * LAW-05, D-12, Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-140`),
+   * first at docking (`PlayerEntity.m:6325-6370`): the crewed hold entries
+   * leave the hold and their crews are settled (`settleRescuees`), keyed by
+   * the live world's seed and the docked tick (the world is still live:
+   * `stationFlow` runs before `worldLifecycle` ends it). The credits and the
+   * Slaves tonnes are committed in one profile, and only then do the crewed
+   * entries leave `combat.hold` and the rescue lines reach the report.
+   * Without a combat state, a flight state or a live world (only a test
+   * session lacks them) nothing is settled.
+   */
+  const settleHold = (): void => {
+    const { combat, state, profile, system } = ctx.core;
+    const world = ctx.core.worldLifecycle?.world;
+    if (combat === undefined || state === undefined || world === undefined) {
+      return;
+    }
+    if (combat.hold.every((pod) => pod.crew === undefined)) return;
+    const settled = settleRescuees(
+      combat.hold,
+      system.government,
+      world.worldSeed,
+      state.tick,
+    );
+    // `setCredits` returns its own input for a total that is not a safe
+    // non-negative integer, and `commitProfile` refuses only an unchanged
+    // profile, so the refusal is read here, before anything is committed.
+    // On a refusal nothing is settled: the crewed entries stay in
+    // `combat.hold`, in order, and `unloadHold` leaves them there.
+    //
+    // The refusal is reachable only within about 27.5 million decicredits of
+    // `Number.MAX_SAFE_INTEGER`: the largest settlement of one docking is 35
+    // crews (`MAX_HELD_PODS`) in the legal-status branches, each paid
+    // `(5 + government) * legalStatus` (`PlayerEntityContracts.m:98`, the
+    // branch with both insurance and a legal status, and `:126`, the legal
+    // status only) at government 7 and a legal status up to
+    // `MAX_CREW_LEGAL_STATUS` 65,535 (`src/sim/world/limits.ts`):
+    // `(5 + 7) * 65535 * 35` = 27,524,700 decicredits, negligible against
+    // `Number.MAX_SAFE_INTEGER` (the insurance branches pay at most 5,000 per
+    // crew). Its known side effects are accepted: the kept entries are
+    // invisible to docked capacity (the free space comes from the manifest
+    // only, `src/sim/economy/trade.ts` `planBuy`, `src/ui/station-model.ts`);
+    // the probe counts them as ordinary pods (`probe-publisher.ts`); the next
+    // launch appends the manifest's pods behind them (`loadHold` above), so a
+    // purchase that fills the free space the station shows can lose pods: the
+    // next combat step's `sanitizeCombat` (`src/sim/combat/step.ts`) cuts the
+    // hold to `MAX_HELD_PODS` (`src/sim/combat/state.ts`), dropping the
+    // loaded pods past 35, the last ones loaded. A cut happens only when the
+    // kept entries plus the loaded pods exceed 35; with one kept rescuee and
+    // the 20 t hold nothing is cut, and the hold carries the kept entry over
+    // its capacity until the next docking. A docked save drops the kept
+    // entries (`combatFromSave` keeps no hold, `src/persistence/autosave.ts`).
+    const credited = setCredits(profile, profile.credits + settled.credits);
+    if (credited === profile) return;
+    const next =
+      settled.slaves === 0
+        ? credited
+        : {
+            ...credited,
+            cargo: setCargo(
+              credited.cargo,
+              SLAVES_KEY,
+              (credited.cargo[SLAVES_KEY] ?? 0) + settled.slaves,
+            ),
+          };
+    if (!commitProfile(next)) return;
+    combat.hold = [...settled.hold];
+    const content = crewContentOf(ctx.core.comms, deps.galaxy);
+    const rescue =
+      content === undefined
+        ? []
+        : rescueLines(settled.records, content, system.name);
+    ctx.core.dockReport = dockReportOf(
+      rescue,
+      ctx.core.dockReport?.fine ?? null,
+    );
+  };
+  /**
    * D-01, Oolite's `unloadCargoPods` at docking (`PlayerEntity.m:263-279`):
-   * every held pod merges back into the manifest and the hold empties, before
-   * the station opens and before the docking autosave.
+   * every held pod without a crew merges back into the manifest and leaves the
+   * hold, before the station opens and before the docking autosave. A crewed
+   * entry stays in the hold, in order: after a settlement there is none, and
+   * after a refused one merging it would lose its crew as one tonne of
+   * Slaves (`unloadCargoPods` ignores the crew).
    */
   const unloadHold = (): void => {
     const combat = ctx.core.combat;
-    if (combat === undefined || combat.hold.length === 0) return;
-    const merged = unloadCargoPods(ctx.core.profile.cargo, combat.hold);
-    combat.hold = [];
+    if (combat === undefined) return;
+    const crewless = combat.hold.filter((pod) => pod.crew === undefined);
+    if (crewless.length === 0) return;
+    const merged = unloadCargoPods(ctx.core.profile.cargo, crewless);
+    combat.hold = combat.hold.filter((pod) => pod.crew !== undefined);
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
   /**
@@ -549,7 +652,10 @@ export function createStationFlow(
     if (!commitProfile(setCredits(profile, due.credits))) return;
     combat.standing.legalStatus = due.status;
     state.clockSeconds += FINE_SECONDS;
-    ctx.core.dockReport = fineReport(ctx, due, commsRandom);
+    ctx.core.dockReport = dockReportOf(
+      ctx.core.dockReport?.rescue ?? [],
+      fineReport(ctx, due, commsRandom),
+    );
   };
   return (event) => {
     switch (event.kind) {
@@ -601,7 +707,10 @@ export function createStationFlow(
         announceLegalStatus(ctx, messages);
         break;
       case "docked": {
-        // D-01: the pods merge into the manifest first, so the market, the
+        // LAW-05, D-12: the rescued crews are settled first, before the
+        // unload, the import check and the fine, as Oolite orders them.
+        settleHold();
+        // D-01: the pods merge into the manifest next, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
         // LAW-07: the import check, before the fine, as Oolite orders them.
