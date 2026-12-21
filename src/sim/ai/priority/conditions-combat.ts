@@ -194,7 +194,7 @@ export function conditionScannerContainsTraderSmugglerEnemy(
   );
 }
 
-/** The actor's group leader when it is another ship (`group.leader`, none for a dead one). */
+/** The actor's group leader when it is another ship (`group.leader`, none for a dead one or a live one that has left the group). */
 function mothership(ctx: AiContext): EntityId {
   const leader = leaderOf(ctx, groupOf(ctx, ctx.self));
   return leader === ctx.self ? NO_ENTITY : leader;

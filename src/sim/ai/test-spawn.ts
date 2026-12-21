@@ -596,7 +596,9 @@ export type TestCapsuleLine = "scoop" | "nose";
  * (a pose or a model outside the world's domain). A later capsule refused
  * (its pose further along the nose outside the domain, or a spent id range:
  * the debris gate above is the only check made for the whole batch) returns
- * false too and keeps the capsules spawned before it. Reachable only from the `?test=1`
+ * false too and keeps the capsules spawned before it; a spent id range can
+ * refuse any capsule of the batch: the first keeps none, a later one keeps the
+ * earlier ones. Reachable only from the `?test=1`
  * hook, which taints the session first, and from tests.
  */
 export function spawnTestCapsules(

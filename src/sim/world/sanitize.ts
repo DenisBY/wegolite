@@ -1526,7 +1526,8 @@ function isStationDistress(value: unknown): boolean {
  * known role and a target id from the player's up), a patrol launch (a known
  * role, no target) or a traffic launch (plan 26-07: a uint32 roll, a gate
  * index below `REPOP_GATE_COUNT`, a member 0 to `MAX_ESCORTS` and, when
- * present, a group id from `FIRST_DYNAMIC_ID` up).
+ * present, a group id from `FIRST_DYNAMIC_ID` up, or `NO_ENTITY` for a
+ * released escort).
  */
 function isStationPendingEntry(entry: unknown): entry is StationPending {
   if (!isObject(entry)) return false;

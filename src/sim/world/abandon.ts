@@ -54,8 +54,10 @@
  * 7. The ship leaves its group and its owner (`:11605-11608`). A ship that
  *    led its group stays the record's stored leader, which reads as none once
  *    it is out of the group (`groupLeader`, `./view.ts`; `setGroup:`'s
- *    `setLeader:nil`, `:5979-5980`, and `removeShip:`, `OOShipGroup.m:
- *    277-278`), so a member appoints another.
+ *    `setLeader:nil`, `:5978-5980`, taken when the group is not the ship's own
+ *    escort group, where Oolite keeps the leader and releases every escort in
+ *    the same call, and `removeShip:`, `OOShipGroup.m:277-278`), so a member
+ *    appoints another. A follower that abandons leaves its leader unchanged.
  * 8. Every escort listed in step 2 leaves the group when it is still in the
  *    ship's noted group, and loses the ship as owner when it still has it
  *    (`:11609-11624`, Oolite's `setOwner:escort`, a ship owning itself, which

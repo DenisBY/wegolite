@@ -2699,6 +2699,15 @@ describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)",
     ]);
   });
 
+  it("should not recast a live leader that has left the actor's group", () => {
+    const { leader, self, ctl } = patrol();
+    leader.groupId = NO_ENTITY;
+
+    ctl.setPrimaryRole(self.id, leader.id, "wingman");
+
+    expect(leader.role).toBe("police");
+  });
+
   it("should name no leader for a ship without a group", () => {
     const { world, leader, outsider } = patrol();
     const ctl = createShipControl(world, outsider.id, 0);

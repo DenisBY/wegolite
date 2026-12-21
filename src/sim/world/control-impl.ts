@@ -671,8 +671,17 @@ export function createShipControl(
       // An empty role is a ship's own (`spawnEntity` takes one): a refused
       // escort must get it back.
       if (self === undefined || (role !== "" && !isRole(role))) return;
+      // The leader as `group.leader` reads it (`WorldView.groupLeader`): a
+      // live ship that left the group is not its leader (`OOShipGroup.m:
+      // 277-278`), so a member cannot recast an abandoned hulk.
       const own = world.groups.find((group) => group.id === self.groupId);
-      if (target !== self.id && target !== own?.leader) return;
+      const leader =
+        own !== undefined && world.store.get(own.leader)?.groupId === own.id
+          ? own.leader
+          : NO_ENTITY;
+      if (target !== self.id && (leader === NO_ENTITY || target !== leader)) {
+        return;
+      }
       const ship = world.store.get(target);
       if (ship !== undefined) ship.role = role;
     },

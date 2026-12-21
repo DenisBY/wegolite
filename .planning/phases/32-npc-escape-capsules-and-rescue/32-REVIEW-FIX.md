@@ -129,8 +129,9 @@ disappearance of the capsule is classified `"scooped"` (`:754`); the judge at `:
 capsule that was towed, let go, and then vanished for another reason passes as scooped. Nothing changed.
 (Reason corrected in the second pass, after the fix review: the classification is code of the measure file
 `tests/measure/ejection-soak.measure.ts`, not of its rules file `ejection-soak-rules.ts`, and neither is pinned by
-the frozen-harness guard `tests/guards/frozen-harness.test.ts`, which covers the acceptance runs' harness and the
-repopulation soak, so the `Detector-change-approved-by-owner` trailer does not apply to it. The change would tighten
+the frozen-harness guard `tests/guards/frozen-harness.test.ts`, which covers the acceptance runs' harness, the
+repopulation soak, and the Oolite comparison's thresholds and samples (`oolite-comparison-thresholds.ts`,
+`oolite-repop-samples.ts`), so the `Detector-change-approved-by-owner` trailer does not apply to it. The change would tighten
 the judgement, not loosen it. It stays a report because the companion run is the evidence of plan 32-14, whose
 staging module says it does not change after the rules' commit and whose rules file is frozen from its first run by
 its own header.) Suggested follow-up for the owner: classify by the

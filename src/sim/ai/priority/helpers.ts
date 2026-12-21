@@ -170,7 +170,7 @@ export function groupOf(ctx: ViewContext, id: EntityId): EntityId {
   return ctx.view.ship(id)?.groupId ?? NO_ENTITY;
 }
 
-/** `group.leader`: none for no group or a dead leader. */
+/** `group.leader`: none for no group, a dead leader or a live leader that has left the group (`WorldView.groupLeader`). */
 export function leaderOf(ctx: ViewContext, group: EntityId): EntityId {
   return group === NO_ENTITY ? NO_ENTITY : ctx.view.groupLeader(group);
 }

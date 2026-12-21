@@ -538,7 +538,8 @@ export interface WegoliteSimTestHook {
    * and returns false, with the session tainted. That check covers the debris
    * gate only: a capsule the spawn refuses after the first (a pose outside the
    * world's domain, 200-380 m along the nose, or a spent id range) also
-   * returns false but keeps the capsules spawned before it. It returns a
+   * returns false; a spent id range can refuse any capsule of the batch (the
+   * first: none kept; a later one: the earlier ones kept). It returns a
    * boolean only and exposes no entity id.
    */
   spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;

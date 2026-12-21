@@ -342,7 +342,9 @@ function freeEscortSlot(
  * members already there (Oolite's member order, plan 23.1-23).
  * When a record of that id already exists it is reused with the mother as its
  * leader and without an `addedAsGroup` mark (an adopted escort group is the
- * mother's group, plan 25-12), never inserted twice (the sanitiser keeps only the first record of
+ * mother's group, plan 25-12; since Phase 32 a record can also name a live
+ * ship that has left it, an abandoned leader, whose leader then reads as
+ * none), never inserted twice (the sanitiser keeps only the first record of
  * an id, `./sanitize.ts`); only a group the mother founded and left while it
  * lives on can hold that id, which no Phase 23 writer makes. With
  * `MAX_WORLD_GROUPS` records and none of that id, no group is made and the

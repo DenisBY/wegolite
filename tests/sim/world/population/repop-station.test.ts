@@ -934,7 +934,10 @@ function abandon(twin: AiWorldTwin, ship: Entity | undefined): void {
       twin.state.tick,
       0,
     ) !== undefined;
-  while (!rolls()) twin.step();
+  for (let tries = 0; !rolls(); tries += 1) {
+    if (tries >= 5_000) throw new Error("shouldAbandon never succeeded");
+    twin.step();
+  }
   ship.energy = 10;
   const hit: HitRecord = {
     kind: "laser",
