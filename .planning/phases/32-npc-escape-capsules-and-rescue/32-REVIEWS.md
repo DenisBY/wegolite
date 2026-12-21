@@ -519,3 +519,23 @@ follow the moved lines.
 
 All five reviewers NON-BLOCKING, W1 AGREE, no findings. Lint on the remote passed at `0236f181`. The E-449 code
 review is closed.
+
+## Code review — plan 32-13 FIDELITY rows and the capsule hint, 2026-12-21
+
+Scope: the first-use hint (D-13) and rows E-451 to E-455, which the executor marked "not yet reviewed" (E-453 is
+`faithful`). Reviewers: Opus (subagent), Codex (gpt-6.3-astra, high), SubQ, DeepSeek. Fable was left out to keep its
+weekly headroom for plan 32-14. Diagnostics: `.review-diagnostics/20261221-code-3213*` (untracked).
+
+| Round | Commit reviewed | Verdicts | Outcome |
+|---|---|---|---|
+| 1 | 1ac98b78, 9dd9653f | 3 NON-BLOCKING, Codex BLOCKING | Codex HIGH confirmed by the orchestrator: E-455 missed Oolite's tumble on scooping (`ShipEntity.m:11343-11345`) and `applyThrust:`'s early return while tumbling (`:5817-5827`); E-454's reload sentence was wrong. All four found mis-pointed references (E-173 rows and nine others). Fixed in d8ed8b09 (with E-452's reason and E-451's span) |
+| 2 | d8ed8b09 | 3 NON-BLOCKING, Codex BLOCKING | E-455 omitted the tow's retained destination and range, the rate ramp, and stated the 2 s / 50 m bound unconditionally. Fixed in 0d6531c4 |
+| 3 | 0d6531c4 | 3 NON-BLOCKING, Codex BLOCKING | E-455 still claimed the paths converge (steering accepts a heading within `max_cos`, `:9486-9491`); salvager-death rates omitted. Fixed in 92815bec: the row now says the path is not reproduced |
+| 4 | 92815bec | 2 NON-BLOCKING, Codex and DeepSeek BLOCKING | "flies toward" conflated steering and propulsion (both capsules hold desired speed 0). Fixed in 2d0579d8 |
+| 5 | 2d0579d8 | 3 NON-BLOCKING, Codex BLOCKING | Oolite's approach controller may set half the current speed (`:5085-5097`); the first seconds needed the ordinary-case qualifier. Fixed in a980c5b7 |
+| 6 | a980c5b7 | 3 NON-BLOCKING, Codex BLOCKING | "sooner" for the second decision is possible, not certain. Fixed with the other LOW wording in e14cd1f7 |
+| 7 | e14cd1f7 | Codex confirmation: NON-BLOCKING, 0 findings | Closed |
+
+Votes at close: the hint text and trigger (X1) AGREE 4/4 in round 1; E-452 and E-454 (Y2) AGREE 4/4 in round 2;
+E-453 (X3) AGREE 4/4; E-455 kept by all four (Z1) by round 6, confirmed by Codex in round 7. The hint's full stop
+(the only hint ending in one) is left as the owner's D-13 wording.
