@@ -42,3 +42,5 @@ What it would take, in order:
 
 Not before the owner brings shuttles (and the scavengers recorded with them) into scope: they were deferred with WORLD-08b. It
 blocks nothing in Phase 32.
+
+Take in `2026-12-21-stand-in-dock-approach-from-behind.md` with this todo: shuttles launched from the planet approach the station from behind its dock, which the stand-in dock flies through the hull.
