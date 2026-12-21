@@ -214,6 +214,22 @@ three Icosahedron models (`oolite_ico`, `oolite_ico_hull` and
 of those models and remains CC BY-NC-SA 3.0, never GPL, with attribution to the
 Oolite contributors, non-commercial use only and share-alike terms.
 
+Test data derived from Oolite is recorded here by directory, not by one
+`ASSETS.md` row per file; none of it is part of the application bundle. Artwork
+and configuration content reproduced or adapted in `tests/golden/content/`, in
+`tests/golden/world/inert-records-nine.json` and in
+`tests/fixtures/oolite-reference/crew-characters.json` (crew names and
+descriptions that Oolite generated from its configuration tables) remains
+CC BY-NC-SA 3.0, never GPL, with attribution to the Oolite contributors,
+non-commercial use only and share-alike terms. The fixtures under
+`tests/oracles/ai/` and `tests/oracles/population/` record runs of Oolite's
+scripts, which are GPL-2.0-or-later; Oolite configuration data inside them
+remains CC BY-NC-SA 3.0. The other files in `tests/fixtures/oolite-reference/`
+and the file in `tests/sim/combat/fixtures/` are measurements of a running
+Oolite, and `tests/oracles/combat/geometry/fixtures/` holds results worked out
+from its models; they are named for provenance, and no copyright is claimed in
+the individual numbers.
+
 ## 4. Corresponding source
 
 The complete corresponding source for every distributed build of Wegolite is
