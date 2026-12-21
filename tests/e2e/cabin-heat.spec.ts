@@ -22,6 +22,8 @@
  *   radii it stops, and the text goes.
  * - The air: a level flight 4 km over the planet at 350 m/s heats the cabin, and
  *   the altitude hint comes once.
+ * - The dive: a ship 700 m over the planet flying straight down at 350 m/s dies
+ *   there with the culprit `planet` ("Crashed into the planet").
  *
  * Every wait reads a probe field or the DOM; no screenshot is taken and no
  * pixel is read (D-08). The times of the Node tests are not repeated: only the
@@ -124,6 +126,17 @@ const DIVE_RADIAL = normalizeVec(
 const AIR = poseAt(
   add(layout.planet.position, scale(DIVE_RADIAL, layout.planet.radius + 4_000)),
   alongSurface(DIVE_RADIAL),
+  350,
+);
+
+/**
+ * Straight down on the planet from 700 m over it at 350 m/s: contact comes at
+ * step 215 (measured in Node, 2026-12-21). From 2,000 m and higher the ship
+ * burns up in the air first, which is another story.
+ */
+const CRASH = poseAt(
+  add(layout.planet.position, scale(DIVE_RADIAL, layout.planet.radius + 700)),
+  scale(DIVE_RADIAL, -1),
   350,
 );
 
@@ -426,6 +439,32 @@ test("a fast level flight low over the planet heats the cabin, and the altitude 
   reading = await read(page);
   expect(reading.mode).toBe("inFlight");
   expect(timesIn(ALTITUDE_HINT, reading.rows)).toBe(0);
+
+  expectClean(network, consoleProblems);
+});
+
+test("a ship that dives into the planet crashes, and the page says so", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const network = watchNetwork(context, baseURL ?? "");
+  const consoleProblems = watchConsole(page);
+  await startFlight(page, CRASH);
+
+  let reading = await read(page);
+  expect(reading.mode).toBe("inFlight");
+
+  // Contact comes within two seconds; the bound leaves room, not a wait.
+  for (let step = 0; step < 5 && reading.mode !== "dead"; step += 1) {
+    await advance(page, SECOND);
+    reading = await read(page);
+  }
+  expect(reading.mode).toBe("dead");
+  expect(reading.death).toEqual({ damage: "stellar", culprit: "planet" });
+  await expect(
+    page.locator('#game-over [data-game-over-line="cause"]'),
+  ).toHaveText("Crashed into the planet", { timeout: SLOW });
 
   expectClean(network, consoleProblems);
 });
