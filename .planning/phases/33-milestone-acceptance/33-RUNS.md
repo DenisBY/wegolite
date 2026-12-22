@@ -66,3 +66,12 @@ The judged epochs on the remote test machine (plan 33-07, Task 1). The eight has
 | judged 3, after the fix of C3 | `74933ee8` | 2026-12-22 03:59 | 8 OK | 0 | 82 s | the same | the same | the same | the same | agrees: all 24 rows | the same | the same | the same | the same |
 
 All 222 output lines of the first two runs are identical. The third, the whole measure on the fixing commit (33-COMPARISON.md, "After the fix"), differs from them only in the twelve distances of C3. In all three runs all 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.
+
+## CI runs
+
+Plan 33-08. Before the first push `verify` and `e2e-cross` ran on the remote test machine at `80e48b7c` (2026-12-22): `verify` exit 0 in 957 s (19,702 unit tests, 33 browser tests), `e2e-cross` exit 0 in 98 s (18 passed; its first run in v2.5).
+
+Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the result of the secrets scan over exactly the range that the push made public.
+
+| Push | Scanned range | Scan | Run | Start (UTC) | Result | Jobs |
+|---|---|---|---|---|---|---|
