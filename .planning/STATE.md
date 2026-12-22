@@ -662,7 +662,6 @@ v2.4 roadmap (2026-11-25): the pending todos the phases consume (41 files in `.p
 - [2026-11-25] [economy] Cargo legality penalties stay deferred (LAW-07) — scooped contraband is legal in Phase 24 — [todo file](.planning/todos/pending/2026-11-25-cargo-legality-penalties.md)
 - [2026-11-18] [sim] Mutual kill credit symmetry (D11) — Phase 25 first plan (guard `kill-credit-consumers`) — [todo file](.planning/todos/pending/2026-11-18-mutual-kill-credit-symmetry.md)
 - [2026-11-20] [tests] Acceptance run with collisions on — owner question in Phase 26 (does the traffic run close it) — [todo file](.planning/todos/pending/2026-11-20-acceptance-run-with-collisions-on.md)
-- [2026-11-14] [testing] Measure the Oolite reference in Docker — Phase 26 (headless-Oolite comparison) — [todo file](.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md)
 - [2026-11-20] [sim] Collision chain prefilter for all pairs — candidate in Phase 26 if the soak's per-tick cost needs it — [todo file](.planning/todos/pending/2026-11-20-collision-chain-prefilter-all-pairs.md)
 - [2026-11-16] [tests] Phase 14 review follow-ups and the CI e2e timeout margins — standing in every phase (by-hand acceptance rerun; 60 % rule for new specs) — [todo file](.planning/todos/pending/2026-11-16-phase-14-review-followups.md), [todo file](.planning/todos/pending/2026-11-16-ci-e2e-timeout-margins.md)
 
@@ -674,7 +673,6 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 
 - [2026-11-14] [app] Clear the origin world when a hyperspace arrival's `begin()` is refused (review WR-01) — Phase 13, first plan (FOUND-17); IN-01, IN-02 and IN-04 of the same todo are candidates for Phases 13 and 14 — [todo file](.planning/todos/pending/2026-11-14-clear-world-when-arrival-begin-is-refused.md)
 - [2026-11-14] [flight] Make buoys block hyperspace like Oolite — unscheduled — [todo file](.planning/todos/pending/2026-11-14-make-buoys-block-hyperspace-like-oolite.md)
-- [2026-11-14] [testing] Measure the Oolite reference mass in Docker — unscheduled — [todo file](.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md)
 
 - [2026-11-11] [testing] Check CI after 0.2.0 and the Shift+C docking timeout — before Phase 8 — [todo file](.planning/todos/pending/2026-11-11-check-ci-after-0-2-0-and-the-shift-c-docking-timeout.md)
 - [2026-11-10] [app] Decide whether the F6 chart should pause the flight — Phase 12 (WORLD-11) — [todo file](.planning/todos/pending/2026-11-10-keep-simulating-behind-the-chart.md)
@@ -896,7 +894,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 | todos | 2026-11-16-phase-14-review-followups.md | open | 2026-11-16 | v2.2 |
 | todos | 2026-11-14-clear-world-when-arrival-begin-is-refused.md | open | 2026-11-14 | v2.1 |
 | todos | 2026-11-14-make-buoys-block-hyperspace-like-oolite.md | open | 2026-11-14 | v2.1 |
-| todos | 2026-11-14-measure-oolite-reference-in-docker.md | open | 2026-11-14 | v2.1 |
+| todos | 2026-11-14-measure-oolite-reference-in-docker.md | closed 2026-12-21 (Phase 33, D-03) | 2026-11-14 | v2.1 |
 | debug_sessions | bounce-orientation-preservation | unknown | 2026-11-13 | v2.0 |
 | debug_sessions | disabled-buy-control | diagnosed | 2026-11-13 | v2.0 |
 | debug_sessions | disarmed-tunnel-end-clamp | unknown | 2026-11-13 | v2.0 |

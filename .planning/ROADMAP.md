@@ -489,7 +489,7 @@ Plans:
 **Acceptance reruns**: all three, once at the end.
 **Gate**: `verify-full` on the remote.
 **Research flag**: none; existing gates. The comparison follows Phase 26's design (scripts hashed first, several runs per scenario, thresholds first).
-**Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items)
+**Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items), closed without them (D-03)
 **Plans**: 7/10 plans executed
 
 Plans:
