@@ -45,7 +45,7 @@ Requirements for milestone v2.5 Sun, Planet and Pod (Phases 27 onward). IDs and 
 
 ### Acceptance
 
-- [ ] **QUAL-16**: Determinism holds with the new hazards: the world hash is equal at 30, 60 and 144 Hz in scenarios with stellar contact, sun heat, skimming, an ejection and an NPC capsule; the 20-seed, collisions and traffic acceptance runs are rerun on the remote after the phases that change NPC or world code; the browser stories pass (die at the planet, overheat at the sun, skim to a full tank, eject and be rescued, scoop a capsule for a fee); abandonment and capsule behaviour are compared with headless Oolite with thresholds written first.
+- [x] **QUAL-16**: Determinism holds with the new hazards: the world hash is equal at 30, 60 and 144 Hz in scenarios with stellar contact, sun heat, skimming, an ejection and an NPC capsule; the 20-seed, collisions and traffic acceptance runs are rerun on the remote after the phases that change NPC or world code; the browser stories pass (die at the planet, overheat at the sun, skim to a full tank, eject and be rescued, scoop a capsule for a fee); abandonment and capsule behaviour are compared with headless Oolite with thresholds written first.
 
 ## Future Requirements
 
@@ -103,7 +103,7 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-13); each 
 | AI-10 | Phase 32 | Complete |
 | AI-17 | Phase 32 | Complete |
 | LAW-05 | Phase 32 | Complete |
-| QUAL-16 | Phase 33 | Pending |
+| QUAL-16 | Phase 33 | Complete |
 
 Staged: QUAL-16 is a standing gate from Phase 27 on (the by-hand acceptance reruns after each phase that changes NPC, world or combat code) and completes in Phase 33. If Phase 32 is split at planning time, LAW-05 moves to the first part and AI-10 and AI-17 to the second (ROADMAP.md, Phase 32).
 

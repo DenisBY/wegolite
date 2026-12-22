@@ -130,7 +130,7 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 - [x] **Phase 30: Cabin Heat, Heat Shielding and Sun Skimming** - The sun and low flight over the planet heat the cabin by Oolite's formula, overheating drains shields then energy and kills, Heat Shielding at F3 protects, Fuel Scoops skim fuel at the sun, NPC ships heat, burn and skim by the same rules, and the altitude bar gets its hint (completed 2026-12-18)
 - [x] **Phase 31: Player Escape Pod** - The player buys an Escape Pod at F3, ejects with a double Escape, rides 10 s while the old hull explodes, and is docked at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel, losing cargo, pod and criminal record; the unused `syncEconomyProbe` is removed (completed 2026-12-19)
 - [x] **Phase 32: NPC Escape Capsules and Rescue** - Losing NPC ships eject capsules by Oolite's rules, the law destroys the empty hulks, the capsules fly the shuttle AI to the station or the planet, and the player scoops them for Oolite's rescue reward on docking (completed 2026-12-21)
-- [ ] **Phase 33: Milestone Acceptance** - Determinism holds with every new hazard, the five browser stories pass, abandonment and capsules are compared with headless Oolite, and the three acceptance runs and `verify-full` hold on the remote
+- [x] **Phase 33: Milestone Acceptance** - Determinism holds with every new hazard, the five browser stories pass, abandonment and capsules are compared with headless Oolite, and the three acceptance runs and `verify-full` hold on the remote (completed 2026-12-22)
 
 **Owner decisions in force** (taken 2026-12-13, REQUIREMENTS.md "Scope decisions"; each recorded in PROJECT.md Key Decisions, and in FIDELITY.md where it diverges from Oolite, by the phase named):
 
@@ -490,7 +490,7 @@ Plans:
 **Gate**: `verify-full` on the remote.
 **Research flag**: none; existing gates. The comparison follows Phase 26's design (scripts hashed first, several runs per scenario, thresholds first).
 **Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items), closed without them (D-03)
-**Plans**: 10/10 plans executed
+**Plans**: 10/10 plans complete
 
 Plans:
 **Wave 1**
@@ -577,7 +577,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
-| 33. Milestone Acceptance | v2.5 | 10/10 | In Progress | - |
+| 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 
 ## Backlog
 
