@@ -95,6 +95,7 @@ Frozen commit: 11668ea3
 | `e2e-cross` | `11668ea3` | 2026-12-22 08:54 | 0 | 98 s | 18 passed (1.6m) |
 | traffic run | `11668ea3` | 2026-12-22 08:55 | 0 | 2170 s | Tests 21 passed (21) |
 | `verify-full` | `11668ea3` | 2026-12-22 09:32 | 0 | 3125 s | Tests 19703 passed , 184 skipped (19887);Tests 348 passed (348);235 passed (37.6m);2 passed (48.7s);2 passed (5.6s) |
+| companion ejection run | `11668ea3` | 2026-12-22 10:24 | 1 | 535 s | Tests 1 failed , 6 passed , 4 skipped (11) |
 <!-- next final row -->
 
 ### Earlier frozen commit 5fef093d (its CI run was red, and the companion run missed a floor)
