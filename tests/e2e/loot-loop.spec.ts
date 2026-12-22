@@ -87,9 +87,10 @@ const LAVE_ID = systemByName("Lave").id;
 const FLIGHT_ON_FRAMES = 200;
 /**
  * The flight-on wait is frame-bound: software WebGL beside a second worker can
- * draw this scene at a few frames a second, so 200 frames get two minutes.
+ * draw this scene at a few frames a second, or below two on a slow CI runner,
+ * where 200 frames took more than two minutes (run 50997784875): six minutes.
  */
-const FLIGHT_ON_WAIT_MS = 120_000;
+const FLIGHT_ON_WAIT_MS = 360_000;
 
 // The traffic dock of docking-traffic.spec.ts, which is most of this journey,
 // has the same budget for the CI runners. 780 s since Phase 33: about 375 s on

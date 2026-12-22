@@ -60,6 +60,11 @@ import { startNewGame } from "./helpers/title.js";
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
 const SLOW = 30_000;
 /**
+ * The bound on one rendered frame, as in combat.spec.ts: a slow CI runner takes
+ * more than a second a frame, so a wait for many frames scales with them.
+ */
+const FRAME_WAIT_MS = 4_000;
+/**
  * The window, in loop frames (`probe.frames`) counted from the first in-flight
  * frame, within which the NPC models of the present keys and their textures
  * must have been requested and finished. At least 10 s at the 60 Hz
@@ -82,7 +87,7 @@ async function waitForFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     start + count,
-    { timeout: SLOW },
+    { timeout: Math.max(SLOW, count * FRAME_WAIT_MS) },
   );
 }
 
