@@ -54,3 +54,14 @@ The judged sessions of plan 33-05, each a new start of Oolite. "Hashes" is the c
 | `b08` | B | 2026-12-22 02:49 | 8 OK | `52075fca` | clean | `sha256:6429198e1979` | 0 | 330 s | 0.2500 s, at the clamp | valid |
 | `b09` | B | 2026-12-22 02:54 | 8 OK | `97cdf18a` | clean | `sha256:6429198e1979` | 0 | 409 s | 0.2500 s, at the clamp | valid |
 | `b10` | B | 2026-12-22 03:01 | 8 OK | `bfe798b8` | clean | `sha256:6429198e1979` | 0 | 335 s | 0.2500 s, at the clamp | valid |
+
+## Wegolite runs
+
+The judged epochs on the remote test machine (plan 33-07, Task 1). The eight hashes were checked before each run and after the second.
+
+| Run | Commit | Start (UTC) | Hashes | Exit | Length | C0 | C1a, C1b | C1c | C2 | C3 | C4 N, W0 | C4 P | C5 | C6 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| judged 1 | `5e29c36b` | 2026-12-22 03:28 | 8 OK | 0 | 82 s | agrees | agrees | agrees | agrees | differs: distance at 30 s for `cobra3-trader` and `python`; the other 22 rows agree | agrees | agrees | agrees | agrees |
+| judged 2 | `5e29c36b` | 2026-12-22 03:30 | 8 OK | 0 | 80 s | the same | the same | the same | the same | the same | the same | the same | the same | the same |
+
+All 222 output lines of the two runs are identical. All 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.
