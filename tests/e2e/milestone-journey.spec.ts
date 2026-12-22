@@ -74,10 +74,12 @@ const ASSERTION_BUDGET_MS = 3 * SLOW;
  * the page, and a tick of the full anarchy steps in about 3.5 ms in Node.
  * Bounds, not measured times. The segment's bound was 250 ms until the first
  * remote runs: there a segment with its ticks took 0.29 s (leg A 289 s, 37 % of
- * its budget), and GitHub's runners are 2 to 4 times slower, so it is 1 s
+ * its budget), and GitHub's runners are 2 to 4 times slower, so it was 1 s. It is
+ * 1.5 s since Phase 33: leg A took 702 s on CI run 50989898808 and could take
+ * about 1,290 s on the slowest runner measured, 83 % of its former 1,544 s
  * (todo 2026-11-16-ci-e2e-timeout-margins.md).
  */
-const SEGMENT_BUDGET_MS = 1_000;
+const SEGMENT_BUDGET_MS = 1_500;
 const TICK_BUDGET_MS = 10;
 
 /** The bound on flying `segments`. */

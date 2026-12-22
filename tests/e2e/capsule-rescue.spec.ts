@@ -70,8 +70,9 @@ const INSURANCE_CREDITS = 125;
 const LEGAL_STATUS = 40;
 const START_CREDITS = 10_000;
 
-// 78 s on the remote, 322 s at CI's 90th percentile ratio (4.1 times): 54 %.
-test.setTimeout(600_000);
+// 78 s on the remote, 336 s on CI run 50989898808 (56 % of the former 600 s) and
+// about 375 s on the slowest runner measured: 48 %.
+test.setTimeout(780_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
