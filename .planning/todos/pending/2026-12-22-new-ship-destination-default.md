@@ -5,7 +5,7 @@ area: simulation
 origin: Phase 33 plan 33-07 (the cause of the C3 miss, fixed there for escape capsules only)
 files:
   - src/sim/world/world.ts (`spawnEntity`, `nav.destination`)
-  - src/sim/world/capsule.ts (`spawnCapsule`, the capsule's own value)
+  - src/sim/world/abandon.ts (`abandonShip`, a launched capsule's own value)
 ---
 
 ## Problem
@@ -19,9 +19,10 @@ fly that AI, and plan 33-07 gave them Oolite's value.
 Measured in headless Oolite at the pin: a shuttle launched by the main station still reads destination 0,0,0 after it
 has chosen its body, as a capsule does (`runs-33/diag-trace-1`, lines `SHUTTLE`, outside the repository).
 
-A capsule relaunched from a hold is a new entity in Wegolite, so it starts with the witchpoint too, while Oolite's is the
+A capsule relaunched from a hold is a new entity in Wegolite and starts with its launch point, while Oolite's is the
 scooped entity and keeps the point its tow wrote last (`ShipEntity.m:3734`). That is recorded in FIDELITY.md E-455, read
-from both sources and not measured.
+from both sources and not measured. The witchpoint would be worse there: when the station blocks the course to it, the
+capsule takes a waypoint and flies a detour of minutes (33-REVIEW.md, WR-01), so a new default must spare a relaunch.
 
 The other trees set a destination before they fly as far as is known; they were not checked one by one.
 

@@ -304,19 +304,21 @@ describe("a capsule with the shuttle AI near the main station", () => {
     // second (`oolite-shuttleAI.js`, last entry, `reconsider: 1`), so the ship
     // flies to the one it has, and Oolite's new capsule has the zero vector
     // (`ShipEntity.h:192`; `launchPodWithCrew:`, `ShipEntity.m:2047-2072`).
-    // Arrange
+    // Arrange: the destination `abandonShip` gives a new capsule.
     const twin = emptyTwin(STATION_EPOCH);
     const capsule = spawnShuttleCapsule(
       twin,
       dockSidePoint(twin, START_DISTANCE),
     );
+    capsule.nav.destination = vec(0, 0, 0);
 
-    // Act: half a second after the choice, then well past the next think.
+    // Act: to the choice, through the second it asked for, then the tick of the
+    // next think, the first one past that second.
     runTwin(twin, SELECT_BOUND_TICKS, () => hasSelected(capsule));
     const selected = hasSelected(capsule);
-    runTwin(twin, TICKS_PER_SECOND / 2, () => false);
+    runTwin(twin, TICKS_PER_SECOND, () => false);
     const beforeNextThink = structuredClone(capsule.nav);
-    runTwin(twin, 2 * TICKS_PER_SECOND, () => false);
+    runTwin(twin, 1, () => false);
 
     // Assert
     expect(selected).toBe(true);

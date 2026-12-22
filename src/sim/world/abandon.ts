@@ -405,6 +405,12 @@ export function abandonShip(
     ship.id,
   );
   if (launched === undefined) return undefined;
+  // Oolite sets no `_destination` for a launched capsule, so it is the
+  // witchpoint (`ShipEntity.h:192`; `launchPodWithCrew:`, `ShipEntity.m:2047-2072`),
+  // and the shuttle AI flies to it for the second between its choice of a body
+  // and its next think. A capsule relaunched from a hold keeps its launch point
+  // (FIDELITY E-455).
+  launched.nav.destination = vec(0, 0, 0);
 
   ship.crew = null;
   ship.hulk = true;

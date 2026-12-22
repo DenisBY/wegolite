@@ -678,6 +678,22 @@ describe("resolveShots with the ejection facts", () => {
     expect(length(sub(capsule.velocity, thrown))).toBeLessThan(2);
   });
 
+  it("should give the capsule the witchpoint as its destination, not the point it was launched at", () => {
+    // Oolite sets no `_destination` for a launched capsule (`ShipEntity.h:192`;
+    // `launchPodWithCrew:`, `ShipEntity.m:2047-2072`), so it is the zero vector.
+    // Arrange
+    const scene = fight();
+    const { world, trader, pirate } = scene;
+
+    // Act
+    strike(scene, tickWithRolls(scene, [true]), [hit(pirate, trader, 8)]);
+
+    // Assert
+    const capsule = onlyCapsule(world);
+    expect(capsule.position).not.toEqual(vec(0, 0, 0));
+    expect(capsule.nav.destination).toEqual(vec(0, 0, 0));
+  });
+
   it("should leave the trader a hulk with no crew, AI, target, group or owner", () => {
     // Arrange: a trader busy with the pirate, in a group, owned by its leader.
     const scene = fight();

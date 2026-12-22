@@ -549,9 +549,12 @@ class CapsuleScenario {
   }
 
   step(): void {
+    const before = this.twin.state.tick;
     const events = this.twin.step();
     this.stepIndex += 1;
     const tick = this.twin.state.tick;
+    // A dead player stops the clock, and the rest would compare nothing.
+    if (tick !== before + 1) throw new Error("the world stopped");
     if (events.length > 0) {
       this.log.events.set(tick, events.map((event) => event.kind).join(","));
     }

@@ -23,7 +23,7 @@
 
 import type { AiComponent } from "../ai/types.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
-import { lengthSquared, sub, vec } from "../math.js";
+import { lengthSquared, sub } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { CrewRecord } from "./crew.js";
 import { debrisAdmitted } from "./debris.js";
@@ -114,13 +114,6 @@ const CAPSULE_COMMODITY = "slaves";
  * pod is): refused there, or by any refusal of `spawnEntity` (a full store, a
  * spent id range, a value outside the spawn domain), it returns `NO_ENTITY`
  * and the world is unchanged. It never throws.
- *
- * Its destination is the witchpoint, the origin: Oolite sets none for a
- * launched capsule (`_destination`, `ShipEntity.h:192`; `launchPodWithCrew:`,
- * `ShipEntity.m:2047-2072`), and the shuttle AI flies to it for the second
- * between its choice of a body and its next think (plan 33-07). Any other new
- * ship still starts with its own position there (todo
- * `2026-12-22-new-ship-destination-default.md`).
  */
 export function spawnCapsule(
   world: World,
@@ -152,9 +145,7 @@ export function spawnCapsule(
     },
     init.tick,
   );
-  if (!result.ok) return NO_ENTITY;
-  result.entity.nav.destination = vec(0, 0, 0);
-  return result.entity.id;
+  return result.ok ? result.entity.id : NO_ENTITY;
 }
 
 /**
