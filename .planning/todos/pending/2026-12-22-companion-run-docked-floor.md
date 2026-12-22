@@ -23,7 +23,8 @@ Docker, `runs-33/companion-diag/`, outside the repository), 16 capsules placed a
 | with the change | 7 | 6 | 3 |
 | without it | 8 | 5 | 3 |
 
-Only capsule 134 of epoch 1 ends differently, and all 10 capsules placed at the planet landed in both.
+Only capsule 134 of epoch 1 ends differently (in epoch 7 the change puts capsule 158 at the station instead of 171;
+both dock), and all 10 capsules placed at the planet landed in both.
 
 The models voted alike (Opus, Codex, DeepSeek, SubQ): the rules stay as they are, the miss is recorded with its cause, and a
 better floor is designed later, not on the result that failed.
@@ -38,6 +39,9 @@ rate, on epochs outside 1 to 12, whose results are known. A trader near the star
 and so break the run's condition "the player is never targeted" (epochs 2 and 9 did); the choice of worlds has to
 expect that. Judge a capsule that fails its journey apart from one lost to another ship, and print who took it, its
 tree and the distance from the station.
+
+Pin the rules file and the run's two files in `tests/guards/frozen-harness.test.ts` in the same change. Today only git
+history shows that nobody touched them (33-SECURITY.md, observation 1).
 
 Not known: how many capsules Oolite loses near a station with traffic. The comparison of Phase 33 docked 10 of 10 in
 both games, without traffic. Wegolite's dock has no approach queue (FIDELITY E-265, E-343), so ships and capsules share
