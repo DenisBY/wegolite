@@ -1736,7 +1736,7 @@ them home as Oolite does? The rules came first:
 `tests/guards/frozen-harness.test.ts`) states the staging of each case on both
 sides, the sample sizes and the verdict rules, and was committed before any
 probe ran. This section holds Oolite's numbers only. The verdicts are in
-`.planning/phases/33-milestone-acceptance/33-COMPARISON.md`.
+`.planning/milestones/v2.5-phases/33-milestone-acceptance/33-COMPARISON.md`.
 
 ### The hash check
 
@@ -1803,7 +1803,7 @@ flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-bu
 
 Each is a new start of Oolite; none was replaced. The ledger with the start,
 the tool commit and the largest frame step of each is
-`.planning/phases/33-milestone-acceptance/33-RUNS.md`. The game ran at about
+`.planning/milestones/v2.5-phases/33-milestone-acceptance/33-RUNS.md`. The game ran at about
 six frames a second (0.18 s a frame on average while the capsules of C3 flew).
 
 ### Result (Oolite 1.93.1-255)

@@ -7,6 +7,9 @@ severity: minor
 files:
   - .planning/phases/32-npc-escape-capsules-and-rescue/32-EXPLOSION-MOCKUP.md
   - src/render/bodies/explosions.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

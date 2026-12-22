@@ -2,38 +2,36 @@
 gsd_state_version: "1.0"
 milestone: v2.5
 milestone_name: Sun, Planet and Pod
-current_phase: 33
 status: completed
 stopped_at: Phase 33 complete — all phases complete
-last_updated: "2026-12-22T10:59:53.178Z"
+last_updated: "2026-12-22T13:39:50.546Z"
 last_activity: 2026-12-22
-last_activity_desc: Phase 33 complete
-state_head: 48c26956010fee170a43d87710bb5183bbb5af08
+last_activity_desc: Milestone v2.5 completed and archived
+state_head: d1f1e9ae6455b86a1b3ceeb0eabf17aa4d44c466
 progress:
   total_phases: 7
   completed_phases: 7
   total_plans: 64
   completed_plans: 64
   percent: 100
+current_phase: 33
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-21)
+See: .planning/PROJECT.md (updated 2026-12-22)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 33 — Milestone Acceptance
+**Current focus:** Planning next milestone
 
 ## Current Position
 
-Phase: 33
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-22 — Phase 33 complete
-
-Progress: [██████████] 100%
+Phase: Milestone v2.5 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-22 — Milestone v2.5 completed and archived
 
 
 ## Performance Metrics
@@ -808,6 +806,29 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| todos | 2026-12-13-atmosphere-sky-tint-and-fog.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-heat-and-damage-sparks.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-move-to-typescript-7.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-world-13-faithful-station-queue.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-comms-from-a-ship-that-dies-this-tick.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-paused-frame-draws-the-previous-tick.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-repop-soak-contact-class.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-steps-after-failed-arrival.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-17-lt-bar-colours.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-18-low-altitude-speed-cue.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-explosion-designs-for-later.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-oolite-bloom.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-player-explosion-burst-model.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-population-shuttles-shuttle-tree.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-21-cargo-pod-owner-during-and-after-a-tow.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-21-stand-in-dock-approach-from-behind.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-capsule-landing-time-differs-from-oolite.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-companion-run-docked-floor.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-new-ship-destination-default.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-v2.5-test-gaps.md | (presence-only) | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 1. Two browser vacuity guards pin the old particle texture list (found by plan 32-04, caused by plan 32-01)  - **Seen in:** the remote `verify-full` a | acknowledged | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 2. A ship that starts behind the main station flies through it on its way to the dock (found by plan 32-06, pre-existing)  - **Seen in:** a scratch ru | acknowledged | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 3. One repopulation case times out in the remote full suite under load (found by plan 32-08, pre-existing)  - **Seen in:** four remote full-suite runs | acknowledged | 2026-12-22 | v2.5 |
 | debug_sessions | player-offence-marked-15-not-7 | diagnosed (no code fix: the expected value was wrong, Phase 25) | 2026-12-13 | v2.4 |
 | todos | 2026-11-25-missiles-and-ecm.md | (presence-only) | 2026-12-13 | v2.4 |
 | todos | 2026-11-25-move-to-node-26-lts.md | (presence-only) | 2026-12-13 | v2.4 |
@@ -924,4 +945,5 @@ Resume file: .planning/phases/33-milestone-acceptance/33-CONTEXT.md
 
 ## Operator Next Steps
 
-- Phase 33, Milestone Acceptance (the last of v2.5): research first, then `/gsd-discuss-phase 33` with the todo triage, then the plan
+
+- Start the next milestone with /gsd-new-milestone

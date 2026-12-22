@@ -7,6 +7,9 @@ files:
   - src/app/session/event-router.ts (commsSenderName, the commsMessage arm)
   - src/sim/combat/step.ts (commitWorld before the events are dispatched)
   - src/sim/events.ts (commsMessage)
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

@@ -8,6 +8,9 @@ files:
   - src/render/exposure.ts
   - src/app/boot.ts
   - FIDELITY.md (E-229)
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

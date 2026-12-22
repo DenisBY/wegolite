@@ -7,6 +7,9 @@ severity: minor
 files:
   - src/app/session/frame-loop.ts
   - src/app/session/render-driver.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

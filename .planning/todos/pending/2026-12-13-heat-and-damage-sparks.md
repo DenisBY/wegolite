@@ -6,6 +6,9 @@ area: render
 severity: minor
 files:
   - src/render/
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

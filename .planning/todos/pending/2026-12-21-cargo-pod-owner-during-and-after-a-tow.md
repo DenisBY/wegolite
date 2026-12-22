@@ -7,6 +7,9 @@ severity: minor
 files:
   - src/sim/combat/scoop.ts
   - tests/sim/world/tow-capsule.test.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

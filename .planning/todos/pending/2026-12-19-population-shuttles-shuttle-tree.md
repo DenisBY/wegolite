@@ -4,12 +4,15 @@ title: The populator's shuttles do not fly the shuttle tree
 area: simulation
 origin: Phase 32 plan 32-06 (the shuttle tree was ported for escape capsules only)
 files:
-  - src/sim/world/population/spawn.ts (`treeOfAiFile`: `oolite-shuttleAI.js` maps to no tree)
+  - 'src/sim/world/population/spawn.ts (`treeOfAiFile`: `oolite-shuttleAI.js` maps to no tree)'
   - src/sim/world/population/repop-table.ts (the shuttle gate, `CUT_SHUTTLE`, line 1299 of the script)
   - src/sim/ai/priority/trees.ts (`SHUTTLE_TREE_ID`, `shuttleStart`)
   - tests/guards/priority-ai-unspawned.test.ts (the spawn-site rules)
   - tests/sim/ai/priority/shuttle.test.ts (the case "the populator's shuttles")
   - FIDELITY.md (E-390), .planning/PROJECT.md ("Scavengers and shuttles in the populator")
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

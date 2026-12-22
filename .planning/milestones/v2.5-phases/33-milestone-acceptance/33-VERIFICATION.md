@@ -71,7 +71,7 @@ overrides_applied: 1
 overrides:
   - must_have: "QUAL-16, SC4, D-10: at one frozen commit, after the last change of code, tests and records, these ran once each and passed: `test:oolite-src`, the 20-seed, collisions and traffic acceptance runs, `verify-full`, `e2e-cross` and the companion ejection run, all of them on the remote machine"
     reason: "Six runs passed. The companion ejection run exited 1 on one non-vacuity floor (placedDocked: needed 1, got 0). The run is in no gate and is named neither by success criterion 4 nor by QUAL-16. The floor hangs on one capsule's chance end. The frozen rule was not changed; todo 2026-12-22-companion-run-docked-floor holds the redesign."
-    accepted_by: "model consensus under 33-CONTEXT D-09 (not an owner sign-off); entry written by the verifier from the recorded vote"
+    accepted_by: "model consensus under 33-CONTEXT D-09 ; confirmed by the owner on 2026-12-22 after the report; entry written by the verifier from the recorded vote"
     accepted_at: "2026-12-22T08:12:45Z"
 ---
 
@@ -118,7 +118,7 @@ The explanation holds: the floor is decided by one capsule, and the change that 
 
 - SC4 names the 20-seed, collisions and traffic runs, `verify-full`, `test:oolite-src` and `e2e-cross`. QUAL-16 names the three acceptance runs, the browser stories, the cadences and the comparison. Neither names the companion run, and `AGENTS.md` puts it in no gate and asks for its result to be recorded, which was done.
 - The missed rule is a coverage floor (at least one capsule of a kind was seen to dock), not a fault or breach. Docking itself was judged in C5: 10 of 10 on both sides.
-- Under D-09 test questions go to the model consensus. The vote files for Codex, DeepSeek and SubQ are in `.review-diagnostics/20261222-vote-companion/` and each says chance, keep the rules, record the miss; DeepSeek and Codex note that the plan's condition needs a recorded exception. The override above is that record. The owner did not sign it; if the owner rejects it, this report reads `gaps_found` with 8/9.
+- Under D-09 test questions go to the model consensus. The vote files for Codex, DeepSeek and SubQ are in `.review-diagnostics/20261222-vote-companion/` and each says chance, keep the rules, record the miss; DeepSeek and Codex note that the plan's condition needs a recorded exception. The override above is that record. The owner confirmed it on 2026-12-22, after this report was written.
 
 **What stays open.** The run keeps exiting 1 until the todo is solved. C5 ran without traffic, so no gate or comparison shows how often a capsule reaches a station among traffic in Oolite; in Wegolite's scratch sample it was 7 of 16.
 

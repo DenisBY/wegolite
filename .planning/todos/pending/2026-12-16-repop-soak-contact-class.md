@@ -6,6 +6,9 @@ origin: Phase 29, the populated soak's contact class (PROJECT.md "Soak class for
 files:
   - tests/measure/repop-soak.measure.ts (its own copy of `classify`; the case "the frozen soak's destruction classes: class 5 at 0, ...")
   - tests/measure/soak.measure.ts (the class 6 to copy)
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

@@ -6,7 +6,10 @@ origin: Phase 32 plan 32-06 (deferred-items.md item 2; pre-existing, found while
 files:
   - src/sim/world/departure.ts (the stand-in dock; its header records that Oolite's holding lanes are dropped)
   - tests/sim/ai/priority/shuttle.test.ts (the docking journey starts on the dock's side, and says why)
-  - tests/sim/ai/priority/shuttle.test.ts (the case "the populator's shuttles": the tripwire, see below)
+  - 'tests/sim/ai/priority/shuttle.test.ts (the case "the populator''s shuttles": the tripwire, see below)'
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

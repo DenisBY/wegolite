@@ -7,6 +7,9 @@ files:
   - src/sim/npc/behaviours/land.ts (`nosePointsAway`, FIDELITY E-273)
   - src/sim/npc/track.ts (`noOvershoot`)
   - .planning/phases/33-milestone-acceptance/33-COMPARISON.md ("The landing time")
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

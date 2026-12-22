@@ -10,7 +10,7 @@ A player can launch, fly, dock, and complete a profitable trade run between two 
 
 ## Current State
 
-**Shipped:** v1.0 Core Loop (Phases 1-7, released as `v0.1.0` on 2026-11-08), v2.0 Foundation (Phase 8, completed 2026-11-13), v2.1 World Population Base (Phases 9-12, completed 2026-11-14), v2.2 Weapons and NPC Flight (Phases 13-14, completed 2026-11-16), v2.3 Combat and Death (Phases 15-20, completed 2026-11-24) and v2.4 Pirates and Police (Phases 21-26.1, completed 2026-12-13). GSD milestones are not release tags; the v2.4 work ships as release `v0.10.0` (2026-12-13).
+**Shipped:** v1.0 Core Loop (Phases 1-7, released as `v0.1.0` on 2026-11-08), v2.0 Foundation (Phase 8, completed 2026-11-13), v2.1 World Population Base (Phases 9-12, completed 2026-11-14), v2.2 Weapons and NPC Flight (Phases 13-14, completed 2026-11-16), v2.3 Combat and Death (Phases 15-20, completed 2026-11-24), v2.4 Pirates and Police (Phases 21-26.1, completed 2026-12-13, released as `v0.10.0`) and v2.5 Sun, Planet and Pod (Phases 27-33, completed 2026-12-22). GSD milestones are not release tags; the v2.5 work ships as release `v0.11.0`.
 
 v2.0 changed nothing the player sees. The game plays exactly as v1 does, but `src/app/game-session.ts` is split into typed controllers behind a 532-line facade, and the simulation runs a multi-entity world: stable per-world ids, seeded per-entity streams, a world hash, restorable test snapshots, a typed `WorldView`/`ShipControl` AI seam with a scripted test pilot, and a tick-stepping test hook (`advanceTicks`, `worldHash`, `probe.sim`). The AI seam, the snapshot codec and the reserved SimEvent types have only the test pilot as a consumer, so they stay provisional until Phases 12-14 exercise them.
 
@@ -26,20 +26,13 @@ v2.4 put combat into ordinary play. The NPC catalogue grew to 29 records; each s
 
 Open at v2.4 close: no browser run of the production defaults; the arrival's station hull race; two manual checks deferred to the deployed HTTPS site (bfcache restore, two tabs); four repopulation comparison differences with headless Oolite; wrecks never spawn above 127 live entities; 56 pending todos in all, listed in STATE.md Deferred Items.
 
-## Current Milestone: v2.5 Sun, Planet and Pod
+v2.5 made the planet and the sun dangerous. Both are solid: they destroy the player, other ships, pods and plates, while ships that land still land. The cabin heats near the sun and in fast, low flight by Oolite's rule and the ship burns up above 256 degrees; Heat Shielding halves the heat, Fuel Scoops skim fuel from the sun with a scoop indicator on the HUD, and other ships heat, burn and refuel there too. At close range the sun is drawn as Oolite draws it, with corona, shimmer and star glare. The player can buy an Escape Pod, eject and be rescued at the main station with ship, equipment and credits, without the hold's cargo and with a clean record. Ships that lose a fight may abandon ship; their capsules fly to the station or the planet, and a crew the player scoops pays insurance or a bounty at the next docking. World snapshot v6 holds the new fields. Abandonment and capsules agree with headless Oolite in every judged scenario. Audit: 19/19 requirements, 21/21 connections and 7/7 flows, no blockers (`milestones/v2.5-MILESTONE-AUDIT.md`, tech_debt).
 
-**Goal:** Flying near the planet and the sun becomes dangerous as in Oolite, and the player can survive the loss of the ship in an escape pod.
+Open at v2.5 close: the companion ejection run exits 1 on one floor until it is redesigned (confirmed by the owner 2026-12-22); three missing tests and a thin test timeout; a capsule from straight behind the main station is lost in the stand-in dock, kept until WORLD-13; three known differences from Oolite that nobody has chosen yet (E-460 to E-462); 67 pending todos in all, listed in STATE.md Deferred Items.
 
-**Target features:**
-- The player and NPC ships collide with the planet and the sun and are destroyed, as in Oolite
-- Atmospheric friction heats the cabin when flying low over the planet
-- Sun heat raises the cabin temperature and overheating damages the ship; Heat Shielding can be bought at F3; NPC ships heat up near the sun and under laser fire and burn, as in Oolite (owner 2026-12-13)
-- Fuel Scoops skim fuel close to the sun
-- The sun looks as in Oolite at close range (corona rings pulled toward the eye, flat disc fan, star glare; todo `2026-11-30-sun-close-range-corona-geometry`, its tripwire fires on sun heat)
-- The player can buy an Escape Pod, eject, and be rescued at the main station after Oolite's clock advance, keeping ship, equipment, credits and fuel but losing the cargo in the hold (the safe's gold, platinum and gem-stones stay) and the pod, with the legal status cleared (Oolite pays no insurance money and gives no new ship; owner confirmed the faithful behaviour 2026-12-13)
-- NPC ships launch escape capsules that fly Oolite's shuttle AI to the station or the planet, and the player can scoop them for a rescue fee or bounty
-- Deferred at scoping (todos written 2026-12-13): WORLD-13 faithful station queue, the HUD fuel scoop indicator (taken in again and built in Phase 30, D-03), atmosphere sky tint and fog, heat sparks; missiles and ECM stay in Future
-- Todos taken in by the owner's triage (2026-12-13): the ALT first-use hint, a visible explosion for a burnt-out wreck, dropping the unused `SaveControllerDeps.syncEconomyProbe`, and the torus factor's nearest surface reading the live buoys
+## Next Milestone
+
+Not started. Run `/gsd-new-milestone`; the Active list below holds the candidates.
 
 ## Requirements
 
@@ -83,6 +76,13 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 - ✓ Player earns bounties and a combat rating and gains or loses legal status by Oolite's rules: police and the main station mark offenders and attack them, light bounty hunters hunt them, kills of wanted ships pay at the kill, offenders are fined on docking, fugitives are refused docking clearance, and standing survives save and load — v2.4 (Phase 25, LAW-01..04, LAW-07, LAW-08, AI-04, AI-05)
 - ✓ NPC traders, pirates and police populate each system as Oolite's populator does, and the system is repopulated every 20 s by Oolite's rates (witchpoint arrivals, station launches, pirates from the planet) under a measured ceiling of 152 entities — v2.4 (Phases 22 and 26, WORLD-08, WORLD-19)
 - ✓ NPC ships fight with Oolite's priority AI, hand-ported to TypeScript, lasers only; every requestable behaviour exists or is a recorded cut, and the 20-seed, traffic and collision acceptance runs hold 21 of 21 with no faulted AI; the milestone stories (unprompted pirate attack, bounty and scooped cargo, offender and police) pass in the browser and are compared against headless Oolite — v2.4 (Phases 23-26, AI-13, QUAL-12, QUAL-13)
+- ✓ The milestone's hashed fields arrived in one snapshot v6 bump, and every NPC record carries Oolite's escape pod chance and heat insulation — v2.5 (Phase 27, FOUND-21, DATA-10)
+- ✓ At close range the sun is drawn with Oolite's disc fan, corona rings, shimmer and star glare — v2.5 (Phase 28, WORLD-29)
+- ✓ The planet and the sun destroy the player, NPC ships, pods and plates on contact, landing ships excepted; a burnt-out wreck explodes — v2.5 (Phase 29, DEATH-03, WORLD-30, QUAL-14)
+- ✓ The cabin heats near the sun and in fast, low flight and the ship burns up above 256 degrees; Heat Shielding (F3) halves the heat; Fuel Scoops skim fuel from the sun, with the scoop indicator, the overheating warning, the CT bar colours and the hints; NPC ships heat, burn and fly to the sun for fuel — v2.5 (Phase 30, DEATH-05, DEATH-07, DEATH-08, CBT-13, AI-16, QUAL-15)
+- ✓ The player ejects in an Escape Pod and is rescued at the main station as in Oolite (no insurance money, no new ship) — v2.5 (Phase 31, DEATH-02, DEATH-09, FOUND-22)
+- ✓ NPC ships that lose a fight launch escape capsules that dock or land; the player scoops them for insurance or a bounty — v2.5 (Phase 32, AI-10, AI-17, LAW-05)
+- ✓ Determinism, the browser stories, the acceptance runs and the comparison with headless Oolite hold with every hazard of v2.5 — v2.5 (Phase 33, QUAL-16)
 
 ### Active
 
@@ -90,8 +90,6 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 
 - [ ] (later) Scavengers and shuttles in the populator
 - [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
-- [ ] (v2.5) Player can eject in an escape pod and is rescued at the main station as in Oolite (no insurance money, no new ship); NPCs launch escape capsules the player can scoop
-- [ ] (v2.5) Player and NPCs collide with the planet and the sun (shipped in Phase 29); the cabin heats near the sun and in the atmosphere, burns up above 256 degrees, and Heat Shielding (F3) halves the heat; Fuel Scoops skim fuel from the sun, with the scoop indicator, the fuel scoop text, the cabin overheating warning, the CT bar colours and the ALT hint; NPC ships heat, burn and fly to the sun for fuel (all shipped in Phase 30, DEATH-05, DEATH-07, DEATH-08, CBT-13, AI-16, QUAL-15); the milestone's acceptance is Phase 33 (QUAL-16)
 - [ ] (later) The game plays Oolite's sound effects and music, autoplay-safe
 - [ ] (later) Client maintains a steady frame rate on desktop hardware (QUAL-01, carried forward; deferred again on 2026-11-13)
 
@@ -99,7 +97,7 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 
 <!-- Explicit boundaries. Includes reasoning to prevent re-adding. -->
 
-- Missions, contracts, and passenger/parcel work — next milestone; they need combat, traffic and legal status first
+- Missions, contracts, and passenger/parcel work — later milestone; what they needed first (combat, traffic, legal status) has shipped
 - Shipyard with multiple purchasable ships, galactic hyperdrive — later milestone
 - Thargoids and witchspace interception — later milestone; the base combat and AI come first
 - Expansion packs (OXPs) and runtime scripting — out of scope for now; the typed `ShipControl`/`WorldView` seam keeps a later JS facade possible
@@ -122,6 +120,8 @@ Open at v2.4 close: no browser run of the production defaults; the arrival's sta
 **Codebase at v2.3 close (2026-11-24).** About 59,000 lines of TypeScript in `src/` and 153,000 in `tests/`. v2.3 took 730 commits over 78 plans; the release gate (`verify-full`) runs on the remote test machine, and the 20-seed acceptance run stays outside every gate and is rerun by hand after NPC or world changes. Known debt carried forward: see "Open at close" in Current State.
 
 **Codebase at v2.4 close (2026-12-13).** About 108,000 lines of TypeScript in `src/` and 319,000 in `tests/`; 521 unit test files and 223 Chromium specs green under `verify-full`. v2.4 took about 2,020 commits over 206 plans in 11 phases. Known debt carried forward: see "Open at v2.4 close" in Current State.
+
+**Codebase at v2.5 close (2026-12-22).** About 118,000 lines of TypeScript in `src/` and 370,000 in `tests/`; 605 unit test files and 239 browser tests green under `verify-full`. v2.5 took about 740 commits over 64 plans in 7 phases. Known debt carried forward: see "Open at v2.5 close" in Current State.
 
 **Container-first development.** Every process in the project — dev server, production preview, unit tests, and browser tests — runs in Docker. The host machine is only expected to provide Docker and a browser; no host Node/npm install is authoritative. Because the client is static and saves live in IndexedDB, no database service is required. If server-side persistence is ever added, it gets its own Compose service with a healthcheck rather than a host install.
 
@@ -502,4 +502,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-21 after Phase 32*
+*Last updated: 2026-12-22 after v2.5 milestone*

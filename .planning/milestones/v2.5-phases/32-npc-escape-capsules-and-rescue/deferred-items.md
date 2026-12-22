@@ -20,6 +20,7 @@ Out-of-scope findings logged by executors; each names who found it and where it 
 **Resolved by the orchestrator after the wave 2 merge:** both guards now list the four compiled particle textures
 (cloud2, flash, fragments, fragments2). `oolite-particle-blur.png` stays out of them: it is not a compiled explosion
 setting, so the derived list never holds it.
+  status: acknowledged
 
 ## 2. A ship that starts behind the main station flies through it on its way to the dock (found by plan 32-06, pre-existing)
 
@@ -37,6 +38,7 @@ setting, so the derived list never holds it.
 - **Effect on plan 32-06:** the docking journey of the test starts on the dock's side, and says so.
 - **Fix (not made by 32-06):** measure a trader from the same start first; if it also dies, give the stand-in an
   approach that goes round the station, or port the holding lanes.
+  status: acknowledged
 
 ## 3. One repopulation case times out in the remote full suite under load (found by plan 32-08, pre-existing)
 
@@ -53,3 +55,4 @@ setting, so the derived list never holds it.
 **Item 3 resolved by the orchestrator after the wave 6 merge:** the case simulates three minutes of play and failed
 the remote full suite again at the merge (15.98 s); it now carries its own 60 s limit, as other long simulation
 cases do (`spawn.test.ts`, `census.test.ts`). It asserts nothing about speed.
+  status: acknowledged

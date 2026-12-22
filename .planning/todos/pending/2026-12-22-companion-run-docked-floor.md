@@ -6,6 +6,9 @@ origin: Phase 33 plan 33-10 (the run missed the floor at 5fef093d); already name
 files:
   - tests/measure/ejection-soak-rules.ts (`EJECTION_SOAK_WORLDS`, `EJECTION_SOAK_FLOORS.placedDocked`)
   - tests/measure/ejection-soak.measure.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

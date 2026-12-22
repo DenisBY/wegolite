@@ -6,6 +6,9 @@ origin: Phase 33 plan 33-07 (the cause of the C3 miss, fixed there for escape ca
 files:
   - src/sim/world/world.ts (`spawnEntity`, `nav.destination`)
   - src/sim/world/abandon.ts (`abandonShip`, a launched capsule's own value)
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

@@ -6,6 +6,9 @@ severity: minor
 files:
   - src/app/session/hyperspace-controller.ts
   - src/app/game-loop.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

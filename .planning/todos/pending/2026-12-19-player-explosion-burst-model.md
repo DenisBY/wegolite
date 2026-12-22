@@ -8,6 +8,9 @@ files:
   - src/render/bodies/explosions.ts
   - src/app/session/event-router.ts
   - FIDELITY.md (E-173)
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

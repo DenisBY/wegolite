@@ -7,6 +7,9 @@ severity: minor
 files:
   - src/render/bodies/atmosphere.ts
   - src/render/sync.ts
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem

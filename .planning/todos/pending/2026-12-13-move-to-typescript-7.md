@@ -8,6 +8,9 @@ files:
   - package-lock.json
   - tsconfig.json
   - eslint.config.js
+audit_acknowledged:
+  milestone: v2.5
+  at: 2026-12-22
 ---
 
 ## Problem
