@@ -53,6 +53,12 @@ import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
 const SLOW = 30_000;
+/**
+ * The wall-clock bound of one rendered frame. CI's software renderer needed more
+ * than 30 s for the 30 frames after a kill (run 50973063191, a runner four times
+ * slower than the remote machine), so a wait for many frames scales with them.
+ */
+const FRAME_WAIT_MS = 4_000;
 /** The URL this spec boots: traffic on, manual clock (opt-in by URL only). */
 const COMBAT_URL = "/?test=1&traffic=1&clock=manual";
 /** The launch handover is 240 ticks (two seconds); this is comfortably past it. */
@@ -277,7 +283,9 @@ const KILL_ASSETS = new Set([
   ...PARTICLE_TEXTURES,
 ]);
 
-test.setTimeout(240_000);
+// CI run 50973063191 took 132 s, 55 % of the former 240 s, and the longer frame
+// wait above needs room of its own.
+test.setTimeout(480_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -294,7 +302,7 @@ async function waitForFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     start + count,
-    { timeout: SLOW },
+    { timeout: Math.max(SLOW, count * FRAME_WAIT_MS) },
   );
 }
 
