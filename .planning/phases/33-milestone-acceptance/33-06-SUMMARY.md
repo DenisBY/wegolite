@@ -18,7 +18,7 @@ affects: [33-05, 33-07, 33-10]
 
 actuals:
   tokens: 23374
-  tasks: 2
+  tasks: 3
   commits: 3
 plan_head_before: e00ecedd2152adaf1a67e1d0e7ce11d5376b3b79
 plan_head_after: b4f4e061b0231a9b29e926a08a2337bd3d103614
@@ -64,20 +64,22 @@ coverage:
   - id: D3
     description: "The full-size rehearsal and the freeze of the eight instruments (Task 3)"
     requirement: QUAL-16
-    verification: []
-    human_judgment: true
-    rationale: "Open: the orchestrator runs it"
+    verification:
+      - kind: other
+        ref: "33-RUNS.md, tables Rehearsal and Instruments; both verify commands of Task 3"
+        status: pass
+    human_judgment: false
 
 duration: 47 min
 completed: 2026-12-22
-status: in-progress
+status: complete
 ---
 
 # Phase 33 Plan 06: Wegolite's Side of the Abandonment Comparison Summary
 
 **All scenarios C0 to C6 staged in Wegolite by the frozen contract, in one measure with five modes, and compared with the probes cell by cell**
 
-**Tasks 1 and 2 are done. Task 3, the rehearsal and the freeze, is open: the orchestrator runs it and completes this file.** No rehearsal, judged or confirmation epoch or session has run. The probes still have their smoke counts, and `33-RUNS.md` does not exist.
+**All three tasks are done.** An executor did Tasks 1 and 2, the orchestrator Task 3. No judged or confirmation epoch or session had run when the instruments were frozen. The line numbers of `abandonment-stage.ts` in the table below are those of `b4f4e061`, before the corrections of Task 3.
 
 ## Task Commits
 
@@ -201,7 +203,31 @@ No rehearsal epoch ran. A copy of the measure under `/tmp`, mounted over the fil
 
 The copies were deleted.
 
-## For Task 3
+## Task 3: the rehearsal and the freeze
+
+The judged counts were set in both probes and the controls switched off; nothing else in them changed. `rehearsal-a` and `rehearsal-b` ended complete, within their timeouts and without a fault. Before the freeze, two reviewers outside this session (Codex and SubQ) checked the instruments against the contract; Codex checked the corrections twice more, the last time without a finding.
+
+Corrected (commits `06e74b8d` and the one after it, and `derive.mjs` outside the repository):
+
+| Gap | Correction |
+|---|---|
+| a confirmation printed one verdict for the three tests of a sample, so one test could confirm another; it also read the exact hulls of C0 | every random test has its own line and reading; exact hulls are skipped |
+| debris stayed in Wegolite, while the probe removes it (in Oolite debris is a ship) | the staging removes everything that is not the case's |
+| the last round of the 100-roll controls had 20 ships, in Oolite 40 | whole rounds, the first n count |
+| the ejection direction was read after the hand-off | read before it |
+| a capsule with both slots set, or a slot that names neither body, passed as a choice | a fault |
+| a refused launch counted as a hit without one | a fault on both sides: each ship's own roll in Wegolite, Oolite's own log line in `derive.mjs` |
+| `derive.mjs` counted records without their identities | one record for each launch number, distinct capsules in C5 |
+| `derive.mjs` took an end after the cap, or `flying` before it | a fault |
+| `derive.mjs` blamed the probe for another script's error, and read warnings as errors | only the line that names the running script counts |
+| C6 wanted one exact equipment status | any status but `EQUIPMENT_OK`, as the contract says |
+| messages of `derive.mjs` could show a value | they name the kind only |
+
+Not taken, with the reason: an explicitly removed capsule stays a staging fault, not "gone" (void either way); pod draws repeat between cases, but they only pick victims, and no draw behind a verdict repeats; one frame in several hundred too many in C3's mean step; the killer and trace of C5 stay in the raw logs, from which a miss is classed.
+
+Deviation: the plan repeats the smoke sessions when `derive.mjs` changes. The kept smoke and rehearsal sessions were read again instead, since the script only reads logs: same numbers, all valid. Eleven damaged copies of the smoke logs were judged as they should be, and the smoke run of the measure printed the same lines before and after the last correction. The measure's rehearsal ran again on the final code.
+
+## The hand-over to Task 3 (as written before it)
 
 **Type A probe**, `/home/opencode/oolite-probes/abandonment-src/type-a/wegolite-abandonment.oxp/Config/script.js`:
 
@@ -280,10 +306,10 @@ None that stopped a task. One final run of the guard tests was cut off by a time
 
 ## Next Phase Readiness
 
-- Task 3 is open.
-- Not run: the full unit suite, `verify`, every Oolite session, and any rehearsal, judged or confirmation epoch.
+- The instruments are frozen in `33-RUNS.md`; plan 33-05 runs the judged Oolite sessions.
+- Not run: the full unit suite, `verify`, and any judged or confirmation session or epoch.
 - The replacement of a Wegolite journey run with a lost capsule was shown on a changed copy only.
 
 ## Self-Check: PASSED
 
-Both modified files and `smoke-a-only.json` exist, `6d7e4e25`, `28b0f217` and `b4f4e061` are ancestors of HEAD, and nothing under `src/` differs from `06c17758`. This covers Tasks 1 and 2 only.
+Both modified files and `smoke-a-only.json` exist, `6d7e4e25`, `28b0f217` and `b4f4e061` are ancestors of HEAD, and nothing under `src/` differs from `06c17758`. This covers Tasks 1 and 2; the two verify commands of Task 3 passed at the freeze.
