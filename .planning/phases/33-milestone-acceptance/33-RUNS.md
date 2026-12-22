@@ -44,4 +44,5 @@ The judged sessions of plan 33-05, each a new start of Oolite. "Hashes" is the c
 | `a1` | A | 2026-12-22 01:51 | 8 OK | `fa4a17ff` | clean | `sha256:6429198e1979` | 0 | 350 s | 0.2500 s, at the clamp | valid |
 | `a2` | A | 2026-12-22 01:57 | 8 OK | `f3f77c2d` | clean | `sha256:6429198e1979` | 0 | 349 s | 0.2500 s, at the clamp | valid |
 | `a3` | A | 2026-12-22 02:03 | 8 OK | `ac827ef8` | clean | `sha256:6429198e1979` | 0 | 349 s | 0.2500 s, at the clamp | valid |
+| `b01` | B | 2026-12-22 02:09 | 8 OK | `a61a1b19` | clean | `sha256:6429198e1979` | 0 | 333 s | 0.2500 s, at the clamp | valid |
 <!-- next session row -->
