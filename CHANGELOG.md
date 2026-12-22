@@ -20,9 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the game-over screen says which one you hit. Other ships, cargo pods and
   alloy plates are destroyed there too, and nobody is paid or blamed for it.
   Ships landing on the planet still land.
-- A wreck that burns out now explodes where it was, as in Oolite: depending on
-  the wreck you see a slow cloud, a burst of metal fragments or both, with no
-  flash.
+- A wreck that burns out now explodes where it was, as in Oolite at normal
+  detail: depending on the wreck you see a slow cloud, a burst of metal
+  fragments or both, with no flash.
 - Heat Shielding can be bought at F3 from tech level 5. It halves the heat from
   the sun, from fast flight in the air and from laser hits, until it is
   damaged, and again after it is repaired.
@@ -74,7 +74,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An escape capsule flies to the station and docks, or to the planet and
   lands.
 - Fuel Scoops pick an escape capsule up like a cargo pod, and a message names
-  the crew you rescued or captured. When you dock, the Docking Report says what
+  an insured or wanted crew. When you dock, the Docking Report says what
   each crew brought you: the insurance for a rescued crew, or the bounty for a
   captured offender. A crew with neither insurance nor a bounty adds one tonne
   of Slaves to your hold.
