@@ -47,7 +47,7 @@ import type { AiShipKind, NpcStepFacts } from "../../src/sim/npc/stats.js";
 import { createRngState, forkSeed, mix32, rngNext } from "../../src/sim/rng.js";
 import type { RngState } from "../../src/sim/rng.js";
 import { npcStepFactsFor } from "../../src/sim/sim.js";
-import { abandonShip } from "../../src/sim/world/abandon.js";
+import { abandonShip, shouldAbandon } from "../../src/sim/world/abandon.js";
 import { isEscapeCapsule } from "../../src/sim/world/capsule.js";
 import type { CapsuleModel } from "../../src/sim/world/capsule.js";
 import {
@@ -57,7 +57,11 @@ import {
 } from "../../src/sim/world/debris.js";
 import { hulkThrust, shipVelocity } from "../../src/sim/world/drift.js";
 import type { Entity, SpawnInit } from "../../src/sim/world/entity.js";
-import { NO_ENTITY } from "../../src/sim/world/ids.js";
+import {
+  MAIN_STATION_ID,
+  NO_ENTITY,
+  PLANET_ID,
+} from "../../src/sim/world/ids.js";
 import type { EntityId } from "../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
 import { npcHasEscapePod } from "../../src/sim/world/pod-fit.js";
@@ -291,9 +295,33 @@ function stageHitRound(twin: Stage, hitCase: HitCase): boolean[] {
   if (liveEntityCount(world) + ships.length >= DEBRIS_ENTITY_LIMIT) {
     throw new StagingFault("too large a round for its launches");
   }
+  // The game drops a refused launch, which would then count as a hit without
+  // one: each ship's own roll says whether she must be a hulk after it.
+  const rolled = ships.map(
+    (ship) =>
+      shouldAbandon(
+        world,
+        ship,
+        {
+          victim: ship.id,
+          aggressor: emitter.id,
+          kind: "laser",
+          lethal: false,
+          energyRemaining: hitCase.energyLeft,
+          amount: hitCase.damage,
+        },
+        facts.system?.shipKinds,
+        capsuleModelOf(twin),
+        twin.state.tick,
+        0,
+      ) !== undefined,
+  );
   dealHits(twin, emitter, ships, hitCase.damage, facts);
 
   const abandoned = ships.map((ship) => ship.hulk === true);
+  if (abandoned.some((hulk, index) => hulk !== rolled[index])) {
+    throw new StagingFault("a refused launch");
+  }
   for (const ship of ships) {
     if (Math.abs(ship.energy - hitCase.energyLeft) > HIT_ENERGY_TOLERANCE) {
       throw new StagingFault("energy after the hit", String(ship.energy));
@@ -1273,11 +1301,15 @@ function liveCapsules(world: World): Entity[] {
  */
 function chosenBody(capsule: Entity): Body | "none" {
   if (capsule.ai === null) return "none";
-  const station = readSlot(capsule.ai.params, "stn") !== null;
-  const planet = readSlot(capsule.ai.params, "pln") !== null;
-  if (station && planet) throw new StagingFault("a capsule with two choices");
-  if (station) return "station";
-  return planet ? "planet" : "none";
+  const station = readSlot(capsule.ai.params, "stn");
+  const planet = readSlot(capsule.ai.params, "pln");
+  if (station !== null && planet !== null) {
+    throw new StagingFault("a capsule with two choices");
+  }
+  if (station === null && planet === null) return "none";
+  if (station === MAIN_STATION_ID) return "station";
+  if (planet === PLANET_ID) return "planet";
+  throw new StagingFault("a choice that is neither body");
 }
 
 // Places and the one attitude
