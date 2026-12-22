@@ -85,7 +85,10 @@ import {
   TYPE_B_SESSIONS,
 } from "./abandonment-thresholds.js";
 import type { ChoiceCounts, ChoicePoint } from "./abandonment-thresholds.js";
-import { poissonCountsAgree } from "./oolite-comparison-thresholds.js";
+import {
+  poissonCountsAgree,
+  proportionsAgree,
+} from "./oolite-comparison-thresholds.js";
 import type { Proportion } from "./oolite-comparison-thresholds.js";
 
 /** Every retirement of a run: `retireShip` takes a reason and keeps none. */
@@ -365,16 +368,32 @@ function shownShares(side: Side<Proportion>): string {
   return shown(side, share, share(pooled(side)));
 }
 
-function interval({ trials }: Proportion, chance: number): string {
-  return binomialInterval(trials, chance).join(" to ");
-}
-
 /** A verdict of a random test, and what the reading rules ask after it. */
 function randomTest(agrees: boolean): string {
   const verdict = agrees ? "agrees" : "differs";
   return mode.confirms
     ? verdict
     : `${verdict}, reading: ${readRandomTest(agrees)}`;
+}
+
+/**
+ * The three random tests of one sample, each with its own reading: a test that
+ * missed is confirmed by that same test, not by one of the other two.
+ */
+function sampleTests(
+  wegolite: Proportion,
+  oolite: Proportion,
+  chance: number,
+): string {
+  const inside = (side: Proportion): string => {
+    const [low, high] = binomialInterval(side.trials, chance);
+    const agrees = side.successes >= low && side.successes <= high;
+    return `${String(low)} to ${String(high)}: ${randomTest(agrees)}`;
+  };
+  return (
+    `Oolite in ${inside(oolite)}; Wegolite in ${inside(wegolite)}; ` +
+    `equal shares: ${randomTest(proportionsAgree(wegolite, oolite))}`
+  );
 }
 
 /** The keys of a session's record, with their own type. */
@@ -398,9 +417,17 @@ scenario(
   () => {
     const oolite = ooliteSide(({ fits }) => fits);
     const wegolite = wegoliteSide(stagePodFit);
-    const rows = rowsOf(wegolite).map((hull) => {
+    const chanceOf = (hull: string): number => {
       const chance = POD_FIT_HULLS.find(({ key }) => key === hull)?.chance;
       if (chance === undefined) throw new StagingFault("a hull of no row");
+      return chance;
+    };
+    const isExact = (hull: string): boolean => [0, 1].includes(chanceOf(hull));
+    const hulls = rowsOf(wegolite).filter(
+      (hull) => !mode.confirms || !isExact(hull),
+    );
+    const rows = hulls.map((hull) => {
+      const chance = chanceOf(hull);
       const fitted = (side: Side<StagedSession["fits"]>): Side<Proportion> =>
         pickFrom(side, (fits) => ({
           successes: fits[hull].fitted,
@@ -409,7 +436,6 @@ scenario(
       const o = fitted(oolite);
       const w = fitted(wegolite);
       const agrees = podFitAgrees(chance, pooled(w), pooled(o));
-      const exact = chance === 0 || chance === 1;
       return {
         trials: {
           row: hull,
@@ -419,12 +445,13 @@ scenario(
         },
         line:
           `${hull}: Oolite ${shownShares(o)}; Wegolite ${shownShares(w)}; ` +
-          (exact
+          (isExact(hull)
             ? `every one of chance ${String(chance)}: ${agrees ? "agrees" : "differs"}`
             : randomTest(agrees)),
       };
     });
-    return reportOf(rows);
+    const { type, trials, lines } = reportOf(rows);
+    return { type, trials, lines: [...lines, ...leftOut("exact hulls")] };
   },
 );
 
@@ -460,9 +487,8 @@ scenario(
           `${hitCase.id}: Oolite ${shownShares(o)}; Wegolite ${shownShares(w)}; ` +
           (hitCase.expectation === "never"
             ? `exactly 0: ${verdict}`
-            : `intervals ${interval(pooled(o), ABANDON_CHANCE)} and ` +
-              `${interval(pooled(w), ABANDON_CHANCE)}: ` +
-              randomTest(verdict === "agrees")),
+            : `${sampleTests(pooled(w), pooled(o), ABANDON_CHANCE)}; ` +
+              `together ${verdict}`),
       };
     });
     const { type, trials, lines } = reportOf(rows);
@@ -812,13 +838,14 @@ function choiceReading(
   if (wegolite.none > 0 || oolite.none > 0) {
     return `${verdict}, a capsule chose no body`;
   }
-  const [o, w] = [oolite, wegolite].map((side) =>
-    interval(
-      { successes: side.station, trials: capsulesOf(side) },
-      STATION_CHOICE_CHANCE,
-    ),
+  const stations = (side: ChoiceCounts): Proportion => ({
+    successes: side.station,
+    trials: capsulesOf(side),
+  });
+  return (
+    `${sampleTests(stations(wegolite), stations(oolite), STATION_CHOICE_CHANCE)}; ` +
+    `together ${verdict}`
   );
-  return `intervals ${String(o)} and ${String(w)}: ${randomTest(verdict === "agrees")}`;
 }
 
 /** The capsules of `point` by choice, alert condition and target. */

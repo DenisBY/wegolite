@@ -251,21 +251,20 @@ export function stageHitCase(
 ): HitCount {
   const twin = emptyTwin(epoch);
   stepTicks(twin, HIT_CASES.indexOf(hitCase));
-  let counted = 0;
-  let launches = 0;
-  while (counted < rolls) {
-    const victims = Math.min(HIT_SHIPS_PER_ROUND, rolls - counted);
-    launches += stageHitRound(twin, hitCase, victims);
-    counted += victims;
+  const abandoned: boolean[] = [];
+  while (abandoned.length < rolls) {
+    abandoned.push(...stageHitRound(twin, hitCase));
   }
-  return { launches, rolls: counted };
+  // Whole rounds are staged and the first `rolls` count, as in the probe.
+  const counted = abandoned.slice(0, rolls);
+  return { launches: counted.filter(Boolean).length, rolls: counted.length };
 }
 
-/** One round of C1; returns its launches and leaves the world as it was. */
-function stageHitRound(twin: Stage, hitCase: HitCase, victims: number): number {
+/** One round of C1: whether each victim was abandoned. Leaves the world empty. */
+function stageHitRound(twin: Stage, hitCase: HitCase): boolean[] {
   const { world } = twin;
   const centre = siteAt(twin.layout, "F");
-  const places = hitGrid(twin.layout).slice(0, victims);
+  const places = hitGrid(twin.layout).slice(0, HIT_SHIPS_PER_ROUND);
   const emitter = spawnHull(twin, HIT_EMITTER_HULL, centre);
   const ships = spawnFitted(twin, HIT_HULL, places);
   checkPlaced(twin, [emitter, ...ships], [centre, ...places], "F");
@@ -289,22 +288,22 @@ function stageHitRound(twin: Stage, hitCase: HitCase, victims: number): number {
     ship.energy = hitCase.energy;
   }
   // Above the limit a launch is refused without a word (`debrisAdmitted`).
-  if (liveEntityCount(world) + victims >= DEBRIS_ENTITY_LIMIT) {
+  if (liveEntityCount(world) + ships.length >= DEBRIS_ENTITY_LIMIT) {
     throw new StagingFault("too large a round for its launches");
   }
   dealHits(twin, emitter, ships, hitCase.damage, facts);
 
-  const hulks = ships.filter((ship) => ship.hulk);
+  const abandoned = ships.map((ship) => ship.hulk === true);
   for (const ship of ships) {
     if (Math.abs(ship.energy - hitCase.energyLeft) > HIT_ENERGY_TOLERANCE) {
       throw new StagingFault("energy after the hit", String(ship.energy));
     }
   }
-  if (liveCapsules(world).length !== hulks.length) {
+  if (liveCapsules(world).length !== abandoned.filter(Boolean).length) {
     throw new StagingFault("not one capsule for each hulk");
   }
   endRound(twin);
-  return hulks.length;
+  return abandoned;
 }
 
 /**
@@ -473,6 +472,8 @@ function launchFrom(
   const facts = factsOf(twin);
   const eject = statsFor(facts.flight, ship.specKey).aftEjectPosition;
   if (eject === undefined) throw new StagingFault("no eject position");
+  // Before the hand-off, which must not decide what it is measured against.
+  const ejectDirection = rotate(ship.orientation, normalizeVec(eject));
   const capsule = handOff(twin, ship, context);
   return {
     hull: ship.specKey,
@@ -481,7 +482,7 @@ function launchFrom(
     reading: {
       shipForward: axesOf(shipForward),
       shipSpeed,
-      ejectDirection: axesOf(rotate(ship.orientation, normalizeVec(eject))),
+      ejectDirection: axesOf(ejectDirection),
       massRatio: capsuleModelOf(twin).mass / shipMassOf(facts, ship.specKey),
       capsuleVelocity: axesOf(shipVelocity(capsule)),
       shipVelocityChange: axesOf(sub(shipVelocity(ship), before)),
@@ -1266,11 +1267,17 @@ function liveCapsules(world: World): Entity[] {
   return world.store.live.filter((entity) => isEscapeCapsule(entity));
 }
 
-/** The body a capsule has chosen: the slots `stn` and `pln` of its AI. */
+/**
+ * The body a capsule has chosen: the slots `stn` and `pln` of its AI, of which
+ * a choice sets one and clears the other (`oolite-priorityai.js:4306-4316`).
+ */
 function chosenBody(capsule: Entity): Body | "none" {
   if (capsule.ai === null) return "none";
-  if (readSlot(capsule.ai.params, "stn") !== null) return "station";
-  return readSlot(capsule.ai.params, "pln") === null ? "none" : "planet";
+  const station = readSlot(capsule.ai.params, "stn") !== null;
+  const planet = readSlot(capsule.ai.params, "pln") !== null;
+  if (station && planet) throw new StagingFault("a capsule with two choices");
+  if (station) return "station";
+  return planet ? "planet" : "none";
 }
 
 // Places and the one attitude
@@ -1518,16 +1525,15 @@ function endRound(twin: Stage): void {
 }
 
 /**
- * One step, after which every ship that is not the case's is removed, as the
+ * One step, after which everything that is not the case's is removed, as the
  * probe removes it when it appears: the station misses its patrol and launches
- * a new one within a minute.
+ * a new one within a minute, and an explosion leaves debris, which in Oolite is
+ * a ship too (`ShipEntity.m:8085-8107`).
  */
 function advance(twin: Stage): SimEvent[] {
   const events = twin.step();
-  const foreign = twin.world.store.live.filter(
-    ({ id, kind }) => kind === "ship" && !twin.own.has(id),
-  );
-  for (const ship of foreign) killEntity(twin.world, ship.id);
+  const foreign = twin.world.store.live.filter(({ id }) => !twin.own.has(id));
+  for (const { id } of foreign) killEntity(twin.world, id);
   return events;
 }
 
