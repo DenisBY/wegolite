@@ -492,9 +492,7 @@ function launchFrom(
 
 function sampleFlights(launches: readonly Launch[]): void {
   for (const { ship, capsule, samples } of launches) {
-    if (ship.dead || capsule.dead) {
-      throw new StagingFault("a capsule or hulk is missing at a sample");
-    }
+    checkPresent([ship, capsule], "C3");
     samples.push({
       distance: length(sub(capsule.position, ship.position)),
       speed: length(shipVelocity(capsule)),
@@ -626,30 +624,42 @@ function stageChoicesAt(
   point: ChoicePoint,
   count: number,
 ): ChoiceSeen[] {
-  const capsules = launchCapsules(twin, point, count);
+  const { hulks, capsules } = launchCapsules(twin, point, count);
   for (const capsule of capsules) checkBodies(twin.layout, capsule, point);
   stepTicks(twin, ticks(CHOICE_READ_SECONDS));
+  checkPresent([...hulks, ...capsules], "C4");
   const view = deliveryOf(twin).view();
-  const seen = capsules.map((capsule): ChoiceSeen => {
-    if (capsule.dead) throw new StagingFault("a capsule is missing in C4");
-    return {
-      point,
-      choice: chosenBody(capsule),
-      alert: view.alertCondition(capsule.id),
-      target: nameOf(twin, capsule.nav.targetId),
-    };
-  });
+  const seen = capsules.map((capsule): ChoiceSeen => ({
+    point,
+    choice: chosenBody(capsule),
+    alert: view.alertCondition(capsule.id),
+    target: nameOf(twin, capsule.nav.targetId),
+  }));
   endRound(twin);
   return seen;
 }
 
-/** The capsules of `count` parents at rest on a grid at `site`, in launch order. */
-function launchCapsules(twin: Stage, site: Site, count: number): Entity[] {
+/** `count` parents at rest on a grid at `site` and their capsules, in launch order. */
+function launchCapsules(
+  twin: Stage,
+  site: Site,
+  count: number,
+): { readonly hulks: readonly Entity[]; readonly capsules: readonly Entity[] } {
   const places = squareGrid(twin.layout, site, count, GRID_SPACING_METRES);
-  const parents = spawnFitted(twin, CAPSULE_PARENT, places);
-  checkPlaced(twin, parents, places, site);
+  const hulks = spawnFitted(twin, CAPSULE_PARENT, places);
+  checkPlaced(twin, hulks, places, site);
   const context = deliveryOf(twin);
-  return parents.map((parent) => handOff(twin, parent, context));
+  return {
+    hulks,
+    capsules: hulks.map((parent) => handOff(twin, parent, context)),
+  };
+}
+
+/** A ship or capsule that is lost before its case reads it is a fault. */
+function checkPresent(ships: readonly Entity[], row: string): void {
+  if (ships.some(({ dead }) => dead)) {
+    throw new StagingFault(`a hulk or capsule is missing in ${row}`);
+  }
 }
 
 /** The bodies that count at `capsule` are those of `point`, near and far. */
@@ -819,8 +829,9 @@ interface Taken {
  */
 function takeFour(twin: Stage): Taken[] {
   for (let batch = 1; batch <= MAX_JOURNEY_BATCHES; batch += 1) {
-    const capsules = launchCapsules(twin, "J", JOURNEY_BATCH);
+    const { hulks, capsules } = launchCapsules(twin, "J", JOURNEY_BATCH);
     stepTicks(twin, ticks(JOURNEY_READ_SECONDS));
+    checkPresent([...hulks, ...capsules], "C5");
     const ready = capsules.filter((capsule) => isReadyToMove(capsule));
     const bound = (body: Body, count: number): Taken[] =>
       ready
@@ -853,7 +864,6 @@ function takeFour(twin: Stage): Taken[] {
 /** The state that row C5 demands of a capsule in the tick of the move. */
 function isReadyToMove(capsule: Entity): boolean {
   return (
-    !capsule.dead &&
     capsule.ai !== null &&
     readSlot(capsule.ai.params, "wp") === null &&
     dockInstruction(capsule.ai) === null &&
@@ -1102,7 +1112,7 @@ export function stageHulks(epoch: number): StagedSession["hulks"] {
     if (ship.dead !== (explodedAt !== undefined)) {
       throw new StagingFault("a hulk left without an explosion");
     }
-    if (capsule.dead) throw new StagingFault("a capsule is missing in C6");
+    checkPresent([capsule], "C6");
   }
   endRound(twin);
   return {
