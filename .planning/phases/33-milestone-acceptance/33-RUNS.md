@@ -63,5 +63,6 @@ The judged epochs on the remote test machine (plan 33-07, Task 1). The eight has
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | judged 1 | `5e29c36b` | 2026-12-22 03:28 | 8 OK | 0 | 82 s | agrees | agrees | agrees | agrees | differs: distance at 30 s for `cobra3-trader` and `python`; the other 22 rows agree | agrees | agrees | agrees | agrees |
 | judged 2 | `5e29c36b` | 2026-12-22 03:30 | 8 OK | 0 | 80 s | the same | the same | the same | the same | the same | the same | the same | the same | the same |
+| judged 3, after the fix of C3 | `74933ee8` | 2026-12-22 03:59 | 8 OK | 0 | 82 s | the same | the same | the same | the same | agrees: all 24 rows | the same | the same | the same | the same |
 
-All 222 output lines of the two runs are identical. All 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.
+All 222 output lines of the first two runs are identical. The third, the whole measure on the fixing commit (33-COMPARISON.md, "After the fix"), differs from them only in the twelve distances of C3. In all three runs all 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.

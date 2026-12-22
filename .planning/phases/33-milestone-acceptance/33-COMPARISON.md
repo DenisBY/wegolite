@@ -5,7 +5,7 @@ Plan 33-07, 2026-12-22. ROADMAP Phase 33 criterion 3; QUAL-16; decisions D-07 an
 **Verdict.** On the first judged run every scenario agrees except C3: 30 s after the launch the capsules of
 `cobra3-trader` and `python` are 63.0 m and 74.1 m farther from their hulk than Oolite's, over tolerances of
 60.6 m and 70.2 m. All 18 random tests agree. The miss traces to one clear port error, a new capsule's initial
-destination. The times of the journeys of C5, which no rule judges, differ far beyond chance; both causes are
+destination, fixed in `74933ee8`; the judged measure on that commit agrees in every scenario. The times of the journeys of C5, which no rule judges, differ far beyond chance; both causes are
 recorded divergences and Oolite's coarse frames.
 
 ## Method
@@ -22,7 +22,8 @@ recorded divergences and Oolite's coarse frames.
   (`0c437867`, plan 33-05), committed and pinned before any judged Wegolite run.
 - **Wegolite side.** `tests/measure/abandonment.measure.ts` at commit `5e29c36b` on the remote test machine:
   epochs 101 to 103 for C0 to C4 and C6, 111 to 120 for C5, no replacement epoch used. Two runs, all 222
-  output lines identical.
+  output lines identical. The tables show this run. After the fix the whole measure ran once more, at `74933ee8`
+  ("After the fix").
 - **Windows.** C1 one second, C3 30 s, C4 40 s, C5 up to 1,200 s, C6 60 s.
 - **Confirmation.** None: no random test missed.
 - **Diagnosis.** After the verdicts, one more Oolite session with a probe of its own (a trace per frame) and
@@ -102,7 +103,7 @@ Oolite, and the point where it was launched in Wegolite.
   `destination` 0,0,0 after the launch, and 27 kept it until their second think; the other three were dodging
   their hulk by then, which writes a point of its own.
 - Wegolite: `spawnEntity` sets `nav.destination` to the spawn position (`src/sim/world/world.ts:1206-1210`),
-  and `spawnCapsule` leaves it so.
+  and `spawnCapsule` left it so until `74933ee8`.
 
 **Why it matters.** When the shuttle AI chooses a body, that entry only stores the choice, flies to the
 destination the ship already has, and thinks again a second later (`oolite-shuttleAI.js`, last entry,
@@ -149,6 +150,30 @@ above.
 The same default holds for every other ship of Wegolite. Only escape capsules fly the shuttle AI, so the fix is
 limited to them; the rest is the todo
 [new ship destination default](../../todos/pending/2026-12-22-new-ship-destination-default.md).
+
+## After the fix
+
+`74933ee8` gives a new escape capsule the witchpoint as its destination. The whole judged measure ran again on that
+commit: the same epochs, the same Oolite samples, all eight hashes OK before and after (33-RUNS.md, run "judged 3").
+Of the 222 output lines, only the twelve distances of C3 changed; every scenario agrees.
+
+| Row of C3 | Oolite | Wegolite before | Difference before | Wegolite after | Difference after | Tolerance | Verdict after |
+|---|---|---|---|---|---|---|---|
+| `viper` at 5 s | 345.5 m | 364.3 m | 18.9 m | 368.2 m | 22.8 m | 48.4 m | agrees |
+| `viper` at 10 s | 527.6 m | 535.0 m | 7.4 m | 547.0 m | 19.4 m | 52.0 m | agrees |
+| `viper` at 20 s | 942.3 m | 976.3 m | 34.0 m | 966.4 m | 24.1 m | 60.3 m | agrees |
+| `viper` at 30 s | 1,417.1 m | 1,456.1 m | 39.0 m | 1,438.3 m | 21.2 m | 69.8 m | agrees |
+| `cobra3-trader` at 5 s | 352.3 m | 353.6 m | 1.2 m | 368.2 m | 15.9 m | 41.8 m | agrees |
+| `cobra3-trader` at 10 s | 471.2 m | 470.5 m | -0.7 m | 482.8 m | 11.6 m | 44.2 m | agrees |
+| `cobra3-trader` at 20 s | 830.0 m | 881.3 m | 51.3 m | 844.1 m | 14.1 m | 51.4 m | agrees |
+| `cobra3-trader` at 30 s | 1,290.4 m | 1,353.4 m | 63.0 m | 1,301.1 m | 10.7 m | 60.6 m | agrees |
+| `python` at 5 s | 387.4 m | 394.5 m | 7.1 m | 407.7 m | 20.3 m | 50.9 m | agrees |
+| `python` at 10 s | 542.1 m | 533.6 m | -8.4 m | 557.8 m | 15.7 m | 54.0 m | agrees |
+| `python` at 20 s | 896.2 m | 951.8 m | 55.7 m | 919.1 m | 22.9 m | 61.1 m | agrees |
+| `python` at 30 s | 1,349.7 m | 1,423.9 m | 74.1 m | 1,370.6 m | 20.9 m | 70.2 m | agrees |
+
+The differences at 5 s and 10 s grew a little. Before the fix two effects partly cancelled there: Wegolite's turn was
+too early, and Oolite's first choice comes later in its coarse frames.
 
 ## The journey times of C5 (a reading, judged by no rule)
 
@@ -211,6 +236,8 @@ missing queue). Todo:
 Every "differs" that no fix has removed, with its source lines, numbers and todo. This is the one current list;
 a later run of the judged measure updates it in the commit that adds its results.
 
-- C3, distance at 30 s for `cobra3-trader` (Oolite 1,290.4 m, Wegolite 1,353.4 m, tolerance 60.6 m) and `python`
-  (1,349.7 m, 1,423.9 m, tolerance 70.2 m); `ShipEntity.h:192` and `ShipEntity.m:2047-2072` against
-  `src/sim/world/world.ts:1206-1210`. No todo: a clear port error, open until the fix of Task 3.
+None on the current code.
+
+- Removed by `74933ee8` (plan 33-07, Task 3): C3, distance at 30 s for `cobra3-trader` (Oolite 1,290.4 m, Wegolite
+  1,353.4 m, tolerance 60.6 m) and `python` (1,349.7 m, 1,423.9 m, tolerance 70.2 m); `ShipEntity.h:192` and
+  `ShipEntity.m:2047-2072` against `src/sim/world/world.ts:1206-1210`. Now 1,301.1 m and 1,370.6 m, which agrees.
