@@ -42,7 +42,7 @@ key-decisions:
 patterns-established:
   - "Mutations are run on a copy under /tmp that is mounted over the file, never in the repository"
 
-requirements-completed: [QUAL-16]
+requirements-completed: []
 
 coverage:
   - id: D1
@@ -70,7 +70,7 @@ coverage:
 
 duration: 47 min
 completed: 2026-12-22
-status: complete
+status: in-progress
 ---
 
 # Phase 33 Plan 06: Wegolite's Side of the Abandonment Comparison Summary
@@ -287,5 +287,3 @@ None that stopped a task. One final run of the guard tests was cut off by a time
 ## Self-Check: PASSED
 
 Both modified files and `smoke-a-only.json` exist, `6d7e4e25`, `28b0f217` and `b4f4e061` are ancestors of HEAD, and nothing under `src/` differs from `06c17758`. This covers Tasks 1 and 2 only.
-</content>
-</invoke>
