@@ -490,7 +490,7 @@ Plans:
 **Gate**: `verify-full` on the remote.
 **Research flag**: none; existing gates. The comparison follows Phase 26's design (scripts hashed first, several runs per scenario, thresholds first).
 **Todos**: `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for the new specs); candidate at triage: `2026-11-14-measure-oolite-reference-in-docker.md` (its explosion-look capture items)
-**Plans**: 6/10 plans executed
+**Plans**: 7/10 plans executed
 
 Plans:
 **Wave 1**
@@ -508,7 +508,7 @@ Plans:
 - [x] 33-05-PLAN.md — thirteen Oolite sessions on the remote and the pinned derived numbers
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 33-07-PLAN.md — the judged Wegolite run, the verdicts, the comparison report and, only if a port error is found, its fix
+- [x] 33-07-PLAN.md — the judged Wegolite run, the verdicts, the comparison report and, only if a port error is found, its fix
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 33-08-PLAN.md — the draft pull request's CI run on GitHub and the measured margins
@@ -577,7 +577,7 @@ Pending todos (61 in `.planning/todos/pending` on 2026-12-13) can run as quick t
 | 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
-| 33. Milestone Acceptance | v2.5 | 6/10 | In Progress | - |
+| 33. Milestone Acceptance | v2.5 | 7/10 | In Progress | - |
 
 ## Backlog
 
