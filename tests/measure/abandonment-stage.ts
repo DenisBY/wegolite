@@ -21,7 +21,7 @@
 
 import { AI_REGISTRY } from "../../src/sim/ai/registry.js";
 import { createPriorityAi } from "../../src/sim/ai/priority.js";
-import { readSlot } from "../../src/sim/ai/priority/state.js";
+import { dockInstruction, readSlot } from "../../src/sim/ai/priority/state.js";
 import type { TreeId } from "../../src/sim/ai/priority/trees.js";
 import { TICKS_PER_SECOND, ticks } from "../../src/sim/ai/time.js";
 import { resolveShots } from "../../src/sim/combat/step.js";
@@ -62,6 +62,7 @@ import type { EntityId } from "../../src/sim/world/ids.js";
 import type { SystemLayout } from "../../src/sim/world/layout.js";
 import { npcHasEscapePod } from "../../src/sim/world/pod-fit.js";
 import { isScanClass } from "../../src/sim/world/populate.js";
+import type { RetireReason } from "../../src/sim/world/retire.js";
 import { stationLaunchPort } from "../../src/sim/world/station-launch.js";
 import {
   stationRandomFor,
@@ -79,8 +80,16 @@ import {
 import type { World } from "../../src/sim/world/world.js";
 import { aiWorldTwin, parkPlayer, treeOf } from "../helpers/ai-world.js";
 import type { AiWorldTwin } from "../helpers/ai-world.js";
-import type { StagedSession } from "./abandonment-reference.js";
+import type { JourneySession, StagedSession } from "./abandonment-reference.js";
 import {
+  BODY_EXCLUSION_METRES,
+  CAPSULE_TOP_SPEED,
+  CHOICE_FAR_OFFSET_METRES,
+  CHOICE_NEAR_METRES,
+  CHOICE_READ_SECONDS,
+  CHOICE_STATION_ONLY_METRES,
+  CHOICES_PER_POINT,
+  CHOICES_STATION_ONLY,
   EJECT_SPEED,
   FLIGHT_SAMPLE_SECONDS,
   GRID_SPACING_METRES,
@@ -99,6 +108,18 @@ import {
   HULK_SPACING_METRES,
   HULK_STATE,
   HULK_WATCH_SECONDS,
+  JOURNEY_BATCH,
+  JOURNEY_CAP_SECONDS,
+  JOURNEY_DRIFT_TOLERANCE,
+  JOURNEY_LAUNCH_METRES,
+  JOURNEY_LAUNCH_PLANET_METRES,
+  JOURNEY_PLANET_ANGLES_DEGREES,
+  JOURNEY_PLANET_CAPSULES,
+  JOURNEY_READ_SECONDS,
+  JOURNEY_SPEED_TOLERANCE,
+  JOURNEY_START_METRES,
+  JOURNEY_STATION_CAPSULES,
+  JOURNEY_TRACE_SECONDS,
   LAUNCH_BATCH_PER_HULL,
   LAUNCH_HULLS,
   LAUNCH_SHIP_SPEED,
@@ -107,6 +128,7 @@ import {
   LAVE_PLANET_RADIUS_METRES,
   LAVE_STATION_PLANET_METRES,
   LAVE_WITCHPOINT_PLANET_METRES,
+  NEAR_BODY_METRES,
   PLACE_TOLERANCE_METRES,
   POD_FIT_PER_HULL,
   POD_FIT_WAIT_SECONDS,
@@ -114,7 +136,12 @@ import {
   SHIP_SPEED_TOLERANCE,
   SITE_BEYOND_STATION_METRES,
 } from "./abandonment-thresholds.js";
-import type { Axes, HitCase, LaunchReading } from "./abandonment-thresholds.js";
+import type {
+  Axes,
+  ChoicePoint,
+  HitCase,
+  LaunchReading,
+} from "./abandonment-thresholds.js";
 
 /**
  * What the contract calls a staging fault. `fault` names its kind and holds no
@@ -151,6 +178,19 @@ const MAX_PICKS_PER_ROUND = 1_000;
 
 /** Ships of C0 in one round, as in the probe. */
 const POD_FIT_SHIPS_PER_ROUND = 50;
+
+/** The hull whose capsules C4 and C5 follow. */
+const CAPSULE_PARENT = "cobra3-trader";
+
+/** Batches of C5 that do not yield the four before it is a fault, as in the probe. */
+const MAX_JOURNEY_BATCHES = 5;
+
+// The controls of C5, with the probe's numbers.
+const CONTROL_DOCKED_METRES = 1_500;
+const CONTROL_LANDED_METRES = 1_000;
+const CONTROL_ACT_SECONDS = 5;
+/** How far behind its capsule the control's pirate starts. */
+const CONTROL_PIRATE_METRES = 2_500;
 
 // C0: who carries a pod
 
@@ -278,7 +318,7 @@ function dealHits(
   ships: readonly Entity[],
   damage: number,
   facts: NpcStepFacts,
-): void {
+): SimEvent[] {
   const { state, world, layout, options } = twin;
   const records = ships.map((ship): HitRecord => ({
     kind: "laser",
@@ -287,7 +327,7 @@ function dealHits(
     amount: damage,
     sourcePosition: emitter.position,
   }));
-  resolveShots(
+  return resolveShots(
     world,
     true,
     state,
@@ -527,6 +567,480 @@ function axesOf({ x, y, z }: Vec3): Axes {
   return [x, y, z];
 }
 
+// C4: the first choice
+
+type Body = "station" | "planet";
+
+/** The bodies that count at a place of C4, by how far they are. */
+interface CountingBodies {
+  readonly near: readonly Body[];
+  readonly far: readonly Body[];
+}
+
+const CHOICE_BODIES: Readonly<Record<ChoicePoint, CountingBodies>> = {
+  N: { near: ["station", "planet"], far: [] },
+  W0: { near: [], far: ["station", "planet"] },
+  P: { near: ["station"], far: ["planet"] },
+};
+
+/** What one capsule of C4 held when its choice was read. */
+export interface ChoiceSeen {
+  readonly point: ChoicePoint;
+  readonly choice: Body | "none";
+  readonly alert: number;
+  readonly target: string;
+}
+
+/**
+ * C4: what capsules choose at N, W0 and P. One twin holds the three places,
+ * since a capsule's draws are keyed by its id: three equal twins would choose
+ * alike.
+ */
+export function stageChoices(epoch: number): {
+  readonly choices: StagedSession["choices"];
+  readonly seen: readonly ChoiceSeen[];
+} {
+  const twin = emptyTwin(epoch);
+  const seen = [
+    ...stageChoicesAt(twin, "N", CHOICES_PER_POINT),
+    ...stageChoicesAt(twin, "W0", CHOICES_PER_POINT),
+    ...stageChoicesAt(twin, "P", CHOICES_STATION_ONLY),
+  ];
+  const chose = (point: ChoicePoint, body: ChoiceSeen["choice"]): number =>
+    seen.filter((at) => at.point === point && at.choice === body).length;
+  const counts = (
+    point: ChoicePoint,
+  ): StagedSession["choices"][ChoicePoint] => ({
+    station: chose(point, "station"),
+    planet: chose(point, "planet"),
+    none: chose(point, "none"),
+  });
+  return {
+    choices: { N: counts("N"), W0: counts("W0"), P: counts("P") },
+    seen,
+  };
+}
+
+function stageChoicesAt(
+  twin: Stage,
+  point: ChoicePoint,
+  count: number,
+): ChoiceSeen[] {
+  const capsules = launchCapsules(twin, point, count);
+  for (const capsule of capsules) checkBodies(twin.layout, capsule, point);
+  stepTicks(twin, ticks(CHOICE_READ_SECONDS));
+  const view = deliveryOf(twin).view();
+  const seen = capsules.map((capsule): ChoiceSeen => {
+    if (capsule.dead) throw new StagingFault("a capsule is missing in C4");
+    return {
+      point,
+      choice: chosenBody(capsule),
+      alert: view.alertCondition(capsule.id),
+      target: nameOf(twin, capsule.nav.targetId),
+    };
+  });
+  endRound(twin);
+  return seen;
+}
+
+/** The capsules of `count` parents at rest on a grid at `site`, in launch order. */
+function launchCapsules(twin: Stage, site: Site, count: number): Entity[] {
+  const places = squareGrid(twin.layout, site, count, GRID_SPACING_METRES);
+  const parents = spawnFitted(twin, CAPSULE_PARENT, places);
+  checkPlaced(twin, parents, places, site);
+  const context = deliveryOf(twin);
+  return parents.map((parent) => handOff(twin, parent, context));
+}
+
+/** The bodies that count at `capsule` are those of `point`, near and far. */
+function checkBodies(
+  layout: SystemLayout,
+  capsule: Entity,
+  point: ChoicePoint,
+): void {
+  const bodies: readonly Body[] = ["station", "planet"];
+  for (const body of bodies) {
+    const { position, radius } = layout[body];
+    const distance = length(sub(capsule.position, position));
+    const counts = distance > radius + BODY_EXCLUSION_METRES;
+    const near = counts && distance <= NEAR_BODY_METRES;
+    const far = counts && distance > NEAR_BODY_METRES;
+    const { near: allNear, far: allFar } = CHOICE_BODIES[point];
+    if (near !== allNear.includes(body) || far !== allFar.includes(body)) {
+      throw new StagingFault(`the ${body} at ${point}`, String(distance));
+    }
+  }
+}
+
+/** What `id` is called in a log: the hull's key, or the bare id of a body. */
+function nameOf(twin: Stage, id: EntityId): string {
+  if (id === NO_ENTITY) return "-";
+  return twin.world.store.get(id)?.specKey ?? `body ${String(id)}`;
+}
+
+// C5: the journey to its end
+
+/** A retirement, as a wrapper around `retireShip` records it. */
+export interface Retirement {
+  readonly id: EntityId;
+  readonly reason: RetireReason;
+}
+
+type JudgedJourney = JourneySession["journeys"][number];
+
+/** One capsule from the move to its end; "gone": taken by a scoop. */
+export interface Journey extends Omit<JudgedJourney, "outcome"> {
+  readonly outcome: JudgedJourney["outcome"] | "gone";
+  /** Who destroyed it. */
+  readonly by?: string;
+}
+
+/** A capsule under way, every `JOURNEY_TRACE_SECONDS`. */
+export interface TracePoint {
+  /** Its number in the run, from 1. */
+  readonly capsule: number;
+  readonly seconds: number;
+  /** To the centre of the body it was bound for at the move. */
+  readonly distance: number;
+  readonly chosen: Body | "none";
+  readonly waypoint: boolean;
+  readonly docking: boolean;
+  readonly alert: number;
+  readonly target: string;
+}
+
+export interface JourneyRun {
+  /** The station's capsules, then the planet's, each in launch order. */
+  readonly journeys: readonly Journey[];
+  readonly trace: readonly TracePoint[];
+}
+
+/** A capsule of a run, from the move on. */
+interface Traveller {
+  readonly capsule: Entity;
+  readonly body: Body;
+  readonly start: Journey["start"];
+  /** Whether it was in tow after the last step. */
+  towed: boolean;
+  end?: Pick<Journey, "outcome" | "seconds" | "by">;
+}
+
+/** What a control does to its capsules after the move. */
+interface Act {
+  readonly tick: number;
+  readonly run: () => readonly SimEvent[];
+}
+
+/**
+ * C5: one station capsule from the dock's side and three planet capsules, from
+ * the move to their ends. `retired` is the record of every retirement that the
+ * caller's wrapper around `retireShip` keeps: the function itself keeps no
+ * reason.
+ */
+export function stageJourneys(
+  epoch: number,
+  retired: readonly Retirement[],
+): JourneyRun {
+  const twin = emptyTwin(epoch);
+  const four = takeFour(twin);
+  const travellers = four.map(({ capsule, body, state }, index) => {
+    if (body === "station") {
+      moveBeforeDock(twin.layout, capsule, JOURNEY_START_METRES);
+    } else {
+      moveAbovePlanet(
+        twin.layout,
+        capsule,
+        planetAngle(index - JOURNEY_STATION_CAPSULES),
+        JOURNEY_START_METRES,
+      );
+    }
+    return travellerOf(twin, capsule, body, state);
+  });
+  return watchJourneys(twin, travellers, retired);
+}
+
+/**
+ * The four controls of C5, which tell its outcomes apart: a capsule that docks,
+ * one that lands, one destroyed by a hit and one scooped by a pirate, in this
+ * order. The last two stay where they are.
+ */
+export function stageJourneyControls(
+  epoch: number,
+  retired: readonly Retirement[],
+): JourneyRun {
+  const twin = emptyTwin(epoch);
+  const [docks, lands, dies, scooped] = takeFour(twin);
+  if (
+    docks === undefined ||
+    lands === undefined ||
+    dies === undefined ||
+    scooped === undefined
+  ) {
+    throw new StagingFault("not four capsules for the controls");
+  }
+  moveBeforeDock(twin.layout, docks.capsule, CONTROL_DOCKED_METRES);
+  moveAbovePlanet(
+    twin.layout,
+    lands.capsule,
+    planetAngle(0),
+    CONTROL_LANDED_METRES,
+  );
+  const travellers = [docks, lands, dies, scooped].map(
+    ({ capsule, body, state }) => travellerOf(twin, capsule, body, state),
+  );
+  const behind = ({ position, orientation }: Entity): Vec3 =>
+    sub(position, scale(rotate(orientation, NOSE), CONTROL_PIRATE_METRES));
+  spawnHull(twin, "cobra3-pirate", behind(scooped.capsule), {
+    orientation: scooped.capsule.orientation,
+    role: "pirate",
+    ai: createPriorityAi("pirate", twin.state.tick),
+  });
+  return watchJourneys(twin, travellers, retired, {
+    tick: ticks(CONTROL_ACT_SECONDS),
+    run: () => {
+      const victim = dies.capsule;
+      const emitter = spawnHull(twin, HIT_EMITTER_HULL, behind(victim));
+      const damage = 2 * victim.maxEnergy;
+      return dealHits(twin, emitter, [victim], damage, factsOf(twin));
+    },
+  });
+}
+
+interface Taken {
+  readonly capsule: Entity;
+  readonly body: Body;
+  /** Read in the tick of the move, before it. */
+  readonly state: Pick<Journey["start"], "speed" | "drift">;
+}
+
+/**
+ * The first batch at J that yields the capsules of one run, everything else
+ * removed: the station's, then the planet's, in launch order.
+ */
+function takeFour(twin: Stage): Taken[] {
+  for (let batch = 1; batch <= MAX_JOURNEY_BATCHES; batch += 1) {
+    const capsules = launchCapsules(twin, "J", JOURNEY_BATCH);
+    stepTicks(twin, ticks(JOURNEY_READ_SECONDS));
+    const ready = capsules.filter((capsule) => isReadyToMove(capsule));
+    const bound = (body: Body, count: number): Taken[] =>
+      ready
+        .filter((capsule) => chosenBody(capsule) === body)
+        .slice(0, count)
+        .map((capsule) => ({
+          capsule,
+          body,
+          state: {
+            speed: capsule.speed,
+            drift: length(capsule.velocity),
+          },
+        }));
+    const taken = [
+      ...bound("station", JOURNEY_STATION_CAPSULES),
+      ...bound("planet", JOURNEY_PLANET_CAPSULES),
+    ];
+    if (taken.length === JOURNEY_STATION_CAPSULES + JOURNEY_PLANET_CAPSULES) {
+      const kept = new Set(taken.map(({ capsule }) => capsule.id));
+      for (const { id } of [...twin.world.store.live]) {
+        if (!kept.has(id)) killEntity(twin.world, id);
+      }
+      return taken;
+    }
+    endRound(twin);
+  }
+  throw new StagingFault("no batch yields the four");
+}
+
+/** The state that row C5 demands of a capsule in the tick of the move. */
+function isReadyToMove(capsule: Entity): boolean {
+  return (
+    !capsule.dead &&
+    capsule.ai !== null &&
+    readSlot(capsule.ai.params, "wp") === null &&
+    dockInstruction(capsule.ai) === null &&
+    Math.abs(capsule.speed - CAPSULE_TOP_SPEED) <= JOURNEY_SPEED_TOLERANCE &&
+    length(capsule.velocity) < JOURNEY_DRIFT_TOLERANCE
+  );
+}
+
+function planetAngle(index: number): number {
+  const degrees = JOURNEY_PLANET_ANGLES_DEGREES[index];
+  if (degrees === undefined) throw new StagingFault("no angle for a capsule");
+  return degrees;
+}
+
+/** On the dock's axis, `metres` before the station's centre, nose at it. */
+function moveBeforeDock(
+  layout: SystemLayout,
+  capsule: Entity,
+  metres: number,
+): void {
+  const { station, stationToPlanet } = layout;
+  const place = add(station.position, scale(stationToPlanet, metres));
+  moveCapsule(capsule, place, station.position, directions(layout).nose);
+  // The planet's distance tells the dock's side from the one behind.
+  checkDistances(layout, capsule, [
+    ["station", metres],
+    ["planet", LAVE_STATION_PLANET_METRES - metres],
+  ]);
+}
+
+/**
+ * `metres` above the planet's surface, `degrees` from the direction planet to
+ * station toward the world's y axis, nose at the planet.
+ */
+function moveAbovePlanet(
+  layout: SystemLayout,
+  capsule: Entity,
+  degrees: number,
+  metres: number,
+): void {
+  const { planet } = layout;
+  const { top, nose } = directions(layout);
+  const angle = (degrees * Math.PI) / 180;
+  const toStation = scale(top, -1);
+  const out = add(
+    scale(toStation, Math.cos(angle)),
+    scale(nose, Math.sin(angle)),
+  );
+  const along = add(
+    scale(nose, Math.cos(angle)),
+    scale(toStation, -Math.sin(angle)),
+  );
+  const fromCentre = LAVE_PLANET_RADIUS_METRES + metres;
+  const place = add(planet.position, scale(out, fromCentre));
+  moveCapsule(capsule, place, planet.position, along);
+  checkDistances(layout, capsule, [
+    ["planet", fromCentre],
+    [
+      "station",
+      Math.sqrt(
+        fromCentre ** 2 +
+          LAVE_STATION_PLANET_METRES ** 2 -
+          2 * fromCentre * LAVE_STATION_PLANET_METRES * Math.cos(angle),
+      ),
+    ],
+  ]);
+}
+
+/** Position and attitude only: the nose at `goal`, the top along `top`. */
+function moveCapsule(
+  capsule: Entity,
+  place: Vec3,
+  goal: Vec3,
+  top: Vec3,
+): void {
+  const nose = normalizeVec(sub(goal, place));
+  capsule.position = place;
+  capsule.orientation = orientationOf(nose, top);
+  checkAttitude(capsule, nose, top);
+}
+
+function travellerOf(
+  twin: Stage,
+  capsule: Entity,
+  body: Body,
+  state: Taken["state"],
+): Traveller {
+  return {
+    capsule,
+    body,
+    start: { distance: distanceToGo(twin, capsule, body), ...state },
+    towed: false,
+  };
+}
+
+function distanceToGo(twin: Stage, capsule: Entity, body: Body): number {
+  return length(sub(capsule.position, twin.layout[body].position));
+}
+
+/** Steps until every capsule has ended or the cap is reached. */
+function watchJourneys(
+  twin: Stage,
+  travellers: readonly Traveller[],
+  retired: readonly Retirement[],
+  act?: Act,
+): JourneyRun {
+  // The record grows; what stands in it already belongs to other twins.
+  const retiredBefore = retired.length;
+  const trace: TracePoint[] = [];
+  const cap = ticks(JOURNEY_CAP_SECONDS);
+  const traceTicks = ticks(JOURNEY_TRACE_SECONDS);
+  const underWay = (): Traveller[] =>
+    travellers.filter(({ end }) => end === undefined);
+  for (let tick = 1; tick <= cap && underWay().length > 0; tick += 1) {
+    const events = [...advance(twin)];
+    if (tick === act?.tick) events.push(...act.run());
+    for (const traveller of underWay()) {
+      const { capsule } = traveller;
+      if (!capsule.dead) {
+        traveller.towed = capsule.nav.behaviour === "TRACTORED";
+        continue;
+      }
+      traveller.end = {
+        seconds: tick / TICKS_PER_SECOND,
+        ...endOf(twin, traveller, events, retired.slice(retiredBefore)),
+      };
+    }
+    if (tick % traceTicks === 0) {
+      trace.push(...tracePoints(twin, travellers, tick / TICKS_PER_SECOND));
+    }
+  }
+  const journeys = travellers.map(({ body, start, end }): Journey => ({
+    body,
+    start,
+    ...(end ?? { outcome: "flying", seconds: JOURNEY_CAP_SECONDS }),
+  }));
+  endRound(twin);
+  return { journeys, trace };
+}
+
+/** How a capsule that is no longer there ended. */
+function endOf(
+  twin: Stage,
+  { capsule, towed }: Traveller,
+  events: readonly SimEvent[],
+  retired: readonly Retirement[],
+): Pick<Journey, "outcome" | "by"> {
+  for (const event of events) {
+    if (event.kind === "shipDestroyed" && event.id === capsule.id) {
+      return { outcome: "destroyed", by: nameOf(twin, event.killer) };
+    }
+  }
+  const retirement = retired.find(({ id }) => id === capsule.id);
+  if (retirement !== undefined) {
+    const { reason } = retirement;
+    if (reason === "docked" || reason === "landed") return { outcome: reason };
+    throw new StagingFault(`a capsule retired as ${reason}`);
+  }
+  // A scoop takes the capsule in tow out of the world without a word.
+  if (towed) return { outcome: "gone" };
+  throw new StagingFault("a capsule vanished without a reason");
+}
+
+function tracePoints(
+  twin: Stage,
+  travellers: readonly Traveller[],
+  seconds: number,
+): TracePoint[] {
+  const view = deliveryOf(twin).view();
+  return travellers.flatMap(({ capsule, body, end }, index) =>
+    end === undefined && capsule.ai !== null
+      ? [
+          {
+            capsule: index + 1,
+            seconds,
+            distance: distanceToGo(twin, capsule, body),
+            chosen: chosenBody(capsule),
+            waypoint: readSlot(capsule.ai.params, "wp") !== null,
+            docking: dockInstruction(capsule.ai) !== null,
+            alert: view.alertCondition(capsule.id),
+            target: nameOf(twin, capsule.nav.targetId),
+          },
+        ]
+      : [],
+  );
+}
+
 // C6: the hulk
 
 /** The tree each hull of C6 flies: that of its own `ai_type`. */
@@ -743,7 +1257,7 @@ function liveCapsules(world: World): Entity[] {
 }
 
 /** The body a capsule has chosen: the slots `stn` and `pln` of its AI. */
-function chosenBody(capsule: Entity): "station" | "planet" | "none" {
+function chosenBody(capsule: Entity): Body | "none" {
   if (capsule.ai === null) return "none";
   if (readSlot(capsule.ai.params, "stn") !== null) return "station";
   return readSlot(capsule.ai.params, "pln") === null ? "none" : "planet";
@@ -757,7 +1271,7 @@ interface Stage extends AiWorldTwin {
 }
 
 /** The contract's places. */
-type Site = "F";
+type Site = "F" | "J" | ChoicePoint;
 
 /** A Lave twin without traffic, the player parked beside the station. */
 function emptyTwin(epoch: number): Stage {
@@ -793,24 +1307,50 @@ function checkGeometry({ planet, station, witchpoint }: SystemLayout): void {
 }
 
 function siteAt(layout: SystemLayout, site: Site): Vec3 {
-  const { station } = layout;
-  const outward = scale(directions(layout).top, -1);
+  const { planet, station, witchpoint } = layout;
+  const { top, nose } = directions(layout);
+  const fromStation = (direction: Vec3, metres: number): Vec3 =>
+    add(station.position, scale(direction, metres));
   switch (site) {
     case "F":
-      return add(station.position, scale(outward, SITE_BEYOND_STATION_METRES));
+      return fromStation(top, -SITE_BEYOND_STATION_METRES);
+    case "N":
+      return fromStation(top, CHOICE_NEAR_METRES);
+    case "P":
+      return fromStation(top, -CHOICE_STATION_ONLY_METRES);
+    case "W0": {
+      const outward = normalizeVec(sub(witchpoint.position, planet.position));
+      return add(witchpoint.position, scale(outward, CHOICE_FAR_OFFSET_METRES));
+    }
+    case "J":
+      return fromStation(nose, JOURNEY_LAUNCH_METRES);
   }
 }
 
+/** Distances from the centres of bodies, in metres. */
+type Distances = readonly (readonly [Body | "witchpoint", number])[];
+
 /** How far each place lies from the bodies the thresholds file gives it. */
-const SITE_DISTANCES: Readonly<
-  Record<
-    Site,
-    readonly (readonly ["planet" | "station" | "witchpoint", number])[]
-  >
-> = {
+const SITE_DISTANCES: Readonly<Record<Site, Distances>> = {
   F: [
     ["station", SITE_BEYOND_STATION_METRES],
     ["planet", LAVE_STATION_PLANET_METRES + SITE_BEYOND_STATION_METRES],
+  ],
+  N: [
+    ["station", CHOICE_NEAR_METRES],
+    ["planet", LAVE_STATION_PLANET_METRES - CHOICE_NEAR_METRES],
+  ],
+  P: [
+    ["station", CHOICE_STATION_ONLY_METRES],
+    ["planet", LAVE_STATION_PLANET_METRES + CHOICE_STATION_ONLY_METRES],
+  ],
+  W0: [
+    ["witchpoint", CHOICE_FAR_OFFSET_METRES],
+    ["planet", LAVE_WITCHPOINT_PLANET_METRES + CHOICE_FAR_OFFSET_METRES],
+  ],
+  J: [
+    ["station", JOURNEY_LAUNCH_METRES],
+    ["planet", JOURNEY_LAUNCH_PLANET_METRES],
   ],
 };
 
@@ -915,23 +1455,27 @@ function checkPlaced(
     ) {
       throw new StagingFault("a ship is not on its place", ship.specKey);
     }
-    if (
-      !(dot(rotate(ship.orientation, NOSE), nose) > 1 - ATTITUDE_TOLERANCE) ||
-      !(dot(rotate(ship.orientation, TOP), top) > 1 - ATTITUDE_TOLERANCE)
-    ) {
-      throw new StagingFault("a ship's attitude", ship.specKey);
-    }
+    checkAttitude(ship, nose, top);
     const offset = length(sub(place, centre));
     checkDistances(layout, ship, SITE_DISTANCES[site], offset);
   });
+}
+
+function checkAttitude(ship: Entity, nose: Vec3, top: Vec3): void {
+  if (
+    !(dot(rotate(ship.orientation, NOSE), nose) > 1 - ATTITUDE_TOLERANCE) ||
+    !(dot(rotate(ship.orientation, TOP), top) > 1 - ATTITUDE_TOLERANCE)
+  ) {
+    throw new StagingFault("a ship's attitude", ship.specKey);
+  }
 }
 
 /** Each stated distance of `ship` from a body, within 1 m plus `offset`. */
 function checkDistances(
   layout: SystemLayout,
   ship: Entity,
-  stated: (typeof SITE_DISTANCES)[Site],
-  offset: number,
+  stated: Distances,
+  offset = 0,
 ): void {
   for (const [body, metres] of stated) {
     const found = length(sub(ship.position, layout[body].position));
@@ -981,6 +1525,11 @@ function stepTicks(twin: Stage, count: number): void {
   for (let i = 0; i < count; i += 1) advance(twin);
 }
 
+/** What a case may change of a spawned ship. */
+type ShipInit = Partial<
+  Pick<SpawnInit, "ai" | "orientation" | "role" | "speed">
+>;
+
 /**
  * A ship of the compiled hull `key` on `place` in the contract's attitude, at
  * rest and without an AI unless `init` says otherwise.
@@ -989,7 +1538,7 @@ function spawnHull(
   twin: Stage,
   key: string,
   place: Vec3,
-  init: Pick<SpawnInit, "ai" | "speed"> = {},
+  init: ShipInit = {},
 ): Entity {
   const record = twin.content.records.find((entry) => entry.key === key);
   if (record === undefined || !isScanClass(record.scanClass)) {
@@ -1021,7 +1570,7 @@ function spawnFitted(
   twin: Stage,
   key: string,
   places: readonly Vec3[],
-  init: Pick<SpawnInit, "ai" | "speed"> = {},
+  init: ShipInit = {},
 ): Entity[] {
   const kinds = twin.options.aiSystem?.shipKinds;
   const fitted: Entity[] = [];

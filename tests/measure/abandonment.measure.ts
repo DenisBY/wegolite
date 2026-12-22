@@ -21,9 +21,10 @@
  * it was complete, and no number.
  */
 
-import { describe, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
+  journeySessions,
   readAbandonmentReference,
   REFERENCE_VARIABLE,
   stagedSessions,
@@ -33,16 +34,29 @@ import type {
   StagedSession,
 } from "./abandonment-reference.js";
 import {
+  stageChoices,
   stageHitCase,
   stageHulks,
+  stageJourneyControls,
+  stageJourneys,
   stageLaunches,
   stagePodFit,
   StagingFault,
 } from "./abandonment-stage.js";
-import type { HitCount } from "./abandonment-stage.js";
+import type {
+  ChoiceSeen,
+  HitCount,
+  Journey,
+  JourneyRun,
+  Retirement,
+  TracePoint,
+} from "./abandonment-stage.js";
 import {
   ABANDON_CHANCE,
   binomialInterval,
+  CHOICES_PER_POINT,
+  CHOICES_STATION_ONLY,
+  choiceVerdict,
   CONFIRMATION_EPOCHS,
   delayReading,
   explodedOnTime,
@@ -50,6 +64,11 @@ import {
   HIT_CASES,
   hitCaseVerdict,
   HULK_PER_KIND,
+  JOURNEY_EPOCHS,
+  JOURNEY_EXTRA_EPOCHS,
+  JOURNEY_PLANET_CAPSULES,
+  JOURNEY_STATION_CAPSULES,
+  journeyVerdict,
   JUDGED_EPOCHS,
   LAUNCHES_PER_HULL,
   NATURAL_CAPSULES,
@@ -58,17 +77,43 @@ import {
   podFitAgrees,
   readRandomTest,
   REHEARSAL_EPOCHS,
+  REHEARSAL_JOURNEY_EPOCHS,
+  REHEARSAL_JOURNEY_EXTRA_EPOCHS,
   SMOKE_EPOCH,
+  STATION_CHOICE_CHANCE,
   TYPE_A_SESSIONS,
+  TYPE_B_SESSIONS,
 } from "./abandonment-thresholds.js";
+import type { ChoiceCounts, ChoicePoint } from "./abandonment-thresholds.js";
 import { poissonCountsAgree } from "./oolite-comparison-thresholds.js";
 import type { Proportion } from "./oolite-comparison-thresholds.js";
+
+/** Every retirement of a run: `retireShip` takes a reason and keeps none. */
+const { retired } = vi.hoisted(() => ({ retired: [] as Retirement[] }));
+
+vi.mock("../../src/sim/world/retire.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../src/sim/world/retire.js")>();
+  return {
+    ...actual,
+    retireShip: (...args: Parameters<typeof actual.retireShip>) => {
+      const removed = actual.retireShip(...args);
+      if (removed) retired.push({ id: args[1], reason: args[2] });
+      return removed;
+    },
+  };
+});
 
 /** What one value of `WEGOLITE_ABANDONMENT_EPOCHS` runs. */
 interface Mode {
   /** The only kind of reference it reads. */
   readonly reference: AbandonmentReference["kind"];
+  /** One per session of type A. */
   readonly epochs: readonly number[];
+  /** One per session of type B. */
+  readonly journeys: readonly number[];
+  /** What replaces a journey epoch that lost a capsule. */
+  readonly extras: readonly number[];
   /** Whether the Oolite side must have the judged number of trials. */
   readonly fullSize: boolean;
   /** Only the random tests of type A: C0, C1a, C1b, and C4 at N and W0. */
@@ -81,6 +126,8 @@ const MODES: ReadonlyMap<string, Mode> = new Map<string, Mode>([
     {
       reference: "judged",
       epochs: JUDGED_EPOCHS,
+      journeys: JOURNEY_EPOCHS,
+      extras: JOURNEY_EXTRA_EPOCHS,
       fullSize: true,
       confirms: false,
     },
@@ -90,6 +137,8 @@ const MODES: ReadonlyMap<string, Mode> = new Map<string, Mode>([
     {
       reference: "smoke",
       epochs: [SMOKE_EPOCH],
+      journeys: [SMOKE_EPOCH],
+      extras: [],
       fullSize: false,
       confirms: false,
     },
@@ -99,6 +148,8 @@ const MODES: ReadonlyMap<string, Mode> = new Map<string, Mode>([
     {
       reference: "rehearsal",
       epochs: REHEARSAL_EPOCHS,
+      journeys: REHEARSAL_JOURNEY_EPOCHS,
+      extras: REHEARSAL_JOURNEY_EXTRA_EPOCHS,
       fullSize: true,
       confirms: false,
     },
@@ -108,6 +159,8 @@ const MODES: ReadonlyMap<string, Mode> = new Map<string, Mode>([
     {
       reference: "confirmation",
       epochs: CONFIRMATION_EPOCHS,
+      journeys: [],
+      extras: [],
       fullSize: true,
       confirms: true,
     },
@@ -117,6 +170,8 @@ const MODES: ReadonlyMap<string, Mode> = new Map<string, Mode>([
     {
       reference: "smoke",
       epochs: [SMOKE_EPOCH],
+      journeys: [],
+      extras: [],
       fullSize: false,
       confirms: true,
     },
@@ -180,6 +235,8 @@ interface Trials {
 
 /** What a scenario found on both sides. */
 interface Report {
+  /** The type of the sessions it reads. */
+  readonly type: "A" | "B";
   readonly trials: readonly Trials[];
   readonly lines: readonly string[];
 }
@@ -201,13 +258,13 @@ function scenario(
 ): void {
   describe(name, () => {
     if (mode.confirms && !confirmed) {
-      print(`${name} skipped: not part of a confirmation`);
+      for (const line of leftOut(name)) print(line);
       it.skip(title);
       return;
     }
     it(title, () => {
-      const { trials, lines } = silent ? quietly(name, read) : read();
-      for (const row of trials) checkTrials(name, row);
+      const { type, trials, lines } = silent ? quietly(name, read) : read();
+      for (const row of trials) checkTrials(name, type, row);
       if (silent) {
         // On a line of its own, whatever the reporter wrote before it.
         console.info(`\n${modeName.toUpperCase()} ${name} complete`);
@@ -216,6 +273,11 @@ function scenario(
       for (const line of lines) print(`${name} ${line}`);
     });
   });
+}
+
+/** In a confirmation, the line that says that `what` is not read. */
+function leftOut(what: string): readonly string[] {
+  return mode.confirms ? [`${what} skipped: not part of a confirmation`] : [];
 }
 
 /** `read`, whose failure names the fault and keeps its numbers to itself. */
@@ -236,12 +298,15 @@ function quietly(name: string, read: () => Report): Report {
 /** Fails on a row that is not a reading, and names no number. */
 function checkTrials(
   name: string,
+  type: Report["type"],
   { row, each, oolite, wegolite }: Trials,
 ): void {
-  if (wegolite !== each * mode.epochs.length) {
+  const epochs = type === "A" ? mode.epochs : mode.journeys;
+  const judged = type === "A" ? TYPE_A_SESSIONS : TYPE_B_SESSIONS;
+  if (wegolite !== each * epochs.length) {
     throw new Error(`${name} ${row}: Wegolite is short of trials`);
   }
-  if (mode.fullSize ? oolite !== each * TYPE_A_SESSIONS : oolite === 0) {
+  if (mode.fullSize ? oolite !== each * judged : oolite === 0) {
     throw new Error(`${name} ${row}: Oolite is short of trials`);
   }
 }
@@ -400,7 +465,8 @@ scenario(
               randomTest(verdict === "agrees")),
       };
     });
-    return reportOf(rows);
+    const { type, trials, lines } = reportOf(rows);
+    return { type, trials, lines: [...lines, ...leftOut("c1c")] };
   },
 );
 
@@ -515,6 +581,103 @@ scenario(
   },
 );
 
+scenario("C4", "should read what capsules choose", { confirmed: true }, () => {
+  const oolite = ooliteSide(({ choices }) => choices);
+  const staged = wegoliteSide(stageChoices);
+  const wegolite = pickFrom(staged, ({ choices }) => choices);
+  const points = rowsOf(wegolite).filter(
+    (point) => !mode.confirms || point !== "P",
+  );
+  const rows = points.map((point) => {
+    const o = pickFrom(oolite, (choices) => choices[point]);
+    const w = pickFrom(wegolite, (choices) => choices[point]);
+    const show = (side: typeof o): string =>
+      shown(side, shownChoices, shownChoices(choicesOf(side)));
+    return {
+      trials: {
+        row: point,
+        each: point === "P" ? CHOICES_STATION_ONLY : CHOICES_PER_POINT,
+        oolite: capsulesOf(choicesOf(o)),
+        wegolite: capsulesOf(choicesOf(w)),
+      },
+      line:
+        `${point} station/planet/none: Oolite ${show(o)}; ` +
+        `Wegolite ${show(w)}; ` +
+        choiceReading(point, choicesOf(w), choicesOf(o)),
+    };
+  });
+  const { trials, lines, type } = reportOf(rows);
+  const seen = valuesOf(staged).flatMap((run) => run.seen);
+  const states = points.map(
+    (point) => `${point} Wegolite when read: ${tally(point, seen)}`,
+  );
+  return { type, trials, lines: [...lines, ...states, ...leftOut("P")] };
+});
+
+scenario("C5", "should read how the journeys end", { confirmed: false }, () => {
+  const oolite = ooliteJourneys();
+  const wegolite = oolite === "not measured" ? oolite : wegoliteJourneys();
+  if (oolite === "not measured" || wegolite === "not measured") {
+    if (silent) throw new StagingFault("too many runs lost a capsule");
+    const side = oolite === "not measured" ? "Oolite" : "Wegolite";
+    return {
+      type: "B",
+      trials: [],
+      lines: [
+        `not measured: ${side} lost a capsule in more runs than are replaced`,
+      ],
+    };
+  }
+  const w = pickFrom(wegolite, ({ journeys }) => journeys);
+  const rows = (["station", "planet"] as const).map((body) => {
+    const wanted = body === "station" ? "docked" : "landed";
+    const arrived = (side: Side<readonly Journey[]>): Side<Proportion> =>
+      pickFrom(side, (journeys) => {
+        const bound = journeys.filter((journey) => journey.body === body);
+        return {
+          successes: bound.filter(({ outcome }) => outcome === wanted).length,
+          trials: bound.length,
+        };
+      });
+    const oShare = arrived(oolite);
+    const wShare = arrived(w);
+    return {
+      trials: {
+        row: body,
+        each:
+          body === "station"
+            ? JOURNEY_STATION_CAPSULES
+            : JOURNEY_PLANET_CAPSULES,
+        oolite: pooled(oShare).trials,
+        wegolite: pooled(wShare).trials,
+      },
+      line:
+        `${body} capsules ${wanted}: Oolite ${shownShares(oShare)}; ` +
+        `Wegolite ${shownShares(wShare)}: ` +
+        journeyVerdict(body, pooled(wShare), pooled(oShare)),
+    };
+  });
+  const ends = (name: string, side: Side<readonly Journey[]>): string[] =>
+    side.flatMap(([run, journeys]) =>
+      journeys.map(
+        (journey, index) =>
+          `${name} ${run} #${String(index + 1)} ${shownJourney(journey)}`,
+      ),
+    );
+  return {
+    type: "B",
+    trials: rows.map(({ trials }) => trials),
+    lines: [
+      ...rows.map(({ line }) => line),
+      ...ends("Oolite", oolite),
+      ...ends("Wegolite", w),
+      ...wegolite.flatMap(([run, { trace }]) =>
+        trace.map((point) => `Wegolite ${run} ${shownPoint(point)}`),
+      ),
+    ],
+  };
+});
+
 scenario(
   "C6",
   "should read what becomes of the hulks",
@@ -599,7 +762,141 @@ describe("C7", () => {
   );
 });
 
+describe("controls", () => {
+  it.runIf(modeName === "smoke")(
+    "should tell the outcomes of a journey apart",
+    () => {
+      const { journeys } = stageJourneyControls(SMOKE_EPOCH, retired);
+
+      for (const journey of journeys) {
+        print(`controls ${shownJourney(journey)}`);
+      }
+      expect(journeys.map(({ outcome }) => outcome)).toEqual([
+        "docked",
+        "landed",
+        "destroyed",
+        "gone",
+      ]);
+    },
+  );
+});
+
 // What the scenarios share
+
+/** What the capsules of every run chose. */
+function choicesOf(side: Side<ChoiceCounts>): ChoiceCounts {
+  const runs = valuesOf(side);
+  return {
+    station: total(runs.map(({ station }) => station)),
+    planet: total(runs.map(({ planet }) => planet)),
+    none: total(runs.map(({ none }) => none)),
+  };
+}
+
+function capsulesOf({ station, planet, none }: ChoiceCounts): number {
+  return station + planet + none;
+}
+
+function shownChoices({ station, planet, none }: ChoiceCounts): string {
+  return [station, planet, none].join("/");
+}
+
+function choiceReading(
+  point: ChoicePoint,
+  wegolite: ChoiceCounts,
+  oolite: ChoiceCounts,
+): string {
+  const verdict = choiceVerdict(point, wegolite, oolite);
+  if (point === "P") return `every one the station: ${verdict}`;
+  // No random test: a second sample is no answer to a capsule without a choice.
+  if (wegolite.none > 0 || oolite.none > 0) {
+    return `${verdict}, a capsule chose no body`;
+  }
+  const [o, w] = [oolite, wegolite].map((side) =>
+    interval(
+      { successes: side.station, trials: capsulesOf(side) },
+      STATION_CHOICE_CHANCE,
+    ),
+  );
+  return `intervals ${String(o)} and ${String(w)}: ${randomTest(verdict === "agrees")}`;
+}
+
+/** The capsules of `point` by choice, alert condition and target. */
+function tally(point: ChoicePoint, seen: readonly ChoiceSeen[]): string {
+  const counts = new Map<string, number>();
+  for (const { point: at, choice, alert, target } of seen) {
+    if (at !== point) continue;
+    const state = `${choice} alert ${String(alert)} target ${target}`;
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([state, count]) => `${String(count)} ${state}`)
+    .join(", ");
+}
+
+/** The journeys of the reference, or that it lost too many capsules. */
+function ooliteJourneys(): Side<readonly Journey[]> | "not measured" {
+  const found = journeySessions(reference);
+  if (found === "not measured") return found;
+  // No valid session: lost ones say why, a file without any is not a reading.
+  if (found.length === 0) {
+    if (reference.sessions.some(isLostJourney)) return "not measured";
+    throw new Error("a session of type B is missing");
+  }
+  return found.map(({ id, journeys }) => [id, journeys]);
+}
+
+function isLostJourney(
+  session: AbandonmentReference["sessions"][number],
+): boolean {
+  return (
+    session.type === "B" &&
+    session.status === "void" &&
+    session.reason === "gone"
+  );
+}
+
+/**
+ * The mode's journey epochs. One that lost a capsule to a scoop is void, and
+ * the next extra epoch stands in for it; without one left C5 is not measured.
+ */
+function wegoliteJourneys(): Side<JourneyRun> | "not measured" {
+  const extras = [...mode.extras];
+  const runs: [string, JourneyRun][] = [];
+  for (const planned of mode.journeys) {
+    let epoch = planned;
+    let run = stageJourneys(epoch, retired);
+    while (run.journeys.some(({ outcome }) => outcome === "gone")) {
+      const extra = extras.shift();
+      if (extra === undefined) return "not measured";
+      if (!silent) {
+        print(`C5 Wegolite epoch ${String(epoch)} is void: gone`);
+      }
+      epoch = extra;
+      run = stageJourneys(epoch, retired);
+    }
+    runs.push([`epoch ${String(epoch)}`, run]);
+  }
+  return runs;
+}
+
+function shownJourney({ body, start, outcome, seconds, by }: Journey): string {
+  return (
+    `${body} from ${start.distance.toFixed(1)} m at ` +
+    `${start.speed.toFixed(3)} m/s, drift ${start.drift.toFixed(4)} m/s: ` +
+    `${outcome}${by === undefined ? "" : ` by ${by}`} at ${seconds.toFixed(3)} s`
+  );
+}
+
+function shownPoint(point: TracePoint): string {
+  return (
+    `#${String(point.capsule)} at ${String(point.seconds)} s: ` +
+    `${point.distance.toFixed(1)} m to go, chose ${point.chosen}, ` +
+    `waypoint ${point.waypoint ? "set" : "none"}, ` +
+    `docking ${point.docking ? "instructed" : "none"}, ` +
+    `alert ${String(point.alert)}, target ${point.target}`
+  );
+}
 
 type FlightSample =
   StagedSession["flights"][keyof StagedSession["flights"]]["samples"][number];
@@ -640,6 +937,7 @@ function reportOf(
   rows: readonly { readonly trials: Trials; readonly line: string }[],
 ): Report {
   return {
+    type: "A",
     trials: rows.map(({ trials }) => trials),
     lines: rows.map(({ line }) => line),
   };
