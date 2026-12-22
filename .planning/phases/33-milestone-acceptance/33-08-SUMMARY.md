@@ -39,8 +39,9 @@ status: complete
 ## Runs
 
 The table "CI runs" in 33-RUNS.md has every run. In short: run 1 red on one wait, run 2 green with a shard over 35 minutes
-and two tests over 60 %, run 3 green with no share over 56 % and the longest shard at 20.9 minutes. A fourth run is
-on the frozen commit of plan 33-10, because the code review changed `src/sim/world/abandon.ts` after run 3.
+and two tests over 60 %, run 3 green with no share over 56 % and the longest shard at 20.9 minutes. The code review changed
+`src/sim/world/abandon.ts` after run 3, so run 4 followed: red on a wait for 200 rendered frames in `loot-loop.spec.ts`,
+fixed in `a634221b`. Run 5 on the commit with that fix has to be green before plan 33-10 freezes its commit.
 
 `verify` and `e2e-cross` were green on the remote before the first push.
 

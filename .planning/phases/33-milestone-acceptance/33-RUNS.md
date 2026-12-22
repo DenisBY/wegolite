@@ -79,12 +79,15 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 | 1 | `6814a20d..aa3e6868`: 692 commits, 2,377 blobs, 1,015 paths | no hit | 50973063191 | 2026-12-22 04:33 | red: `combat.spec.ts:640`, a 30 s wait for 30 rendered frames; the other 238 tests passed | checks 40.4 min; shards 1 to 6: 29.1, 27.3, 30.1, 10.1, 16.6, 11.5 min |
 | 2 | `aa3e6868..87e1b3b0`: 2 commits, 3 blobs, 8 paths | no hit | 50980185513 | 2026-12-22 05:21 | green, 239 tests passed; shard 1 over the 35 min limit, `autosave.spec.ts:472` (70 %) and `capsule-collapse.spec.ts` (64 %) over 60 % of their timeouts | checks 43.2 min; shards 1 to 6: 37.2, 16.4, 23.2, 9.3, 13.6, 12.9 min |
 | 3 | `87e1b3b0..090a658c`: 8 commits, 37 blobs, 42 paths | no hit | 50989898808 | 2026-12-22 06:24 | green, 239 tests passed; no share over 56 %, longest shard 20.9 min | checks 42.3 min; shards 1 to 9: 14.4, 20.9, 15.5, 12.4, 15.7, 4.5, 12.7, 8.8, 9.0 min |
+| 4 | `090a658c..5fef093d`: 5 commits, 18 blobs, 32 paths | no hit | 50997784875 | 2026-12-22 07:12 | red: `loot-loop.spec.ts:348`, a 120 s wait for 200 rendered frames; the other 238 tests passed, no share over 60 % | checks 30.6 min; shards 1 to 9: 12.5, 21.4, 18.1, 18.2, 19.9, 5.4, 11.6, 7.5, 9.3 min |
 
 ## Final runs
 
 Plan 33-10, on the remote test machine, from a detached worktree at the frozen commit. The pinned Oolite tree is on the remote as `oolite-7437f22` in the home directory: 1,116 files, tree hash `3db8730e…2632`, equal to the local pin.
 
-Frozen commit: 5fef093d
+### Earlier frozen commit 5fef093d (its CI run was red, and the companion run missed a floor)
+
+The outputs are saved as `final-5fef093d-<run>.txt`. The traffic run and `verify-full` did not start.
 
 | Run | Commit | Start (UTC) | Exit | Length | Tests |
 |---|---|---|---|---|---|
@@ -93,4 +96,9 @@ Frozen commit: 5fef093d
 | collisions run | `5fef093d` | 2026-12-22 07:15 | 0 | 107 s | Tests 21 passed (21) |
 | `e2e-cross` | `5fef093d` | 2026-12-22 07:16 | 0 | 98 s | 18 passed (1.6m) |
 | companion ejection run | `5fef093d` | 2026-12-22 07:18 | 1 | 528 s | Tests 1 failed , 6 passed , 4 skipped (11) |
-<!-- next final row -->
+
+**CI.** This commit was frozen before its CI run had ended. The run was red on a frame wait too short for a slow runner. `a634221b` gives that wait and one like it more time, which makes a new frozen commit.
+
+**The companion run** missed one floor: capsules placed near a station and docked, needed 1, got 0. Everything else in it held. Cause, measured: since `74933ee8` a launched capsule starts toward the witchpoint, as in Oolite. That moves the path of Lave's capsule 134, the only one that docked in Phase 32, and a passing trader takes it in tow 1,267 m from the station at tick 37,529 (a scoop on contact, as in Oolite, `ShipEntity.m:11035-11042`). A scratch run without that one line docks it at tick 49,462, as in Phase 32. Over twelve epochs of Lave 7 of 16 placed capsules dock with the line and 8 of 16 without it, and only capsule 134 of epoch 1 ends differently. So it is the chance end of one capsule, not a broken journey.
+
+Four models voted alike (Opus, Codex, DeepSeek; SubQ too, but it had read this record): the rules of the run are frozen and stay as they are; the run goes again at the new frozen commit and its result is recorded as it is. **Expected there:** exit 1, the floor `placedDocked` missed and nothing else, final hashes `869269d6` (Dizaoner) and `68b4c193` (Lave). Anything else is a new finding. A better floor is the todo `2026-12-22-companion-run-docked-floor`.

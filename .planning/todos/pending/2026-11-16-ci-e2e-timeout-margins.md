@@ -199,16 +199,20 @@ workers (snapshot 51180641):
 
 ## Status (2026-12-22, Phase 33, plan 33-08)
 
-Three CI runs of milestone v2.5 on the draft pull request 13 (jobs and times: 33-RUNS.md, "CI runs"; a fourth run on the
-last commit stands there too).
+CI runs of milestone v2.5 on the draft pull request 13 (jobs and times: 33-RUNS.md, "CI runs"). The shares below are of
+the third run.
 
 - **The runners differ, and the shard decides which one a spec gets.** Against the remote machine a shard's tests took
   1.9 to 4.4 times as long, nearly the same factor for all tests of one shard: 3.4, 3.9, 3.0, 4.0, 4.0, 2.3 on run
   50973063191, 4.4, 2.3, 2.3, 3.4, 3.0, 2.5 on run 50980185513 and 1.9, 4.0, 2.5, 2.0, 2.4, 2.4, 2.8, 3.9, 2.4 on run
   50989898808. So a share of 40 % on a fast runner can be 80 % on a slow one. **Read a share together with its shard's
   factor**, and scale it to 4.4 before calling it safe.
-- **Red once:** `combat.spec.ts` ("CBT-08 end to end") waited 30 s for 30 rendered frames after a kill, on a runner 3.9
+- **Red twice, both on a wait for rendered frames with a fixed limit.** `combat.spec.ts` ("CBT-08 end to end") waited 30 s for 30 rendered frames after a kill, on a runner 3.9
   times slower (run 50973063191). The wait now scales with its frames (4 s each).
+  `loot-loop.spec.ts` ("held pods keep their rotated order") waited 120 s for 200 frames (run 50997784875); it has 360 s
+  now, and the 30-frame wait of `traffic.spec.ts` scales as in `combat.spec.ts`. The other frame waits are for 12 frames
+  or fewer, run on the light docked scene, or have no limit of their own. The shares of whole tests do not show this
+  kind of risk: look at the inner waits too.
 - **Raised, over 60 % as measured:** docking-traffic 480 to 720 s (354 s measured), the autosave trigger matrix 1,320 to
   1,860 s (918 s), capsule-collapse 1,800 to 2,400 s (1,146 s).
 - **Raised, over 60 % when scaled to 4.4:** loot-loop 480 to 780 s, the hyperspace journey 1,320 to 1,920 s, core-loop
