@@ -486,24 +486,32 @@ describe("an AI reading the station's target", () => {
 
 /** A record over small domains, so that equal records come up often. */
 function stationArb(): fc.Arbitrary<StationRecord> {
+  // Plain objects, as in a world: `isDeepStrictEqual` also compares prototypes.
+  const plain = { noNullPrototype: true } as const;
   const id = fc.constantFrom(PLAYER_ID, 101, 102, 4_294_967_295);
   const tick = fc.constantFrom(0, 720, 4_294_967_295);
   const role = fc.constantFrom(...STATION_PENDING_ROLES);
   // Every kind of queued launch (plan 26-07); a traffic group needs a live
   // world, so the group round-trips in the codec tests instead.
   const pending: fc.Arbitrary<StationPending> = fc.oneof(
-    fc.record({
-      kind: fc.constantFrom(...STATION_TARGETED_KINDS),
-      role,
-      target: id,
-    }),
-    fc.record({ kind: fc.constant("patrol" as const), role }),
-    fc.record({
-      kind: fc.constant("traffic" as const),
-      roll: fc.constantFrom(0, 3, 4_294_967_295),
-      gate: fc.constantFrom(0, 17, REPOP_GATE_COUNT - 1),
-      member: fc.constantFrom(0, MAX_ESCORTS),
-    }),
+    fc.record(
+      {
+        kind: fc.constantFrom(...STATION_TARGETED_KINDS),
+        role,
+        target: id,
+      },
+      plain,
+    ),
+    fc.record({ kind: fc.constant("patrol" as const), role }, plain),
+    fc.record(
+      {
+        kind: fc.constant("traffic" as const),
+        roll: fc.constantFrom(0, 3, 4_294_967_295),
+        gate: fc.constantFrom(0, 17, REPOP_GATE_COUNT - 1),
+        member: fc.constantFrom(0, MAX_ESCORTS),
+      },
+      plain,
+    ),
   );
   return fc.record(
     {
@@ -512,14 +520,14 @@ function stationArb(): fc.Arbitrary<StationRecord> {
       marks: fc.constantFrom([], [101], [101, 102]),
       launchBlockedUntil: tick,
       target: id,
-      distress: fc.record({ aggressor: id, sender: id, tick }),
+      distress: fc.record({ aggressor: id, sender: id, tick }, plain),
       wakeAt: tick,
       pending: fc.array(pending, {
         minLength: 1,
         maxLength: MAX_STATION_PENDING,
       }),
     },
-    { requiredKeys: ["alert", "launched", "marks"] },
+    { ...plain, requiredKeys: ["alert", "launched", "marks"] },
   );
 }
 
