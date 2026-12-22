@@ -1,0 +1,36 @@
+# Phase 33: ledger of the long runs
+
+Every long run of this phase has a row here, and the row is committed right after the run, whatever the run showed. The rules are in `tests/measure/abandonment-thresholds.ts` (module comment) and were frozen before any of these runs.
+
+## Rehearsal
+
+One session of each type and the measure at full size, on discarded data (2026-12-22, plan 33-06). Looked at for completeness only.
+
+| Run | Exit code | Ended within its timeout | Records and trials | Faults (case, kind) | Removals by the filter | Largest frame step |
+|---|---|---|---|---|---|---|
+| `rehearsal-a` | 0 | yes | complete, C0 to C4 and C6 | none | present | 0.2500 s (C0); at most 0.2287 s in the other cases |
+| `rehearsal-b` | 0 | yes | complete, C5 | none | present | 0.2500 s |
+| Wegolite, mode `rehearsal` | 0 | no timeout set | complete, C0 to C6 | none | not printed | fixed step |
+
+All three are discarded: no number of a judged quantity was printed, read or noted.
+
+The measure read a reference of the judged size: `rehearsal-a` three times, `rehearsal-b` ten times, and one void row of each type from a copy without its end line, which the derivation refused as it should.
+
+After the Oolite sessions, an independent check of the instruments (two reviewers, three rounds, the last without a finding) led to corrections in `derive.mjs`, `abandonment-stage.ts` and `abandonment.measure.ts` (33-06-SUMMARY.md, "Task 3"). No probe and no session script changed, so both sessions stand. They and the kept smoke sessions were read again with the corrected `derive.mjs`, and the measure ran again at full size on the final code; the row above is that last run. An earlier complete run on the code between two rounds is superseded.
+
+## Instruments
+
+Frozen on 2026-12-22 at commit `551c380e`, before the first judged Oolite session. They change only by the instrument rule in the module comment of `tests/measure/abandonment-thresholds.ts`.
+
+```text
+4e27797a481fa3c2afbab957c4c6cacc485da1d4440ada1d796dc8eaf7cea215  tests/measure/abandonment-stage.ts
+7ff71eb85d5fa27c4932f28b8b00d57aca135ce2b3377bb09b72c2ce626b459f  tests/measure/abandonment.measure.ts
+ff11aafcde96b094517b66f3b02d83f9f74c466ff22675c84bf682e386381758  tests/measure/abandonment-reference.ts
+75d00c78f03cae2ed82e076251420bc406cee958a8143a96882756a3195c180b  tools/oolite-reference/steps/abandonment-staged.steps
+37cf9f75b934399310215d4398be436e507521726c1c31f21e28408896887e73  tools/oolite-reference/steps/capsule-journey.steps
+943960c9b894371726e715c563058b613adf0b0a73a538bfe147a89705eb2808  /home/opencode/oolite-probes/abandonment-src/type-a/wegolite-abandonment.oxp/Config/script.js
+53e075f01f86b1a408fa49efdb40d511e3515c9467b65bd4b1b8ea09c228439b  /home/opencode/oolite-probes/abandonment-src/type-b/wegolite-capsule-journey.oxp/Config/script.js
+798120919e33665c4da607f6fc8909ae86fb769c67898e239594b218196e4190  /home/opencode/oolite-probes/abandonment-src/derive.mjs
+```
+
+The thresholds file itself is pinned in `tests/guards/frozen-harness.test.ts`. A line that is replaced under the instrument rule stays here with "void since" and the date in front of it, so that the check no longer reads it.
