@@ -79,3 +79,13 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 | 1 | `6814a20d..aa3e6868`: 692 commits, 2,377 blobs, 1,015 paths | no hit | 50973063191 | 2026-12-22 04:33 | red: `combat.spec.ts:640`, a 30 s wait for 30 rendered frames; the other 238 tests passed | checks 40.4 min; shards 1 to 6: 29.1, 27.3, 30.1, 10.1, 16.6, 11.5 min |
 | 2 | `aa3e6868..87e1b3b0`: 2 commits, 3 blobs, 8 paths | no hit | 50980185513 | 2026-12-22 05:21 | green, 239 tests passed; shard 1 over the 35 min limit, `autosave.spec.ts:472` (70 %) and `capsule-collapse.spec.ts` (64 %) over 60 % of their timeouts | checks 43.2 min; shards 1 to 6: 37.2, 16.4, 23.2, 9.3, 13.6, 12.9 min |
 | 3 | `87e1b3b0..090a658c`: 8 commits, 37 blobs, 42 paths | no hit | 50989898808 | 2026-12-22 06:24 | green, 239 tests passed; no share over 56 %, longest shard 20.9 min | checks 42.3 min; shards 1 to 9: 14.4, 20.9, 15.5, 12.4, 15.7, 4.5, 12.7, 8.8, 9.0 min |
+
+## Final runs
+
+Plan 33-10, on the remote test machine, from a detached worktree at the frozen commit. The pinned Oolite tree is on the remote as `oolite-7437f22` in the home directory: 1,116 files, tree hash `3db8730e…2632`, equal to the local pin.
+
+Frozen commit: 5fef093d
+
+| Run | Commit | Start (UTC) | Exit | Length | Tests |
+|---|---|---|---|---|---|
+<!-- next final row -->
