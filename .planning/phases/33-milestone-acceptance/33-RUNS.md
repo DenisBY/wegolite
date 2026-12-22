@@ -85,6 +85,12 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 
 Plan 33-10, on the remote test machine, from a detached worktree at the frozen commit. The pinned Oolite tree is on the remote as `oolite-7437f22` in the home directory: 1,116 files, tree hash `3db8730e…2632`, equal to the local pin.
 
+Frozen commit: 11668ea3
+
+| Run | Commit | Start (UTC) | Exit | Length | Tests |
+|---|---|---|---|---|---|
+<!-- next final row -->
+
 ### Earlier frozen commit 5fef093d (its CI run was red, and the companion run missed a floor)
 
 The outputs are saved as `final-5fef093d-<run>.txt`. The traffic run and `verify-full` did not start.
