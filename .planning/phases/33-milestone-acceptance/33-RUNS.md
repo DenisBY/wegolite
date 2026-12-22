@@ -88,4 +88,5 @@ Frozen commit: 5fef093d
 
 | Run | Commit | Start (UTC) | Exit | Length | Tests |
 |---|---|---|---|---|---|
+| `test:oolite-src` | `5fef093d` | 2026-12-22 07:12 | 0 | 32 s | Tests 1629 passed (1629) |
 <!-- next final row -->
