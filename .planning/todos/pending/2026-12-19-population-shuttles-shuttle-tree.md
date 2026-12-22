@@ -44,3 +44,5 @@ Not before the owner brings shuttles (and the scavengers recorded with them) int
 blocks nothing in Phase 32.
 
 Take in `2026-12-21-stand-in-dock-approach-from-behind.md` with this todo: shuttles launched from the planet approach the station from behind its dock, which the stand-in dock flies through the hull.
+
+Take in `2026-12-22-new-ship-destination-default.md` too: a shuttle flies to its initial destination for the first second after its choice, and Wegolite's default is not Oolite's.
