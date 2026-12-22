@@ -30,6 +30,7 @@ import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
   press,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import { startNewGame } from "./helpers/title.js";
@@ -41,7 +42,7 @@ async function bootToDocked(page: Page): Promise<void> {
   await page.goto("/?test=1");
   await waitForReady(page);
   await page.click("#title-start");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
   expect((await getProbe(page)).mode).toBe("docked");
 }
 

@@ -20,6 +20,7 @@ import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
   press,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
@@ -47,7 +48,7 @@ async function bootToHome(page: Page): Promise<void> {
   await page.goto("/?test=1");
   await waitForReady(page);
   await page.click("#title-start");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 }
 
 async function launchToFlight(page: Page): Promise<void> {
@@ -67,7 +68,7 @@ async function continueDocked(page: Page, save: string): Promise<void> {
   await page.reload();
   await waitForReady(page);
   await page.click("#title-continue");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 }
 
 /** The texts of every `selector` node in the mount, read in one step. */

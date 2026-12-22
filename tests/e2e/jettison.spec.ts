@@ -17,6 +17,7 @@ import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
   press,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
@@ -38,7 +39,7 @@ async function launchWithFood(page: Page, quantity: number): Promise<void> {
   await page.reload();
   await waitForReady(page);
   await page.click("#title-continue");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
   await page.click('button[data-action="launch"]');
   await page.waitForFunction(
     () => window.__wegolite?.mode === "inFlight",

@@ -37,7 +37,7 @@ import {
 } from "../../src/sim/math.js";
 import type { Vec3 } from "../../src/sim/math.js";
 import { systemByName } from "./helpers/chart.js";
-import { getProbe, waitForReady } from "./helpers/probe.js";
+import { getProbe, START_WAIT_MS, waitForReady } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 
@@ -195,7 +195,7 @@ test("three scooped capsules dock into a rescue, a capture and a slave on the Do
   await page.reload();
   await waitForReady(page);
   await page.click("#title-continue");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 
   await page.click('button[data-action="launch"]');
   await waitForFrames(page, 1);

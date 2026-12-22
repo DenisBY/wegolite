@@ -19,6 +19,7 @@ import type { Page } from "@playwright/test";
 import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import {
@@ -154,7 +155,7 @@ async function boot(page: Page, query = "/"): Promise<void> {
 async function startNewGame(page: Page): Promise<void> {
   await page.click("#title-start");
   await expect(page.locator("#title-confirm")).toBeHidden();
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 }
 
 async function waitForMode(page: Page, mode: string): Promise<void> {

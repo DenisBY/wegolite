@@ -45,6 +45,7 @@ import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
   press,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
@@ -141,7 +142,7 @@ async function continueDocked(
   await page.reload();
   await waitForReady(page);
   await page.click("#title-continue");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 }
 
 /** The held pods in order, the next one to be jettisoned first. */

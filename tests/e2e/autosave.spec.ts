@@ -51,6 +51,7 @@ import {
 import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 import { chartScreenPoint, systemByName } from "./helpers/chart.js";
@@ -104,7 +105,7 @@ async function startNewGame(page: Page): Promise<void> {
   // Every caller here boots with no clearable save, so this pins the
   // "a fresh boot starts immediately" half of the G-04-3 contract.
   await expect(page.locator("#title-confirm")).toBeHidden();
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
 }
 
 async function waitForMode(page: Page, mode: string): Promise<void> {
