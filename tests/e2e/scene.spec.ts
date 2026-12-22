@@ -13,6 +13,7 @@ import { expect, test } from "@playwright/test";
 import {
   FIRST_LAUNCH_WAIT_MS,
   getProbe,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 
@@ -34,7 +35,7 @@ test("boots to the title, starts docked at Lave, launches and flies", async ({
   expect((await getProbe(page)).mode).toBe("menu");
 
   await page.click("#title-start");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
   await expect(page.locator("#title-screen")).toBeHidden();
   expect((await getProbe(page)).mode).toBe("docked");
 
@@ -130,7 +131,7 @@ test("the docked view is exactly one status panel with the D-09 facts", async ({
   await page.click("#title-start");
 
   const docked = page.locator("#docked");
-  await expect(docked).toBeVisible();
+  await expect(docked).toBeVisible({ timeout: START_WAIT_MS });
   await expect(docked).toContainText("Lave");
   await expect(docked).toContainText("100.0 ₢");
   await expect(docked).toContainText("Cobra Mark III");

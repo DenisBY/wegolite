@@ -32,6 +32,14 @@ import type { WegoliteProbe } from "../../../src/app/probe.js";
  */
 export const FIRST_LAUNCH_WAIT_MS = 180_000;
 
+/**
+ * The ceiling for the wait from a click on New game or Continue to the docked
+ * screen. The start loads the station and the first system scene, and beside
+ * another spec's first scene on a two-worker CI shard it can take more than the
+ * default 5 s of an `expect` (CI run 51086484186, twice in the same test).
+ */
+export const START_WAIT_MS = 30_000;
+
 /** Wait until the app has published a ready probe. */
 export async function waitForReady(page: Page): Promise<void> {
   await page.waitForFunction(

@@ -23,6 +23,7 @@ import {
   getProbe,
   hold,
   press,
+  START_WAIT_MS,
   waitForReady,
 } from "./helpers/probe.js";
 
@@ -42,7 +43,7 @@ async function bootToFlight(page: Page): Promise<void> {
   await page.goto("/?test=1");
   await waitForReady(page);
   await page.click("#title-start");
-  await expect(page.locator("#docked")).toBeVisible();
+  await expect(page.locator("#docked")).toBeVisible({ timeout: START_WAIT_MS });
   await page.click('button[data-action="launch"]');
   // Headless Chromium renders the procedural planet on SwiftShader, so the
   // fixed-step loop runs slower than wall time. This is a correctness wait, not
