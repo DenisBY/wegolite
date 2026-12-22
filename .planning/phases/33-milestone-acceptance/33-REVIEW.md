@@ -182,3 +182,12 @@ Four reviewers read the range: Opus (this report), Codex, SubQ and DeepSeek. No 
 | The shuttle test did not pin the second between the choice and the next think | Codex | fixed in `a81d9e29` |
 | The cadence scenario could compare a stopped clock | Codex | fixed in `a81d9e29` |
 | none | SubQ | - |
+
+## Review of the later fixes (2026-12-22)
+
+`a81d9e29` (the fix of WR-01) and `a634221b` (two frame waits) came after the range above and had a narrow review of their own by Opus, Codex, DeepSeek and SubQ. No one found a defect in the code.
+
+| Finding | By | Disposition |
+|---|---|---|
+| LOW: no test holds the destination of a relaunched capsule on a relaunch path; moving the write into `launchCapsule` would pass all tests | Opus (proven with a scratch variant), Codex, SubQ | todo `2026-12-22-v2.5-test-gaps`; the code is right today, and a new test file would need another CI round |
+| MEDIUM: in `traffic.spec.ts` the single waits add up to more than the whole test's timeout | Codex | no change: that was so before the commit (Opus), the whole-test timeout is the intended limit, and the test took 288 s of its 900 s on CI run 5 |
