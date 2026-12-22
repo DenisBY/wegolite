@@ -92,4 +92,5 @@ Frozen commit: 5fef093d
 | 20-seed run | `5fef093d` | 2026-12-22 07:13 | 0 | 102 s | Tests 21 passed (21) |
 | collisions run | `5fef093d` | 2026-12-22 07:15 | 0 | 107 s | Tests 21 passed (21) |
 | `e2e-cross` | `5fef093d` | 2026-12-22 07:16 | 0 | 98 s | 18 passed (1.6m) |
+| companion ejection run | `5fef093d` | 2026-12-22 07:18 | 1 | 528 s | Tests 1 failed , 6 passed , 4 skipped (11) |
 <!-- next final row -->
