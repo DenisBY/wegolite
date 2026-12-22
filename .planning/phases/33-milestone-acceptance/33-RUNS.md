@@ -89,6 +89,7 @@ Frozen commit: 11668ea3
 
 | Run | Commit | Start (UTC) | Exit | Length | Tests |
 |---|---|---|---|---|---|
+| `test:oolite-src` | `11668ea3` | 2026-12-22 08:49 | 0 | 31 s | Tests 1629 passed (1629) |
 <!-- next final row -->
 
 ### Earlier frozen commit 5fef093d (its CI run was red, and the companion run missed a floor)
