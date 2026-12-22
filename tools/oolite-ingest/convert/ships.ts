@@ -467,7 +467,7 @@ function shipDefToJson(shipDef: ShipDef): PlistJson {
     smooth: shipDef.smooth,
     materials: recordToJson(shipDef.materials),
     subentities: shipDef.subentities.map((subentity) =>
-      recordToJson(subentity as Record<string, unknown>),
+      recordToJson(subentity),
     ),
   };
   const optionalNumbers: readonly [keyof ShipDef, string][] = [
