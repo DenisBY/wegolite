@@ -34,3 +34,11 @@ ff11aafcde96b094517b66f3b02d83f9f74c466ff22675c84bf682e386381758  tests/measure/
 ```
 
 The thresholds file itself is pinned in `tests/guards/frozen-harness.test.ts`. A line that is replaced under the instrument rule stays here with "void since" and the date in front of it, so that the check no longer reads it.
+
+## Oolite sessions
+
+The judged sessions of plan 33-05, each a new start of Oolite. "Hashes" is the check of the eight instruments right before the start. The length is wall-clock time.
+
+| Id | Type | Start (UTC) | Hashes | Tool commit | `tool_tree` | Image | Exit | Length | Largest frame step | Counts |
+|---|---|---|---|---|---|---|---|---|---|---|
+<!-- next session row -->
