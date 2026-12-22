@@ -196,3 +196,39 @@ workers (snapshot 51180641):
 - **`repopulation.spec.ts`** (plan 26-12): worst 16.6 s of 300 s (5.5 %), unchanged.
 - **The watch continues.** Leg A is the longest single browser test (about 5 minutes on the remote) and is the first to
   check on the next CI run, shard by shard.
+
+## Status (2026-12-22, Phase 33, plan 33-08)
+
+Three CI runs of milestone v2.5 on the draft pull request 13 (jobs and times: 33-RUNS.md, "CI runs"; a fourth run on the
+last commit stands there too).
+
+- **The runners differ, and the shard decides which one a spec gets.** Against the remote machine a shard's tests took
+  1.9 to 4.4 times as long, nearly the same factor for all tests of one shard: 3.4, 3.9, 3.0, 4.0, 4.0, 2.3 on run
+  50973063191, 4.4, 2.3, 2.3, 3.4, 3.0, 2.5 on run 50980185513 and 1.9, 4.0, 2.5, 2.0, 2.4, 2.4, 2.8, 3.9, 2.4 on run
+  50989898808. So a share of 40 % on a fast runner can be 80 % on a slow one. **Read a share together with its shard's
+  factor**, and scale it to 4.4 before calling it safe.
+- **Red once:** `combat.spec.ts` ("CBT-08 end to end") waited 30 s for 30 rendered frames after a kill, on a runner 3.9
+  times slower (run 50973063191). The wait now scales with its frames (4 s each).
+- **Raised, over 60 % as measured:** docking-traffic 480 to 720 s (354 s measured), the autosave trigger matrix 1,320 to
+  1,860 s (918 s), capsule-collapse 1,800 to 2,400 s (1,146 s).
+- **Raised, over 60 % when scaled to 4.4:** loot-loop 480 to 780 s, the hyperspace journey 1,320 to 1,920 s, core-loop
+  1,500 to 1,900 s, docking's bounce 330 to 450 s, capsule-rescue 600 to 780 s, milestone-journey's segment bound 1 to
+  1.5 s (leg A 1,544 to about 2,047 s). combat has 480 s instead of 240 s, for its longer wait.
+- **Shards:** four, then six (33-03), now nine: shard 1 of 6 took 37.2 min on a runner 4.4 times slower, over the owner's
+  35 min. On such a runner eight shards would leave one at about 40 min and nine none above 34. The longest of nine took
+  20.9 min.
+- **The checks job** took 40.4, 43.2 and 42.3 min, more than any shard, with a job limit of 60 min. The unit tests with
+  coverage are 33 to 36 min of it; sharding them is the next step if the job passes 50 min.
+
+Shares on run 50989898808, tests at 40 % or more of the timeout they had then:
+
+| Test | Shard, factor | Time | Timeout | Share | Timeout now |
+|---|---|---|---|---|---|
+| `capsule-rescue.spec.ts`, the three capsules | 2/9, 4.0 | 336 s | 600 s | 56 % | 780 s |
+| `capsule-collapse.spec.ts` | 2/9, 4.0 | 1,116 s | 2,400 s | 46 % | same |
+| `milestone-journey.spec.ts`, leg A | 5/9, 2.4 | 702 s | 1,544 s | 45 % | about 2,047 s |
+| `cabin-heat.spec.ts`, the ship near the sun | 2/9, 4.0 | 102 s | 240 s | 42 % | same |
+| `compliance-shipped.spec.ts`, the CSP boot | 2/9, 4.0 | 84 s | 210 s | 40 % | same |
+
+- **The watch continues.** The next ones to look at, scaled to 4.4: game-over-guard 59 %, the blocked jump of
+  hyperspace, anarchy and docking-traffic 57 %, flight 56 %, jettison 54 %.

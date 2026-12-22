@@ -145,7 +145,8 @@ above.
 2. The cause is one Wegolite block, the destination that a new capsule starts with, and it contradicts Oolite's
    `ShipEntity.h:192` with `ShipEntity.m:2047-2072`.
 3. The fix stays in `src/sim/world/capsule.ts`, the one spawn primitive of every capsule, and needs no new
-   state field: `nav.destination` exists.
+   state field: `nav.destination` exists. (Narrowed the same day, `a81d9e29`: the write moved to `abandonShip`,
+   `src/sim/world/abandon.ts`, because a capsule relaunched from a hold must not get it, 33-REVIEW.md, WR-01.)
 
 The same default holds for every other ship of Wegolite. Only escape capsules fly the shuttle AI, so the fix is
 limited to them; the rest is the todo
@@ -154,7 +155,8 @@ limited to them; the rest is the todo
 ## After the fix
 
 `74933ee8` gives a new escape capsule the witchpoint as its destination. The whole judged measure ran again on that
-commit: the same epochs, the same Oolite samples, all eight hashes OK before and after (33-RUNS.md, run "judged 3").
+commit: the same epochs, the same Oolite samples, all eight hashes OK before and after (33-RUNS.md, run "judged 3"), and once more on `a81d9e29`, which narrowed the fix
+to newly launched capsules, with the same 222 lines ("judged 4").
 Of the 222 output lines, only the twelve distances of C3 changed; every scenario agrees.
 
 | Row of C3 | Oolite | Wegolite before | Difference before | Wegolite after | Difference after | Tolerance | Verdict after |

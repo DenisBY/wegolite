@@ -64,8 +64,9 @@ The judged epochs on the remote test machine (plan 33-07, Task 1). The eight has
 | judged 1 | `5e29c36b` | 2026-12-22 03:28 | 8 OK | 0 | 82 s | agrees | agrees | agrees | agrees | differs: distance at 30 s for `cobra3-trader` and `python`; the other 22 rows agree | agrees | agrees | agrees | agrees |
 | judged 2 | `5e29c36b` | 2026-12-22 03:30 | 8 OK | 0 | 80 s | the same | the same | the same | the same | the same | the same | the same | the same | the same |
 | judged 3, after the fix of C3 | `74933ee8` | 2026-12-22 03:59 | 8 OK | 0 | 82 s | the same | the same | the same | the same | agrees: all 24 rows | the same | the same | the same | the same |
+| judged 4, after the fix was narrowed | `a81d9e29` | 2026-12-22 06:56 | 8 OK | 0 | 82 s | the same | the same | the same | the same | agrees: all 24 rows | the same | the same | the same | the same |
 
-All 222 output lines of the first two runs are identical. The third, the whole measure on the fixing commit (33-COMPARISON.md, "After the fix"), differs from them only in the twelve distances of C3. In all three runs all 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.
+All 222 output lines of the first two runs are identical. The third, the whole measure on the fixing commit (33-COMPARISON.md, "After the fix"), differs from them only in the twelve distances of C3. The fourth, on the commit that moved the fix from `spawnCapsule` to `abandonShip` (33-REVIEW.md, WR-01), is line for line the third. In all four runs all 18 random tests agree (C0 four, C1a three, C1b three, N three, W0 three, C5 two), so no confirmation sample is due.
 
 ## CI runs
 
@@ -77,3 +78,4 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 |---|---|---|---|---|---|---|
 | 1 | `6814a20d..aa3e6868`: 692 commits, 2,377 blobs, 1,015 paths | no hit | 50973063191 | 2026-12-22 04:33 | red: `combat.spec.ts:640`, a 30 s wait for 30 rendered frames; the other 238 tests passed | checks 40.4 min; shards 1 to 6: 29.1, 27.3, 30.1, 10.1, 16.6, 11.5 min |
 | 2 | `aa3e6868..87e1b3b0`: 2 commits, 3 blobs, 8 paths | no hit | 50980185513 | 2026-12-22 05:21 | green, 239 tests passed; shard 1 over the 35 min limit, `autosave.spec.ts:472` (70 %) and `capsule-collapse.spec.ts` (64 %) over 60 % of their timeouts | checks 43.2 min; shards 1 to 6: 37.2, 16.4, 23.2, 9.3, 13.6, 12.9 min |
+| 3 | `87e1b3b0..090a658c`: 8 commits, 37 blobs, 42 paths | no hit | 50989898808 | 2026-12-22 06:24 | green, 239 tests passed; no share over 56 %, longest shard 20.9 min | checks 42.3 min; shards 1 to 9: 14.4, 20.9, 15.5, 12.4, 15.7, 4.5, 12.7, 8.8, 9.0 min |
