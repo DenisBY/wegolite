@@ -30,6 +30,5 @@ A player who watches a capsule at the planet sees Oolite's move away and come ba
 
 ## What would settle it
 
-Nothing has to change: both causes are known and neither is a port error. The row E-273 describes ships that drift off
-for good; it could add that a slow ship such as the capsule comes back and lands about 74 s later. Reopen the question
-only if the owner takes E-273 back.
+Nothing has to change: both causes are known and neither is a port error. The row E-273 names the
+measurement since plan 33-09. Reopen the question only if the owner takes E-273 back.

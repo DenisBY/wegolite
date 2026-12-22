@@ -1,7 +1,7 @@
 # Headless Oolite reference
 
 A real Oolite to measure Wegolite against, for the todo
-`.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md`. It
+`.planning/todos/completed/2026-11-14-measure-oolite-reference-in-docker.md` (closed). It
 runs one scripted Oolite session under Xvfb with Mesa llvmpipe on the remote
 test machine and fetches screenshots and `Latest.log` back.
 

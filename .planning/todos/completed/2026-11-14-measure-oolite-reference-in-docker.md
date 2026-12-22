@@ -13,6 +13,19 @@ audit_acknowledged:
   at: 2026-11-14
 ---
 
+## Closed
+
+Closed on 2026-12-21 by the owner (Phase 33, D-03; moved by plan 33-09).
+
+- Measured in a running Oolite: the masses and radii, the mass-lock and blockage ranges, the UI screens, the wreck
+  lifetime, repopulation (`26-COMPARISON.md`) and now NPC abandonment and escape capsules (`33-COMPARISON.md`).
+- **Not done, by decision:** the screenshots of an ordinary explosion and of the debris next to Oolite's (the last item
+  below). No capture is planned.
+- The look of explosions stays with `2026-12-19-player-explosion-burst-model.md` and
+  `2026-12-19-explosion-designs-for-later.md`, both pending.
+
+The text below is as it was before the closing.
+
 ## Problem
 
 Wegolite computes ship masses and the jump-blockage radii from the vendored Oolite models with Oolite's own
