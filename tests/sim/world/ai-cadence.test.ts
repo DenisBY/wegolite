@@ -38,6 +38,14 @@
  * over 50, as the same undying listener; the fight must log a police shot,
  * keep a status above 0, then hash and log the same at 30, 60 and 144 Hz.
  *
+ * The staged abandonment (Phase 33, plan 33-02, AI-10, AI-17, QUAL-16): in the
+ * Lave world of lifecycle epoch 1 a pirate's laser hit makes a trader abandon
+ * ship (`tests/helpers/staged-abandonment.ts`). Its escape capsule flies the
+ * shuttle AI for 1,500 steps after the hit, beside the hulk it left; the run
+ * must end with that one capsule on its way to a station or a planet, then
+ * hash and log the same at 30, 60 and 144 Hz. It stops far short of the
+ * docking, which takes 34,000 to 99,000 ticks.
+ *
  * The cadences are compared with each other and the restored world with the
  * live one; no hash literal is pinned (D-19). The populated fight pins none
  * either (R2-H1): the restore is a Node-only state write the browser hook
@@ -47,6 +55,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { readSlot } from "../../../src/sim/ai/priority/state.js";
+import { SHUTTLE_TREE_ID } from "../../../src/sim/ai/priority/trees.js";
 import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import {
   BASELINE_SHIELD_LEVEL,
@@ -56,6 +66,7 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { clampFrameDelta } from "../../../src/sim/loop.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { DT, MAX_STEPS_PER_FRAME } from "../../../src/sim/time.js";
+import type { Entity } from "../../../src/sim/world/entity.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   parseWorldSnapshot,
@@ -72,6 +83,12 @@ import {
   treeOf,
 } from "../../helpers/ai-world.js";
 import type { AiWorldTwin } from "../../helpers/ai-world.js";
+import {
+  ABANDON_TICK,
+  STEPS_TO_HIT,
+  capsulesOf,
+  stageFightForHitAt,
+} from "../../helpers/staged-abandonment.js";
 
 /**
  * The Lave world of lifecycle epoch 1: a python trader with two escorts and
@@ -130,6 +147,12 @@ const WANTED_STATUS = 64;
 
 /** Steps of the populated police fight, from the world's start. */
 const POLICE_STEPS = 3_600;
+
+/** Steps of the staged abandonment after the tick of the hit. */
+const CAPSULE_STEPS = 1_500;
+
+/** Every step of the staged abandonment: the three to the hit, then the flight. */
+const ABANDONMENT_STEPS = STEPS_TO_HIT + CAPSULE_STEPS;
 
 /** What one cadence run records, compared across cadences. */
 interface CadenceLog {
@@ -204,6 +227,34 @@ describe("a populated police patrol firing on a wanted player across frame caden
         expect(log.status).toBeGreaterThan(0);
       }
       expect(at60.samples.size).toBe(POLICE_STEPS / SAMPLE_EVERY);
+      expect([...at30.samples]).toEqual([...at60.samples]);
+      expect([...at144.samples]).toEqual([...at60.samples]);
+      expect([...at30.events]).toEqual([...at60.events]);
+      expect([...at144.events]).toEqual([...at60.events]);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe("a populated fight whose victim abandons ship across frame cadences (AI-10, AI-17, QUAL-16)", () => {
+  it(
+    "should launch one capsule on the shuttle AI, and hash and log the same at 30, 60 and 144 Hz",
+    () => {
+      // Act
+      const at30 = runAtCadence(30, () => new CapsuleScenario());
+      const at60 = runAtCadence(60, () => new CapsuleScenario());
+      const at144 = runAtCadence(144, () => new CapsuleScenario());
+
+      // Assert: one capsule under way on every cadence, then every cadence agrees.
+      for (const log of [at30, at60, at144]) {
+        expect(log.capsules).toEqual([
+          { tree: SHUTTLE_TREE_ID, hasDestination: true },
+        ]);
+        expect(log.victim).toEqual({ hulk: true, dead: false });
+      }
+      expect(at60.samples.size).toBe(
+        Math.ceil(ABANDONMENT_STEPS / SAMPLE_EVERY),
+      );
       expect([...at30.samples]).toEqual([...at60.samples]);
       expect([...at144.samples]).toEqual([...at60.samples]);
       expect([...at30.events]).toEqual([...at60.events]);
@@ -463,6 +514,72 @@ class PoliceScenario {
     }
     if (this.done) this.log.status = this.twin.combat.standing.legalStatus;
   }
+}
+
+/** What one staged-abandonment run records, compared across cadences. */
+interface CapsuleLog {
+  /** `hashWorld` by tick, every `SAMPLE_EVERY` steps and at the end. */
+  readonly samples: Map<number, string>;
+  /** The kinds of each tick's events, by tick, for every tick with events. */
+  readonly events: Map<number, string>;
+  /** Every live capsule at the end: its tree, and whether it chose a body. */
+  capsules: { readonly tree: unknown; readonly hasDestination: boolean }[];
+  /** The ship that was hit, at the end; undefined until then. */
+  victim: Pick<Entity, "hulk" | "dead"> | undefined;
+}
+
+/** The staged abandonment: the fight set up before the first step, no input. */
+class CapsuleScenario {
+  readonly twin: AiWorldTwin = aiWorldTwin();
+  readonly log: CapsuleLog = {
+    samples: new Map(),
+    events: new Map(),
+    capsules: [],
+    victim: undefined,
+  };
+  stepIndex = 0;
+  private readonly victim: Entity;
+
+  constructor() {
+    this.victim = stageFightForHitAt(this.twin, ABANDON_TICK).victim;
+  }
+
+  get done(): boolean {
+    return this.stepIndex >= ABANDONMENT_STEPS;
+  }
+
+  step(): void {
+    const before = this.twin.state.tick;
+    const events = this.twin.step();
+    this.stepIndex += 1;
+    const tick = this.twin.state.tick;
+    // A dead player stops the clock, and the rest would compare nothing.
+    if (tick !== before + 1) throw new Error("the world stopped");
+    if (events.length > 0) {
+      this.log.events.set(tick, events.map((event) => event.kind).join(","));
+    }
+    if (this.stepIndex % SAMPLE_EVERY === 0 || this.done) {
+      this.log.samples.set(
+        tick,
+        hashWorld(this.twin.state, this.twin.world, this.twin.combat),
+      );
+    }
+    if (this.done) {
+      this.log.capsules = capsulesOf(this.twin).map((capsule) => ({
+        tree: treeOf(capsule),
+        hasDestination: hasDestination(capsule),
+      }));
+      const { hulk, dead } = this.victim;
+      this.log.victim = { hulk, dead };
+    }
+  }
+}
+
+/** Whether the ship's AI has chosen a station or a planet to fly to. */
+function hasDestination(ship: Entity): boolean {
+  if (ship.ai === null) return false;
+  const { params } = ship.ai;
+  return readSlot(params, "stn") !== null || readSlot(params, "pln") !== null;
 }
 
 /** A tick-indexed scenario the cadence runner drives. */

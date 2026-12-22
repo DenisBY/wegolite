@@ -168,6 +168,8 @@ const ENGINE_CALL_PORTS: Readonly<Record<string, string>> = {
   damageAssessment: "ctx.view.damageAssessment(",
   dockEscorts: "ctx.ctl.dockEscorts(",
   dumpCargo: "ctx.ctl.dumpCargo(",
+  // Plan 32-09: the self-destruct timer that `ship.explode()` ends.
+  explode: "ctx.ctl.startSelfDestruct(",
   exitSystem: "ctx.ctl.exitSystem(",
   findNearestStation: "nearestStation(",
   getSafeCourseToDestination: "ctx.view.safeCourse(",
@@ -706,7 +708,9 @@ describe("AI-13: every role's reach is ported or a recorded cut", () => {
       ...Object.values(REAL.manifest.engineCalls),
     ].filter((entry) => entry.status === "cut");
 
-    expect(cuts.length).toBeGreaterThan(20);
+    // 19 since plan 32-09 ported the escape-pod response and its `explode`
+    // call; the floor only keeps the check from running over nothing.
+    expect(cuts.length).toBeGreaterThan(15);
     expect(reachabilityViolations(REAL).filter(isFidelityViolation)).toEqual(
       [],
     );
@@ -900,22 +904,24 @@ describe("each reachability rule fails on a synthetic input", () => {
   });
 
   it("fails when a cut names no FIDELITY row or a row that does not exist", () => {
-    const sunskim = REAL.manifest.functions["behaviourSunskim"];
-    if (sunskim?.status !== "cut")
-      throw new Error("behaviourSunskim is not cut");
-    const bare: typeof sunskim = { ...sunskim };
+    const wormhole = REAL.manifest.functions["conditionWormholeNearby"];
+    if (wormhole?.status !== "cut")
+      throw new Error("conditionWormholeNearby is not cut");
+    const bare: typeof wormhole = { ...wormhole };
     delete bare.fidelity;
 
-    const none = reachabilityViolations(withFunction("behaviourSunskim", bare));
+    const none = reachabilityViolations(
+      withFunction("conditionWormholeNearby", bare),
+    );
     const unknown = reachabilityViolations(
-      withFunction("behaviourSunskim", { ...bare, fidelity: "E-999" }),
+      withFunction("conditionWormholeNearby", { ...bare, fidelity: "E-999" }),
     );
 
     expect(none).toContain(
-      "functions.behaviourSunskim: cut with no FIDELITY row",
+      "functions.conditionWormholeNearby: cut with no FIDELITY row",
     );
     expect(unknown).toContain(
-      "functions.behaviourSunskim: cut with FIDELITY row E-999, which does not exist",
+      "functions.conditionWormholeNearby: cut with FIDELITY row E-999, which does not exist",
     );
   });
 

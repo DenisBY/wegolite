@@ -61,12 +61,15 @@ import type {
   AiShipKind,
   NpcFlightStats,
 } from "../../sim/npc/stats.js";
+import { ESCAPE_CAPSULE_KEY } from "../../sim/world/capsule.js";
+import type { CapsuleModel } from "../../sim/world/capsule.js";
 import type {
   DebrisContent,
   DebrisHull,
   DebrisModel,
 } from "../../sim/world/debris.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
+import { isScanClass } from "../../sim/world/populate.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
 import { roleExists } from "../../sim/world/population/kit.js";
@@ -167,6 +170,22 @@ export interface TrafficContent {
    */
   readonly explosion?: ExplosionRecord;
   /**
+   * The setting of a burnt-out wreck's cloud (Phase 29, D-05): the compiled
+   * `oolite-wreckage-explosion`, 10 particles over 4.5 seconds. Since Phase 32
+   * (D-08) a wreck draws the settings its model lists (`explosionSettings`);
+   * this one stays the cloud of a wreck whose model has no record or no list.
+   * Render-only static content; the sim never reads it.
+   */
+  readonly wreckageExplosion?: ExplosionRecord;
+  /**
+   * Every compiled explosion setting by its key (Phase 32, D-08): the router
+   * looks up each setting a wreck model's debris record lists (Oolite's
+   * `explosion_type`, `shipdata.plist:4232, 4564-4583`), the wreckage cloud
+   * and the fragment settings among them. Render-only static content keyed by
+   * the catalogue's own string; the sim never reads it.
+   */
+  readonly explosionSettings?: ReadonlyMap<string, ExplosionRecord>;
+  /**
    * The priority AI's static content (plan 23-24); present only when both the
    * role-to-AI table and the role categories were supplied (the AI flag on).
    */
@@ -231,11 +250,41 @@ export function trafficAiFrom(
  */
 export const DEFAULT_SHIP_EXPLOSION_KEY = "oolite-default-ship-explosion";
 
+/**
+ * The one setting every burnt-out wreck explodes with (Phase 29, D-05), the
+ * compiled `oolite-wreckage-explosion` (`explosions.plist`). Restated for the
+ * same reason as the key above; a unit test pins it against the catalogue.
+ */
+export const WRECKAGE_EXPLOSION_KEY = "oolite-wreckage-explosion";
+
 function debrisModel(record: DebrisRecord): DebrisModel {
   return Object.freeze({
     key: record.key,
     mass: record.mass,
     radius: record.radius,
+  });
+}
+
+/**
+ * The escape capsule's spawn facts from its compiled NPC record (plan 32-04),
+ * undefined when the catalogue has no capsule record or its scan class is not
+ * one the world knows.
+ */
+function capsuleModelFrom(
+  catalogue: readonly NpcShip[],
+): CapsuleModel | undefined {
+  const record = catalogue.find((ship) => ship.key === ESCAPE_CAPSULE_KEY);
+  if (record === undefined || !isScanClass(record.scanClass)) return undefined;
+  return Object.freeze({
+    key: record.key,
+    mass: record.mass,
+    radius: record.radius,
+    maxEnergy: record.maxEnergy,
+    energyRechargeRate: record.energyRechargeRate,
+    heatInsulation: record.heatInsulation,
+    scanClass: record.scanClass,
+    thrust: record.thrust,
+    maxSpeed: record.maxFlightSpeed,
   });
 }
 
@@ -248,7 +297,9 @@ function debrisModel(record: DebrisRecord): DebrisModel {
  * records the wreck list, in catalogue order. With the commodity catalogue the
  * content also carries `goods`, the records in catalogue order (the pod draw of
  * plan 21-14; the per-system `market` is added by `buildStepOptions`); without
- * it there is no `goods` key and pods stay anonymous. Undefined when the
+ * it there is no `goods` key and pods stay anonymous. The escape capsule's
+ * record becomes `capsule` (plan 32-04); without one there is no `capsule`
+ * key. Undefined when the
  * catalogue has no pod or no plate (the strict schema already refuses such a
  * file).
  */
@@ -260,6 +311,7 @@ export function debrisContentFrom(
   const pod = debris.find((record) => record.role === "pod");
   const plate = debris.find((record) => record.role === "plate");
   if (pod === undefined || plate === undefined) return undefined;
+  const capsule = capsuleModelFrom(catalogue);
   const hulls = new Map<string, DebrisHull>(
     catalogue.map((ship): [string, DebrisHull] => {
       const { min, max } = ship.boundingBox;
@@ -286,6 +338,7 @@ export function debrisContentFrom(
     ...(commodities === undefined
       ? {}
       : { goods: Object.freeze([...commodities]) }),
+    ...(capsule === undefined ? {} : { capsule }),
   });
 }
 
@@ -355,6 +408,7 @@ export function populationRecordsFrom(
       weaponFacings: ship.weaponFacings,
       fuel: ship.fuel,
       bounty: ship.bounty,
+      maxFlightSpeed: ship.maxFlightSpeed,
     })),
   );
 }
@@ -362,8 +416,9 @@ export function populationRecordsFrom(
 /**
  * Build the populator records, the step masses and the flight table from the
  * catalogue; with the optional extras also the debris content, the debris
- * records and the default explosion setting. Each extra key is set only when
- * its source is present and yields a value (exactOptionalPropertyTypes).
+ * records, the default and wreckage explosion settings and every setting by
+ * key. Each extra key is set only when its source is present and yields a
+ * value (exactOptionalPropertyTypes).
  */
 export function trafficContent(
   catalogue: readonly NpcShip[],
@@ -376,6 +431,9 @@ export function trafficContent(
       : debrisContentFrom(ships, extras.debris, extras.commodities);
   const explosion = extras.explosions?.find(
     (record) => record.key === DEFAULT_SHIP_EXPLOSION_KEY,
+  );
+  const wreckageExplosion = extras.explosions?.find(
+    (record) => record.key === WRECKAGE_EXPLOSION_KEY,
   );
   const ai =
     extras.autoAi === undefined || extras.roleCategories === undefined
@@ -413,6 +471,17 @@ export function trafficContent(
       ? {}
       : { debrisModels: Object.freeze([...extras.debris]) }),
     ...(explosion === undefined ? {} : { explosion }),
+    ...(wreckageExplosion === undefined ? {} : { wreckageExplosion }),
+    ...(extras.explosions === undefined
+      ? {}
+      : {
+          explosionSettings: new Map(
+            extras.explosions.map((record): [string, ExplosionRecord] => [
+              record.key,
+              record,
+            ]),
+          ),
+        }),
     ...(ai === undefined ? {} : { ai }),
   });
 }

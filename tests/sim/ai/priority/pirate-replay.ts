@@ -24,6 +24,7 @@ import {
   writeSlot,
 } from "../../../../src/sim/ai/priority/state.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
+import { scale } from "../../../../src/sim/math.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../../src/sim/world/ids.js";
 import type { ShipView, WorldView } from "../../../../src/sim/world/view.js";
@@ -56,6 +57,10 @@ export function inWegoliteFrame(view: WorldView): WorldView {
     },
     locationFromCode: (code, random) =>
       mirror(view.locationFromCode(code, random)),
+    // A reflection turns the sign of a cross product, so the vector that
+    // `configurationSetDestinationToSunskimEnd` crosses with the mirrored
+    // offset from the sun is minus the mirrored one (Phase 30, plan 30-10).
+    randomSpatial: (random) => scale(mirror(view.randomSpatial(random)), -1),
   };
 }
 

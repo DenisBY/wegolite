@@ -362,6 +362,18 @@ const ROUTE_SYSTEM: WorldFacts["system"] = {
 };
 
 /**
+ * The route system of a courier that must skim before it can jump (plan
+ * 30-10): its next system, 40, lies 6.95 ly away, beyond 6.9 ly of fuel and
+ * within a full tank of 7. The engine's `Vector3D.random()` answers a point
+ * inside the unit ball.
+ */
+const SUNSKIM_SYSTEM: WorldFacts["system"] = {
+  ...SYSTEM,
+  neighbours: [{ id: 40, name: "Beyond", distance: 6.95, route: [7, 40] }],
+  randomVector: [0.3, -0.6, 0.2],
+};
+
+/**
  * The main station with its mass, which the witchspace blocker test reads
  * for every ship within scanner range (`ShipEntity.m:12498-12530`; the
  * figure is the Coriolis mass the C comment uses).
@@ -1340,6 +1352,39 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
     ticks: { first: 0, last: 180 },
     facts: world([trader(1, { primaryRole: "trader-smuggler" })]),
   }),
+  // --- plan 30-10: the route to the sun (Phase 30, D-05) -------------------
+  scenario({
+    id: "trader/sun-skim",
+    role: "trader",
+    description:
+      "A courier (trader-courier, insulation 6, fuel scoops) from system 3 to system 40, 6.95 ly away, with 1.4 ly in its tank: the outbound jump template (:6443-6466) cannot jump on its route, the ship is far from the sun, and conditionSunskimPossible (:1998-2006) holds, so configurationSetDestinationToSunskimStart (:4662-4671) sets the sun's centre at 1.125 radii, cruise speed. Moved within 1.15 radii (tick 3000), the next think takes conditionReadyToSunskim (:1957-1960): configurationSetDestinationToSunskimEnd (:4648-4659) crosses the engine's Vector3D.random() answer with the ship's offset from the sun and sets that point, range 0, top speed, and behaviourSunskim installs the scooping handlers. shipScoopedFuel at 6.9 ly (tick 3800) leaves the wake as it is (:6172-6178); shipAchievedDesiredRange (tick 3900) calls reconsiderNow (:6166-6169), and that think skims again with a fresh 20 s wake; shipScoopedFuel at 7 ly (tick 4100) calls reconsiderNow, and the think after it jumps on the route.",
+    ticks: { first: 0, last: 4300 },
+    facts: world(
+      [
+        jumper(1, {
+          primaryRole: "trader-courier",
+          homeSystem: 3,
+          destinationSystem: 40,
+          fuel: 1.4,
+          equipment: ["EQ_FUEL_SCOOPS"],
+          heatInsulation: 6,
+          cargoList: [{ commodity: "computers", quantity: 10 }],
+        }),
+      ],
+      { stations: [MASSIVE_STATION], system: SUNSKIM_SYSTEM },
+    ),
+    changes: [
+      { tick: 3000, ship: 1, position: [0, 30000, -815000] },
+      { tick: 3800, ship: 1, fuel: 6.9 },
+      { tick: 4100, ship: 1, fuel: 7 },
+    ],
+    draws: [{ ship: 1, values: [0.25, 0.5, 0.75, 0.125, 0.375] }],
+    injections: [
+      engineEvent(3800, 1, "shipScoopedFuel"),
+      engineEvent(3900, 1, "shipAchievedDesiredRange"),
+      engineEvent(4100, 1, "shipScoopedFuel"),
+    ],
+  }),
   // --- plan 23-07, Task 2: combat, help, comms, D-16, D-21, D-22 ----------
   ...helpScenarios(),
   // --- plan 23-07, Task 3: escorts, the shared player role, startup ------
@@ -1351,7 +1396,140 @@ export const AI_SCENARIOS: readonly AiScenario[] = [
   ...hunterScenarios(),
   ...defenceScenarios(),
   ...stationScenarios(),
+  // --- plan 32-06: the shuttle AI of an escape capsule (AI-17) -------------
+  ...shuttleScenarios(),
 ];
+
+/**
+ * An escape capsule running the shuttle AI (`oolite-shuttleAI.js`): the
+ * compiled capsule's facts (`shipdata.plist`, `escape-capsule`: 50 m/s, 25
+ * energy, CLASS_CARGO, no hold, no drive), 30 km from the main station on the
+ * side away from the planet. Its primary role is the one the script tests
+ * (`:37`), so its comms role is `escapepod`.
+ */
+function capsule(id: number, overrides: Partial<ShipFacts> = {}): ShipFacts {
+  return trader(id, {
+    role: "shuttle",
+    primaryRole: "escape-capsule",
+    name: "Escape Capsule",
+    scanClass: "CLASS_CARGO",
+    position: [0, 0, -30000],
+    maxSpeed: 50,
+    energy: 25,
+    maxEnergy: 25,
+    cargoSpaceCapacity: 0,
+    cargoSpaceUsed: 0,
+    cargoList: [],
+    hasHyperspaceMotor: false,
+    fuel: 0,
+    collisionRadius: 5.892836570739746,
+    orientation: [1, 0, 0, 0],
+    ...overrides,
+  });
+}
+
+/**
+ * Plan 32-06's shuttle scenarios (`Resources/AIs/oolite-shuttleAI.js`,
+ * AI-17), recorded for the shuttle tree and
+ * `configurationSelectShuttleDestination` (`oolite-priorityai.js:4269-4317`).
+ * The planet has a radius of 20 km, so the near list of `:4284` reaches 100 km.
+ */
+function shuttleScenarios(): AiScenario[] {
+  return [
+    scenario({
+      id: "shuttle/select-station",
+      role: "shuttle",
+      description:
+        "An escape capsule 30 km from a GalCop main station and 430 km from the planet: the script sets the escapepod comms role (:37-40). On its first wake nothing is selected, so the last entry runs configurationSelectShuttleDestination (:4269-4317): the planet is beyond five planet radii and goes on the far list, the friendly station (its top speed 0, under a fifth of the capsule's 50 m/s) on the near list, and the draw (:4305) picks from the near list alone, the station; oolite_selectedStation is set and announced (priority 4), oolite_selectedPlanet unset. The next think, 1 s later, finds the selected station not nearby (30 km, beyond the scanner) and approaches it (oolite-shuttleAI.js:68-72).",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1)]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/select-planet",
+      role: "shuttle",
+      description:
+        "An escape capsule 60 km from the planet's centre (three planet radii) and 340 km from the main station: the planet is farther than its radius plus 10 km (:4279) and within five planet radii, so it alone is on the near list (:4284-4291), the friendly station on the far list; the draw (:4305) picks the planet, oolite_selectedPlanet is set and oolite_selectedStation unset (:4308-4309). The next think has a selected planet: the preconfiguration heads for it, the capsule is not near its surface (:68-76 of the role file's planet branch) and approaches.",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1, { position: [0, 0, 340000] })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/select-near-edge",
+      role: "shuttle",
+      description:
+        "The boundary of the near list (:4284): an escape capsule 90 km from the planet's centre, four and a half planet radii, and 310 km from the main station. The candidates are listed planet first, station second (:4271). At five radii the planet is near and the station far, so the near list is the planet alone and the draw of 0.75 (:4305) picks it. A boundary of four radii would put both on the far list, and the same draw would pick the second of the two, the station.",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1, { position: [0, 0, 310000] })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.75, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/no-destination",
+      role: "shuttle",
+      description:
+        "An escape capsule with nowhere to go: 24 km from the planet's centre (not farther than its radius plus 10 km) and 6 km from a friendly main station that orbits beside it (not farther than its collision radius plus 10 km), so neither counts (:4279). Both lists are empty: configurationSelectShuttleDestination returns before its draw with nothing set (:4301-4304), the capsule approaches the destination it has, and the next think, 1 s later, tries again.",
+      ticks: { first: 0, last: 320 },
+      facts: world([capsule(1, { position: [0, 0, 376000] })], {
+        stations: [{ ...MAIN_STATION, position: [0, 6000, 376000] }],
+      }),
+      draws: [{ ship: 1, values: [0.25, 0.5, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/dock-near-station",
+      role: "shuttle",
+      description:
+        "An escape capsule 25.4 km from the main station, inside scanner range of the station and outside it from the dock (25.9 km): the first wake selects the station (the only candidate on the near list), and the next think finds the selected station nearby (oolite-shuttleAI.js:62-67): configurationSetSelectedStationForDocking, then behaviourDockWithStation asks for docking instructions (the far-away pre-queue APPROACH answer, DockEntity.m:268-272).",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1, { position: [0, 0, -25400] })]),
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/land-near-planet",
+      role: "shuttle",
+      description:
+        "An escape capsule 60 km from the planet's centre selects the planet on its first wake; at tick 100 it is put 50 m above the surface. The next think has a selected planet: the preconfiguration sets the planet as its destination, conditionNearDestination is true (oolite-shuttleAI.js:79-82) and behaviourLandOnPlanet calls performLandOnPlanet.",
+      ticks: { first: 0, last: 200 },
+      facts: world([capsule(1, { position: [0, 0, 340000] })]),
+      changes: [{ tick: 100, ship: 1, position: [0, 0, 400000 - 20050] }],
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(4)] }],
+    }),
+    scenario({
+      id: "shuttle/flee-combat",
+      role: "shuttle",
+      description:
+        "An escape capsule on its way to the main station is shot by a pirate at tick 1300 (shipBeingAttacked from the attacker, after the 10 s send window): the script sets oolite_flag_sendsDistressCalls (:34), so the standard response broadcasts a distress message (engine draw at ShipEntityAI.m:693) and adds the attacker as a defense target; the next think is in combat and takes the first entry, behaviourFleeCombat (oolite-shuttleAI.js:49-52).",
+      ticks: { first: 0, last: 1700 },
+      facts: world([capsule(1, { engine: TRADER_THREAT }), raider(2, 1)]),
+      changes: [
+        { tick: 1300, ship: 1, energy: 10, alertCondition: 3, aggressor: 2 },
+      ],
+      injections: [engineEvent(1300, 1, "shipBeingAttacked", 2)],
+      draws: [{ ship: 1, values: [0.25, 0.5, 0.375, ...many(8)] }],
+      engineDraws: [{ ship: 1, values: [0.5] }],
+    }),
+    scenario({
+      id: "shuttle/hostile-station",
+      role: "shuttle",
+      description:
+        "The nearest station is a pirate rock hermit 10 km away, hostile to a ship without a bounty (:941-984): conditionHostileStationNearby (:1909-1916) selects configurationSetDestinationToNearestStation and behaviourLeaveVicinityOfDestination (oolite-shuttleAI.js:53-58), before any destination is selected.",
+      ticks: { first: 0, last: 72 },
+      facts: world([capsule(1)], {
+        stations: [
+          MAIN_STATION,
+          {
+            ...MAIN_STATION,
+            id: 101,
+            name: "Rock Hermit",
+            allegiance: "pirate",
+            isMainStation: false,
+            scanClass: "CLASS_ROCK",
+            position: [0, 0, -40000],
+          },
+        ],
+      }),
+    }),
+  ];
+}
 
 /**
  * Plan 25-04's police scenarios (`Resources/AIs/oolite-policeAI.js`, AI-05 and

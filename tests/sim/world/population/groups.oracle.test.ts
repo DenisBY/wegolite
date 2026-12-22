@@ -1073,6 +1073,9 @@ describe("planSystemGroups: the cut paths stay cut (T-22-14)", () => {
       // Plan 25-12: the station patrol's `p.group = system.mainStation.group`
       // (`oolite-populator.js:2090-2091`), a ported write.
       "staticGroup",
+      // Plan 30-08: the courier's `heatInsulation = 6`
+      // (`oolite-populator.js:1467`), a ported write.
+      "heatInsulation",
     ]);
     for (const loaded of FIXTURES) {
       for (const plan of replaySystem(loaded).plans) {
@@ -1223,6 +1226,7 @@ describe("planSystemGroups totality (fast-check)", () => {
     weaponFacings: number,
     fuel: number,
     bounty: number,
+    maxFlightSpeed: number,
   });
   const arbitraryFacts = fc.record({
     government: number,

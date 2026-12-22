@@ -21,7 +21,8 @@
  *    `PROXIMITY_MIN_MASS`, `ShipEntity.m:6107`; a destroyed buoy is absent from
  *    the view and so neither a candidate nor a body an alert resolves to) and
  *    the player (the compiled `PLAYER_COLLISION_RADIUS_M`, never the lazily
- *    loaded hull table, so the pass does not depend on asset-load timing); the
+ *    loaded hull table, so the pass does not depend on asset-load timing; the
+ *    compiled `ESCAPE_CAPSULE_RADIUS_M` while the pod rides, Phase 31); the
  *    planet and the sun are not candidates;
  *  - a buoy never holds an alert: it has no pilot (`ShipEntity.m:6116`) and the
  *    pass writes alerts only on steered ships;
@@ -45,10 +46,10 @@
  * station case (c) of `proximity.test.ts` sits inside the planet's slab, so
  * the prefilter leaves it as the Phase 14 pair trigger had it.
  *
- * Recorded divergences (plan 14-19): ascending-id pair order instead of
- * Oolite's collision-chain order; every listed ship is treated as crewed (see
- * `SHIPS_ARE_CREWED`). A ship holding docking instructions (plan 23-17) or a
- * launch end (plan 23-18) ignores the main station (6112).
+ * Recorded divergence (plan 14-19): ascending-id pair order instead of
+ * Oolite's collision-chain order. A ship holding docking instructions (plan
+ * 23-17) or a launch end (plan 23-18) ignores the main station (6112). A hulk
+ * is never alerted (plan 32-10, `isCrewed`).
  *
  * The pass is bounded: it walks at most `MAX_ENTITIES` live entities plus four
  * bodies, with inline squared distances (T-14-25), and the prefilter sorts and
@@ -80,18 +81,22 @@ import {
 } from "./constants.js";
 import { chainsPair, collisionChains } from "./collision-chain.js";
 import type { ChainBody, CollisionChains } from "./collision-chain.js";
-import { massFor, PLAYER_COLLISION_RADIUS_M, statsFor } from "./stats.js";
+import { massFor, playerCollisionRadius, statsFor } from "./stats.js";
 import type { NpcStepFacts } from "./stats.js";
 
 /**
- * `setProximityAlert:` returns early for a ship with no crew (`ShipEntity.m:6116`,
- * "Ships without pilot (cargo, rocks, missiles, buoys etc) will not get
- * alarmed"). Spawned piloted ships always carry crew (`Universe.m:1992`, 2557)
- * and Wegolite has no crew concept, so every listed ship is treated as crewed:
- * a recorded divergence. The gate is kept as a named constant so it is a visible
- * decision and not a silent omission.
+ * Whether `ship` has a crew, the gate of `setProximityAlert:`
+ * (`ShipEntity.m:6116`, "Ships without pilot (cargo, rocks, missiles, buoys
+ * etc) will not get alarmed. (escape-pods have pilots)"). Spawned piloted
+ * ships always carry crew (`Universe.m:1992`, 2557), and abandoning a ship
+ * clears its crew and makes it a hulk in one step (`abandonShip`,
+ * `ShipEntity.m:10834-10838`), so a ship is crewed unless it is a hulk; an
+ * escape capsule carries the crew. The crew record a ship draws at abandonment
+ * is not the test: a live ship has none until then.
  */
-export const SHIPS_ARE_CREWED = true;
+function isCrewed(ship: Entity): boolean {
+  return !ship.hulk;
+}
 
 /** What the pair trigger and `setProximityAlert:` read of a body. */
 export interface ProximityBody {
@@ -142,7 +147,7 @@ export function proximityAlertFor(
 ): void {
   if (otherMass < PROXIMITY_MIN_MASS) return; // we are not alerted by small objects
   if (self.kind === "station") return; // stations don't worry about colliding
-  if (!SHIPS_ARE_CREWED) return; // ships without a pilot are not alarmed (6116)
+  if (!isCrewed(self)) return; // ships without a pilot are not alarmed (6116)
 
   // Ignore station collision warnings while launching or docking (6112;
   // plans 23-17 and 23-18, D-01, D-04): a ship holding docking instructions or
@@ -296,7 +301,9 @@ export function runProximityPass(
   const playerBody: ProximityBody = {
     id: view.playerId,
     position: player.position,
-    radius: PLAYER_COLLISION_RADIUS_M,
+    // The view's radius (`stepView`): the capsule's while the pod rides, so
+    // the alert comparison and the chains see the size the steering sees.
+    radius: playerCollisionRadius(player.mode),
   };
   const lookup: AlertLookup = (id) => {
     if (stationBody !== undefined && id === stationBody.id) return stationBody;
@@ -372,8 +379,12 @@ function chainsOf(
   if (stationBody !== undefined)
     bodies.push({ ...stationBody, canCollide: true });
   for (const buoy of buoyBodies) bodies.push({ ...buoy, canCollide: true });
+  // The pod stays in the list and cannot collide, as Oolite's `canCollide` is
+  // NO in the escape sequence (`PlayerEntity.m:2241-2255`): the chains then
+  // eliminate it (`Universe.m:6726-6730`) and no pair with it is tested.
+  const inPod = player.mode === "escapePod";
   if (player.mode !== "docked")
-    bodies.push({ ...playerBody, canCollide: true });
+    bodies.push({ ...playerBody, canCollide: !inPod });
   for (const entity of world.store.live) {
     if (entity.dead) continue;
     bodies.push({

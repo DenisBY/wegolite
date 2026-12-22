@@ -542,6 +542,7 @@ const CONFIGURATION_NAMES = [
   "configurationCheckScanner",
   "configurationLeaveEscortGroup",
   "configurationSelectRandomTradeStation",
+  "configurationSelectShuttleDestination",
   "configurationSelectWitchspaceDestination",
   "configurationSelectWitchspaceDestinationOutbound",
   "configurationSetDestinationToMainPlanet",
@@ -565,6 +566,8 @@ type ConfigurationName = (typeof CONFIGURATION_NAMES)[number];
  * that reaches one must replay it; each has its own cases below.
  */
 const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
+  configurationSelectShuttleDestination:
+    "only the shuttle tree's last entry runs it (oolite-shuttleAI.js:95); its evals are recorded in the shuttle family, which shuttle.replay.test.ts replays (plan 32-06)",
   configurationSetDestinationToMainPlanet:
     "templateReturnToBase's approach branch (:6230, :6317) for a station near the planet; every recorded trader starts within scanner range of its station and docks; cases below",
   configurationSetDestinationToSelectedStation:
@@ -573,10 +576,6 @@ const UNREACHED: Readonly<Partial<Record<ConfigurationName, string>>> = {
     "the trader's and escort's jump that waits for the witchpoint (oolite-traderAI.js, oolite-escortAI.js); no recorded jump flies to the witchpoint; cases below",
   configurationSetDestinationToNearestWormhole:
     "templateWitchspaceJumpAnywhere (:6395) after conditionWormholeNearby, which is false in Wegolite (no wormhole entities; plan 23-25 cut row); cases in configurations.property.test.ts",
-  configurationSetDestinationToSunskimEnd:
-    "the sun-skimming branches (:6429, :6455) after conditionReadyToSunskim, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
-  configurationSetDestinationToSunskimStart:
-    "the sun-skimming branches (:6435, :6461) after conditionSunskimPossible, which is false in Wegolite (no NPC sun-skimming; plan 23-25 cut row); cases in configurations.property.test.ts",
   configurationLeaveEscortGroup:
     "only conditionIsEscorting's left-behind branch calls it (:2653-2662), which never runs in Wegolite: a jumped leader is retired and reads as no leader (plan 23-34; the escort-release FIDELITY row of plan 23-33); cases below",
 };

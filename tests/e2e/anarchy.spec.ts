@@ -5,11 +5,11 @@
  * The full-anarchy draw-call spike (plan 21-16; D-05, QUAL-09 staged, DATA-18).
  *
  * The NPC layer costs one draw call per (model, primitive) present, and the
- * 29-record catalogue carries about 55 primitives, so a scene with every hull at
- * once can come near the 80-call budget (D14, 2026-11-27; RESEARCH 8.1 estimated
+ * 29-record catalogue of plan 21-16 carried about 55 primitives, so a scene with
+ * every hull at once can come near the 80-call budget (D14, 2026-11-27; RESEARCH 8.1 estimated
  * about 73 calls before the primitives of each hull were merged). This spec
  * measures it: it spawns one inert ship of every catalogue key around the player
- * (`test.spawnTestAnarchy()`), waits until every one of the 29 models has arrived
+ * (`test.spawnTestAnarchy()`), waits until every one of the 31 models has arrived
  * and drawn, reads `probe.calls` and `probe.triangles`, then runs a fight (the
  * player's lasers on the `?test=1` cargo shooter) and reads both again with the
  * kill's debris and explosion live. The third reading adds ten cargo pods in the
@@ -26,7 +26,7 @@
  * textures it references (the NPC-owned ones) must have finished downloading,
  * and then the draw-call count must hold still across consecutive settled reads
  * (the manual clock freezes the sim, so only a model arriving can move it). The
- * spec asserts at least one call per key (29), the proof that every key's model
+ * spec asserts at least one call per key (31), the proof that every key's model
  * is drawn. Every wait timeout is a correctness bound, never an assertion; no
  * millisecond is measured (SwiftShader's speed says nothing about a player's GPU).
  *
@@ -223,18 +223,18 @@ async function cargoContacts(page: Page): Promise<number> {
   );
 }
 
-test("a full anarchy of the 29 hulls and a fight with its debris and explosion: draw calls and triangles measured", async ({
+test("a full anarchy of the 31 hulls and a fight with its debris and explosion: draw calls and triangles measured", async ({
   page,
   baseURL,
 }) => {
   const errors = collectErrors(page);
   const origin = new URL(baseURL ?? "http://127.0.0.1:4173").origin;
   const records = npcRecords();
-  expect(records, "the catalogue (vacuity guard)").toHaveLength(29);
+  expect(records, "the catalogue (vacuity guard)").toHaveLength(31);
   expect(
     new Set(records.map((record) => record.key)).size,
     "distinct catalogue keys (vacuity guard)",
-  ).toBe(29);
+  ).toBe(31);
   const shared = firstLoadTexturePaths();
   const assetsByKey = new Map(
     records.map((record) => [record.key, recordAssets(record, shared)]),
@@ -309,7 +309,7 @@ test("a full anarchy of the 29 hulls and a fight with its debris and explosion: 
   const worst = await settledCounters(page);
   expect(
     worst.calls,
-    "at least one draw call per catalogue key: all 29 models are drawn",
+    "at least one draw call per catalogue key: all 31 models are drawn",
   ).toBeGreaterThanOrEqual(records.length);
   expect(worst.triangles, "triangles with the anarchy drawn").toBeGreaterThan(
     0,
@@ -417,7 +417,7 @@ test("a full anarchy of the 29 hulls and a fight with its debris and explosion: 
   test.info().annotations.push(
     {
       type: "anarchy-worst-case",
-      description: `${worst.calls} calls, ${worst.triangles} triangles (29 keys drawn, before the kill)`,
+      description: `${worst.calls} calls, ${worst.triangles} triangles (31 keys drawn, before the kill)`,
     },
     {
       type: "anarchy-after-kill",

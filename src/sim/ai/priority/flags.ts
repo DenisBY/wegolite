@@ -22,10 +22,10 @@ import { readSlot } from "./state.js";
 
 /**
  * The `oolite_flag_*` names, without the prefix: the ones the trader, escort,
- * pirate and law scripts set (plan 25-07 added the constants of the law
- * scripts, whose trees plan 25-10 adds), and `allowPlanetaryLanding`, which
- * the standard response components read and no script here sets, so a
- * response reads it false.
+ * pirate, law and shuttle scripts set (plan 25-07 added the constants of the
+ * law scripts, whose trees plan 25-10 adds). `allowPlanetaryLanding`, which
+ * the standard response components read, is set by the shuttle script alone
+ * (plan 32-06), so a response of any other tree reads it false.
  */
 export const TREE_FLAG_NAMES = Object.freeze([
   "allowPlanetaryLanding",
@@ -162,8 +162,12 @@ const POLICE: TreeConstants = Object.freeze({
  * (`oolite-bountyHunterAI.js:35-42`); the defence-ship script, whose
  * constants only a `CLASS_POLICE` ship gets (`oolite-defenseShipAI.js:34-39`).
  *
- * The tree ids are the ones plans 23-23, 23-33, 23.1-15 and 25-10 give the
- * trees.
+ * The shuttle script (plan 32-06, the escape capsule's AI) sets
+ * `sendsDistressCalls` and `allowPlanetaryLanding` and the friendly roles
+ * `oolite-pirate-victim` (`oolite-shuttleAI.js:34-35`, `:46`).
+ *
+ * The tree ids are the ones plans 23-23, 23-33, 23.1-15, 25-10 and 32-06 give
+ * the trees.
  */
 export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
   Object.freeze({
@@ -255,6 +259,17 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
         "markOffenders",
       ]),
       friendlyRoles: POLICE_FRIENDLY_ROLES,
+      personalityMatchesLeader: null,
+      escortRole: null,
+      leaderRole: null,
+    }),
+    // `oolite-shuttleAI.js:34-35` (the flags) and `:46` (the friendly roles).
+    shuttle: Object.freeze({
+      flags: Object.freeze<TreeFlag[]>([
+        "sendsDistressCalls",
+        "allowPlanetaryLanding",
+      ]),
+      friendlyRoles: Object.freeze(["oolite-pirate-victim"]),
       personalityMatchesLeader: null,
       escortRole: null,
       leaderRole: null,

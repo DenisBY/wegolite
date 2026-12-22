@@ -30,7 +30,9 @@ import type { SaveStatus } from "../persistence/store.js";
 import type { Facing } from "../sim/combat/mounts.js";
 import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
+import type { DamageKind } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
+import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
 
@@ -72,6 +74,13 @@ export interface WegoliteWorldProbe {
    * reading of the drawn image.
    */
   sunGlare: number;
+  /**
+   * The star-glare overlay's current alpha (`SunBody.starGlareAlpha`, Phase 28;
+   * FIDELITY E-407): Oolite's close-range wash in the sun's colour as the next
+   * drawn frame uses it, 0 docked and at or above the glare altitude. The
+   * render's own fact, like `sunGlare`.
+   */
+  starGlare: number;
   /**
    * The station's live orientation `[w, x, y, z]`: `layout.stationBaseQuat`
    * rolled about local +Z by the sim's station angle, the pose the render draws
@@ -116,6 +125,12 @@ export interface WegoliteHudProbe {
   contactKinds: string[];
   compass: WegoliteHudCompassProbe;
   aegis: AegisStatus;
+  /**
+   * The scoop indicator's state as the last drawn HUD frame had it (D-03):
+   * `none` without a working scoop, `ready`, `active` (fuel flows or a pod is
+   * towed) or `full`; `none` before a HUD frame.
+   */
+  scoop: ScoopStatus;
   /** The newest message still shown (the bottom live row). */
   message: string;
   /**
@@ -423,6 +438,13 @@ export interface WegoliteSimProbe {
    * none was printed.
    */
   aiFaults: number;
+  /**
+   * The abandoned ship of the escape pod is live in the current world (Phase
+   * 31, DEATH-02): true from the end of the eject tick until it explodes or
+   * is destroyed, false with no world. A boolean, so no entity id leaves the
+   * sim (T-13-28, T-31-19).
+   */
+  doppelganger: boolean;
 }
 
 /** The two sim members the `?test=1` hook gains (plan 08-16). */
@@ -502,6 +524,25 @@ export interface WegoliteSimTestHook {
    * returns a boolean only and exposes no entity id.
    */
   spawnTestPods(count?: number): boolean;
+  /**
+   * Put `count` escape capsules (an integer 1 to 10, default 1) at rest ahead
+   * of the player (plan 32-04, AI-17): on `line` `"scoop"` (the default, the
+   * line through the fuel scoop along the nose) or `"nose"` (the line through
+   * the ship along the nose, in the laser's line), the first 200 m ahead and
+   * each further one 20 m on, with the fixed test crews (insured, legal,
+   * neither, in turn) and no AI. It works only in flight with a live world and
+   * traffic content (the capsule model loads with it); otherwise it returns
+   * false and changes nothing. It marks the session tainted before it mutates
+   * the world, so no autosave can make a capsule durable. An invalid count or
+   * line, or a world whose debris gate cannot admit every capsule, spawns none
+   * and returns false, with the session tainted. That check covers the debris
+   * gate only: a capsule the spawn refuses after the first (a pose outside the
+   * world's domain, 200-380 m along the nose, or a spent id range) also
+   * returns false; a spent id range can refuse any capsule of the batch (the
+   * first: none kept; a later one: the earlier ones kept). It returns a
+   * boolean only and exposes no entity id.
+   */
+  spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;
 }
 
 export interface WegoliteTestHook
@@ -553,11 +594,12 @@ export interface WegoliteRecoveryProbe {
 /**
  * Phase 20, DEATH-01: the game-over latch as the probe shows it. Published only
  * while the session is latched game over (`updateProbe`), so the browser specs
- * can wait for it. The culprit is a spec or ident key, never an entity id.
+ * can wait for it. The culprit is a spec or ident key, or `planet` or `sun`,
+ * never an entity id.
  */
 export interface WegoliteDeathProbe {
   dead: true;
-  cause: { damage: "laser" | "scrape"; culprit?: string };
+  cause: { damage: DamageKind; culprit?: string };
 }
 
 export interface WegoliteProbe {
@@ -800,6 +842,11 @@ export function createTestHook(
       hook.tainted = true;
       return true;
     },
+    spawnTestCapsules: (count?: number, line?: "scoop" | "nose") => {
+      if (!sim.spawnTestCapsules(count, line)) return false;
+      hook.tainted = true;
+      return true;
+    },
   };
   return hook;
 }
@@ -843,6 +890,7 @@ export function publishFailure(reason: string): void {
       contactKinds: [],
       compass: { target: "planet", forward: false, blip: false },
       aegis: "none",
+      scoop: "none",
       message: "",
       messageRows: [],
       fuelText: "",

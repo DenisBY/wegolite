@@ -111,13 +111,16 @@ export function dockedSaveAt(
  * a damaged item, the standing, and the `epoch`, the lifecycle epoch of the
  * world the seam resumes, 0 by default (plan 26-14). It takes no `cargo`: a
  * seam start loads the hold into pods as a launch would, and the death and
- * flight scenes start with an empty one.
+ * flight scenes start with an empty one. `fuel` is the tank in tenths of a
+ * light year (Phase 30 plan 11: the skim starts from a part-filled tank); a
+ * fixture without it keeps its bytes, the full tank of `saveInputs`.
  */
 export type FlightStartOptions = Pick<
   DockedSaveOptions,
   "equipment" | "damagedEquipment" | "legalStatus" | "kills"
 > & {
   readonly epoch?: number;
+  readonly fuel?: number;
 };
 
 /** A docked save and the flight descriptor the seam applies to it. */
@@ -152,6 +155,7 @@ export function flightStartAt(
         : { damagedEquipment: options.damagedEquipment }),
       ...standingOf(options),
       ...(options.epoch === undefined ? {} : { epoch: options.epoch }),
+      ...(options.fuel === undefined ? {} : { fuel: options.fuel }),
       ...(targetName === undefined
         ? {}
         : { targetSystem: systemByName(targetName).id }),

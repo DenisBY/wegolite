@@ -186,6 +186,46 @@ describe("createLaserShotLayer: lifetime and visibility", () => {
   });
 });
 
+describe("createLaserShotLayer: clear", () => {
+  it("hides the mesh and empties the draw range at once, without an update", () => {
+    const layer = createLaserShotLayer();
+    layer.add(vec(0, 0, 0), vec(0, 0, -10), "pulse", 1);
+    layer.add(vec(0, 0, 0), vec(0, 0, -20), "beam", 1);
+    layer.update(ORIGIN, 1.01);
+    expect(drawn(layer)).toBe(12);
+    expect(layer.root.visible).toBe(true);
+
+    layer.clear();
+    expect(layer.root.visible).toBe(false);
+    expect(drawn(layer)).toBe(0);
+
+    // The cleared shots do not come back on the next update, even inside
+    // their lifetime.
+    layer.update(ORIGIN, 1.02);
+    expect(layer.root.visible).toBe(false);
+    expect(drawn(layer)).toBe(0);
+  });
+
+  it("draws a shot added after it as before, on the same geometry and material", () => {
+    const layer = createLaserShotLayer();
+    const geometry = layer.root.geometry;
+    const material = layer.root.material;
+    const position = geometry.getAttribute("position");
+    layer.add(vec(0, 0, 0), vec(0, 0, -10), "pulse", 1);
+    layer.update(ORIGIN, 1.01);
+    layer.clear();
+
+    layer.add(vec(0, 0, 0), vec(0, 0, -30), "beam", 2);
+    layer.update(ORIGIN, 2.01);
+    expect(layer.root.visible).toBe(true);
+    expect(drawn(layer)).toBe(6);
+    expect(positions(layer)[2 * 3 + 2]).toBeCloseTo(-30, 5);
+    expect(layer.root.geometry).toBe(geometry);
+    expect(layer.root.material).toBe(material);
+    expect(geometry.getAttribute("position")).toBe(position);
+  });
+});
+
 describe("createLaserShotLayer: colour by laser kind", () => {
   const expected: Readonly<
     Record<LaserKind, readonly [number, number, number]>

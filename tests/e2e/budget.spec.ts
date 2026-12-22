@@ -109,14 +109,44 @@ interface NpcAssetPaths {
   readonly textures: readonly string[];
 }
 
-/** The compiled NPC records (`ships-npc.json`), each with its GLB path. */
-function npcRecords(): readonly { readonly glb: string }[] {
+/** The compiled NPC records (`ships-npc.json`), each with its key and GLB path. */
+function npcRecords(): readonly {
+  readonly key: string;
+  readonly glb: string;
+}[] {
   return JSON.parse(
     readFileSync(
       join(process.cwd(), "src", "content", "generated", "ships-npc.json"),
       "utf8",
     ),
-  ) as readonly { readonly glb: string }[];
+  ) as readonly { readonly key: string; readonly glb: string }[];
+}
+
+/**
+ * The URL paths of one NPC record's GLB and of every texture that GLB
+ * references, read from the compiled record and the GLB's JSON chunk exactly
+ * as `npcAssetPaths` reads them.
+ *
+ * @throws {Error} when `ships-npc.json` has no record with `key`.
+ */
+function npcRecordAssetPaths(key: string): {
+  readonly glb: string;
+  readonly textures: readonly string[];
+} {
+  const record = npcRecords().find((candidate) => candidate.key === key);
+  if (record === undefined) {
+    throw new Error(`ships-npc.json has no ${key} record`);
+  }
+  const glbUrl = new URL(`/${record.glb}`, "http://localhost");
+  const bytes = readFileSync(join(process.cwd(), "public", record.glb));
+  const jsonLength = bytes.readUInt32LE(12);
+  const json = JSON.parse(
+    bytes.subarray(20, 20 + jsonLength).toString("utf8"),
+  ) as { readonly images?: readonly { readonly uri: string }[] };
+  const textures = (json.images ?? []).map(
+    (image) => new URL(image.uri, glbUrl).pathname,
+  );
+  return { glb: glbUrl.pathname, textures: [...new Set(textures)].sort() };
 }
 
 /**
@@ -459,8 +489,8 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
     ),
   );
   // Plan 21-04: the roster grows in plan 21-08 without touching this spec, so
-  // the counts follow the catalogue (29 GLBs today) and the guards keep a
-  // floor: some GLB, and at least one texture per GLB.
+  // the counts follow the catalogue (31 GLBs since plan 27-08) and the guards
+  // keep a floor: some GLB, and at least one texture per GLB.
   expect(npc.glbs.length, "NPC GLB paths (vacuity guard)").toBeGreaterThan(0);
   expect(npc.glbs, "NPC GLB paths (vacuity guard)").toHaveLength(
     npcRecords().length,
@@ -477,6 +507,35 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
     requested.filter((path) => npcPaths.has(path)),
     "NPC models and textures requested on a traffic-off cold start (plan 21-11: none, not even after the first in-flight frame)",
   ).toEqual([]);
+  // Phase 27 D-05 (plan 27-09): the escape capsule's model and textures never
+  // enter the first-load path. This is a named case of the NPC check above, not
+  // an independent guard: the capsule's paths come from the same compiled
+  // record and GLB, so it cannot fail while that check passes. Its value is the
+  // vacuity assertion (the capsule GLB and at least one capsule texture are in
+  // the set that check forbids, so dropping the capsule from that set fails
+  // loudly) and the named message. Phase 31 decided that no traffic-off
+  // prefetch is built for a player who owns EQ_ESCAPE_POD (D-02): a
+  // traffic-off session has no abandoned ship to draw.
+  const capsule = npcRecordAssetPaths("escape-capsule");
+  const capsuleTextures = capsule.textures.filter(
+    (path) => !firstLoadTextures.has(path),
+  );
+  expect(capsule.glb, "capsule GLB path (vacuity guard)").toBe(
+    "/models/escape-capsule.glb",
+  );
+  expect(
+    capsuleTextures.length,
+    "capsule texture paths (vacuity guard)",
+  ).toBeGreaterThan(0);
+  const capsulePaths = [capsule.glb, ...capsuleTextures];
+  expect(
+    capsulePaths.filter((path) => !npcPaths.has(path)),
+    "capsule paths missing from the NPC check's forbidden set (vacuity guard)",
+  ).toEqual([]);
+  expect(
+    requested.filter((path) => capsulePaths.includes(path)),
+    "escape capsule model or textures requested on a traffic-off cold start (D-05: none; Phase 31 D-02 decided no traffic-off trigger for a pod owner)",
+  ).toEqual([]);
   // Phase 16 (success criterion 4): no debris model, debris texture or
   // particle texture before the first in-flight frame.
   const debris = debrisAssetPaths();
@@ -492,6 +551,9 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
   expect(debris.particles, "particle texture paths (vacuity guard)").toEqual([
     "/textures/oolite-particle-cloud2.png",
     "/textures/oolite-particle-flash.png",
+    // Phase 32 plan 32-01 compiled the two fragment explosion settings.
+    "/textures/oolite-particle-fragments.png",
+    "/textures/oolite-particle-fragments2.png",
   ]);
   expect(
     requested.filter((path) => debrisPaths.has(path)),

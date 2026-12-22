@@ -41,14 +41,18 @@ describe("PlayerProfile.damagedEquipment", () => {
 });
 
 describe("DAMAGEABLE_EQUIPMENT_KEYS (D-03, the one damageable set)", () => {
-  it("is frozen and holds the five F3 damageable keys in visible order", () => {
+  it("is frozen and holds the seven damageable keys in equipment.plist order", () => {
     expect(Object.isFrozen(DAMAGEABLE_EQUIPMENT_KEYS)).toBe(true);
+    // D-10 (Phase 27): the escape pod right after the fuel scoops
+    // (equipment.plist 43-59) and the heat shield last (417-430).
     expect([...DAMAGEABLE_EQUIPMENT_KEYS]).toEqual([
       "EQ_FUEL_SCOOPS",
+      "EQ_ESCAPE_POD",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
       "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
+      "EQ_HEAT_SHIELD",
     ]);
   });
 

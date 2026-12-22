@@ -199,6 +199,7 @@ describe("shipdata catalogue", () => {
       "cobramk1-player",
       "coriolis-station",
       "dodecahedron-station",
+      "escape-capsule",
       "ferdelance",
       "ferdelance-player",
       "gecko",
@@ -247,9 +248,10 @@ describe("shipdata catalogue", () => {
     ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
     expect([...VENDORED_MODEL_FILES]).toEqual(expected);
-    // 32 NPC, buoy, debris and Coriolis meshes plus the six Dodecahedron and
-    // Icosahedron station meshes (Phase 22.1 plan 10).
-    expect(VENDORED_MODEL_FILES).toHaveLength(38);
+    // 33 NPC, buoy, debris and Coriolis meshes (the escape capsule's from
+    // plan 27-08; the doppelganger reuses oolite_cobra3.dat) plus the six
+    // Dodecahedron and Icosahedron station meshes (Phase 22.1 plan 10).
+    expect(VENDORED_MODEL_FILES).toHaveLength(39);
   });
 
   it("keeps every remaining resolved key in extras", () => {

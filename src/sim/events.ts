@@ -14,6 +14,7 @@ import type {
   WitchspaceBlocker,
 } from "./hyperspace/countdown.js";
 import type { Vec3 } from "./math.js";
+import type { CrewRecord } from "./world/crew.js";
 import type { EntityId } from "./world/ids.js";
 
 export type { HyperspaceRefusal, WitchspaceBlocker };
@@ -54,14 +55,30 @@ export type AiFaultSite = "think" | "event" | "idleFallback" | "noBehaviour";
 export type LegalStatus = "clean" | "offender" | "fugitive";
 
 /**
+ * The kind of one damage record (Phase 27, the v2.5 shared seam):
+ *
+ * - `"laser"`: Oolite's `takeEnergyDamage` (`PlayerEntity.m:5599-5700`);
+ * - `"scrape"`: a collision's `takeScrapeDamage` (`PlayerEntity.m:5701-5753`);
+ * - `"stellar"`: contact with the sun or the planet, Oolite's
+ *   `kOODamageTypeHitASun` and `kOODamageTypeHitAPlanet` (`ShipEntity.m:11007`),
+ *   produced since Phase 29 (`./combat/stellar.ts`), the culprit naming the
+ *   body;
+ * - `"heat"`: the damage of a cabin above 256 degrees, Oolite's
+ *   `kOODamageTypeHeat` (`ShipEntity.m:11693-11697`), produced since Phase 30
+ *   (`./combat/heat.ts`), the culprit naming the planet or the sun the ship
+ *   burns near, or nothing far from both.
+ */
+export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
+
+/**
  * What killed the player (D-04): the kind of the lethal damage record and its
- * culprit. `culprit` is the spec key of an NPC ship or the ident key of a
+ * culprit. `culprit` is the spec key of an NPC ship, the ident key of a
  * static source (a buoy, or the main station's kind: `coriolis-station`,
- * `dodecahedron-station` or `icosahedron-station`), omitted when unknown, and
- * never an entity id.
+ * `dodecahedron-station` or `icosahedron-station`), or `planet` or `sun` for a
+ * stellar body, omitted when unknown, and never an entity id.
  */
 export interface PlayerDeathCause {
-  readonly damage: "laser" | "scrape";
+  readonly damage: DamageKind;
   readonly culprit?: string;
 }
 
@@ -108,8 +125,36 @@ export type SimEvent =
   | { kind: "torusRefused"; reason: "massLock" }
   | { kind: "massLockChanged"; locked: boolean }
   | { kind: "compassTargetChanged"; target: CompassTarget }
-  | { kind: "docked"; via: "manual" | "computer"; clockDelta: number }
+  /**
+   * A docking. `via` is how: flown by hand, by the docking computer, or the
+   * escape pod's rescue docking (`"escapePod"`, produced by the pod branch of
+   * `stepFlight` through `enterDocked`, Phase 31).
+   */
+  | {
+      kind: "docked";
+      via: "manual" | "computer" | "escapePod";
+      clockDelta: number;
+    }
   | { kind: "dockDenied"; reason: DockDeniedReason }
+  /**
+   * The player ejected (Phase 31, DEATH-02): the flight mode is `"escapePod"`
+   * from this tick to the rescue docking. Oolite's `launchEscapeCapsule`
+   * (`PlayerEntity.m:5806-5926`), which prints "escape-sequence" for 4.5 s
+   * (`:5913`); the app owns the text. `holdCargoLost` is whether the eject
+   * emptied a hold that held cargo (`:5910`): the rescue line names the lost
+   * hold cargo only then, because a pod scooped during the ride reaches the
+   * manifest at the rescue.
+   */
+  | { kind: "escapePodLaunched"; holdCargoLost: boolean }
+  /**
+   * An eject command in flight without a working pod (Phase 31, D-09): none
+   * fitted, or the fitted one damaged. Oolite does not arm the key without a
+   * pod and prints nothing (`PlayerEntityControls.m:1434-1463`); the app turns
+   * the reason into a newcomer line. Every other refusal (docked, launching,
+   * dead, already in the pod) is silent, as Oolite polls the key in flight only
+   * (`PlayerEntityControls.m:658-663`).
+   */
+  | { kind: "ejectRefused"; reason: "noPod" | "podDamaged" }
   | {
       kind: "hyperspaceCountdownStarted";
       destinationId: string;
@@ -243,6 +288,9 @@ export type SimEvent =
    * `./combat/scoop.ts`). `commodity` is the commodity key and `amount` the
    * pod's quantity; the pod itself has left the world. `holdFull` is true when
    * this pod filled the hold (Oolite's `HOLD_FULL`, `ShipEntity.m:11347-11348`).
+   * `crew` is the crew of a scooped escape capsule (LAW-05, plan 32-08), a copy
+   * of the hold entry's, for the scoop message (`ShipEntity.m:11317-11330`);
+   * absent for a pod with no crew. An event field, never hashed.
    */
   | {
       kind: "cargoScooped";
@@ -250,6 +298,7 @@ export type SimEvent =
       commodity: string;
       amount: number;
       holdFull: boolean;
+      readonly crew?: CrewRecord;
     }
   /**
    * The player's reward for one kill (D1, LAW-04, LAW-08), posted by
@@ -265,6 +314,17 @@ export type SimEvent =
       counted: boolean;
       kills: number;
     }
+  /**
+   * The player's Fuel Scoops skimmed one tenth of a light year of fuel from the
+   * sun (Phase 30, DEATH-05, D-11), posted by `stepPlayerCombat`
+   * (`./combat/step.ts`), one event for each whole tenth on the step that
+   * completes it and never one per tick. The sim does not own the tank: the app
+   * adds the tenth to the profile before the next step (`addScoopedFuel`), and
+   * so does the Node replay. No text, sound or indicator depends on it, because
+   * at low speed the tenths come seconds apart (`isSkimming` answers for those).
+   * Not a reserved kind.
+   */
+  | { kind: "fuelScooped" }
   | { kind: "shipSpawned"; id: EntityId; specKey: string }
   /**
    * An NPC left the system by witchspace (Phase 23 D-12, plan 23.1-18): the
@@ -360,6 +420,26 @@ export type SimEvent =
       kind: "repopulated";
       roll: number;
       gates: readonly RepopulatedGate[];
+    }
+  /**
+   * A wreck burned out (Phase 29, QUAL-14, D-12): posted once, by `killShip`,
+   * when a piece of wreckage leaves the world. Render-only: the explosion it
+   * asks the app to draw (Oolite's wreckage cloud, no flash, D-05) belongs to
+   * no ship. It carries no entity id, nobody to credit and no UI text, and it
+   * is not a kill, so no `shipDestroyed`, tally, bounty or legal change follows
+   * from it. `position`, `radius` and `velocity` are value copies of the wreck's
+   * place, collision radius and total velocity (`shipVelocity`) at that moment,
+   * never aliases. `specKey` names the wreck's model, so the render can draw
+   * that model's fragments (plan 32-05, D-08); the event stays unhashed. Not a
+   * reserved kind.
+   */
+  | {
+      kind: "wreckExploded";
+      position: Vec3;
+      radius: number;
+      /** The wreck model's spec key, for the render's fragments (D-08). */
+      specKey: string;
+      velocity: Vec3;
     };
 
 /**

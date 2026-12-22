@@ -23,6 +23,9 @@
  * new world, and a new world's buoys sit at their layout positions, which the
  * pristine-world clause pins. An immediate re-jump after arrival is therefore
  * never refused by the witchpoint buoy, which matches Oolite.
+ *
+ * The same sweep proves that no pose starts in reach of the planet or the sun,
+ * which destroy a ship on contact (Phase 29, T-29-08).
  */
 
 import { readFileSync } from "node:fs";
@@ -67,6 +70,8 @@ const layouts: readonly { system: System; layout: SystemLayout }[] =
 const MIN_DISTANCE_TO_BUOY = 750;
 /** The farthest the witchpoint arrival can land: half the scanner range. */
 const MAX_ARRIVAL_OFFSET = 12_800;
+/** Room for the movement before the first contact reading after a pose. */
+const FIRST_TICK_SPARE_M = 1_000;
 const BLOCKAGE_RADIUS = Math.sqrt(WITCH_BLOCK_K * NAV_BUOY_MASS);
 
 describe("buoy clearance of the arrival and launch poses (D-06)", () => {
@@ -121,6 +126,31 @@ describe("buoy clearance of the arrival and launch poses (D-06)", () => {
           ),
           `${system.id} ${key}`,
         ).toBe(false);
+      }
+    }
+  });
+
+  // The tick of the jump itself reads no contact (Phase 29, D-17): the app
+  // installs the arrival pose after it, so the first tick that can destroy the
+  // ship is the one after the arrival, and it reads the pose after one movement.
+  it("keeps the arrival shell and the launch pose out of reach of the planet and the sun in every layout", () => {
+    for (const { system, layout } of layouts) {
+      const mouth = dockMouthPosition(layout);
+      for (const key of ["planet", "sun"] as const) {
+        const body = layout[key];
+        const clearance =
+          body.radius + PLAYER_COLLISION_RADIUS_M + FIRST_TICK_SPARE_M;
+        const fromWitchpoint = length(
+          sub(layout.witchpoint.position, body.position),
+        );
+        expect(
+          fromWitchpoint - MAX_ARRIVAL_OFFSET,
+          `${system.id} arrival, ${key}`,
+        ).toBeGreaterThan(clearance);
+        expect(
+          length(sub(mouth, body.position)),
+          `${system.id} launch, ${key}`,
+        ).toBeGreaterThan(clearance);
       }
     }
   });

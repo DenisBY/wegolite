@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import type { AiComponent, AiKey } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   ACCURACY_UNRESOLVED,
@@ -28,8 +29,11 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -1290,35 +1294,62 @@ for (const facing of ["aft", "port", "starboard"] as const) {
 
 for (const bad of [Number.NaN, -0.000001, 1.000001, 2, Infinity]) {
   ROWS.push({
-    name: `injector.accumulator ${bad} becomes Oolite's initial 1`,
-    corrupt: (e) => (e.injector = { accumulator: bad }),
-    expected: (e) => expect(e.injector).toEqual({ accumulator: 1 }),
+    name: `fuelAccumulator ${bad} becomes Oolite's initial 1 and keeps the injectors`,
+    corrupt: (e) => {
+      e.hasInjectors = true;
+      e.fuelAccumulator = bad;
+    },
+    expected: (e) => {
+      expect(e.fuelAccumulator).toBe(1);
+      expect(e.hasInjectors).toBe(true);
+    },
     delta: 1,
   });
 }
 ROWS.push(
   {
-    name: "a null injector is clean",
-    corrupt: (e) => (e.injector = null),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "a ship without injectors at the pristine accumulator is clean",
+    corrupt: (e) => {
+      e.hasInjectors = false;
+      e.fuelAccumulator = 1;
+    },
+    expected: (e) => {
+      expect(e.hasInjectors).toBe(false);
+      expect(e.fuelAccumulator).toBe(1);
+    },
     delta: 0,
   },
   {
-    name: "an injector accumulator at 0, 0.5 and 1 is clean",
-    corrupt: (e) => (e.injector = { accumulator: 0 }),
-    expected: (e) => expect(e.injector).toEqual({ accumulator: 0 }),
+    name: "a fuel accumulator at 0 with injectors is clean",
+    corrupt: (e) => {
+      e.hasInjectors = true;
+      e.fuelAccumulator = 0;
+    },
+    expected: (e) => expect(e.fuelAccumulator).toBe(0),
     delta: 0,
   },
   {
-    name: "an injector that is not an object becomes null",
-    corrupt: (e) => (loose(e).injector = 5),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "a fuel accumulator at 0.5 without injectors is clean",
+    corrupt: (e) => (e.fuelAccumulator = 0.5),
+    expected: (e) => expect(e.fuelAccumulator).toBe(0.5),
+    delta: 0,
+  },
+  {
+    name: "a fuel accumulator that is not a number becomes 1",
+    corrupt: (e) => (loose(e).fuelAccumulator = "0.5"),
+    expected: (e) => expect(e.fuelAccumulator).toBe(1),
     delta: 1,
   },
   {
-    name: "an undefined injector becomes null",
-    corrupt: (e) => (loose(e).injector = undefined),
-    expected: (e) => expect(e.injector).toBeNull(),
+    name: "an injector flag that is not a boolean becomes false",
+    corrupt: (e) => (loose(e).hasInjectors = 1),
+    expected: (e) => expect(e.hasInjectors).toBe(false),
+    delta: 1,
+  },
+  {
+    name: "an undefined injector flag becomes false",
+    corrupt: (e) => (loose(e).hasInjectors = undefined),
+    expected: (e) => expect(e.hasInjectors).toBe(false),
     delta: 1,
   },
   {
@@ -1414,6 +1445,357 @@ describe("sanitizeEntity on the lamps (plan 25-07, T-25-17)", () => {
 
     expect(sanitizeEntity(entity)).toBe(false);
     expect(entity.lightsActive).toBe(true);
+  });
+});
+
+describe("sanitizeEntity on the v6 fields (FOUND-21)", () => {
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-1", -1],
+    ["twice MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+    ["a string", "61"],
+  ] as const)(
+    "should repair a temperature of %s to 60 and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { temperature: unknown }).temperature = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.temperature).toBe(60);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave an in-domain temperature alone", () => {
+    for (const temperature of [0, 60, 256.5, MAX_SHIP_TEMPERATURE]) {
+      const entity = fresh({ temperature });
+      expect(sanitizeEntity(entity)).toBe(false);
+      expect(entity.temperature).toBe(temperature);
+    }
+  });
+
+  it("should always repair nothing on a second call, whatever the temperature", () => {
+    fc.assert(
+      fc.property(fc.double({ noNaN: false }), (value) => {
+        // Arrange
+        const entity = fresh();
+        entity.temperature = value;
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+      }),
+    );
+  });
+});
+
+describe("sanitizeEntity on the heat insulation (FOUND-21, D-14)", () => {
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["0", 0],
+    ["2e7", 2e7],
+    ["a string", "6"],
+  ] as const)(
+    "should repair a heat insulation of %s to 1 and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { heatInsulation: unknown }).heatInsulation = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.heatInsulation).toBe(1);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave an in-domain heat insulation alone", () => {
+    for (const heatInsulation of [0.125, 1, 6, MAX_HEAT_INSULATION]) {
+      const entity = fresh({ heatInsulation });
+      expect(sanitizeEntity(entity)).toBe(false);
+      expect(entity.heatInsulation).toBe(heatInsulation);
+    }
+  });
+
+  it("should always repair nothing on a second call, whatever the heat insulation", () => {
+    fc.assert(
+      fc.property(fc.double({ noNaN: false }), (value) => {
+        // Arrange
+        const entity = fresh();
+        entity.heatInsulation = value;
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+        expect(entity.heatInsulation).toBeGreaterThanOrEqual(0.125);
+      }),
+    );
+  });
+});
+
+describe("sanitizeEntity on the crew records (FOUND-21)", () => {
+  const CREW: CrewRecord = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+  const BAD_CREWS: readonly (readonly [string, unknown])[] = [
+    ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
+    ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+    ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
+    ["a string", "crew"],
+    ["undefined", undefined],
+  ];
+
+  it.each(BAD_CREWS)(
+    "should repair an entity crew with %s to null and count one repair",
+    (_name, crew) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { crew: unknown }).crew = crew;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.crew).toBeNull();
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave a valid entity crew alone", () => {
+    const entity = fresh({ crew: CREW });
+    expect(sanitizeEntity(entity)).toBe(false);
+    expect(entity.crew).toEqual(CREW);
+  });
+
+  it.each(BAD_CREWS.filter(([name]) => name !== "undefined"))(
+    "should strip a held pod's crew with %s, keep the pod and count one repair",
+    (_name, crew) => {
+      // Arrange
+      const entity = fresh({ cargo: 0 });
+      const pods: unknown[] = [
+        { commodity: "slaves", amount: 1, crew },
+        { commodity: "food", amount: 2, crew: CREW },
+      ];
+      (entity as { holdScooped: unknown }).holdScooped = pods;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.holdScooped).toEqual([
+        { commodity: "slaves", amount: 1 },
+        { commodity: "food", amount: 2, crew: CREW },
+      ]);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should always repair nothing on a second call, whatever the crews", () => {
+    fc.assert(
+      fc.property(fc.anything(), fc.anything(), (crew, podCrew) => {
+        // Arrange
+        const entity = fresh();
+        (entity as { crew: unknown }).crew = crew;
+        (entity as { holdScooped: unknown }).holdScooped = [
+          { commodity: "slaves", amount: 1, crew: podCrew },
+        ];
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+      }),
+    );
+  });
+});
+
+describe("sanitizeEntity on the abandoned-ship state (FOUND-21)", () => {
+  it.each([
+    ["a number", 1],
+    ["a string", "yes"],
+    ["null", null],
+    ["undefined", undefined],
+  ] as const)(
+    "should repair a hulk flag that is %s to false and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { hulk: unknown }).hulk = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.hulk).toBe(false);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it.each([
+    ["-1", -1],
+    ["1.5", 1.5],
+    ["NaN", Number.NaN],
+    ["MAX_UINT32 + 1", MAX_UINT32 + 1],
+    ["a string", "1200"],
+  ] as const)(
+    "should unset a self-destruct tick of %s on a hulk and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh({ hulk: true });
+      (entity as { selfDestructTick?: unknown }).selfDestructTick = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect("selfDestructTick" in entity).toBe(false);
+      expect(entity.hulk).toBe(true);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should unset a self-destruct tick on a ship that is not a hulk", () => {
+    // Arrange: Oolite starts the timer only after the main pod set the hulk.
+    const entity = fresh();
+    entity.selfDestructTick = 1200;
+    const before = entity.repairs;
+
+    // Act
+    const returned = sanitizeEntity(entity);
+
+    // Assert
+    expect(returned).toBe(true);
+    expect("selfDestructTick" in entity).toBe(false);
+    expect(entity.repairs).toBe(before + 1);
+  });
+
+  it("should unset the tick of a ship whose bad hulk flag became false, counting one repair", () => {
+    // Arrange
+    const entity = fresh();
+    (entity as { hulk: unknown }).hulk = 1;
+    entity.selfDestructTick = 1200;
+    const before = entity.repairs;
+
+    // Act
+    sanitizeEntity(entity);
+
+    // Assert
+    expect(entity.hulk).toBe(false);
+    expect("selfDestructTick" in entity).toBe(false);
+    expect(entity.repairs).toBe(before + 1);
+  });
+
+  it.each([
+    ["-1", -1],
+    ["0.5", 0.5],
+    ["MAX_ESCAPE_PODS + 1", MAX_ESCAPE_PODS + 1],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["a string", "1"],
+  ] as const)(
+    "should repair a launched pod count of %s to 0 and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      (entity as { escapePodsLaunched: unknown }).escapePodsLaunched = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.escapePodsLaunched).toBe(0);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should leave an in-domain abandoned ship alone", () => {
+    for (const [selfDestructTick, escapePodsLaunched] of [
+      [0, 0],
+      [1200, 1],
+      [MAX_UINT32, MAX_ESCAPE_PODS],
+    ] as const) {
+      const entity = fresh({
+        hulk: true,
+        selfDestructTick,
+        escapePodsLaunched,
+      });
+      expect(sanitizeEntity(entity)).toBe(false);
+      expect(entity.selfDestructTick).toBe(selfDestructTick);
+      expect(entity.escapePodsLaunched).toBe(escapePodsLaunched);
+    }
+  });
+
+  it("should always repair nothing on a second call, whatever the three fields hold", () => {
+    const anything = fc.oneof(
+      fc.boolean(),
+      fc.double({ noNaN: false }),
+      fc.integer({ min: -2, max: MAX_UINT32 + 2 }),
+      fc.constant(undefined),
+      fc.constant(null),
+      fc.string({ maxLength: 4 }),
+    );
+    fc.assert(
+      fc.property(anything, anything, anything, (hulk, tick, pods) => {
+        // Arrange
+        const entity = fresh();
+        Object.assign(entity, {
+          hulk,
+          selfDestructTick: tick,
+          escapePodsLaunched: pods,
+        });
+        sanitizeEntity(entity);
+        const once = leaves(entity);
+
+        // Act
+        const again = sanitizeEntity(entity);
+
+        // Assert
+        expect(again).toBe(false);
+        expect(leaves(entity)).toEqual(once);
+        expect(typeof entity.hulk).toBe("boolean");
+        expect(entity.selfDestructTick === undefined || entity.hulk).toBe(true);
+      }),
+      { numRuns: 500 },
+    );
   });
 });
 
@@ -2729,3 +3111,14 @@ describe("the world records are total on malformed input (FOUND-20, milestone ru
     );
   });
 });
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}

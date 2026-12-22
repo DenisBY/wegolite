@@ -90,11 +90,12 @@ export function applyStationRoll(
  *
  * @param camera the launch view or cockpit world pose; `null` keeps the
  *   first-person pose derived from the interpolated ship pose.
- * @param elapsedSeconds the flight clock: the planet, the sun and the buoys'
- *   tumble (the pose the laser hit test reads).
- * @param flasherSeconds the clock of the station and buoy flashers, which keep
- *   flashing where the flight clock stands still (the dead view, the launch
- *   pre-roll; code review IN-05); the flight clock when omitted.
+ * @param elapsedSeconds the flight clock: the planet and the buoys' tumble (the
+ *   pose the laser hit test reads).
+ * @param flasherSeconds the clock of the station and buoy flashers and of the
+ *   sun's corona, which keep moving where the flight clock stands still (the
+ *   dead view, the launch pre-roll; code review IN-05); the flight clock when
+ *   omitted.
  * @returns the camera world pose, so a camera-local effect (dust) can take its
  *   delta without re-deriving the transform.
  */
@@ -123,8 +124,10 @@ export function applyFrame(
   placeRelative(scene.planet.mesh, layout.planet.position, cameraWorld);
   scene.planet.update(elapsedSeconds);
   placeRelative(scene.sun.sun, layout.sun.position, cameraWorld);
-  placeRelative(scene.sun.corona, layout.sun.position, cameraWorld);
-  scene.sun.update(elapsedSeconds, scene.camera);
+  // Load-bearing order (D-08): update reads the position placed just above.
+  // The corona runs on the flashers' clock because Oolite moves it on every
+  // unpaused tick, dead or not (D-01).
+  scene.sun.update(flasherSeconds, scene.camera);
   placeRelative(scene.station.root, layout.station.position, cameraWorld);
   placeRelative(scene.ship, pose.position, cameraWorld);
   setQuaternion(scene.ship, pose.orientation);

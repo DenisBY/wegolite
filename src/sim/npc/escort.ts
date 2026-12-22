@@ -26,6 +26,7 @@
 
 import { rotate, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import { isEscapeCapsule } from "../world/capsule.js";
 import { MAX_ESCORT_SLOT } from "../world/limits.js";
 import type { Entity } from "../world/entity.js";
 import type { World } from "../world/world.js";
@@ -67,7 +68,8 @@ export function escortCoordinates(
  * `leader`, in ascending id, from its own `steer.escortSlot`, regardless of its
  * behaviour (`ShipEntity.m:2431-2436`, `setEscortDestination:` does not reset
  * the frustration, 11900-11903). Writes only `nav.destination`, and only of a
- * follower.
+ * follower. An escape capsule the leader owns is no follower (Phase 32,
+ * AI-17; `escortsOf`, `../world/escort-order.ts`).
  */
 export function refreshEscorts(world: World, leader: Entity): void {
   const live = world.store.live;
@@ -78,7 +80,8 @@ export function refreshEscorts(world: World, leader: Entity): void {
       follower.dead ||
       follower.ai === null ||
       follower.id === leader.id ||
-      follower.ownerId !== leader.id
+      follower.ownerId !== leader.id ||
+      isEscapeCapsule(follower)
     ) {
       continue;
     }

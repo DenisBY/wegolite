@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { PlayerDeathCause } from "../../src/sim/events";
 import { formatDecicredits } from "../../src/sim/player/profile";
 import {
   GAME_OVER_PRESS_SPACE,
@@ -390,6 +391,44 @@ describe("buildGameOverLines", () => {
     expect(
       buildGameOverLines({ damage: "laser" }, "", 0, "Harmless", 0).cause,
     ).toBe("Destroyed");
+  });
+
+  it("names the body a stellar contact died on (DEATH-03)", () => {
+    const causeOf = (cause: PlayerDeathCause): string =>
+      buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause;
+
+    expect(causeOf({ damage: "stellar", culprit: "planet" })).toBe(
+      "Crashed into the planet",
+    );
+    expect(causeOf({ damage: "stellar", culprit: "sun" })).toBe(
+      "Flew into the sun",
+    );
+  });
+
+  it("names the place a ship burned up in (DEATH-07, Phase 30)", () => {
+    const causeOf = (cause: PlayerDeathCause): string =>
+      buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause;
+
+    expect(causeOf({ damage: "heat", culprit: "sun" })).toBe(
+      "Burned up near the sun",
+    );
+    expect(causeOf({ damage: "heat", culprit: "planet" })).toBe(
+      "Burned up in the atmosphere",
+    );
+    expect(causeOf({ damage: "heat" })).toBe("Destroyed");
+  });
+
+  it("reads Destroyed for a stellar contact or heat with no body named, never the collision wording", () => {
+    for (const cause of [
+      { damage: "stellar" },
+      { damage: "stellar", culprit: "buoy" },
+      { damage: "heat" },
+    ] as const) {
+      expect(
+        buildGameOverLines(cause, undefined, 0, "Harmless", 0).cause,
+        JSON.stringify(cause),
+      ).toBe("Destroyed");
+    }
   });
 
   it("writes a name verbatim, even one with replacement patterns", () => {

@@ -41,8 +41,13 @@ import type {
   RepopulationFacts,
   StationLaunchFacts,
 } from "../../sim/npc/stats.js";
-import { providesCargoScoop } from "../../sim/player/outfitting.js";
+import {
+  FUEL_CAPACITY,
+  providesCargoScoop,
+} from "../../sim/player/outfitting.js";
+import type { EscapePodStatus } from "../../sim/player/outfitting.js";
 import type { PlayerProfile } from "../../sim/player/profile.js";
+import type { CrewContent } from "../../sim/world/crew-character.js";
 import type { DebrisContent, PodMarketEntry } from "../../sim/world/debris.js";
 import { buildNeighbourhood } from "../../sim/world/neighbourhood.js";
 import type { PopulationRecord } from "../../sim/world/population/groups.js";
@@ -78,6 +83,13 @@ export interface AiStepContent {
    * launches nothing.
    */
   readonly launchRecords?: readonly PopulationRecord[];
+  /**
+   * The crew tables of the current galaxy for the NPC abandonment (Phase 32,
+   * AI-10; `crewContentOf`): the tables an escape capsule's crew is made from.
+   * Absent means the step carries no `combat.ejection`, and no NPC abandons
+   * its ship.
+   */
+  readonly crew?: CrewContent;
 }
 
 /**
@@ -152,9 +164,22 @@ export interface StepOptionsInput {
   readonly internalDamage?: InternalDamageFacts;
   /**
    * The player's cargo scoop and hold capacity (CBT-11, Phase 24), from
-   * `scoopFittingFor`. Absent means the player scoops nothing.
+   * `scoopFittingFor`. Absent means the player scoops nothing, neither pods nor
+   * fuel: the sun skim's fact (DEATH-05) is built from it and from `fuel`.
    */
   readonly scoop?: ScoopFitting;
+  /**
+   * The player's heat insulation (CBT-13, Phase 30), from `heatInsulationFor`:
+   * 1 bare, 2 with a working External Heat Shielding. Absent means the
+   * insulation of a ship with no equipment.
+   */
+  readonly heatInsulation?: number;
+  /**
+   * The state of the player's escape pod (Phase 31, DEATH-09), from
+   * `escapePodStatusFor`. Absent means none: an eject is refused for want of
+   * a pod.
+   */
+  readonly escapePod?: EscapePodStatus;
   /**
    * The priority AI's static content (plan 23-24); absent with the AI flag
    * off, and absent means no `aiSystem`.
@@ -432,12 +457,16 @@ export function repopulationFactsFor(
  * committed, `shipMasses` only when the caller has them, `dock` only when the
  * geometry exists, `npcFlight` only when the caller has the table, and
  * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
- * `combat.internalDamage` and `combat.scoop` only when the caller has them. `combat.debris`
+ * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them, and
+ * `escapePod` likewise. `combat.skim`
+ * is present exactly when `combat.scoop` is, with or without a target. `combat.debris`
  * carries the current system's first-generation market when the content has
  * `goods` (plan 21-15). `combat` itself is always present: it carries the mounts.
  * `aiSystem` is present only with the AI content (`aiSystemFactsFor`, plan
  * 23-24, D-19), and `stationLaunch` only with the AI content and its launch
- * records (`stationLaunchFactsFor`, plan 25-14). `repopulation` is present
+ * records (`stationLaunchFactsFor`, plan 25-14). `combat.ejection` is present
+ * only with the AI content and its crew tables (`AiStepContent.crew`, Phase
+ * 32, AI-10): without it no NPC abandons its ship. `repopulation` is present
  * only when `repop` is true and both the traffic and the AI content are given
  * (`repopulationFactsFor`, Phase 26; research open question 4).
  */
@@ -457,6 +486,8 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     debris,
     internalDamage,
     scoop,
+    heatInsulation,
+    escapePod,
     ai,
     population,
     repop,
@@ -493,7 +524,16 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
       ? {}
       : { debris: debrisWithMarket(debris, system) }),
     ...(internalDamage === undefined ? {} : { internalDamage }),
-    ...(scoop === undefined ? {} : { scoop }),
+    ...(scoop === undefined
+      ? {}
+      : {
+          scoop,
+          skim: { working: scoop.working, fuel, capacity: FUEL_CAPACITY },
+        }),
+    ...(heatInsulation === undefined ? {} : { heatInsulation }),
+    // The one switch of the NPC abandonment (Phase 32, AI-10): only with the
+    // AI content's crew tables.
+    ...(ai?.crew === undefined ? {} : { ejection: { crew: ai.crew } }),
   };
   const base = {
     equipment,
@@ -501,6 +541,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     combat,
     // The system's government (plan 25-16): the docking computer's fine roll.
     government: system.government,
+    ...(escapePod === undefined ? {} : { escapePod }),
     ...(npcFlight === undefined ? {} : { npcFlight }),
     ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
     ...(ai?.launchRecords === undefined

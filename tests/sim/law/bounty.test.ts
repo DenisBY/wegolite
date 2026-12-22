@@ -37,6 +37,25 @@ describe("killReward", () => {
     },
   );
 
+  it.each([
+    { victim: "a hulk", hulk: true, decicredits: 300, counted: true },
+    {
+      victim: "a capsule or a pod",
+      hulk: false,
+      decicredits: 30,
+      counted: false,
+    },
+  ] as const)(
+    "should pay $decicredits decicredits for $victim of CLASS_CARGO worth 30 credits (D-03)",
+    ({ hulk, decicredits, counted }) => {
+      const victim = hulk
+        ? { scanClass: "CLASS_CARGO" as const, bounty: 30, hulk }
+        : { scanClass: "CLASS_CARGO" as const, bounty: 30 };
+
+      expect(killReward(victim)).toEqual({ decicredits, counted });
+    },
+  );
+
   it("should always pay a whole amount of 0 or more, and 0 only for no bounty", () => {
     fc.assert(
       fc.property(

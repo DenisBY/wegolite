@@ -35,9 +35,11 @@ import type { CountDraws } from "./plan.js";
  * takes the next number. The compared tags are the draw sites the fixtures
  * record (`body`, `system`, `weapons`, `skill`, `pick`, `escort`, `accuracy`,
  * `injector`); `location`, `scatter`, `orient` and `cargo` are port-only sites
- * the fixtures do not compare, and `sunskim` (plan 26-09) is a station
- * launch's, which no initial population makes. The entry's `count` draws are
- * not a group tag: they come from {@link countDraws}.
+ * the fixtures do not compare, and `sunskim` (plan 26-09) decides a
+ * sun-skimmer: a station launch's hull, which no initial population makes,
+ * and, at the spawn, an arriving trader's insulation (plan 30-08), which the
+ * fixtures do not record. The entry's `count` draws are not a group tag: they
+ * come from {@link countDraws}.
  */
 export const POPULATION_TAG_CODES = Object.freeze({
   body: 1,

@@ -18,11 +18,13 @@ import type { AiComponent, ParamValue } from "../../../src/sim/ai/types.js";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
 import { identity, normalize, quat, vec } from "../../../src/sim/math.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import type { Entity, SpawnInit } from "../../../src/sim/world/entity.js";
 import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   MAX_ENTITIES,
+  NO_ENTITY,
   SCAN_CLASSES,
 } from "../../../src/sim/world/ids.js";
 import {
@@ -32,6 +34,7 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
   MAX_NPC_DUMP_QUEUE,
@@ -46,6 +49,9 @@ import {
   STATION_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
   MAX_BUOY_OFFSET,
+  MAX_SHIP_TEMPERATURE,
+  MIN_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
 } from "../../../src/sim/world/limits.js";
 import {
   sanitizeEntity,
@@ -87,6 +93,27 @@ import { V5_SCALARS } from "../../helpers/v5-fields.js";
 const { layout } = laveFixture();
 
 type Plain = Record<string, unknown>;
+
+/** A rescued trader's crew record (FOUND-21). */
+const CREW: CrewRecord = {
+  seed: [12, 200, 7, 0, 255, 99],
+  originSystem: 7,
+  legalStatus: 64,
+  insuranceCredits: 250,
+};
+
+/** Crew records the parser refuses, each with one defect. */
+const BAD_CREWS: readonly (readonly [string, unknown])[] = [
+  ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+  ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+  ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
+  ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+  ["an insurance of 1.5", { ...CREW, insuranceCredits: 1.5 }],
+  ["an insurance of 1000", { ...CREW, insuranceCredits: 1000 }],
+  ["an extra key", { ...CREW, name: "Ronald" }],
+  ["a missing origin system", { ...CREW, originSystem: undefined }],
+  ["a number", 7],
+];
 
 /** Loose write access to a field the types protect (the corrupt-input tests). */
 const loose = (value: unknown): Record<string, unknown> =>
@@ -212,7 +239,8 @@ function richWorld(): World {
   a.fuel = 7;
   a.homeSystem = 12;
   a.destinationSystem = 255;
-  a.injector = { accumulator: 0.25 };
+  a.hasInjectors = true;
+  a.fuelAccumulator = 0.25;
   a.weapon.aftTemperature = 3.5;
   a.weapon.portTemperature = 4.25;
   a.weapon.starboardTemperature = 5.125;
@@ -232,6 +260,17 @@ function richWorld(): World {
 /** The JSON text of a snapshot, parsed back: what the save path will see. */
 function jsonOf(world: World): Plain {
   return JSON.parse(JSON.stringify(snapshotWorld(world))) as Plain;
+}
+
+/** The reason `snapshotWorld` refuses `world`, or "accepted". */
+function captureReasonOf(world: World): SnapshotErrorReason | "accepted" {
+  try {
+    snapshotWorld(world);
+    return "accepted";
+  } catch (error) {
+    if (error instanceof SnapshotError) return error.reason;
+    throw error;
+  }
 }
 
 function reasonOf(input: unknown): SnapshotErrorReason | "accepted" {
@@ -314,7 +353,9 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ["version 3", set("version", 3), "version"],
     // Version 4 lacks the v5 entity field set (Phase 21, FOUND-20): refused.
     ["version 4", set("version", 4), "version"],
-    ["version 6", set("version", 6), "version"],
+    // Version 5 lacks the v6 entity field set (Phase 27, FOUND-21): refused.
+    ["version 5", set("version", 5), "version"],
+    ["version 7", set("version", 7), "version"],
     ["worldSeed 1.5", set("worldSeed", 1.5), "world-seed"],
     ["worldSeed -1", set("worldSeed", -1), "world-seed"],
     ["worldSeed 2 ** 32", set("worldSeed", 2 ** 32), "world-seed"],
@@ -1150,9 +1191,9 @@ describe("the steering record in the snapshot", () => {
   const aSteer = (world: World): Entity["steer"] =>
     (world.store.live[0] as Entity).steer;
 
-  it("writes version 5 and the record of every entity", () => {
+  it("writes version 6 and the record of every entity", () => {
     const snapshot = snapshotWorld(richWorld());
-    expect(snapshot.version).toBe(5);
+    expect(snapshot.version).toBe(6);
     const [a, b, c] = snapshot.entities;
     expect(a?.steer).toEqual({
       flightRoll: 0.75,
@@ -1923,7 +1964,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
       fuel: 7,
       homeSystem: 12,
       destinationSystem: 255,
-      injector: { accumulator: 0.25 },
+      hasInjectors: true,
+      fuelAccumulator: 0.25,
       weaponTypes: {
         fore: null,
         aft: "EQ_WEAPON_BEAM_LASER",
@@ -1947,7 +1989,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
       fuel: 0,
       homeSystem: -1,
       destinationSystem: -1,
-      injector: null,
+      hasInjectors: false,
+      fuelAccumulator: 1,
       weaponTypes: { fore: null, aft: null, port: null, starboard: null },
       markedForFines: false,
     });
@@ -1984,13 +2027,18 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
   );
 
   it.each([
-    ["injector accumulator -0.000001", "injector", { accumulator: -0.000001 }],
-    ["injector accumulator 1.000001", "injector", { accumulator: 1.000001 }],
-    ["injector accumulator NaN", "injector", { accumulator: Number.NaN }],
-    ["injector accumulator null", "injector", { accumulator: null }],
-    ["injector an unknown key", "injector", { accumulator: 1, extra: 1 }],
-    ["injector a number", "injector", 1],
-    ["injector undefined", "injector", undefined],
+    ["fuelAccumulator -0.000001", "fuelAccumulator", -0.000001],
+    ["fuelAccumulator 1.000001", "fuelAccumulator", 1.000001],
+    ["fuelAccumulator NaN", "fuelAccumulator", Number.NaN],
+    ["fuelAccumulator null", "fuelAccumulator", null],
+    ["fuelAccumulator a string", "fuelAccumulator", "1"],
+    ["fuelAccumulator undefined", "fuelAccumulator", undefined],
+    ["hasInjectors a number", "hasInjectors", 1],
+    ["hasInjectors null", "hasInjectors", null],
+    ["hasInjectors undefined", "hasInjectors", undefined],
+    // The v5 injector object left the format with D-07: an exact-keys refusal.
+    ["the removed injector key", "injector", { accumulator: 1 }],
+    ["the removed injector key at null", "injector", null],
     ["weaponTypes null", "weaponTypes", null],
     ["weaponTypes missing a facing", "weaponTypes", { fore: null }],
     [
@@ -2036,11 +2084,14 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     expect(reasonOf(snapshot)).not.toBe("accepted");
   });
 
-  it("accepts the injector at 0 and 1, a 32-character weapon type and the none type", () => {
-    for (const accumulator of [0, 1, 0.5]) {
-      const snapshot = jsonOf(richWorld());
-      setAt(snapshot, `${E0}.injector`, { accumulator });
-      expect(reasonOf(snapshot)).toBe("accepted");
+  it("accepts the fuel accumulator at 0, 0.5 and 1 with and without injectors, a 32-character weapon type and the none type", () => {
+    for (const fuelAccumulator of [0, 1, 0.5]) {
+      for (const hasInjectors of [true, false]) {
+        const snapshot = jsonOf(richWorld());
+        setAt(snapshot, `${E0}.fuelAccumulator`, fuelAccumulator);
+        setAt(snapshot, `${E0}.hasInjectors`, hasInjectors);
+        expect(reasonOf(snapshot)).toBe("accepted");
+      }
     }
     const snapshot = jsonOf(richWorld());
     setAt(snapshot, `${E0}.weaponTypes.fore`, `EQ_WEAPON_${"A".repeat(22)}`);
@@ -2049,14 +2100,15 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     expect(reasonOf(snapshot)).toBe("accepted");
   });
 
-  it("round-trips the injector, the facings and the fine mark and keeps null distinct from none", () => {
+  it("round-trips the injectors, the accumulator, the facings and the fine mark and keeps null distinct from none", () => {
     const world = richWorld();
     const text = JSON.stringify(snapshotWorld(world));
     const restored = restoreWorld(
       parseWorldSnapshot(JSON.parse(text) as unknown),
     );
     const copy = restored.store.live[0] as Entity;
-    expect(copy.injector).toEqual({ accumulator: 0.25 });
+    expect(copy.hasInjectors).toBe(true);
+    expect(copy.fuelAccumulator).toBe(0.25);
     expect(copy.weaponTypes.port).toBe("EQ_WEAPON_NONE");
     expect(copy.weaponTypes.fore).toBeNull();
     expect(copy.markedForFines).toBe(true);
@@ -2077,8 +2129,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     }
   });
 
-  it("refuses a snapshot of version 4 or 6 for any entity content", () => {
-    for (const version of [4, 6]) {
+  it("refuses a snapshot of version 4, 5 or 7 for any entity content", () => {
+    for (const version of [4, 5, 7]) {
       const snapshot = jsonOf(richWorld());
       snapshot.version = version;
       expect(reasonOf(snapshot)).toBe("version");
@@ -3070,17 +3122,26 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
-  injector: [
+  // The injector flag and the per-ship accumulator (D-07, plan 27-03).
+  hasInjectors: [
     {
-      name: "accumulator changed",
+      name: "removed (inj: becomes facc:)",
       apply: (e) => {
-        if (e.injector !== null) e.injector.accumulator = 0.5;
+        e.hasInjectors = false;
+      },
+    },
+  ],
+  fuelAccumulator: [
+    {
+      name: "changed with injectors",
+      apply: (e) => {
+        e.fuelAccumulator = 0.5;
       },
     },
     {
-      name: "removed (null)",
+      name: "to Oolite's initial 1",
       apply: (e) => {
-        e.injector = null;
+        e.fuelAccumulator = 1;
       },
     },
   ],
@@ -3149,6 +3210,12 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
         e.holdScooped = [{ commodity: "gold", amount: 9 }];
       },
     },
+    {
+      name: "one capsule scooped with its crew",
+      apply: (e) => {
+        e.holdScooped = [{ commodity: "slaves", amount: 1, crew: CREW }];
+      },
+    },
   ],
   // The dump schedule (plan 24-12).
   dumpDue: [
@@ -3173,6 +3240,56 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "lit",
       apply: (e) => {
         e.lightsActive = true;
+      },
+    },
+  ],
+  temperature: [
+    {
+      name: "+ 1",
+      apply: (e) => {
+        e.temperature += 1;
+      },
+    },
+  ],
+  heatInsulation: [
+    {
+      name: "1 to 6",
+      apply: (e) => {
+        e.heatInsulation = 6;
+      },
+    },
+  ],
+  // The abandoned-ship state (FOUND-21, plan 27-03).
+  hulk: [
+    {
+      name: "abandoned",
+      apply: (e) => {
+        e.hulk = true;
+      },
+    },
+  ],
+  selfDestructTick: [
+    {
+      name: "set on a hulk",
+      apply: (e) => {
+        e.hulk = true;
+        e.selfDestructTick = 1202;
+      },
+    },
+  ],
+  escapePodsLaunched: [
+    {
+      name: "one pod launched",
+      apply: (e) => {
+        e.escapePodsLaunched = 1;
+      },
+    },
+  ],
+  crew: [
+    {
+      name: "null to a crew record",
+      apply: (e) => {
+        e.crew = CREW;
       },
     },
   ],
@@ -4428,6 +4545,27 @@ describe("the station's traffic and patrol launches through every persistence la
     expect(hashWorld(initFlightState(layout), restored)).toBe(before);
   });
 
+  it("should print the nil group of an escort its abandoning mother released, keep it through the sanitizer and round-trip it (Phase 32)", () => {
+    // Arrange
+    const world = queueWorld([
+      { kind: "traffic", roll: 3, gate: 17, member: 1, group: NO_ENTITY },
+    ]);
+    const before = hashWorld(initFlightState(layout), world);
+    const queue = structuredClone(world.station.pending);
+
+    // Act
+    const repairs = sanitizeStation(world);
+    const line = serializeStation(world.station);
+    const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+    // Assert
+    expect(repairs).toBe(0);
+    expect(world.station.pending).toEqual(queue);
+    expect(line).toBe("station:3,4,100/101/205;pend:traffic.3.17.1.0");
+    expect(restored.station).toEqual(world.station);
+    expect(hashWorld(initFlightState(layout), restored)).toBe(before);
+  });
+
   it("should print a patrol entry with no target and round-trip it", () => {
     // Arrange
     const world = queueWorld([{ kind: "patrol", role: "interceptor" }]);
@@ -4674,7 +4812,480 @@ describe("the station's traffic and patrol launches at the snapshot boundary (pl
   });
 });
 
+describe("the v6 entity fields in the snapshot (FOUND-21)", () => {
+  it("should keep a ship's cabin temperature through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).temperature = 212.5;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).temperature).toBe(212.5);
+    expect((restored.store.live[1] as Entity).temperature).toBe(60);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the pristine temperature 60 for a ship that never heated", () => {
+    // Act
+    const entities = snapshotWorld(richWorld()).entities;
+
+    // Assert
+    expect(entities.map((e) => e.temperature)).toEqual([60, 60, 60]);
+  });
+
+  it("should refuse a snapshot without the temperature key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    delete (getAt(snapshot, E0) as Plain).temperature;
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should refuse an unknown v6-looking entity key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.temperatureX`, 60);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("unknown-key");
+  });
+
+  it.each([
+    ["-1", -1],
+    ["above MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+    ["null (a NaN after JSON)", null],
+    ["a string", "60"],
+  ] as const)("should refuse a temperature of %s", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.temperature`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the temperature bounds 0 and MAX_SHIP_TEMPERATURE", () => {
+    for (const temperature of [0, MAX_SHIP_TEMPERATURE]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.temperature`, temperature);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+
+  it("should refuse a non-finite temperature when snapshotting", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).temperature = Number.NaN;
+
+    // Act / Assert
+    expect(() => snapshotWorld(world)).toThrow(SnapshotError);
+  });
+
+  it("should keep a ship's heat insulation exactly through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[0] as Entity).heatInsulation = 6 + 2 ** -50;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).heatInsulation).toBe(
+      6 + 2 ** -50,
+    );
+    expect((restored.store.live[1] as Entity).heatInsulation).toBe(1);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the pristine heat insulation 1 and refuse a snapshot without the key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.heatInsulation`)).toBe(1);
+    delete (getAt(snapshot, E0) as Plain).heatInsulation;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each([
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["0", 0],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+    ["null (a NaN after JSON)", null],
+    ["a string", "1"],
+  ] as const)("should refuse a heat insulation of %s", (_name, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.heatInsulation`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the heat insulation bounds 0.125 and 1e7", () => {
+    for (const heatInsulation of [MIN_HEAT_INSULATION, MAX_HEAT_INSULATION]) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.heatInsulation`, heatInsulation);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+
+  it("should keep an entity's crew and a held pod's crew through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const first = world.store.live[0] as Entity;
+    first.crew = CREW;
+    first.holdScooped = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const snapshot = snapshotWorld(world);
+    const text = JSON.stringify(snapshot);
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.crew).toEqual(CREW);
+    expect(copy.holdScooped).toEqual([
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ]);
+    expect((restored.store.live[1] as Entity).crew).toBeNull();
+    expect(snapshot.entities[0]?.holdScooped?.[1]).not.toHaveProperty("crew");
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should repair a crew seed with a hole so the sanitised world round-trips", () => {
+    // Arrange
+    const world = richWorld();
+    const first = world.store.live[0] as Entity;
+    const sparse = { ...CREW, seed: seedWithHole() };
+    loose(first).crew = sparse;
+    loose(first).holdScooped = [
+      { commodity: "slaves", amount: 1, crew: sparse },
+    ];
+    sanitizeEntity(first);
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.crew).toBeNull();
+    expect(copy.holdScooped).toEqual([{ commodity: "slaves", amount: 1 }]);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+  });
+
+  it("should refuse a non-finite crew number on an entity or a held pod when snapshotting a world", () => {
+    // Arrange
+    const entityCrew = richWorld();
+    (entityCrew.store.live[0] as Entity).crew = {
+      ...CREW,
+      legalStatus: Number.NaN,
+    };
+    const podCrew = richWorld();
+    (podCrew.store.live[0] as Entity).holdScooped = [
+      {
+        commodity: "slaves",
+        amount: 1,
+        crew: {
+          ...CREW,
+          seed: [12, 200, Number.POSITIVE_INFINITY, 0, 255, 99],
+        },
+      },
+    ];
+
+    // Act / Assert
+    expect(captureReasonOf(entityCrew)).toBe("non-finite");
+    expect(captureReasonOf(podCrew)).toBe("non-finite");
+  });
+
+  it("should write crew null for an entity without crew and refuse a missing crew key", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+
+    // Act / Assert
+    expect(getAt(snapshot, `${E0}.crew`)).toBeNull();
+    delete (getAt(snapshot, E0) as Plain).crew;
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)("should refuse an entity crew with %s", (_name, crew) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.crew`, crew);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each(BAD_CREWS)(
+    "should refuse a held pod's crew with %s",
+    (_name, crew) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.holdScooped`, [
+        { commodity: "slaves", amount: 1, crew },
+      ]);
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should accept a held pod with a valid crew and refuse one with another extra key", () => {
+    const good = jsonOf(richWorld());
+    setAt(good, `${E0}.holdScooped`, [
+      {
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, seed: [...CREW.seed] },
+      },
+    ]);
+    expect(reasonOf(good)).toBe("accepted");
+    const extra = jsonOf(richWorld());
+    setAt(extra, `${E0}.holdScooped`, [
+      { commodity: "slaves", amount: 1, name: "Ronald" },
+    ]);
+    expect(reasonOf(extra)).toBe("unknown-key");
+  });
+
+  it("should always restore the same hashWorld for random in-domain temperatures", () => {
+    const temperatureArb = fc.double({
+      min: 0,
+      max: MAX_SHIP_TEMPERATURE,
+      noNaN: true,
+    });
+    fc.assert(
+      fc.property(
+        fc.tuple(temperatureArb, temperatureArb, temperatureArb),
+        (temperatures) => {
+          // Arrange
+          const world = richWorld();
+          world.store.live.forEach((entity, i) => {
+            entity.temperature = temperatures[i] ?? Number.NaN;
+          });
+          const player = initFlightState(layout);
+
+          // Act
+          const restored = restoreWorld(
+            parseWorldSnapshot(
+              JSON.parse(JSON.stringify(snapshotWorld(world))) as unknown,
+            ),
+          );
+
+          // Assert
+          expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("the per-ship fuel accumulator in the snapshot (D-07, plan 27-03)", () => {
+  it("should keep the accumulator of a ship without injectors through snapshot, parse and restore", () => {
+    // Arrange: the sun skim of Phase 30 may move it on a ship without injectors.
+    const world = richWorld();
+    const target = world.store.live[1] as Entity;
+    target.fuelAccumulator = 0.5;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[1] as Entity;
+    expect(copy.hasInjectors).toBe(false);
+    expect(copy.fuelAccumulator).toBe(0.5);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write both fields for every entity, pristine values included", () => {
+    // Act
+    const entities = snapshotWorld(richWorld()).entities;
+
+    // Assert
+    expect(entities.map((e) => [e.hasInjectors, e.fuelAccumulator])).toEqual([
+      [true, 0.25],
+      [false, 1],
+      [false, 1],
+    ]);
+  });
+
+  it.each(["hasInjectors", "fuelAccumulator"])(
+    "should refuse a snapshot without the %s key",
+    (key) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      delete (getAt(snapshot, E0) as Plain)[key];
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should refuse a snapshot that still holds the version-5 injector object", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.injector`, { accumulator: 0.25 });
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("unknown-key");
+  });
+});
+
+describe("the abandoned-ship state in the snapshot (FOUND-21, plan 27-03)", () => {
+  it("should keep the hulk, its self-destruct tick and the launched pods through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.hulk = true;
+    target.selfDestructTick = 1202;
+    target.escapePodsLaunched = 3;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.hulk).toBe(true);
+    expect(copy.selfDestructTick).toBe(1202);
+    expect(copy.escapePodsLaunched).toBe(3);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the hulk and the pod count always and the tick only when present", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[1] as Entity;
+    target.hulk = true;
+    target.selfDestructTick = 0;
+
+    // Act
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(entities.map((e) => [e.hulk, e.escapePodsLaunched])).toEqual([
+      [false, 0],
+      [true, 0],
+      [false, 0],
+    ]);
+    expect(entities.map((e) => "selfDestructTick" in e)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it.each(["hulk", "escapePodsLaunched"])(
+    "should refuse a snapshot without the %s key",
+    (key) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      delete (getAt(snapshot, E0) as Plain)[key];
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it.each([
+    ["hulk a number", "hulk", 1],
+    ["hulk null", "hulk", null],
+    ["escapePodsLaunched -1", "escapePodsLaunched", -1],
+    ["escapePodsLaunched 0.5", "escapePodsLaunched", 0.5],
+    ["escapePodsLaunched 66", "escapePodsLaunched", MAX_ESCAPE_PODS + 1],
+    ["escapePodsLaunched a string", "escapePodsLaunched", "1"],
+  ] as const)("should refuse %s", (_name, key, value) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.${key}`, value);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it.each([
+    ["-1", -1],
+    ["1.5", 1.5],
+    ["MAX_UINT32 + 1", MAX_UINT32 + 1],
+    ["null", null],
+    ["a string", "1202"],
+  ] as const)(
+    "should refuse a self-destruct tick of %s on a hulk",
+    (_name, value) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.hulk`, true);
+      setAt(snapshot, `${E0}.selfDestructTick`, value);
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should refuse a self-destruct tick on a ship that is not a hulk", () => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    setAt(snapshot, `${E0}.selfDestructTick`, 1202);
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).not.toBe("accepted");
+  });
+
+  it("should accept the bounds: tick 0 and MAX_UINT32 on a hulk, 0 and MAX_ESCAPE_PODS pods", () => {
+    for (const [tick, pods] of [
+      [0, 0],
+      [MAX_UINT32, MAX_ESCAPE_PODS],
+    ] as const) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.hulk`, true);
+      setAt(snapshot, `${E0}.selfDestructTick`, tick);
+      setAt(snapshot, `${E0}.escapePodsLaunched`, pods);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+});
+
 // Helpers
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}
 
 /** The record world (entities 101 to 103 live) whose station queues `pending`. */
 function queueWorld(pending: readonly unknown[]): World {

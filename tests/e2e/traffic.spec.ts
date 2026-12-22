@@ -60,6 +60,11 @@ import { startNewGame } from "./helpers/title.js";
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
 const SLOW = 30_000;
 /**
+ * The bound on one rendered frame, as in combat.spec.ts: a slow CI runner takes
+ * more than a second a frame, so a wait for many frames scales with them.
+ */
+const FRAME_WAIT_MS = 4_000;
+/**
  * The window, in loop frames (`probe.frames`) counted from the first in-flight
  * frame, within which the NPC models of the present keys and their textures
  * must have been requested and finished. At least 10 s at the 60 Hz
@@ -82,7 +87,7 @@ async function waitForFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     start + count,
-    { timeout: SLOW },
+    { timeout: Math.max(SLOW, count * FRAME_WAIT_MS) },
   );
 }
 
@@ -264,7 +269,7 @@ test("a launch populates the world, draws the ships within budget and matches th
   const records = npcRecords();
   const glbByKey = new Map(records.map((r) => [r.key, glbPath(r)]));
   const npcGlbs = new Set(glbByKey.values());
-  // Plan 21-04: follows the compiled records (29 today), floor above 0.
+  // Plan 21-04: follows the compiled records (31 today), floor above 0.
   expect(npcGlbs.size, "NPC GLB paths (vacuity guard)").toBeGreaterThan(0);
   expect(npcGlbs.size, "NPC GLB paths (vacuity guard)").toBe(records.length);
   // Plan 21-11 (D-07): the prefetch starts the first records of the catalogue,
@@ -474,7 +479,19 @@ const POPULATED_AI_PIN_TICK = 1804;
 // Follows the Node twin's re-pin in plan 26.1-04, from "d12b7c97": the world is
 // born on the launch step's tick 1 (D-09), so the 28 populated ships' `spawn:1`
 // is the only difference.
-const POPULATED_AI_HASH = "f454d865";
+// Follows the Node twin's re-pin in plan 30-01, from "f454d865": the player's
+// cabin is a float32 and cools toward the sun's outside temperature (D-09), so
+// its `cabin:` value is the only difference.
+// Follows the Node twin's re-pin in plan 30-08, from "bef7e8f0": the two
+// courier mother ships carry Oolite's insulation 6 (D-05), so their
+// `;ins:6.000000` is the only difference.
+// Follows the Node twin's re-pin in plan 30-09, from "a14d03ec": the two
+// courier mother ships fly to the sun for fuel (D-05), so their course, pose,
+// steering and one cache slot are the only difference.
+// Follows the Node twin's re-pin in plan 32-10, from "885ccf0a": the police
+// ships e124-e128 cache the capsule scan's false scoop check (E-368), so one
+// cache slot is the only difference.
+const POPULATED_AI_HASH = "e313afa8";
 
 test("an AI-on populated launch with the test attacker at tick 601 reaches the Node pin's hash at N (ai=1)", async ({
   page,
@@ -607,7 +624,7 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
       (path) => !firstLoadTextures.has(path),
     ),
   );
-  // Plan 21-04: the counts follow the catalogue (29 GLBs today), with a floor:
+  // Plan 21-04: the counts follow the catalogue (31 GLBs today), with a floor:
   // some GLB, and at least one texture per GLB.
   expect(npc.glbs.length, "NPC GLB paths (vacuity guard)").toBeGreaterThan(0);
   expect(npc.glbs, "NPC GLB paths (vacuity guard)").toHaveLength(
@@ -628,6 +645,9 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
   expect(kill.particles, "particle texture paths (vacuity guard)").toEqual([
     "/textures/oolite-particle-cloud2.png",
     "/textures/oolite-particle-flash.png",
+    // Phase 32 plan 32-01 compiled the two fragment explosion settings.
+    "/textures/oolite-particle-fragments.png",
+    "/textures/oolite-particle-fragments2.png",
   ]);
 
   await bootDocked(page, TRAFFIC_URL);

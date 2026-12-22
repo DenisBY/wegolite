@@ -27,6 +27,7 @@ import {
   flightAlertCondition,
   hostilesNearPlayer,
   isBehaviourHostile,
+  planetAltitudeDial,
 } from "../../../src/sim/combat/alert.js";
 import type { AlertInputs } from "../../../src/sim/combat/alert.js";
 import { identity, vec } from "../../../src/sim/math.js";
@@ -143,6 +144,58 @@ describe("dialAltitude", () => {
       0.2,
       12,
     );
+  });
+});
+
+describe("planetAltitudeDial (Phase 30, D-08, plan 30-06)", () => {
+  const planet = body(vec(0, 0, 0), 5000);
+  const sun = body(vec(1e9, 0, 0), 700_000);
+  const layout = layoutWith(planet, sun);
+
+  it("is the planet's surface distance over 40,000 m", () => {
+    expect(planetAltitudeDial(vec(0, 0, 5000 + 4000), layout)).toBeCloseTo(
+      0.1,
+      12,
+    );
+    expect(planetAltitudeDial(vec(0, 0, 5000 + 20_000), layout)).toBeCloseTo(
+      0.5,
+      12,
+    );
+    expect(planetAltitudeDial(vec(0, 0, 5000 + 100_000), layout)).toBe(1);
+  });
+
+  it("is 0 inside the planet", () => {
+    expect(planetAltitudeDial(vec(0, 0, 100), layout)).toBe(0);
+  });
+
+  it("ignores the sun's surface, which dialAltitude reads when it is nearer", () => {
+    // 8 km over a small sun, 1e8 m from the planet: the ALT bar is red, the
+    // planet's dial is not.
+    const nearSun = body(vec(0, 0, 0), 20_000);
+    const farPlanet = body(vec(0, 0, 1e8), 5000);
+    const small = layoutWith(farPlanet, nearSun);
+    const at = vec(0, 0, -(20_000 + 8000));
+
+    expect(dialAltitude(at, small)).toBeCloseTo(0.2, 12);
+    expect(planetAltitudeDial(at, small)).toBe(1);
+  });
+
+  it("is 1 when the position or the planet is not finite", () => {
+    expect(planetAltitudeDial(vec(Number.NaN, 0, 0), layout)).toBe(1);
+    expect(
+      planetAltitudeDial(
+        vec(0, 0, 9000),
+        layoutWith(body(vec(0, 0, 0), Number.NaN), sun),
+      ),
+    ).toBe(1);
+  });
+
+  it("equals dialAltitude wherever the planet's surface is the nearer one, and dialAltitude answers as before", () => {
+    // The nearer surface is the planet's here by construction (the sun is far).
+    for (const altitude of [0, 1, 999, 4000, 10_000, 39_999, 40_000, 1e6]) {
+      const at = vec(0, 5000 + altitude, 0);
+      expect(planetAltitudeDial(at, layout)).toBe(dialAltitude(at, layout));
+    }
   });
 });
 

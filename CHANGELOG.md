@@ -6,6 +6,121 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
+### Added
+
+- The sun heats your cabin: the closer you fly, the faster it rises. The CT gauge
+  shows it, and the alert light turns red when the cabin is close to its limit.
+  A ship that stays too close loses its shields, then its energy, and burns up;
+  the game-over screen says "Burned up near the sun" or, after a fast flight
+  low over the planet, "Burned up in the atmosphere".
+  Fast, low flight over the planet heats the cabin too; slower flight does not.
+- Oolite's star glare: very close to the sun, the whole view washes over in the
+  sun's colour, whichever way you look.
+- The planet and the sun are solid: flying into either destroys your ship, and
+  the game-over screen says which one you hit. Other ships, cargo pods and
+  alloy plates are destroyed there too, and nobody is paid or blamed for it.
+  Ships landing on the planet still land.
+- A wreck that burns out now explodes where it was, as in Oolite at normal
+  detail: depending on the wreck you see a slow cloud, a burst of metal
+  fragments or both, with no flash.
+- Heat Shielding can be bought at F3 from tech level 5. It halves the heat from
+  the sun, from fast flight in the air and from laser hits, until it is
+  damaged, and again after it is repaired.
+- With Fuel Scoops, a ship that flies close over the sun collects fuel: the
+  faster it flies, the faster the tank fills. An empty tank takes about 20
+  seconds at full speed.
+- The HUD shows whether the Fuel Scoops are ready, working or blocked by a full
+  hold, as Oolite's scoop indicator does: nothing without working scoops,
+  steady green when ready, a green pulse from top to bottom while fuel or a
+  cargo pod comes in, and dark green with a red lower part when the hold is
+  full.
+- While fuel flows at the sun, the HUD keeps "Fuel scoop active." on the screen
+  and says so for as long as fuel comes in. Oolite shows the text for one
+  second only, and also when the ship stands still.
+- The HUD warns "Cabin overheating" for four seconds when the sun or fast,
+  low flight in the air heats the cabin to half of the CT gauge, once for each
+  approach, so you can still turn away, and it comes the same way at every
+  frame rate. Oolite has no such line; the red alert at 0.9 of the gauge is
+  unchanged.
+- Other ships heat up near the sun too, and one that stays too close burns up
+  there; nobody is paid for it. Laser hits warm other ships too, and a ship
+  with Fuel Scoops can take fuel from the sun.
+- Couriers that are short of fuel for their next jump fly to the sun, skim it
+  until their tank is full and leave by witchspace, as in Oolite.
+- A first-use hint explains the ALT bar: the first time you fly below 10 km over
+  a planet it says to fly slowly there, or the ship overheats. The sun's surface
+  never triggers it.
+- The Escape Pod can be bought at F3 for 1,000 credits where the tech level
+  allows it. Pressing Escape twice quickly in flight ejects in it, as in
+  Oolite. Ten seconds after the eject the abandoned ship explodes, and a second
+  and a half later, as the explosion fades, the pod is picked up and docked at
+  the main station of the system, with the same ship, equipment and credits;
+  the cargo in the hold and the pod are lost, though a cargo pod the scoops
+  were already pulling in may still be scooped on the way, as in Oolite. A
+  line on the station says how long the rescue took.
+- The eject wipes your legal status, as in Oolite: a fugitive who ejects
+  arrives at the station clean.
+- Pressing Escape twice quickly without an escape pod says "No escape pod
+  fitted.", and with a damaged one "Escape pod damaged."; the ship flies on.
+- During the escape pod's ride the flight HUD is hidden except for the message
+  lines, and the view looks ahead from the pod: you watch the abandoned ship
+  drifting away and exploding before the rescue. The ride can be paused, and
+  the browser asks before you close the page during it, as in flight.
+- Other ships that are losing a fight may abandon ship, as in Oolite: the crew
+  leaves in an escape capsule and the ship stays behind as a drifting hulk.
+  Only ships fitted with an escape pod do this. An abandoned police ship
+  destroys itself after 10 seconds. Destroying a hulk still pays the ship's
+  full bounty and counts as a kill; destroying the capsule does neither.
+- An escape capsule flies to the station and docks, or to the planet and
+  lands.
+- Fuel Scoops pick an escape capsule up like a cargo pod, and a message names
+  an insured or wanted crew. When you dock, the Docking Report says what
+  each crew brought you: the insurance for a rescued crew, or the bounty for a
+  captured offender. A crew with neither insurance nor a bounty adds one tonne
+  of Slaves to your hold.
+- A first-use hint explains escape capsules the first time one comes within
+  scanner range.
+- An escape capsule that is destroyed has an explosion of its own: its glow
+  collapses into a point, then bursts in a white flash and a ring of cold blue
+  light. Oolite uses its usual ship explosion there.
+- A scooped escape capsule that you jettison from the hold flies off again with
+  its crew, and so does one that another ship drops or loses when it is
+  destroyed.
+
+### Changed
+
+- The first-use hints for CT and FUEL now name the sun, fast flight in air and
+  the Fuel Scoops: the old texts said that only hits past the shields heat the
+  cabin and that fuel comes from docking only.
+- The CT bar turns yellow above a quarter of the gauge, then red, and flashes
+  when the ship is about to burn, as Oolite's does; it used to stay green. The
+  flash is white, as the ALT bar's.
+- Close to the sun the disc and its corona are drawn as in Oolite: the corona
+  bends toward you, the disc's edge sits where Oolite puts it, and the corona
+  no longer turns over when you fly around the sun.
+- Close to the sun the corona now shimmers as Oolite's does, and the outer
+  corona of a coloured sun carries Oolite's small shift of hue, a different one
+  for each sun.
+- The station's "GalCop Fine" card is now the "Docking Report" card: besides a
+  fine it lists the escape-capsule crews you rescued or captured and what each
+  one paid. It is red and shows the legal-status tag only when you were fined;
+  otherwise it is green.
+
+### Fixed
+
+- Stars no longer show through the sun's disc in systems where the sun is very
+  far away.
+- With NPC traffic off, the game-over screen now names the station you crashed
+  into.
+- The torus drive no longer slows for a destroyed navigation buoy, and a buoy
+  that was pushed counts where it is now, not where it started.
+- An explosion or a laser shot from just before docking no longer reappears at
+  the next launch.
+- Destroyed ships leave burning wrecks in busy systems too; before, a system
+  with many ships never showed any.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

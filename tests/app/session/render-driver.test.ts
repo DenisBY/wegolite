@@ -61,10 +61,22 @@ import {
   preRollPose,
   preRollViewTime,
 } from "../../../src/render/launch-camera.js";
-import { createStationFlow } from "../../../src/app/session/event-router.js";
+import {
+  createEventRouter,
+  createStationFlow,
+} from "../../../src/app/session/event-router.js";
+import { createSimDriver } from "../../../src/app/session/sim-driver.js";
+import type { SimDriver } from "../../../src/app/session/sim-driver.js";
+import { createGameLoop } from "../../../src/app/game-loop.js";
+import { createLaunchSequence } from "../../../src/app/launch-sequence.js";
+import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { launchOrientation } from "../../../src/sim/flight/launch.js";
 import { interpolatePose } from "../../../src/render/sync.js";
-import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import {
+  PlayerController,
+  ScriptedLaunchController,
+  ZERO_INTENT,
+} from "../../../src/sim/flight/controller.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
 import { DT } from "../../../src/sim/time.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
@@ -97,10 +109,19 @@ import {
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import type { Facing } from "../../../src/sim/combat/mounts.js";
 import { length } from "../../../src/sim/math.js";
-import { engageTorus } from "../../../src/sim/flight/torus.js";
+import {
+  engageTorus,
+  nearestSurfaceDistance,
+  torusFactor,
+} from "../../../src/sim/flight/torus.js";
+import { createShipField } from "../../../src/sim/world/ship-field.js";
 import { createDust, dustColourFor } from "../../../src/render/bodies/dust.js";
 import type { DustFrame } from "../../../src/render/bodies/dust.js";
-import { NO_ENTITY, STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
+import {
+  NO_ENTITY,
+  PLAYER_ID,
+  STATION_NAV_BUOY_ID,
+} from "../../../src/sim/world/ids.js";
 import { buoyPosition } from "../../../src/sim/world/statics.js";
 import {
   debrisContacts,
@@ -112,12 +133,23 @@ import type {
 } from "../../../src/sim/world/contacts.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import type { TrafficContent } from "../../../src/app/session/traffic.js";
 import { populateInertWorld } from "../../../src/sim/world/populate.js";
 import type { HudModel } from "../../../src/render/hud/draw.js";
+import type { HintId } from "../../../src/settings/schema.js";
+import type { SystemLayout } from "../../../src/sim/world/layout.js";
 import { laveInertRecords } from "../../helpers/inert-world.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { laveFixture } from "../../helpers/lave.js";
+import {
+  commoditiesFixture,
+  commodityUnits,
+} from "../../helpers/commodities.js";
+import { holdPods, holdPodsUsed } from "../../../src/sim/economy/cargo.js";
+import { newProfile } from "../../../src/sim/player/profile.js";
+import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import type { ScoopStatus } from "../../../src/render/hud/draw.js";
 
 const { system, layout, config } = laveFixture();
 
@@ -407,11 +439,14 @@ function flyableScene(
     planet: { mesh: fakeObject(), update: () => undefined },
     sun: {
       sun: fakeObject(),
-      corona: fakeObject(),
       glare: fakeObject(),
       glareAlpha: 0,
+      starGlare: fakeObject(),
+      starGlareAlpha: 0,
+      coronaFlare: system.corona_flare,
       update: () => undefined,
       setGlare: () => undefined,
+      setStarGlare: () => undefined,
     },
     // A real root: `applyFrame` reads the placed root's squared distance for
     // the flashers' fade.
@@ -1760,6 +1795,97 @@ describe("renderFrame live buoys (plan 18-08, D-05, PD-01, PD-02)", () => {
   });
 });
 
+describe("renderFrame dust factor over the live buoys (WORLD-30, D-13)", () => {
+  /** Directly away from the planet, so no other body is near the witchpoint. */
+  const AWAY = normalizeVec(
+    sub(layout.witchpoint.position, layout.planet.position),
+  );
+  const NEAR_WITCHPOINT = add(layout.witchpoint.position, scale(AWAY, 5_000));
+
+  /** An in-flight session at `position` with a dust double that records. */
+  function flyingAt(position: Vec3, withWorld: boolean) {
+    const h = harness();
+    const dustCalls: DustCall[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = {
+      ...flyableScene(h.nebula),
+      dust: recordingDust(dustCalls),
+    } as unknown as SystemScene;
+    h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
+    if (withWorld) {
+      const lifecycle = createWorldLifecycle({ traffic: true });
+      lifecycle.begin(marketSeedForSystem(system.id));
+      h.ctx.core.worldLifecycle = lifecycle;
+    }
+    const pose = { position, orientation: identity() };
+    h.ctx.core.previousPose = pose;
+    h.ctx.core.currentPose = pose;
+    h.ctx.core.state = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+    };
+    h.ctx.core.previousCameraWorld = vec(0, 0, 0);
+    const world = h.ctx.core.worldLifecycle?.world;
+    /** The factor of the frame just drawn. */
+    const drawn = (): number => {
+      h.driver.renderFrame(0);
+      const call = dustCalls.at(-1);
+      if (call === undefined) throw new Error("no dust frame");
+      return call.frame.hyperspeedFactor;
+    };
+    /** The factor over a field of the same world, as the rule reads it. */
+    const overWorld = (): number => {
+      if (world === undefined) throw new Error("no world");
+      return torusFactor(
+        nearestSurfaceDistance(
+          position,
+          layout,
+          createShipField(world, undefined, undefined),
+        ),
+        config.scannerRange,
+      );
+    };
+    return { h, world, drawn, overWorld };
+  }
+
+  it("is Oolite's minimum beside a live buoy, with a world or without one", () => {
+    expect(flyingAt(NEAR_WITCHPOINT, true).drawn()).toBe(32);
+    expect(flyingAt(NEAR_WITCHPOINT, false).drawn()).toBe(32);
+  });
+
+  it("follows a destroyed buoy on the frame drawn after the destruction", () => {
+    const s = flyingAt(NEAR_WITCHPOINT, true);
+    expect(s.drawn()).toBe(32);
+    if (s.world === undefined) throw new Error("no world");
+    s.world.staticHealth.witchpoint = 0;
+    const freed = s.drawn();
+    expect(freed).toBeGreaterThan(32);
+    expect(freed).toBe(s.overWorld());
+  });
+
+  it("measures a moved buoy from where it stands now", () => {
+    // 3 km from the buoy's new place, though 120 km from its layout position.
+    const point = add(layout.witchpoint.position, scale(AWAY, 120_000));
+    const s = flyingAt(point, true);
+    if (s.world === undefined) throw new Error("no world");
+    const before = s.drawn();
+    expect(before).toBeGreaterThan(32);
+    s.world.buoys.witchpoint.offset = scale(AWAY, 117_000);
+    const moved = s.drawn();
+    expect(moved).toBe(32);
+    expect(moved).toBe(s.overWorld());
+  });
+
+  it("is the number of the layout alone with no world", () => {
+    const point = add(layout.witchpoint.position, scale(AWAY, 120_000));
+    expect(flyingAt(point, false).drawn()).toBe(
+      torusFactor(nearestSurfaceDistance(point, layout), config.scannerRange),
+    );
+  });
+});
+
 describe("renderFrame dead scene (D-01)", () => {
   const POSITION = vec(1_000, 200, -300);
   const ORIENTATION = axisAngle(0, 1, 0, 0.7);
@@ -2401,6 +2527,7 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
   function session() {
     const h = harness();
     const glare: number[] = [];
+    const starGlare: number[] = [];
     h.ctx.core.layout = layout;
     h.ctx.core.config = config;
     const scene = flyableScene(h.nebula);
@@ -2408,21 +2535,23 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
       sun: {
         ...scene.sun,
         setGlare: (alpha: number) => glare.push(alpha),
+        setStarGlare: (alpha: number) => starGlare.push(alpha),
       },
     });
     h.ctx.core.scene = scene;
     h.ctx.runtime.hud = { draw: () => undefined } as unknown as Hud;
-    return { h, glare };
+    return { h, glare, starGlare };
   }
 
   /**
-   * The ship pose whose `view` camera sits at `EYE`: the orientation turns the
+   * The ship pose whose `view` camera sits at `eye`: the orientation turns the
    * ship's forward onto `forward`, and the ship is placed so the view's own
    * offset lands the camera on the viewpoint.
    */
   function shipFor(
     cameraForward: Vec3,
     view: Facing,
+    eye: Vec3 = EYE,
   ): { position: Vec3; orientation: Quat } {
     // The view turns the ship about its own up axis (`launch-camera.ts`:
     // aft pi, port +pi/2, starboard -pi/2), so the ship takes the camera's
@@ -2433,7 +2562,7 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
     // The view under test really looks along `cameraForward`.
     const looks = rotate(placed.quaternion, vec(0, 0, -1));
     expect(length(sub(looks, cameraForward))).toBeLessThan(1e-12);
-    return { position: sub(EYE, placed.position), orientation };
+    return { position: sub(eye, placed.position), orientation };
   }
 
   function fly(h: Harness, pose: { position: Vec3; orientation: Quat }) {
@@ -2475,6 +2604,36 @@ describe("renderFrame sun glare (Phase 22.3 plan 16, WORLD-28)", () => {
       expect(glare.at(-1), `docked frame ${String(frame)}`).toBe(0);
     }
     expect(drawnDocked).toBe(IDLE_SETTLE_DRAWS);
+  });
+
+  it("hands the star glare's alpha from the camera's distance looking away from the sun at 1.1 sun radii, and 0 docked", () => {
+    // 0.005 x (1 - 0.1 / (16 x 0.028528))^2 by hand: OOSunEntity.m:590-599 at
+    // Lave's corona_flare. The ship sits 32 m from the camera, which would
+    // change the value by more than the tolerance.
+    const { h, glare, starGlare } = session();
+    const eye = add(layout.sun.position, scale(OUTWARD, 1.1 * R));
+    fly(h, shipFor(OUTWARD, "fore", eye));
+    h.driver.renderFrame(0);
+    expect(starGlare).toHaveLength(1);
+    expectRelative(starGlare[0], 3.049156e-3);
+    // The direct-vision glare reads the view's axis and draws none here.
+    expect(glare.at(-1)).toBe(0);
+
+    h.ctx.core.state = {
+      ...(h.ctx.core.state as FlightState),
+      mode: "docked",
+    };
+    h.driver.renderFrame(0);
+    expect(starGlare).toHaveLength(2);
+    expect(starGlare.at(-1)).toBe(0);
+  });
+
+  it("hands no star glare outside its altitude, 1.46 sun radii from Lave's sun", () => {
+    const { h, starGlare } = session();
+    const eye = add(layout.sun.position, scale(OUTWARD, 1.46 * R));
+    fly(h, shipFor(OUTWARD, "fore", eye));
+    h.driver.renderFrame(0);
+    expect(starGlare).toEqual([0]);
   });
 
   /** A flying session drawn from `view`, its camera looking along `cameraForward`. */
@@ -2943,5 +3102,872 @@ describe("dustShadowOccluders: the dust's occluder list (FIDELITY E-240)", () =>
     );
     // Reversed, the tie comes first in the list and so first among equals.
     expect(reversed[0]?.position).toEqual(vec(7_010, 0, 0));
+  });
+});
+
+describe("renderFrame scoop indicator (Phase 30, D-03, plan 30-05)", () => {
+  /** A Cobra with working scoops, in a pod's capacity of 20. */
+  const WITH_SCOOP: PlayerProfile = {
+    ...newProfile(),
+    equipment: ["EQ_FUEL_SCOOPS"],
+  };
+
+  /** Where fuel flows at 350 m/s: 1.12 sun radii from the centre, as in plan 30-04. */
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+
+  /** An in-flight session whose HUD double records the models it is handed. */
+  function inFlight(
+    profile: PlayerProfile,
+    position: Vec3 = AT_THE_SUN,
+    speed = 350,
+  ) {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = profile;
+    h.ctx.core.combat = createPlayerCombatState();
+    h.ctx.core.commodities = commoditiesFixture();
+    h.ctx.core.state = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed,
+    };
+    return { h, models };
+  }
+
+  /** The indicator's state on the one frame `renderFrame` draws. */
+  function stateOf(session: ReturnType<typeof inFlight>): ScoopStatus {
+    session.h.driver.renderFrame(0);
+    expect(session.models).toHaveLength(1);
+    return session.models[0]?.scoop.status ?? "none";
+  }
+
+  /** A pod in the world that is being towed by `hauler`. */
+  function towedPod(world: World, hauler: number) {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "cargo",
+        specKey: "barrel",
+        scanClass: "CLASS_CARGO",
+        position: vec(1e7, 0, 0),
+        orientation: identity(),
+        radius: 4,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(result.reason);
+    result.entity.nav.behaviour = "TRACTORED";
+    result.entity.nav.targetId = hauler;
+    return result.entity;
+  }
+
+  function worldOf(session: ReturnType<typeof inFlight>): World {
+    const lifecycle = createWorldLifecycle({
+      traffic: true,
+      populate: (world) => {
+        populateInertWorld(world, layout, laveInertRecords());
+      },
+    });
+    lifecycle.begin(marketSeedForSystem(system.id));
+    session.h.ctx.core.worldLifecycle = lifecycle;
+    const { world } = lifecycle;
+    if (world === undefined) throw new Error("the lifecycle has no world");
+    return world;
+  }
+
+  it("shows nothing without working Fuel Scoops, even at the sun", () => {
+    expect(stateOf(inFlight(newProfile()))).toBe("none");
+    const damaged = { ...WITH_SCOOP, damagedEquipment: ["EQ_FUEL_SCOOPS"] };
+    expect(stateOf(inFlight(damaged))).toBe("none");
+  });
+
+  it("is ready with working scoops away from the sun and with room in the hold", () => {
+    expect(stateOf(inFlight(WITH_SCOOP, layout.station.position, 0))).toBe(
+      "ready",
+    );
+  });
+
+  it("is active for a ship that skims the sun, and ready again at a full tank, at rest or out of the zone", () => {
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }))).toBe("active");
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 70 }))).toBe("ready");
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }, AT_THE_SUN, 0))).toBe(
+      "ready",
+    );
+    const outside = add(
+      layout.sun.position,
+      vec(1.2 * layout.sun.radius, 0, 0),
+    );
+    expect(stateOf(inFlight({ ...WITH_SCOOP, fuel: 3 }, outside))).toBe(
+      "ready",
+    );
+  });
+
+  it("is active while a pod is towed to the ship, and for no other hauler", () => {
+    const towing = inFlight(WITH_SCOOP, layout.station.position, 0);
+    towedPod(worldOf(towing), PLAYER_ID);
+    expect(stateOf(towing)).toBe("active");
+
+    const other = inFlight(WITH_SCOOP, layout.station.position, 0);
+    towedPod(worldOf(other), PLAYER_ID + 1);
+    expect(stateOf(other)).toBe("ready");
+  });
+
+  it("stops being active the frame after the tow ends", () => {
+    const session = inFlight(WITH_SCOOP, layout.station.position, 0);
+    const pod = towedPod(worldOf(session), PLAYER_ID);
+    expect(stateOf(session)).toBe("active");
+    pod.nav.behaviour = "IDLE";
+    session.h.driver.renderFrame(0);
+    expect(session.models[1]?.scoop.status).toBe("ready");
+  });
+
+  it("counts the pods of the hold: full at the capacity, and the pulse wins over it", () => {
+    const pods = (count: number) =>
+      Array.from({ length: count }, () => ({ commodity: "food", amount: 1 }));
+    const some = inFlight(WITH_SCOOP, layout.station.position, 0);
+    if (some.h.ctx.core.combat === undefined)
+      throw new Error("no combat state");
+    some.h.ctx.core.combat.hold = pods(19);
+    expect(stateOf(some)).toBe("ready");
+
+    const full = inFlight(WITH_SCOOP, layout.station.position, 0);
+    if (full.h.ctx.core.combat === undefined)
+      throw new Error("no combat state");
+    full.h.ctx.core.combat.hold = pods(20);
+    expect(stateOf(full)).toBe("full");
+
+    const skimming = inFlight({ ...WITH_SCOOP, fuel: 3 });
+    if (skimming.h.ctx.core.combat === undefined) {
+      throw new Error("no combat state");
+    }
+    skimming.h.ctx.core.combat.hold = pods(20);
+    expect(stateOf(skimming)).toBe("active");
+  });
+
+  it("counts the docked manifest in the launch pre-roll, when the cargo is not yet pods", () => {
+    const pre = (food: number) => {
+      const h = harness();
+      const models: HudModel[] = [];
+      h.ctx.core.layout = layout;
+      h.ctx.core.config = config;
+      h.ctx.core.dockGeometry = laveDockGeometry();
+      h.ctx.core.scene = flyableScene(h.nebula);
+      h.ctx.runtime.hud = {
+        draw: (model: HudModel) => models.push(model),
+      } as unknown as Hud;
+      h.ctx.core.profile = { ...WITH_SCOOP, cargo: { food } };
+      h.ctx.core.combat = createPlayerCombatState();
+      h.ctx.core.commodities = commoditiesFixture();
+      const state = initFlightState(layout);
+      h.ctx.core.state = state;
+      h.ctx.core.previousPose = poseOf(state);
+      h.ctx.core.currentPose = poseOf(state);
+      h.preRoll.preRolling = true;
+      h.driver.renderFrame(1);
+      return models[0]?.scoop.status;
+    };
+    expect(pre(19)).toBe("ready");
+    expect(pre(20)).toBe("full");
+  });
+
+  it("counts a docked manifest of mixed units as the pods the launch makes (review IN-01)", () => {
+    const commodities = commoditiesFixture();
+    const units = commodityUnits(commodities);
+    const pre = (cargo: PlayerProfile["cargo"]) => {
+      const h = harness();
+      const models: HudModel[] = [];
+      h.ctx.core.layout = layout;
+      h.ctx.core.config = config;
+      h.ctx.core.dockGeometry = laveDockGeometry();
+      h.ctx.core.scene = flyableScene(h.nebula);
+      h.ctx.runtime.hud = {
+        draw: (model: HudModel) => models.push(model),
+      } as unknown as Hud;
+      h.ctx.core.profile = { ...WITH_SCOOP, cargo };
+      h.ctx.core.combat = createPlayerCombatState();
+      // As the session loads them: the catalogue and its unit map together.
+      h.ctx.core.commodities = commodities;
+      h.ctx.core.commodityUnits = units;
+      const state = initFlightState(layout);
+      h.ctx.core.state = state;
+      h.ctx.core.previousPose = poseOf(state);
+      h.ctx.core.currentPose = poseOf(state);
+      h.preRoll.preRolling = true;
+      h.driver.renderFrame(1);
+      return models[0]?.scoop.status;
+    };
+    // 17 t of food are 17 pods and 1,500 kg of gold are 2 (Oolite keeps 499 kg
+    // in the safe and packs the rest in pods of 1,000 kg); 499,999 g of gems
+    // stay in the safe, and 500,000 g make the twentieth pod of 20.
+    const below = { food: 17, gold: 1_500, gem_stones: 499_999 };
+    const full = { food: 17, gold: 1_500, gem_stones: 500_000 };
+    expect(holdPods(below, commodities)).toHaveLength(19);
+    expect(holdPodsUsed(below, units)).toBe(19);
+    expect(holdPods(full, commodities)).toHaveLength(20);
+    expect(holdPodsUsed(full, units)).toBe(20);
+    expect(pre(below)).toBe("ready");
+    expect(pre(full)).toBe("full");
+  });
+
+  it("publishes the same pulse time on a paused clock: the flight time, not the wall clock", () => {
+    const session = inFlight(WITH_SCOOP, AT_THE_SUN);
+    session.h.ctx.core.profile = { ...WITH_SCOOP, fuel: 3 };
+    (session.h.ctx.core.state as FlightState).flightTime = 41.25;
+    session.h.driver.renderFrame(0);
+    session.h.driver.renderFrame(0);
+    expect(session.models.map((model) => model.scoop.time)).toEqual([
+      41.25, 41.25,
+    ]);
+  });
+});
+
+describe("renderFrame fuel scoop text (Phase 30, D-02, plan 30-05)", () => {
+  const TEXT = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+
+  /** A ship with working scoops and a half empty tank, in flight at the sun. */
+  function skimmer() {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_FUEL_SCOOPS"],
+      fuel: 30,
+    };
+    h.ctx.core.combat = createPlayerCombatState();
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position: AT_THE_SUN,
+      speed: 350,
+    };
+    h.ctx.core.state = state;
+    return { h, models, state };
+  }
+
+  /** The text row of the last drawn model, or undefined. */
+  function textRow(models: readonly HudModel[]) {
+    return models.at(-1)?.messageRows.find((row) => row.text === TEXT);
+  }
+
+  it("keeps the text at full strength for as long as fuel flows, and starts and stops with the indicator", () => {
+    const { h, models, state } = skimmer();
+    const frames = 5 * 60;
+    for (let index = 0; index < frames; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      expect(models.at(-1)?.scoop.status, `frame ${String(index)}`).toBe(
+        "active",
+      );
+      expect(textRow(models)?.alpha, `frame ${String(index)}`).toBe(1);
+    }
+
+    // The ship stops skimming: the indicator leaves its active state on this
+    // frame and the text begins its one second of fading on the same frame.
+    state.speed = 0;
+    state.flightTime = 10 + frames * FRAME;
+    h.driver.renderFrame(0);
+    expect(models.at(-1)?.scoop.status).toBe("ready");
+    const fading = textRow(models)?.alpha ?? 0;
+    expect(fading).toBeGreaterThan(0.9);
+    expect(fading).toBeLessThan(1);
+
+    state.flightTime = 10 + frames * FRAME + 0.5;
+    h.driver.renderFrame(0);
+    expect(textRow(models)?.alpha).toBeCloseTo(0.5 - FRAME, 6);
+    state.flightTime = 10 + (frames - 1) * FRAME + 1;
+    h.driver.renderFrame(0);
+    expect(textRow(models)).toBeUndefined();
+  });
+
+  it("shows the text beside a running jump countdown, each in a row of its own", () => {
+    const { h, models, state } = skimmer();
+    state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
+    state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
+    const countdown = `Witchspace to ${system.name} in 15 s.`;
+    // The count stands for its own second; the text is on every frame of it.
+    for (let index = 0; index < 59; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const rows = models.at(-1)?.messageRows ?? [];
+      expect(rows.at(-1)?.text, `frame ${String(index)}`).toBe(countdown);
+      expect(rows.at(-2), `frame ${String(index)}`).toEqual({
+        text: TEXT,
+        alpha: 1,
+      });
+    }
+  });
+
+  it("shows no text for a ship that does not skim: no scoop, a full tank or no speed", () => {
+    for (const change of [
+      (s: ReturnType<typeof skimmer>) => {
+        s.h.ctx.core.profile = { ...s.h.ctx.core.profile, equipment: [] };
+      },
+      (s: ReturnType<typeof skimmer>) => {
+        s.h.ctx.core.profile = { ...s.h.ctx.core.profile, fuel: 70 };
+      },
+      (s: ReturnType<typeof skimmer>) => {
+        s.state.speed = 0;
+      },
+    ]) {
+      const session = skimmer();
+      change(session);
+      session.h.driver.renderFrame(0);
+      expect(textRow(session.models)).toBeUndefined();
+    }
+  });
+});
+
+/**
+ * The session's own sim driver over a render harness's context and message
+ * queue, so a frame runs as the frame loop runs it: the fixed steps its delta
+ * owes, then the render. Nothing is pressed.
+ */
+function simDriverFor(h: Harness): SimDriver {
+  const idle = { pitch: 0, roll: 0, speed: 0, precision: false };
+  h.ctx.runtime.input = {
+    drainCommands: () => [],
+    frame: () => idle,
+  } as unknown as KeyboardInputSource;
+  h.ctx.runtime.loop = createGameLoop();
+  const none = () => undefined;
+  return createSimDriver(h.ctx, {
+    pending: [],
+    player: new PlayerController(),
+    scripted: new ScriptedLaunchController(),
+    launchSequence: createLaunchSequence(() => 0),
+    router: createEventRouter(h.ctx, {
+      stationFlow: none,
+      damageFlow: none,
+      hudMessages: none,
+      dockFeedback: none,
+      hyperspaceFlow: none,
+    }),
+    messages: h.messages,
+    equipmentSet: () => new Set<string>(),
+    targetSystem: () => undefined,
+    autosave: none,
+    onPreRollStart: none,
+    onLaunchWarning: none,
+    markHookMutation: none,
+  });
+}
+
+describe("renderFrame cabin overheating warning (Phase 30, D-01, plan 30-06)", () => {
+  const TEXT = "Cabin overheating";
+  const SKIM = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+  const IDLE = { pitch: 0, roll: 0, speed: 0, precision: false };
+  const AT_THE_SUN = add(
+    layout.sun.position,
+    vec(1.12 * layout.sun.radius, 0, 0),
+  );
+  /** Far from the sun and the planet: no heat but what the cabin brings. */
+  const IN_DEEP_SPACE = add(layout.sun.position, vec(1e9, 0, 0));
+
+  /**
+   * A ship with working scoops and a half empty tank in flight, with a cabin,
+   * and the session's sim driver beside the render driver.
+   */
+  function pilot(cabinTemp: number, position = AT_THE_SUN) {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.core.profile = {
+      ...newProfile(),
+      equipment: ["EQ_FUEL_SCOOPS"],
+      fuel: 30,
+    };
+    const combat = createPlayerCombatState();
+    combat.cabinTemp = cabinTemp;
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 350,
+    };
+    h.ctx.core.state = state;
+    const sim = simDriverFor(h);
+    /** One fixed step of the session, then one drawn frame. */
+    const frame = () => {
+      sim.stepOnce([], IDLE);
+      h.driver.renderFrame(0);
+    };
+    return { h, models, state, combat, sim, frame };
+  }
+
+  /** The texts of the last drawn model's rows, with their strength. */
+  function rowsOf(models: readonly HudModel[]) {
+    return models.at(-1)?.messageRows ?? [];
+  }
+
+  function warningRow(models: readonly HudModel[]) {
+    return rowsOf(models).find((row) => row.text === TEXT);
+  }
+
+  it("shows the line for four seconds at half of the gauge, and no second one", () => {
+    const { models, state, frame } = pilot(130);
+    let shownAt = Number.NaN;
+    let goneAt = Number.NaN;
+    for (let index = 0; index < 12 * 60; index += 1) {
+      const time = 10 + index * FRAME;
+      state.flightTime = time;
+      frame();
+      const row = warningRow(models);
+      if (row !== undefined && Number.isNaN(shownAt)) shownAt = time;
+      if (row === undefined && !Number.isNaN(shownAt) && Number.isNaN(goneAt)) {
+        goneAt = time;
+      }
+      if (!Number.isNaN(goneAt)) {
+        expect(row, `frame ${String(index)}`).toBeUndefined();
+      }
+    }
+
+    expect(shownAt).toBe(10);
+    expect(goneAt - shownAt).toBeGreaterThan(3.9);
+    expect(goneAt - shownAt).toBeLessThan(4.1);
+  });
+
+  it("shows nothing below half of the gauge, though the sun heats the cabin", () => {
+    // The sun adds about 0.013 degrees a step here: 60 steps end near 127.76.
+    const { models, state, combat, frame } = pilot(127);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      frame();
+    }
+
+    expect(combat.cabinTemp).toBeGreaterThan(127.5);
+    expect(combat.cabinTemp).toBeLessThan(128);
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("shows the line beside the skim text and a countdown of 15 s, and all three rows can be read", () => {
+    const { h, models, state, sim } = pilot(130);
+    // The step raises the line; the frames below draw it without stepping, so
+    // the countdown stays where it is set.
+    state.flightTime = 10;
+    sim.stepOnce([], IDLE);
+    state.hyperspaceTarget = { id: system.id, dist: 0, fuelCost: 1 };
+    state.hyperspaceCountdown = HYPERSPACE_COUNTDOWN_STEPS;
+    const countdown = `Witchspace to ${system.name} in 15 s.`;
+
+    for (let index = 0; index < 59; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      h.driver.renderFrame(0);
+      const rows = rowsOf(models);
+      const texts = rows.map((row) => row.text).filter((text) => text !== "");
+      expect(texts, `frame ${String(index)}`).toEqual(
+        expect.arrayContaining([TEXT, SKIM, countdown]),
+      );
+      // The warning and the skim text are at full strength; the countdown's
+      // row time is its own one second, which it fades through as always.
+      for (const text of [TEXT, SKIM]) {
+        expect(
+          rows.find((row) => row.text === text)?.alpha,
+          `${text} on frame ${String(index)}`,
+        ).toBe(1);
+      }
+      expect(
+        rows.find((row) => row.text === countdown)?.alpha,
+        `the countdown on frame ${String(index)}`,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("shows no line for a cabin that lasers brought to 200 degrees in empty space", () => {
+    const { models, state, frame } = pilot(200, IN_DEEP_SPACE);
+    for (let index = 0; index < 60; index += 1) {
+      state.flightTime = 10 + index * FRAME;
+      frame();
+    }
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  it("warns of the sun that heats a cabin which lasers had brought to 200 degrees", () => {
+    const { models, state, combat, frame } = pilot(200, IN_DEEP_SPACE);
+    state.flightTime = 10;
+    frame();
+    expect(warningRow(models)).toBeUndefined();
+
+    state.position = AT_THE_SUN;
+    combat.cabinTemp = 200.1;
+    state.flightTime = 10 + FRAME;
+    frame();
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("warns again on the next approach, after the cabin fell below 120 degrees", () => {
+    const { models, state, combat, frame } = pilot(130);
+    state.flightTime = 10;
+    frame();
+    expect(warningRow(models)).toBeDefined();
+
+    // The first line has gone; a cabin that is still hot gets no second one.
+    state.flightTime = 20;
+    frame();
+    expect(warningRow(models)).toBeUndefined();
+
+    combat.cabinTemp = 119;
+    state.flightTime = 21;
+    frame();
+    combat.cabinTemp = 130;
+    state.flightTime = 22;
+    frame();
+
+    expect(warningRow(models)?.alpha).toBe(1);
+  });
+
+  it("keeps the heat shield's insulation in the question: a cabin the shield cools gets no line", () => {
+    // 3 sun radii out the sun gives about 139 degrees: above the bare ship's
+    // threshold of 100 and its cabin of 130, below the shield's threshold of 200.
+    const THREE_RADII = add(
+      layout.sun.position,
+      vec(3 * layout.sun.radius, 0, 0),
+    );
+    const bare = pilot(130, THREE_RADII);
+    bare.state.flightTime = 10;
+    bare.frame();
+    expect(warningRow(bare.models)).toBeDefined();
+
+    const shielded = pilot(130, THREE_RADII);
+    shielded.h.ctx.core.profile = {
+      ...shielded.h.ctx.core.profile,
+      equipment: ["EQ_FUEL_SCOOPS", "EQ_HEAT_SHIELD"],
+    };
+    shielded.state.flightTime = 10;
+    shielded.frame();
+    expect(warningRow(shielded.models)).toBeUndefined();
+  });
+
+  it("drops a line that a step asked for when a dock ends the frame", () => {
+    const { h, models, state, sim } = pilot(130);
+    state.flightTime = 10;
+    sim.stepOnce([], IDLE);
+    // The ship docks before the frame is drawn: the docked HUD is hidden, and
+    // the line must not wait for the next launch either.
+    state.mode = "docked";
+    h.driver.renderFrame(0);
+    state.mode = "inFlight";
+    state.position = IN_DEEP_SPACE;
+    h.driver.renderFrame(0);
+
+    expect(warningRow(models)).toBeUndefined();
+  });
+
+  /**
+   * The review's case (WR-01): a Cobra climbs straight up out of Lave's air at
+   * 350 m/s from 4,370 m with its cabin at 128.18. The first step, with no air
+   * factor yet, cools it to 127.999; the friction then lifts it to 128.001 and
+   * 128.003 on steps 2 and 3, and from step 4 on the thinner air lets it cool.
+   * Only the states after steps 2 and 3 are at 128 or more and heating: fewer
+   * steps than a 30 Hz frame holds.
+   */
+  function climb() {
+    const h = harness();
+    const models: HudModel[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    const combat = createPlayerCombatState();
+    combat.cabinTemp = 128.18;
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      // The nose of the identity pose is -z: away from the planet's centre.
+      position: add(
+        layout.planet.position,
+        vec(0, 0, -(layout.planet.radius + 4_370)),
+      ),
+      orientation: identity(),
+      speed: 350,
+      flightTime: 10,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = poseOf(state);
+    h.ctx.core.currentPose = poseOf(state);
+    return { h, models, combat, sim: simDriverFor(h) };
+  }
+
+  it("climbs through a peak of the cabin just above 128 degrees that lasts a few steps", () => {
+    const { combat, sim } = climb();
+    const cabins: number[] = [];
+    for (let step = 0; step < 12; step += 1) {
+      sim.stepOnce([], IDLE);
+      cabins.push(combat.cabinTemp);
+    }
+
+    // The precondition of the cadence case below: the cabin reaches 128 by
+    // less than a hundredth of a degree and is below it again within 12 steps.
+    expect(Math.max(...cabins)).toBeGreaterThanOrEqual(128);
+    expect(Math.max(...cabins)).toBeLessThan(128.01);
+    expect(cabins.at(-1)).toBeLessThan(128);
+  });
+
+  it.each([30, 60, 144])(
+    "shows the line exactly once for that peak at %i frames a second",
+    (hz) => {
+      const { h, models, sim } = climb();
+      let appearances = 0;
+      let showing = false;
+      for (let frame = 0; frame < 6 * hz; frame += 1) {
+        h.driver.renderFrame(sim.advanceFrame(1 / hz));
+        const shown = warningRow(models) !== undefined;
+        if (shown && !showing) appearances += 1;
+        showing = shown;
+      }
+
+      expect(appearances).toBe(1);
+    },
+  );
+});
+
+describe("renderFrame ALT hint (Phase 30, D-07, D-08, plan 30-06)", () => {
+  const ALT_TEXT =
+    "ALT: altitude — fly slowly near a planet, or the ship overheats";
+  const SEEN_ALREADY: HintId[] = [
+    "launch",
+    "torus",
+    "torusDisengage",
+    "speed",
+    "pitchRoll",
+    "aegis",
+  ];
+
+  /**
+   * A system with round numbers: a planet of 60 km at the origin and a sun of
+   * `sunRadius` at `sunAt`, so that a dial is exact where the test says it is.
+   */
+  function session(
+    position: Vec3,
+    sunRadius = 1_000_000,
+    sunAt: Vec3 = vec(1e9, 0, 0),
+  ) {
+    const h = harness();
+    const models: HudModel[] = [];
+    const shown: string[] = [];
+    const custom: SystemLayout = {
+      ...layout,
+      planet: { position: vec(0, 0, 0), radius: 60_000 },
+      sun: { position: sunAt, radius: sunRadius },
+    };
+    h.ctx.core.layout = custom;
+    h.ctx.core.config = config;
+    h.ctx.core.scene = flyableScene(h.nebula);
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => models.push(model),
+    } as unknown as Hud;
+    h.ctx.runtime.hints = createHintController({
+      bindings: createBindingMap(),
+      seen: SEEN_ALREADY,
+    });
+    h.ctx.core.profile = newProfile();
+    h.ctx.core.combat = createPlayerCombatState();
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode: "inFlight",
+      position,
+      speed: 0,
+    };
+    h.ctx.core.state = state;
+    const enqueue = h.messages.enqueue.bind(h.messages);
+    h.messages.enqueue = (text: string, seconds: number) => {
+      shown.push(text);
+      enqueue(text, seconds);
+    };
+    return { h, models, shown, state };
+  }
+
+  it("comes once, on the frame the ship is below 10 km over the planet, with the bar red", () => {
+    const { h, models, shown, state } = session(vec(0, 60_000 + 9_000, 0));
+
+    h.driver.renderFrame(0);
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([ALT_TEXT]);
+
+    state.flightTime = 1;
+    h.driver.renderFrame(0);
+    state.flightTime = 2;
+    h.driver.renderFrame(0);
+    expect(shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come at exactly 10 km, where the bar is still yellow, and comes just below it", () => {
+    const at = session(vec(0, 60_000 + 10_000, 0));
+    at.h.driver.renderFrame(0);
+    expect(at.models.at(-1)?.bars.altitude).toBe(0.25);
+    expect(at.shown).toEqual([]);
+
+    const below = session(vec(0, 60_000 + 9_999, 0));
+    below.h.driver.renderFrame(0);
+    expect(below.models.at(-1)?.bars.altitude).toBeLessThan(0.25);
+    expect(below.shown).toEqual([ALT_TEXT]);
+  });
+
+  it("does not come for the sun's surface: 9 km over a small sun far from the planet, the bar is red and no hint is posted", () => {
+    const sunAt = vec(0, 0, 5_000_000);
+    const { h, models, shown } = session(
+      vec(0, 0, 5_000_000 - 20_000 - 9_000),
+      20_000,
+      sunAt,
+    );
+
+    h.driver.renderFrame(0);
+
+    expect(models.at(-1)?.bars.altitude).toBeCloseTo(0.225, 12);
+    expect(shown).toEqual([]);
+  });
+
+  it("does not come above the 40 km dial", () => {
+    const high = session(vec(0, 60_000 + 40_000, 0));
+    high.h.driver.renderFrame(0);
+    expect(high.shown).toEqual([]);
+  });
+});
+
+describe("renderFrame escape pod ride (Phase 31, D-04)", () => {
+  const R = layout.sun.radius;
+  const OUTWARD = normalizeVec(
+    sub(layout.planet.position, layout.sun.position),
+  );
+  /** 10 sun radii from the sun, looking at it: the glare is above 0 there. */
+  const EYE = add(layout.sun.position, scale(OUTWARD, 10 * R));
+  const TO_SUN = scale(OUTWARD, -1);
+  const ORIENTATION = quatFromUnitVectors(vec(0, 0, -1), TO_SUN);
+  /** The pod moved 40 m along its forward between the two poses. */
+  const STEP = scale(TO_SUN, 40);
+
+  /** A session in `mode` with recording doubles for the HUD, the glare and the explosions. */
+  function riding(mode: FlightState["mode"]) {
+    const h = harness();
+    const draws: HudModel[] = [];
+    const messageDraws: (readonly unknown[])[] = [];
+    const cameras: unknown[] = [];
+    const glare: number[] = [];
+    h.ctx.core.layout = layout;
+    h.ctx.core.config = config;
+    const scene = flyableScene(h.nebula, undefined, (cameraWorld) => {
+      cameras.push(cameraWorld);
+    });
+    Object.assign(scene, {
+      sun: { ...scene.sun, setGlare: (alpha: number) => glare.push(alpha) },
+    });
+    h.ctx.core.scene = scene;
+    h.ctx.runtime.hud = {
+      draw: (model: HudModel) => draws.push(model),
+      drawMessages: (rows: readonly unknown[]) => messageDraws.push(rows),
+    } as unknown as Hud;
+    const combat = createPlayerCombatState();
+    // The eject sets the view fore (`PlayerEntity.m:5813`).
+    combat.view = "fore";
+    h.ctx.core.combat = combat;
+    const state: FlightState = {
+      ...initFlightState(layout),
+      mode,
+      position: EYE,
+      orientation: ORIENTATION,
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.previousPose = {
+      ...poseOf(state),
+      position: sub(EYE, STEP),
+    };
+    h.ctx.core.currentPose = poseOf(state);
+    return { h, scene, draws, messageDraws, cameras, glare };
+  }
+
+  it("should draw the message rows alone, never the full HUD, and keep the HUD canvas shown", () => {
+    // Arrange
+    const { h, draws, messageDraws } = riding("escapePod");
+    h.messages.enqueue("Escape sequence active.", 4.5);
+
+    // Act
+    h.driver.renderFrame(0.5);
+
+    // Assert
+    expect(draws).toHaveLength(0);
+    expect(messageDraws).toHaveLength(1);
+    const model = h.ctx.core.lastModel;
+    expect(model).toBeDefined();
+    expect(messageDraws[0]).toBe(model?.messageRows);
+    expect(model?.messageRows.at(-1)).toEqual({
+      text: "Escape sequence active.",
+      alpha: 1,
+    });
+    expect(h.hudCanvas.hidden).toBe(false);
+    expect(h.hudCanvas.attributes.has("data-dead")).toBe(false);
+  });
+
+  it("should draw the full HUD once back in flight", () => {
+    // Arrange
+    const { h, draws, messageDraws } = riding("inFlight");
+
+    // Act
+    h.driver.renderFrame(0.5);
+
+    // Assert
+    expect(draws).toHaveLength(1);
+    expect(messageDraws).toHaveLength(0);
+  });
+
+  it("should look forward from the pod's interpolated pose, with the sun glare of that view", () => {
+    // Arrange
+    const pod = riding("escapePod");
+    const flight = riding("inFlight");
+    const pose = interpolatePose(
+      pod.h.ctx.core.previousPose,
+      pod.h.ctx.core.currentPose,
+      0.5,
+    );
+    const expected = computeViewCamera(pose.position, pose.orientation, "fore");
+
+    // Act
+    pod.h.driver.renderFrame(0.5);
+    flight.h.driver.renderFrame(0.5);
+
+    // Assert
+    const camera = pod.cameras[0] as Vec3;
+    expect(camera.x).toBeCloseTo(expected.position.x, 6);
+    expect(camera.y).toBeCloseTo(expected.position.y, 6);
+    expect(camera.z).toBeCloseTo(expected.position.z, 6);
+    const drawn = pod.scene.camera.quaternion;
+    expect(drawn.x).toBeCloseTo(expected.quaternion.x, 12);
+    expect(drawn.y).toBeCloseTo(expected.quaternion.y, 12);
+    expect(drawn.z).toBeCloseTo(expected.quaternion.z, 12);
+    expect(drawn.w).toBeCloseTo(expected.quaternion.w, 12);
+    // The glare is the view's, as in flight (a view with no camera draws 0).
+    expect(pod.glare[0]).toBeGreaterThan(0);
+    expect(pod.glare).toEqual(flight.glare);
   });
 });

@@ -138,8 +138,8 @@ function reserveFor(w: number): number {
 describe("the population debris reserve (D-06)", () => {
   const measured = measure();
 
-  it("sweeps all 29 catalogue records", () => {
-    expect(RECORDS.length).toBe(29);
+  it("sweeps all 31 catalogue records", () => {
+    expect(RECORDS.length).toBe(31);
     expect(measured.worst).toBeGreaterThan(0);
   });
 
@@ -151,6 +151,14 @@ describe("the population debris reserve (D-06)", () => {
     expect(POPULATION_RESERVE_KILLS).toBe(4);
     expect(POPULATION_DEBRIS_RESERVE).toBe(reserveFor(measured.worst));
     expect(POPULATION_DEBRIS_RESERVE % 8).toBe(0);
+  });
+
+  // F11 (Phase 32 research, plan 32-14): a hulk killed after its escape
+  // capsule launched adds the capsule to the worst kill's pieces. The rule's
+  // value with that one entity more is still the reserve, so the switch-on of
+  // the NPC abandonment changes no limit.
+  it("should keep the reserve with one escape capsule more per worst kill", () => {
+    expect(reserveFor(measured.worst + 1)).toBe(POPULATION_DEBRIS_RESERVE);
   });
 
   it("keeps the reserve above one kill and the whole fight inside the store", () => {

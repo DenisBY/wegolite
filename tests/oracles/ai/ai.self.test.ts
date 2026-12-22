@@ -110,6 +110,8 @@ const REQUIRED = [
   ].map((name) => `pirate/${name}`),
   "trader/select-station-offender",
   "trader/select-station-any",
+  // plan 30-10 (Phase 30, D-05: the route to the sun)
+  "trader/sun-skim",
   // plan 25-04 (the law roles, for plans 25-06 to 25-12)
   ...[
     "offence-player",
@@ -422,7 +424,7 @@ describe("priority-AI oracle fixtures", () => {
         FIXTURES.map((f) => f.fixture),
       ),
     ).toEqual([]);
-    // Every one of the 28 is recorded: none needs an unreached reason.
+    // Every one of the 29 is recorded: none needs an unreached reason.
     expect(
       Object.values(MANIFEST.drawSites).filter((d) => d.status === "unreached"),
     ).toEqual([]);
@@ -488,7 +490,9 @@ describe("the reachability manifest (plan 23-10)", () => {
     // 130, pirate fighter 119, pirate freighter 138, pirate interceptor 121;
     // union 185; 25 reachable Math.random() sites of 36. Each count is one
     // higher since plan 25-04: the walk of Phase 23 read `allied` (:601-658) as
-    // a part of the constructor. The law roles come on top.
+    // a part of the constructor. The law roles come on top. Plan 32-06 added
+    // the shuttle role: 91 functions, one of them new to the union
+    // (`configurationSelectShuttleDestination`), and its draw site (:4305).
     expect(MANIFEST.totals).toEqual({
       functions: {
         trader: 124,
@@ -500,13 +504,14 @@ describe("the reachability manifest (plan 23-10)", () => {
         police: 128,
         hunter: 122,
         defence: 95,
+        shuttle: 91,
         station: 49,
       },
-      union: 230,
-      drawSites: { reachable: 28, all: 36 },
+      union: 231,
+      drawSites: { reachable: 29, all: 36 },
     });
-    expect(Object.keys(MANIFEST.functions)).toHaveLength(230);
-    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(28);
+    expect(Object.keys(MANIFEST.functions)).toHaveLength(231);
+    expect(Object.keys(MANIFEST.drawSites)).toHaveLength(29);
   });
 
   it("has its own entry for `allied`, which every role reaches, and ends the constructor at its brace (:590)", () => {
@@ -613,7 +618,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     expect(`${String(entry)}, ${String(launch)}`).toBe("port, port");
   });
 
-  it("D-18: each event names its producer and owner; the two without a producer say so", () => {
+  it("D-18: each event names its producer and owner; patrolReportIn, the one without a producer, says so", () => {
     expect(MANIFEST.events.offenceCommittedNearby).toMatchObject({
       direction: "inbound",
       producer: ["src/sim/world/offence.ts"],
@@ -621,7 +626,7 @@ describe("the reachability manifest (plan 23-10)", () => {
     });
     expect(MANIFEST.events.shipLaunchedEscapePod).toMatchObject({
       direction: "inbound",
-      producer: "none",
+      producer: ["src/sim/world/abandon.ts"],
     });
     expect(MANIFEST.events.shipLaunchedEscapePod?.owner).toMatch(/^AI-10/);
     expect(MANIFEST.events.patrolReportIn).toMatchObject({

@@ -14,6 +14,11 @@
  *   behind the bounding box when the kind has none (`:10930-10936`).
  * - A ship dumps only when more than 0.5 s passed since its last dump
  *   (`:10871`), and only a dump starts that time again (`:10987`).
+ * - A front entry with a crew is a salvaged escape capsule (D-10, plan 32-11):
+ *   it leaves as a capsule with the debris content's capsule model
+ *   (`EjectSource.capsule`, `ejectPod`'s crew branch), from one capsule radius
+ *   behind the box when the kind has no eject point; without that model the
+ *   dump does nothing.
  *
  * A script asks for several pods at once, `dumpCargo(n)` (`OOJSShip.m:2157-2190`):
  * the first call is made now and every later one is queued 0.75 s after the one
@@ -49,7 +54,7 @@ const NPC_DUMP_INTERVAL_TICKS = 0.75 * TICKS_PER_SECOND;
  * Throw the front pod of `entity`'s hold out at `tick`. Returns the pod, or
  * undefined, changing nothing, when the ship dumped at most 0.5 s ago, the hold
  * is empty, the world is too full, or the step has no debris content or no hull
- * record for the ship.
+ * record for the ship, or no capsule model for a front entry with a crew.
  */
 export function dumpOneNpcPod(
   world: World,
@@ -71,16 +76,27 @@ export function dumpOneNpcPod(
   if (front === undefined) return undefined;
 
   const model = content.pod;
+  const capsule = content.capsule;
+  const crewed = front?.crew !== undefined;
+  if (crewed && capsule === undefined) return undefined;
+  // Oolite's `jcr` is the radius of what leaves (`ShipEntity.m:10922`).
+  const leaving = crewed && capsule !== undefined ? capsule : model;
   const box = wegoliteShipBox(hull.boundingBox);
   const position =
     statsFor(npc?.flight, entity.specKey).aftEjectPosition ??
-    vec(0, 0, box.max.z + model.radius);
+    vec(0, 0, box.max.z + leaving.radius);
   const pod = ejectPod(
     world,
     { kind: "npc", entity },
     front ?? undefined,
     tick,
-    { position, box, model, mass },
+    {
+      position,
+      box,
+      model,
+      ...(capsule === undefined ? {} : { capsule }),
+      mass,
+    },
     getView,
   );
   if (pod === undefined) return undefined;

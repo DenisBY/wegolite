@@ -27,6 +27,9 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { configDefaults } from "vitest/config";
+
+import vitestConfig from "../../vitest.config.js";
 
 const REPO_ROOT = process.cwd();
 
@@ -44,6 +47,16 @@ function read(relativePath: string): string {
 
 function readJson<T>(relativePath: string): T {
   return JSON.parse(read(relativePath)) as T;
+}
+
+/** The settings of one of vitest.config.ts's inline projects. */
+function vitestProject(name: string) {
+  for (const project of vitestConfig.test?.projects ?? []) {
+    if (typeof project === "object" && "test" in project) {
+      if (project.test?.name === name) return project.test;
+    }
+  }
+  throw new Error(`vitest.config.ts has no project "${name}"`);
 }
 
 /** The release title `Wegolite <version>`, derived from package.json (D-06). */
@@ -299,6 +312,26 @@ describe("FOUND-03 container-only verification", () => {
     );
   });
 
+  it("runs the close-range sun replay in a Vitest project of its own, and nothing else there", () => {
+    const replay = "tests/render/sun-close.oolite.test.ts";
+
+    expect(vitestProject("sun-close-replay").include).toEqual([replay]);
+    expect(existsSync(join(REPO_ROOT, replay))).toBe(true);
+    // A path that leaves `unit` without joining another project runs nowhere.
+    const excluded = vitestProject("unit").exclude ?? [];
+    expect([...excluded].sort()).toEqual(
+      [...configDefaults.exclude, "tests/guards/**", replay].sort(),
+    );
+    // With it, a stage that finds no test would pass.
+    const configs = readdirSync(REPO_ROOT).filter((name) =>
+      /^vite.*\.config\.ts$/.test(name),
+    );
+    expect(configs).toContain("vitest.config.ts");
+    for (const name of [...configs, "package.json"]) {
+      expect(read(name), name).not.toContain("passWithNoTests");
+    }
+  });
+
   it("maps each service to its documented npm script", () => {
     const manifest = readJson<PackageManifest>("package.json");
     const blocks = {
@@ -322,7 +355,11 @@ describe("FOUND-03 container-only verification", () => {
     expect(script(manifest, "build:e2e")).toBe(
       "vite build --config vite.e2e.config.ts",
     );
-    expect(script(manifest, "test")).toBe("vitest run --coverage");
+    // Both stages, in this order: the covered suite, then the close-range sun
+    // replay without coverage (Phase 28, rule T2).
+    expect(script(manifest, "test")).toBe(
+      "vitest run --coverage --project='!sun-close-replay' && vitest run --project=sun-close-replay",
+    );
     expect(script(manifest, "lint")).toBe("eslint . && prettier --check .");
     expect(script(manifest, "typecheck")).toBe(
       "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.sim.json --noEmit",
@@ -399,7 +436,7 @@ describe("FOUND-03 container-only verification", () => {
     const fullStages = normalise("verify-full").split(" && ");
     const checksStages = normalise("verify-checks").split(" && ");
 
-    // CI runs the Chromium suite as four shards beside this service, so the
+    // CI runs the Chromium suite as nine shards beside this service, so the
     // only stage it may drop is verify-full's one full Chromium run. The
     // expectation is derived from verify-full, so a stage added there alone
     // fails here.
@@ -415,16 +452,16 @@ describe("FOUND-03 container-only verification", () => {
     );
   });
 
-  it("runs CI as one checks job and four Chromium shards behind one aggregate verify job", () => {
+  it("runs CI as one checks job and nine Chromium shards behind one aggregate verify job", () => {
     const workflow = read(".github/workflows/verify.yml");
 
     // pages.yml triggers on the workflow name, so it must not change.
     expect(workflow).toMatch(/^name: verify$/m);
     expect(workflow).toContain("docker compose run --rm verify-checks");
     expect(workflow).toContain("fail-fast: false");
-    expect(workflow).toContain("shard: [1, 2, 3, 4]");
+    expect(workflow).toContain("shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]");
     expect(workflow).toContain(
-      "npm run build:e2e && npm run test:e2e -- --shard=${{ matrix.shard }}/4",
+      "npm run build:e2e && npm run test:e2e -- --shard=${{ matrix.shard }}/9",
     );
     expect(workflow).toContain("needs: [checks, e2e]");
 

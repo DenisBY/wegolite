@@ -22,14 +22,18 @@ import {
   MAX_FLIGHT_MAGNITUDE_BOUND,
   MAX_FLIGHT_RATE_BOUND,
   MAX_RECORD_BOUNTY,
+  MAX_RECORD_HEAT_INSULATION,
   MAX_TURRET_COUNT,
+  MIN_RECORD_HEAT_INSULATION,
   NpcShipCatalogueSchema,
 } from "../../src/content/schemas/ship-npc.js";
 import { aiShipKindsFrom } from "../../src/sim/npc/stats.js";
 import {
   MAX_BOUNTY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_HEAT_INSULATION,
   MAX_STEER_RATE,
+  MIN_HEAT_INSULATION,
 } from "../../src/sim/world/limits.js";
 import { NPC_SHIP_KEYS } from "../../tools/oolite-ingest/convert/npc-ships.js";
 import { MODEL_BOUNDS } from "../../tools/oolite-ingest/convert/dat.js";
@@ -203,7 +207,10 @@ describe("NpcShipCatalogueSchema", () => {
   });
 
   it("rejects an extra field, so no stat can be compiled in", () => {
-    for (const field of ["accuracy", "maxFlightYaw", "hasEscapePod"]) {
+    // Revised by plan 27-07 (D-12): `hasEscapePod` is now compiled, so
+    // `scannerRange` (Oolite's `scanner_range`, still refused by the converter's
+    // STEERING_ASSUMED_ABSENT_KEYS) keeps the list at three uncompiled stats.
+    for (const field of ["accuracy", "maxFlightYaw", "scannerRange"]) {
       expect(accepts([{ ...firstRecord(), [field]: 1 }])).toBe(false);
     }
   });
@@ -301,7 +308,17 @@ describe("NpcShipCatalogueSchema", () => {
         expect(record[field]).toHaveLength(3);
       }
       expect(record["fragmentChance"]).toBe(Math.fround(0.9));
-      expect(record["explosionType"]).toBeNull();
+      // The escape capsule is the one record that authors explosion_type
+      // (shipdata.plist:2096, plan 27-08); every other record leaves it unset.
+      expect(record["explosionType"], String(record["key"])).toEqual(
+        record["key"] === "escape-capsule"
+          ? [
+              "oolite-builtin-slowcloud",
+              "oolite-builtin-fastspark",
+              "oolite-builtin-flash",
+            ]
+          : null,
+      );
     }
   });
 
@@ -590,7 +607,7 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     // The recorder read each ship's `hasHyperspaceMotor` through Oolite's own
     // populator script and a stub host, with no import of the converter; the
     // catalogue compiles `hyperspace_motor` through `like_ship`. They must agree
-    // for every key, the nine hulls that author `no` included.
+    // for every key, the ten hulls that author `no` included.
     const facts = JSON.parse(
       readFileSync(
         join(REPO_ROOT, "tests/oracles/population/fixtures/ship-facts.json"),
@@ -611,6 +628,7 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     expect(
       records.filter((record) => !record.hyperspaceMotor).map((r) => r.key),
     ).toEqual([
+      "escape-capsule",
       "gecko",
       "krait",
       "mamba",
@@ -644,6 +662,10 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     expect(accepts(withField("bounty", 65535))).toBe(true);
     expect(accepts(withField("bounty", 65536))).toBe(false);
     expect(MAX_RECORD_BOUNTY).toBe(MAX_BOUNTY);
+    // The heat-insulation record bounds are the entity's own (plan 27-07), so a
+    // compiled record can never be refused at spawn (plan 27-02).
+    expect(MIN_RECORD_HEAT_INSULATION).toBe(MIN_HEAT_INSULATION);
+    expect(MAX_RECORD_HEAT_INSULATION).toBe(MAX_HEAT_INSULATION);
     expect(accepts(withField("bounty", -1))).toBe(false);
     expect(accepts(withField("bounty", 1.5))).toBe(false);
     expect(accepts(withField("fuel", 65535))).toBe(true);
@@ -717,8 +739,35 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     const without = { ...firstRecord() };
     delete without["countsAsKill"];
     expect(accepts([without])).toBe(false);
-    expect(accepts(withField("hasEscapePod", 1))).toBe(false);
-    expect(accepts(withField("heatInsulation", 1))).toBe(false);
+    // Revised by plan 27-07 (D-12): `hasEscapePod` and `heatInsulation` are
+    // compiled fields now, so each is refused out of range and when missing,
+    // and the unknown-field half keeps one uncompiled key, `scannerRange`.
+    expect(accepts(withField("hasEscapePod", 1.5))).toBe(false);
+    const withoutPod = { ...firstRecord() };
+    delete withoutPod["hasEscapePod"];
+    expect(accepts([withoutPod])).toBe(false);
+    expect(accepts(withField("heatInsulation", 0.1))).toBe(false);
+    const withoutInsulation = { ...firstRecord() };
+    delete withoutInsulation["heatInsulation"];
+    expect(accepts([withoutInsulation])).toBe(false);
+    expect(accepts(withField("scannerRange", 25600))).toBe(false);
+  });
+
+  it("takes hasEscapePod in 0..1 and heatInsulation in the record bounds (DATA-10, plan 27-07)", () => {
+    for (const ok of [0, 0.25, 1]) {
+      expect(accepts(withField("hasEscapePod", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [-0.1, 1.5, Number.NaN, true]) {
+      expect(accepts(withField("hasEscapePod", bad)), String(bad)).toBe(false);
+    }
+    for (const ok of [0.125, 1, 2.5, 1e7]) {
+      expect(accepts(withField("heatInsulation", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [0, 0.1, 2e7, Number.POSITIVE_INFINITY, "1"]) {
+      expect(accepts(withField("heatInsulation", bad)), String(bad)).toBe(
+        false,
+      );
+    }
   });
 });
 
@@ -803,8 +852,11 @@ describe("the AI's kind facts of the compiled catalogue (aiShipKindsFrom, plan 2
   it("gives every roster hull Oolite's weapon facings and a turret count of 0", async () => {
     const list = await kinds();
     expect(list.map((kind) => kind.specKey)).toEqual([...NPC_SHIP_KEYS]);
+    // 16 with plan 27-08: cobra3-player inherits weapon_facings 15 from
+    // oolite_template_cobra3 (shipdata.plist:1348) and the capsule authors
+    // none, so it takes DEFAULT_WEAPON_FACINGS 15.
     const fifteen = list.filter((kind) => kind.weaponFacings === 15);
-    expect(fifteen).toHaveLength(14);
+    expect(fifteen).toHaveLength(16);
     for (const kind of list) {
       expect(kind.weaponFacings, kind.specKey).toBe(
         expectedFacings(kind.specKey),

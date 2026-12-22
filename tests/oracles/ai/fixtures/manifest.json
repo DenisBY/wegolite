@@ -12,6 +12,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -28,6 +29,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -101,6 +103,13 @@
       ],
       "status": "port"
     },
+    "Resources/Scripts/oolite-priorityai.js:4305:50": {
+      "function": "configurationSelectShuttleDestination",
+      "roles": [
+        "shuttle"
+      ],
+      "status": "port"
+    },
     "Resources/Scripts/oolite-priorityai.js:4336:43": {
       "function": "configurationSelectWitchspaceDestination",
       "roles": [
@@ -111,7 +120,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -135,6 +145,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -150,7 +161,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -166,6 +178,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -181,7 +194,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -196,7 +210,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -212,6 +227,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -311,6 +327,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -344,6 +361,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -363,7 +381,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -384,7 +403,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -424,7 +444,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -444,6 +465,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -495,7 +517,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -529,7 +552,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -550,18 +574,16 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
     "explode": {
       "count": 1,
-      "fidelity": "E-320",
       "functions": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
-      "owner": "AI-10 (deferred)",
-      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
       "resultUsed": false,
       "roles": [
         "trader",
@@ -572,9 +594,10 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "findNearestStation": {
       "count": 1,
@@ -593,6 +616,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -616,6 +640,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "cut"
@@ -637,7 +662,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -667,6 +693,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -751,7 +778,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -787,7 +815,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -813,7 +842,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -860,7 +890,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -881,7 +912,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -909,7 +941,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -931,7 +964,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -951,7 +985,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -978,7 +1013,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -997,7 +1033,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -1027,6 +1064,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -1038,10 +1076,9 @@
       "handlers": [
         "responseComponent_standard_approachingPlanetSurface"
       ],
-      "owner": "plan 23-19 (Phase 23)",
-      "producer": [
-        "src/sim/world/departure.ts"
-      ],
+      "note": "Oolite's engine sends shipApproachingPlanetSurface (ShipEntity.m:6685) and the library registers the handler as approachingPlanetSurface (oolite-priorityai.js:4890), so the handler never runs there (measured in headless Oolite: 250 engine events, 0 handler calls); plan 23-19 posted it from departure.ts until plan 32-06 stopped it",
+      "owner": "none: Oolite never delivers it, and since plan 32-06 (Phase 32) Wegolite does not either",
+      "producer": "none",
       "roles": [
         "trader",
         "escort",
@@ -1051,7 +1088,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "approachingPlanetSurface"
     },
@@ -1073,7 +1111,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "cargoDumpedNearby"
     },
@@ -1095,6 +1134,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "cascadeWeaponDetected"
@@ -1119,6 +1159,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "commsMessageReceived"
@@ -1143,6 +1184,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "distressMessageReceived"
@@ -1165,7 +1207,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "escortAccepted"
     },
@@ -1206,6 +1249,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "helpRequestReceived"
@@ -1231,6 +1275,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "offenceCommittedNearby"
@@ -1252,7 +1297,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ]
     },
     "playerWillEnterWitchspace": {
@@ -1272,7 +1318,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "playerWillEnterWitchspace"
     },
@@ -1294,7 +1341,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipAIFrustrated"
     },
@@ -1316,7 +1364,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipAcceptedEscort"
     },
@@ -1341,7 +1390,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipAchievedDesiredRange"
     },
@@ -1365,6 +1415,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipAttackedOther"
@@ -1387,6 +1438,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipAttackedWithMissile"
@@ -1409,7 +1461,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipAttackerDistracted"
     },
@@ -1433,6 +1486,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipAttacked"
@@ -1455,7 +1509,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipBeingAttackedUnsuccessfully"
     },
@@ -1477,6 +1532,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipFiredMissile"
@@ -1501,6 +1557,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipKilledOther"
@@ -1510,8 +1567,10 @@
       "handlers": [
         "responseComponent_standard_shipLaunchedEscapePod"
       ],
-      "owner": "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
-      "producer": "none",
+      "owner": "AI-10, Phase 32 (plan 32-07)",
+      "producer": [
+        "src/sim/world/abandon.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1521,7 +1580,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipLaunchedEscapePod"
     },
@@ -1543,7 +1603,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipLaunchedFromStation"
     },
@@ -1552,8 +1613,11 @@
       "handlers": [
         "responseComponent_scooping_shipScoopedFuel"
       ],
-      "owner": "cut: no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
-      "producer": "none",
+      "note": "Oolite posts it for each tenth a ship scoops from the sun (ShipEntity.m:2246-2250); Wegolite's combat step posts it after the heat step wrote the tenths",
+      "owner": "plan 30-09 (Phase 30, D-05)",
+      "producer": [
+        "src/sim/combat/step.ts"
+      ],
       "roles": [
         "trader",
         "pirateFreighter",
@@ -1604,6 +1668,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "wegoliteName": "shipTargetLost"
@@ -1625,7 +1690,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipWillEnterWormhole"
     },
@@ -1646,7 +1712,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "shipWitchspaceBlocked"
     },
@@ -1668,7 +1735,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "stationWithdrewDockingClearance"
     },
@@ -1690,7 +1758,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "wegoliteName": "wormholeSuggested"
     }
@@ -1716,6 +1785,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -1738,6 +1808,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -1760,6 +1831,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -1785,7 +1857,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -1868,7 +1941,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -1894,7 +1968,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -1952,7 +2027,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2002,7 +2078,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2017,7 +2094,8 @@
       "roles": [
         "trader",
         "pirate",
-        "pirateFreighter"
+        "pirateFreighter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2248,21 +2326,18 @@
       "engineCalls": [
         "performFlyToRangeFromDestination"
       ],
-      "fidelity": "E-321",
       "kind": "behaviour",
       "lines": [
         3705,
         3712
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "broadcastAttackMessage": {
       "engineCalls": [],
@@ -2304,7 +2379,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2347,6 +2423,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2369,6 +2446,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2393,6 +2471,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2415,6 +2494,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2437,6 +2517,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2457,7 +2538,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2511,7 +2593,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2783,7 +2866,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2798,7 +2882,8 @@
       "roles": [
         "trader",
         "police",
-        "hunter"
+        "hunter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2854,7 +2939,8 @@
       "roles": [
         "trader",
         "pirate",
-        "pirateFreighter"
+        "pirateFreighter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -2876,6 +2962,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -2912,7 +2999,8 @@
         "trader",
         "pirate",
         "pirateFreighter",
-        "hunter"
+        "hunter",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -3065,7 +3153,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -3099,21 +3188,18 @@
     },
     "conditionReadyToSunskim": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1957,
         1960
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionScannerContainsCleanShip": {
       "engineCalls": [],
@@ -3130,19 +3216,16 @@
     },
     "conditionScannerContainsEscapePods": {
       "engineCalls": [],
-      "fidelity": "E-368",
       "kind": "condition",
       "lines": [
         2177,
         2186
       ],
-      "owner": "AI-10 (deferred)",
       "place": "prototype",
-      "reason": "no escape capsules in v2.4: the scan is always false, and no police hull of the base game can scoop, so Oolite's is false for them before its draw",
       "roles": [
         "police"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionScannerContainsFineableOffender": {
       "engineCalls": [],
@@ -3377,7 +3460,8 @@
       "roles": [
         "trader",
         "police",
-        "hunter"
+        "hunter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -3385,21 +3469,18 @@
       "engineCalls": [
         "hasEquipmentProviding"
       ],
-      "fidelity": "E-321",
       "kind": "condition",
       "lines": [
         1998,
         2006
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "conditionSuppliesLow": {
       "engineCalls": [
@@ -3451,7 +3532,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -3683,6 +3765,19 @@
       ],
       "status": "port"
     },
+    "configurationSelectShuttleDestination": {
+      "engineCalls": [],
+      "kind": "configuration",
+      "lines": [
+        4269,
+        4317
+      ],
+      "place": "prototype",
+      "roles": [
+        "shuttle"
+      ],
+      "status": "port"
+    },
     "configurationSelectWitchspaceDestination": {
       "engineCalls": [],
       "kind": "configuration",
@@ -3699,7 +3794,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -3805,7 +3901,8 @@
       "roles": [
         "trader",
         "pirate",
-        "pirateFreighter"
+        "pirateFreighter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -3827,7 +3924,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -3870,7 +3968,8 @@
         "pirate",
         "pirateFighter",
         "pirateFreighter",
-        "pirateInterceptor"
+        "pirateInterceptor",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -3885,45 +3984,40 @@
       "roles": [
         "trader",
         "police",
-        "hunter"
+        "hunter",
+        "shuttle"
       ],
       "status": "port"
     },
     "configurationSetDestinationToSunskimEnd": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4648,
         4659
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "configurationSetDestinationToSunskimStart": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "configuration",
       "lines": [
         4662,
         4671
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "configurationSetDestinationToWaypoint": {
       "engineCalls": [],
@@ -3956,7 +4050,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4003,7 +4098,8 @@
       "roles": [
         "trader",
         "police",
-        "hunter"
+        "hunter",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4069,7 +4165,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4091,6 +4188,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4113,6 +4211,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4134,7 +4233,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4161,6 +4261,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "cut"
@@ -4182,7 +4283,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4204,6 +4306,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4226,6 +4329,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4260,7 +4364,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4282,6 +4387,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4304,6 +4410,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4344,7 +4451,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4366,6 +4474,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4387,7 +4496,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4430,6 +4540,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4452,6 +4563,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4474,6 +4586,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -4498,7 +4611,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4519,7 +4633,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4540,7 +4655,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4561,7 +4677,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4616,45 +4733,40 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "unreached"
     },
     "responseComponent_scooping_shipAchievedDesiredRange": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6166,
         6169
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_scooping_shipScoopedFuel": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         6172,
         6178
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_standard_approachingPlanetSurface": {
       "engineCalls": [
@@ -4675,7 +4787,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4696,7 +4809,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4724,7 +4838,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -4747,7 +4862,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4768,7 +4884,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4789,7 +4906,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4814,7 +4932,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4837,7 +4956,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4863,7 +4983,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -4884,7 +5005,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4907,7 +5029,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4928,7 +5051,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -4956,7 +5080,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -4977,7 +5102,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5002,7 +5128,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5027,7 +5154,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5053,7 +5181,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -5074,7 +5203,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5082,15 +5212,12 @@
       "engineCalls": [
         "explode"
       ],
-      "fidelity": "E-320",
       "kind": "response",
       "lines": [
         5579,
         5589
       ],
-      "owner": "AI-10 (deferred)",
       "place": "prototype",
-      "reason": "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
       "roles": [
         "trader",
         "escort",
@@ -5100,9 +5227,10 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responseComponent_standard_shipLaunchedFromStation": {
       "engineCalls": [
@@ -5123,7 +5251,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5161,7 +5290,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5182,7 +5312,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5204,7 +5335,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5228,7 +5360,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5420,7 +5553,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "cut"
     },
@@ -5441,7 +5575,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5461,21 +5596,18 @@
     },
     "responsesAddScooping": {
       "engineCalls": [],
-      "fidelity": "E-321",
       "kind": "response",
       "lines": [
         4942,
         4946
       ],
-      "owner": "after v2.4 (no sun-skimming requirement)",
       "place": "prototype",
-      "reason": "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
       "roles": [
         "trader",
         "pirateFreighter",
         "pirateInterceptor"
       ],
-      "status": "cut"
+      "status": "port"
     },
     "responsesAddStandard": {
       "engineCalls": [],
@@ -5494,7 +5626,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5529,6 +5662,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5551,6 +5685,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5573,6 +5708,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5595,6 +5731,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5617,6 +5754,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5654,6 +5792,7 @@
         "police",
         "hunter",
         "defence",
+        "shuttle",
         "station"
       ],
       "status": "port"
@@ -5675,7 +5814,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5751,7 +5891,8 @@
         "pirateFreighter",
         "pirateInterceptor",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5800,7 +5941,8 @@
         "pirateInterceptor",
         "police",
         "hunter",
-        "defence"
+        "defence",
+        "shuttle"
       ],
       "status": "port"
     },
@@ -5905,13 +6047,18 @@
         "file": "Resources/AIs/oolite-stationAI.js",
         "lines": 74,
         "sha256": "4868185c10e352b759e23d807934f313c4da16de9d8c8a74622a9c5abc277327"
+      },
+      {
+        "file": "Resources/AIs/oolite-shuttleAI.js",
+        "lines": 100,
+        "sha256": "5879c17ef854e2ee0c68224c36b33a065461c04ae5f1da91ce656521bbb86000"
       }
     ]
   },
   "totals": {
     "drawSites": {
       "all": 36,
-      "reachable": 28
+      "reachable": 29
     },
     "functions": {
       "defence": 95,
@@ -5922,9 +6069,10 @@
       "pirateFreighter": 139,
       "pirateInterceptor": 122,
       "police": 128,
+      "shuttle": 91,
       "station": 49,
       "trader": 124
     },
-    "union": 230
+    "union": 231
   }
 }

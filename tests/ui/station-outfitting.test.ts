@@ -28,8 +28,11 @@ import {
   FUEL_CAPACITY,
   MAX_MISSILES,
   REPAIRABLE_EQUIPMENT_KEYS,
+  VISIBLE_EQUIPMENT_KEYS,
   applyFit,
   applyRepair,
+  escapePodStatusFor,
+  heatInsulationFor,
   providesCargoScoop,
   repairFitKey,
 } from "../../src/sim/player/outfitting.js";
@@ -88,6 +91,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       // The stock fit has a fore pulse laser, so Remove Laser is listed.
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
@@ -104,6 +108,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_CARGO_BAY",
       "EQ_MISSILE",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -120,6 +125,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_FUEL",
       "EQ_CARGO_BAY",
       "EQ_FUEL_SCOOPS",
+      "EQ_ESCAPE_POD",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -128,6 +134,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_PASSENGER_BERTH",
       "EQ_PASSENGER_BERTH_REMOVAL",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
       "EQ_WEAPON_NONE",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_WEAPON_BEAM_LASER",
@@ -463,14 +470,33 @@ describe("the repair row (Phase 19, D-07 to D-09)", () => {
     );
   });
 
+  it("lists the repair row of a damaged escape pod, which F3 now lists", () => {
+    // D-10 (Phase 27): the pod is damageable, and the repair door offers only
+    // items F3 lists; its row arrived with its F3 sale in Phase 31, as the
+    // heat shield's did with its sale in Phase 30.
+    const model = build(
+      makeProfile({
+        credits: 10_000_000,
+        damagedEquipment: ["EQ_ESCAPE_POD"],
+      }),
+      15,
+    );
+    expect(model.rows.map((entry) => entry.key)).toContain(
+      repairFitKey("EQ_ESCAPE_POD"),
+    );
+  });
+
   it("pins the label and detail templates to the vendored descriptions.plist", () => {
     expect(plistValue("equip-repair-@")).toBe(REPAIR_LABEL_TEMPLATE);
     expect(plistValue("upgradeinfo-@-price-is-for-repairing")).toBe(
       REPAIR_DETAIL_TEMPLATE,
     );
     // The label is the template applied to Oolite's wrapped name, trimmed
-    // (`PlayerEntity.m:8377`), for every repairable item.
-    for (const key of REPAIRABLE_EQUIPMENT_KEYS) {
+    // (`PlayerEntity.m:8377`), for every repairable item F3 lists.
+    const listed: ReadonlySet<string> = new Set(VISIBLE_EQUIPMENT_KEYS);
+    for (const key of REPAIRABLE_EQUIPMENT_KEYS.filter((repairable) =>
+      listed.has(repairable),
+    )) {
       const item = catalogue.find((entry) => entry.key === key);
       if (item === undefined) throw new Error(`no ${key}`);
       const rendered = REPAIR_LABEL_TEMPLATE.replace(
@@ -746,6 +772,191 @@ describe("Fuel Scoops at F3 (Phase 24, CBT-11)", () => {
       keys(build(repaired, DISO_RAW)).some((key) =>
         key.startsWith("EQ_FUEL_SCOOPS"),
       ),
+    ).toBe(false);
+  });
+});
+
+describe("the Escape Pod at F3 (Phase 31, DEATH-02)", () => {
+  /** The pod's raw tech level; raw 5 is one below the sale. */
+  const SALE_RAW = 6;
+  const BELOW_SALE_RAW = 5;
+
+  function catalogueItem(key: string): Equipment {
+    const record = catalogue.find((candidate) => candidate.key === key);
+    if (record === undefined) throw new Error(`no equipment "${key}"`);
+    return record;
+  }
+
+  const escapePod = catalogueItem("EQ_ESCAPE_POD");
+
+  function context(techLevelRaw: number): FitContext {
+    return {
+      techLevelRaw,
+      fuelCapacity: FUEL_CAPACITY,
+      missileCapacity: MAX_MISSILES,
+      availablePods: 20,
+      missilePrice: catalogueItem("EQ_MISSILE").price,
+    };
+  }
+
+  const keys = (built: Model) => built.rows.map((entry) => entry.key);
+
+  it("lists the pod right after Fuel Scoops for 1,000 credits from raw 6, and not at raw 5 or at Lave", () => {
+    const listed = keys(build(makeProfile(), SALE_RAW));
+    expect(listed.indexOf("EQ_ESCAPE_POD")).toBe(
+      listed.indexOf("EQ_FUEL_SCOOPS") + 1,
+    );
+    expect(keys(build(makeProfile(), BELOW_SALE_RAW))).not.toContain(
+      "EQ_ESCAPE_POD",
+    );
+    expect(keys(build(makeProfile()))).not.toContain("EQ_ESCAPE_POD");
+
+    const pod = row(build(makeProfile(), SALE_RAW), "EQ_ESCAPE_POD");
+    expect(pod.name).toBe("Escape Pod");
+    expect(pod.cost).toBe(10_000);
+    expect(pod.priceText).toBe("1000.0 ₢");
+    // The new commander's 100 credits do not cover it.
+    expect(pod.reason).toBe("Not enough credits");
+    expect(pod.confirmable).toBe(false);
+  });
+
+  it("is bought once: the row leaves the list and a second purchase changes nothing", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, escapePod, context(SALE_RAW));
+    expect(bought.credits).toBe(1_000_000 - 10_000);
+    expect(escapePodStatusFor(bought.equipment, bought.damagedEquipment)).toBe(
+      "working",
+    );
+    expect(keys(build(bought, SALE_RAW))).not.toContain("EQ_ESCAPE_POD");
+    expect(applyFit(bought, escapePod, context(SALE_RAW))).toBe(bought);
+  });
+
+  it("shows a damaged pod as a repair row from raw 5, and the repair fits it again", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, escapePod, context(SALE_RAW));
+    const damaged = applyEquipmentDamaged(bought, "EQ_ESCAPE_POD");
+    expect(
+      escapePodStatusFor(damaged.equipment, damaged.damagedEquipment),
+    ).toBe("damaged");
+
+    const listed = build(damaged, SALE_RAW);
+    expect(keys(listed)).not.toContain("EQ_ESCAPE_POD");
+    const repair = row(listed, "EQ_ESCAPE_POD@repair");
+    expect(repair.label).toBe("Repair: Escape Pod");
+    expect(repair.cost).toBe(5_000);
+    expect(repair.verb).toBe("Repair");
+    expect(repair.confirmable).toBe(true);
+    expect(keys(build(damaged, BELOW_SALE_RAW))).toContain(
+      "EQ_ESCAPE_POD@repair",
+    );
+    expect(keys(build(damaged, BELOW_SALE_RAW - 1))).not.toContain(
+      "EQ_ESCAPE_POD@repair",
+    );
+
+    const repaired = applyRepair(damaged, escapePod, context(SALE_RAW));
+    expect(repaired.credits).toBe(damaged.credits - 5_000);
+    expect(
+      escapePodStatusFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe("working");
+    expect(
+      keys(build(repaired, SALE_RAW)).some((key) =>
+        key.startsWith("EQ_ESCAPE_POD"),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("External Heat Shielding at F3 (Phase 30, CBT-13)", () => {
+  /** Lave is raw tech level 4; raw 3 is one below the sale. */
+  const BELOW_SALE_RAW = 3;
+
+  function catalogueItem(key: string): Equipment {
+    const record = catalogue.find((candidate) => candidate.key === key);
+    if (record === undefined) throw new Error(`no equipment "${key}"`);
+    return record;
+  }
+
+  const heatShield = catalogueItem("EQ_HEAT_SHIELD");
+
+  function context(techLevelRaw: number): FitContext {
+    return {
+      techLevelRaw,
+      fuelCapacity: FUEL_CAPACITY,
+      missileCapacity: MAX_MISSILES,
+      availablePods: 20,
+      missilePrice: catalogueItem("EQ_MISSILE").price,
+    };
+  }
+
+  const keys = (built: Model) => built.rows.map((entry) => entry.key);
+
+  it("lists the shield at Lave for 1,500 credits, after Remove Missile and before Remove Laser, and not at raw 3", () => {
+    const listed = keys(build(makeProfile()));
+    expect(listed.indexOf("EQ_HEAT_SHIELD")).toBe(
+      listed.indexOf("EQ_MISSILE_REMOVAL") + 1,
+    );
+    expect(listed.indexOf("EQ_WEAPON_NONE")).toBe(
+      listed.indexOf("EQ_HEAT_SHIELD") + 1,
+    );
+    expect(keys(build(makeProfile(), BELOW_SALE_RAW))).not.toContain(
+      "EQ_HEAT_SHIELD",
+    );
+
+    const shield = row(build(makeProfile()), "EQ_HEAT_SHIELD");
+    expect(shield.name).toBe("External Heat Shielding");
+    expect(shield.cost).toBe(15_000);
+    expect(shield.priceText).toBe("1500.0 ₢");
+    // The new commander's 100 credits do not cover it.
+    expect(shield.reason).toBe("Not enough credits");
+    expect(shield.confirmable).toBe(false);
+  });
+
+  it("is bought once: the row leaves the list and a second purchase changes nothing", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, heatShield, context(laveTechLevelRaw));
+    expect(bought.credits).toBe(1_000_000 - 15_000);
+    expect(heatInsulationFor(bought.equipment, bought.damagedEquipment)).toBe(
+      2,
+    );
+    expect(keys(build(bought))).not.toContain("EQ_HEAT_SHIELD");
+    expect(applyFit(bought, heatShield, context(laveTechLevelRaw))).toBe(
+      bought,
+    );
+  });
+
+  it("shows a damaged shield as a repair row from raw 3, and the repair restores the insulation", () => {
+    const rich = makeProfile({ credits: 1_000_000 });
+    const bought = applyFit(rich, heatShield, context(laveTechLevelRaw));
+    const damaged = applyEquipmentDamaged(bought, "EQ_HEAT_SHIELD");
+    expect(heatInsulationFor(damaged.equipment, damaged.damagedEquipment)).toBe(
+      1,
+    );
+
+    const listed = build(damaged);
+    expect(keys(listed)).not.toContain("EQ_HEAT_SHIELD");
+    const repair = row(listed, "EQ_HEAT_SHIELD@repair");
+    expect(repair.label).toBe("Repair: External Heat Shielding");
+    expect(repair.cost).toBe(7_500);
+    expect(repair.verb).toBe("Repair");
+    expect(repair.confirmable).toBe(true);
+    expect(keys(build(damaged, BELOW_SALE_RAW))).toContain(
+      "EQ_HEAT_SHIELD@repair",
+    );
+    expect(keys(build(damaged, BELOW_SALE_RAW - 1))).not.toContain(
+      "EQ_HEAT_SHIELD@repair",
+    );
+
+    const repaired = applyRepair(
+      damaged,
+      heatShield,
+      context(laveTechLevelRaw),
+    );
+    expect(repaired.credits).toBe(damaged.credits - 7_500);
+    expect(
+      heatInsulationFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(2);
+    expect(
+      keys(build(repaired)).some((key) => key.startsWith("EQ_HEAT_SHIELD")),
     ).toBe(false);
   });
 });

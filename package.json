@@ -1,6 +1,6 @@
 {
   "name": "wegolite",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "GPL-2.0-or-later",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "check:dist": "tsx tools/ai-harness/dist-check.ts dist",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.sim.json --noEmit",
     "lint": "eslint . && prettier --check .",
-    "test": "vitest run --coverage",
+    "test": "vitest run --coverage --project='!sun-close-replay' && vitest run --project=sun-close-replay",
     "test:fast": "vitest run",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
     "test:acceptance:collisions": "vitest run --config vitest.acceptance-collisions.config.ts",

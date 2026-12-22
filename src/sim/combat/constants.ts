@@ -175,13 +175,18 @@ export const PLAYER_MASS_KG = 214_737.6875;
 /** Cabin cooling coefficient: `ShipEntity.h:63`. */
 export const SHIP_COOLING_FACTOR = 0.1;
 
-/** The cabin temperature cap: `ShipEntity.h:69`. */
+/** Above this the cabin burns the ship; a hit heats it no further: `ShipEntity.h:69`. */
 export const SHIP_MAX_CABIN_TEMP = 256;
 
 /** The cabin temperature floor and start value: `ShipEntity.h:70`, `PlayerEntity.m:1803`. */
 export const SHIP_MIN_CABIN_TEMP = 60;
 
-/** The player's heat insulation: `[self setHeatInsulation:1.0]`, `PlayerEntity.m:1531`. */
+/**
+ * The player's heat insulation: `[self setHeatInsulation:1.0]`, `PlayerEntity.m:1531`.
+ * It is separate from the entity default `DEFAULT_HEAT_INSULATION` in
+ * `src/sim/world/limits.ts` (the same value 1 from a different Oolite source,
+ * `ShipEntity.m:697`). It is the base that Heat Shielding raises (plan 30-03).
+ */
 export const PLAYER_HEAT_INSULATION = 1;
 
 /**
@@ -192,11 +197,67 @@ export const PLAYER_HEAT_INSULATION = 1;
 export const ENERGY_DAMAGE_TO_HEAT_FACTOR = 0.5;
 
 /**
- * The external temperature the cabin cools toward. D-05 keeps sun and
- * atmosphere heating out, so there is no external heat input: 0 (Oolite uses a
- * small positive value far from a sun). A recorded divergence.
+ * How fast outside heat enters the cabin, per second and degree of difference:
+ * `ShipEntity.h:68`.
  */
-export const EXTERNAL_TEMPERATURE = 0;
+export const SHIP_INSULATION_FACTOR = 0.00175;
+
+/**
+ * The outside temperature at the sun's surface, which falls with the square of
+ * the distance: `ShipEntity.h:74`.
+ */
+export const SUN_TEMPERATURE = 1250;
+
+/** The air friction at the full air factor: `0.5f`, `PlayerEntity.m:2472`. */
+export const AIR_FRICTION_FACTOR = 0.5;
+
+/** An air friction below this counts as none: `0.005f`, `PlayerEntity.m:2473`. */
+export const AIR_FRICTION_CUTOFF = 0.005;
+
+/**
+ * Fuel Scoops skim only where the square of the sun's radius over the square of
+ * the distance from its centre is above this, so nearer than 1.1547 sun radii:
+ * `PlayerEntity.m:2643`.
+ */
+export const SKIM_SUN_PROXIMITY = 0.75;
+
+/**
+ * Tenths of a light year of fuel skimmed for each metre flown, at a fuel charge
+ * rate of 1: `0.010`, `PlayerEntity.m:2644`.
+ */
+export const SKIM_FUEL_PER_METRE = 0.01;
+
+/** Below or at this speed, in m/s, no fuel flows: `0.1f`, `PlayerEntity.m:2646`. */
+export const SKIM_MIN_FLOW_SPEED = 0.1;
+
+/**
+ * The tank of an NPC ship in tenths of a light year: `fuelCapacity` answers
+ * `PLAYER_MAX_FUEL` for every ship (`ShipEntity.m:6996-7000`), and `setFuel:`
+ * clamps to it, so a skimming ship stops at 70 (AI-16).
+ */
+export const NPC_FUEL_CAPACITY = 70;
+
+/**
+ * The share of an NPC ship's fuel charge rate that follows its mass:
+ * `kMassCharge`, `ShipEntity.m:106`. The rest, `kBaseCharge` (`:107`), is
+ * `1 - FUEL_MASS_CHARGE`.
+ */
+export const FUEL_MASS_CHARGE = 0.65;
+
+/** The highest fuel charge rate: `3.0f`, `ShipEntity.m:120`. */
+export const MAX_FUEL_CHARGE_RATE = 3;
+
+/** The lowest fuel charge rate: `0.33f`, `ShipEntity.m:122`. */
+export const MIN_FUEL_CHARGE_RATE = Math.fround(0.33);
+
+/**
+ * Above this mass a hit warms a ship by `HEAVY_HULL_HEAT / mass` per point of
+ * damage instead of `ENERGY_DAMAGE_TO_HEAT_FACTOR`: `ShipEntity.h:67`.
+ */
+export const HEAVY_HULL_MASS = 400_000;
+
+/** The numerator of the heavy hull's heat factor: `ShipEntity.h:67`. */
+export const HEAVY_HULL_HEAT = 200_000;
 
 // --- Ranges (RESEARCH "Also verified") --------------------------------------
 

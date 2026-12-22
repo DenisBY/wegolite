@@ -39,7 +39,7 @@
  *
  * Order independence with plan 08-11 (which widens `SimEvent` with reserved
  * kinds in the same wave): the table is keyed to the literal `RoutedKind` union
- * of the 33 routed kinds, never to the full `SimEvent` kind union, and every
+ * of the 34 routed kinds, never to the full `SimEvent` kind union, and every
  * read of it with a value that is not already a `RoutedKind` goes through
  * `isRoutedKind`. The only mention of the full union's kind type is the
  * `satisfies` check on `ROUTED_EVENT_KINDS`. There is no exhaustive check and no
@@ -64,21 +64,36 @@ import { isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import { poseOf } from "../../sim/flight/state.js";
 import { PLAYER_COMMS_REF } from "../../sim/ai/priority/comms.js";
 import { expandComms } from "../../ui/comms-text.js";
+import { crewName } from "../../ui/crew-name.js";
 import {
   COMMANDER_NAME,
   SHIP_NAME,
   legalStatusLabel,
 } from "../../ui/station-model.js";
-import type { FineReport } from "../../ui/station-model.js";
-import { loadCargoPods, unloadCargoPods } from "../../sim/economy/cargo.js";
+import type { DockingReport, FineReport } from "../../ui/station-model.js";
+import { rescueLines } from "../../ui/rescue-report.js";
+import {
+  loadCargoPods,
+  setCargo,
+  unloadCargoPods,
+} from "../../sim/economy/cargo.js";
 import { manifestPenalty } from "../../sim/law/contraband.js";
 import type { ManifestCheck } from "../../sim/law/contraband.js";
 import { dockingFine } from "../../sim/law/fine.js";
 import type { DockingFine } from "../../sim/law/fine.js";
 import { legalStatusWord, markOffender } from "../../sim/law/legal-status.js";
+import { SLAVES_KEY, settleRescuees } from "../../sim/law/rescue.js";
 import { ratingIndex } from "../../sim/law/rating.js";
 import { applyEquipmentDamaged } from "../../sim/player/damage.js";
+import type { CrewRecord } from "../../sim/world/crew.js";
+import type { System } from "../../content/schemas/system.js";
+import { crewContentOf } from "./crew-content.js";
+import {
+  addScoopedFuel,
+  withoutEscapePod,
+} from "../../sim/player/outfitting.js";
 import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { ESCAPE_CAPSULE_KEY } from "../../sim/world/capsule.js";
 import { notePlayerLaunch } from "../../sim/world/departure.js";
 import {
   formatDecicredits,
@@ -90,6 +105,7 @@ import {
   shouldEmitScrapeMessage,
   shouldEmitThrottledMessage,
 } from "../dock-feedback.js";
+import { createHeatWarningState } from "../heat-warning.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
@@ -166,10 +182,18 @@ export const ROUTED_EVENT_KINDS = [
   "cargoRotated",
   // Plan 25-01 (D1): the player's reward for a kill, paid by `damageFlow`.
   "killRewarded",
+  // Phase 30 (DEATH-05, D-11): one tenth of fuel skimmed from the sun.
+  "fuelScooped",
   // Plan 25-05 (D-03): the HUD line that names the player's new legal status.
   "legalStatusChanged",
   // Quick 261212-dnv (v2.4 audit W-2): a contained NPC AI fault, to the console.
   "aiFaulted",
+  // Phase 29 (D-05, D-12): a wreck's burn-out cloud, render-only, no credit.
+  "wreckExploded",
+  // Phase 31 (DEATH-02): the eject, whose pod leaves the profile.
+  "escapePodLaunched",
+  // Phase 31 (D-09): a double press without a working pod, to the HUD.
+  "ejectRefused",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -213,8 +237,12 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   jettisonRefused: ["hudMessages"],
   cargoRotated: ["hudMessages"],
   killRewarded: ["damageFlow"],
+  fuelScooped: ["damageFlow"],
   legalStatusChanged: ["hudMessages"],
   aiFaulted: ["aiFaultLog"],
+  wreckExploded: ["dockFeedback"],
+  escapePodLaunched: ["stationFlow"],
+  ejectRefused: ["hudMessages"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -270,6 +298,13 @@ export interface StationFlowDeps {
   readonly closeFlightStatus: () => void;
   /** The UI-side generator in [0, 1) that picks the fine's sentence; `Math.random` by default. */
   readonly commsRandom?: () => number;
+  /**
+   * The session's galaxy, the 256 systems a rescued crew is named and
+   * described from (`crewContentOf`, cross-plan contract R1-50). Absent, or a
+   * chart of other than 256 systems (a test session's), the settlement still
+   * pays and the report shows no rescue line.
+   */
+  readonly galaxy?: readonly System[];
 }
 
 /**
@@ -285,6 +320,119 @@ const DOCK_DENIED_TEXT: Readonly<Record<DockDeniedReason, string>> = {
   redAlert: "Red Alert! Cannot engage docking computer.",
   denied: "Station refuses to issue docking instructions.",
 };
+
+/**
+ * The line a refused double Escape shows (Phase 31, D-09), exhaustive over the
+ * reasons, so a new reason fails to compile until it has a text. Newcomer text
+ * with no Oolite source: Oolite does not arm the key without a working pod and
+ * prints nothing (`PlayerEntityControls.m:1434-1463`; FIDELITY row of plan
+ * 31-08).
+ */
+const EJECT_REFUSED_TEXT: Readonly<
+  Record<Extract<SimEvent, { kind: "ejectRefused" }>["reason"], string>
+> = {
+  noPod: "No escape pod fitted.",
+  podDamaged: "Escape pod damaged.",
+};
+
+/**
+ * Oolite's `escape-sequence` (`descriptions.plist:538`), shown at the eject for
+ * 4.5 s (`PlayerEntity.m:5913`).
+ */
+const ESCAPE_SEQUENCE_TEXT = "Escape sequence active.";
+const ESCAPE_SEQUENCE_SECONDS = 4.5;
+
+const SECONDS_PER_HOUR = 3600;
+const SECONDS_PER_DAY = 86_400;
+
+/**
+ * The line the rescue shows (Phase 31, D-07, D-08): how long it took and what
+ * was lost, "Rescued after 3 days. Escape pod and hold cargo lost.", or
+ * "Rescued after 3 days. Escape pod lost." when the hold was empty at the
+ * eject. Below a day the span is in hours (the delta over 3,600, rounded),
+ * from a day on in days (the delta over 86,400, rounded; "1 day" for one).
+ * Oolite's draw gives 12 hours to about 8.4 days (`PlayerEntity.m:5830`).
+ * "Hold cargo", because the safe survives the eject (D-08). The clause follows
+ * the eject, not the hold at the rescue: a pod the scoops were already pulling
+ * in may be scooped during the ride and reaches the manifest (EX-01). Newcomer
+ * text with no Oolite source: Oolite says nothing at the rescue (FIDELITY
+ * E-433).
+ */
+export function rescueLine({
+  clockDelta,
+  holdCargoLost,
+}: {
+  clockDelta: number;
+  holdCargoLost: boolean;
+}): string {
+  const span =
+    clockDelta < SECONDS_PER_DAY
+      ? countOf(Math.round(clockDelta / SECONDS_PER_HOUR), "hour")
+      : countOf(Math.round(clockDelta / SECONDS_PER_DAY), "day");
+  const lost = holdCargoLost
+    ? "Escape pod and hold cargo lost."
+    : "Escape pod lost.";
+  return `Rescued after ${span}. ${lost}`;
+}
+
+/** "1 day", "3 days". */
+function countOf(count: number, unit: string): string {
+  return `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * `scoop-got-slave` (`descriptions.plist`), shown when the comms strings are
+ * not loaded: the line never names anybody, so nothing is lost.
+ */
+const SCOOP_GOT_SLAVE_TEXT = "You captured a slave.";
+
+/**
+ * The HUD line of one scooped capsule's crew member (LAW-05, plan 32-08):
+ * Oolite's choice by the crew's record (`ShipEntity.m:11321-11328`), its legal
+ * status first ("scoop-captured-character"), then its insurance
+ * ("scoop-rescued-character"), else "scoop-got-slave". `[characterName]` is
+ * the crew's generated name (`crewName`) at the current system, expanded
+ * through the comms strings as an NPC's comms are. Without the crew content
+ * (comms not loaded, or not a 256-system galaxy) it is the slave line, which
+ * names nobody. The text reaches the HUD only through the message queue.
+ */
+function scoopedCrewLine(
+  ctx: SessionState,
+  crew: CrewRecord,
+  galaxy: readonly System[] | undefined,
+  random: () => number,
+): string {
+  const strings = ctx.core.comms;
+  if (strings === undefined) return SCOOP_GOT_SLAVE_TEXT;
+  const content = crewContentOf(strings, galaxy);
+  const key =
+    content === undefined
+      ? "scoop-got-slave"
+      : crew.legalStatus !== 0
+        ? "scoop-captured-character"
+        : crew.insuranceCredits !== 0
+          ? "scoop-rescued-character"
+          : "scoop-got-slave";
+  const params =
+    content === undefined || key === "scoop-got-slave"
+      ? {}
+      : { characterName: crewName(crew, content, ctx.core.system.name) };
+  const text = expandComms(key, params, {
+    strings,
+    systemDescription: ctx.core.labels?.systemDescription ?? [],
+    systemName: ctx.core.system.name,
+    random,
+  });
+  return text ?? SCOOP_GOT_SLAVE_TEXT;
+}
+
+/** A docking report, or null when it holds neither rescue lines nor a fine. */
+function dockReportOf(
+  rescue: readonly string[],
+  fine: FineReport | null,
+): DockingReport | null {
+  return rescue.length === 0 && fine === null ? null : { rescue, fine };
+}
 
 /** A fine takes up a day (`getFined`, `PlayerEntity.m:10473`). */
 const FINE_SECONDS = 24 * 3600;
@@ -329,7 +477,11 @@ function fineReport(
   return { lines, status };
 }
 
-/** launched, launchComplete and docked: the station and launch transitions. */
+/**
+ * launched, launchComplete and docked: the station and launch transitions;
+ * escapePodLaunched: the eject's change to the profile and the start of the
+ * ride (the line, the input context, the target, the pose).
+ */
 export function createStationFlow(
   ctx: SessionState,
   deps: StationFlowDeps,
@@ -351,6 +503,12 @@ export function createStationFlow(
   } = deps;
   const commsRandom = deps.commsRandom ?? Math.random;
   /**
+   * Whether the last eject emptied a hold that held cargo, for the rescue
+   * line (D-07). Set at `escapePodLaunched`, read at the rescue's docking. The
+   * ride is never saved (D-12), so neither is this.
+   */
+  let ejectLostHoldCargo = false;
+  /**
    * D-01, Oolite's `loadCargoPods` at launch (`PlayerEntity.m:410-418`): the
    * whole hold becomes the ordered pod list of the combat state, and the
    * manifest keeps only the safe. Without a combat state or the commodity list
@@ -366,15 +524,97 @@ export function createStationFlow(
     commitProfile({ ...ctx.core.profile, cargo: loaded.manifest });
   };
   /**
+   * LAW-05, D-12, Oolite's `processEscapePods` (`PlayerEntityContracts.m:61-145`),
+   * first at docking (`PlayerEntity.m:6325-6370`): the crewed hold entries
+   * leave the hold and their crews are settled (`settleRescuees`), keyed by
+   * the live world's seed and the docked tick (the world is still live:
+   * `stationFlow` runs before `worldLifecycle` ends it). The credits and the
+   * Slaves tonnes are committed in one profile, and only then do the crewed
+   * entries leave `combat.hold` and the rescue lines reach the report.
+   * Without a combat state, a flight state or a live world (only a test
+   * session lacks them) nothing is settled.
+   */
+  const settleHold = (): void => {
+    const { combat, state, profile, system } = ctx.core;
+    const world = ctx.core.worldLifecycle?.world;
+    if (combat === undefined || state === undefined || world === undefined) {
+      return;
+    }
+    if (combat.hold.every((pod) => pod.crew === undefined)) return;
+    const settled = settleRescuees(
+      combat.hold,
+      system.government,
+      world.worldSeed,
+      state.tick,
+    );
+    // `setCredits` returns its own input for a total that is not a safe
+    // non-negative integer, and `commitProfile` refuses only an unchanged
+    // profile, so the refusal is read here, before anything is committed.
+    // On a refusal nothing is settled: the crewed entries stay in
+    // `combat.hold`, in order, and `unloadHold` leaves them there.
+    //
+    // The refusal is reachable only within about 27.5 million decicredits of
+    // `Number.MAX_SAFE_INTEGER`: the largest settlement of one docking is 35
+    // crews (`MAX_HELD_PODS`) in the legal-status branches, each paid
+    // `(5 + government) * legalStatus` (`PlayerEntityContracts.m:98`, the
+    // branch with both insurance and a legal status, and `:126`, the legal
+    // status only) at government 7 and a legal status up to
+    // `MAX_CREW_LEGAL_STATUS` 65,535 (`src/sim/world/limits.ts`):
+    // `(5 + 7) * 65535 * 35` = 27,524,700 decicredits, negligible against
+    // `Number.MAX_SAFE_INTEGER` (the insurance branches pay at most 5,000 per
+    // crew). Its known side effects are accepted: the kept entries are
+    // invisible to docked capacity (the free space comes from the manifest
+    // only, `src/sim/economy/trade.ts` `planBuy`, `src/ui/station-model.ts`);
+    // the probe counts them as ordinary pods (`probe-publisher.ts`); the next
+    // launch appends the manifest's pods behind them (`loadHold` above), so a
+    // purchase that fills the free space the station shows can lose pods: the
+    // next combat step's `sanitizeCombat` (`src/sim/combat/step.ts`) cuts the
+    // hold to `MAX_HELD_PODS` (`src/sim/combat/state.ts`), dropping the
+    // loaded pods past 35, the last ones loaded. A cut happens only when the
+    // kept entries plus the loaded pods exceed 35; with one kept rescuee and
+    // the 20 t hold nothing is cut, and the hold carries the kept entry over
+    // its capacity until the next docking. A docked save drops the kept
+    // entries (`combatFromSave` keeps no hold, `src/persistence/autosave.ts`).
+    const credited = setCredits(profile, profile.credits + settled.credits);
+    if (credited === profile) return;
+    const next =
+      settled.slaves === 0
+        ? credited
+        : {
+            ...credited,
+            cargo: setCargo(
+              credited.cargo,
+              SLAVES_KEY,
+              (credited.cargo[SLAVES_KEY] ?? 0) + settled.slaves,
+            ),
+          };
+    if (!commitProfile(next)) return;
+    combat.hold = [...settled.hold];
+    const content = crewContentOf(ctx.core.comms, deps.galaxy);
+    const rescue =
+      content === undefined
+        ? []
+        : rescueLines(settled.records, content, system.name);
+    ctx.core.dockReport = dockReportOf(
+      rescue,
+      ctx.core.dockReport?.fine ?? null,
+    );
+  };
+  /**
    * D-01, Oolite's `unloadCargoPods` at docking (`PlayerEntity.m:263-279`):
-   * every held pod merges back into the manifest and the hold empties, before
-   * the station opens and before the docking autosave.
+   * every held pod without a crew merges back into the manifest and leaves the
+   * hold, before the station opens and before the docking autosave. A crewed
+   * entry stays in the hold, in order: after a settlement there is none, and
+   * after a refused one merging it would lose its crew as one tonne of
+   * Slaves (`unloadCargoPods` ignores the crew).
    */
   const unloadHold = (): void => {
     const combat = ctx.core.combat;
-    if (combat === undefined || combat.hold.length === 0) return;
-    const merged = unloadCargoPods(ctx.core.profile.cargo, combat.hold);
-    combat.hold = [];
+    if (combat === undefined) return;
+    const crewless = combat.hold.filter((pod) => pod.crew === undefined);
+    if (crewless.length === 0) return;
+    const merged = unloadCargoPods(ctx.core.profile.cargo, crewless);
+    combat.hold = combat.hold.filter((pod) => pod.crew !== undefined);
     commitProfile({ ...ctx.core.profile, cargo: merged });
   };
   /**
@@ -412,7 +652,10 @@ export function createStationFlow(
     if (!commitProfile(setCredits(profile, due.credits))) return;
     combat.standing.legalStatus = due.status;
     state.clockSeconds += FINE_SECONDS;
-    ctx.core.dockReport = fineReport(ctx, due, commsRandom);
+    ctx.core.dockReport = dockReportOf(
+      ctx.core.dockReport?.rescue ?? [],
+      fineReport(ctx, due, commsRandom),
+    );
   };
   return (event) => {
     switch (event.kind) {
@@ -464,7 +707,10 @@ export function createStationFlow(
         announceLegalStatus(ctx, messages);
         break;
       case "docked": {
-        // D-01: the pods merge into the manifest first, so the market, the
+        // LAW-05, D-12: the rescued crews are settled first, before the
+        // unload, the import check and the fine, as Oolite orders them.
+        settleHold();
+        // D-01: the pods merge into the manifest next, so the market, the
         // station screens and the docking autosave below all see the whole hold.
         unloadHold();
         // LAW-07: the import check, before the fine, as Oolite orders them.
@@ -499,6 +745,17 @@ export function createStationFlow(
           messages.enqueue("Docking computers engaged", 4.5);
           ctx.station.stationMessage = "Docking computers engaged";
           renderStation();
+        } else if (event.via === "escapePod") {
+          // D-07: how long the rescue took and what was lost, on the station
+          // home until the next launch and on the message rows.
+          const line = rescueLine({
+            clockDelta: event.clockDelta,
+            holdCargoLost: ejectLostHoldCargo,
+          });
+          ejectLostHoldCargo = false;
+          messages.enqueue(line, MESSAGE_DURATION_SECONDS);
+          ctx.station.stationMessage = line;
+          renderStation();
         }
         // D-09/D-15: stop any held input and collapse the interpolation window
         // onto the docked pose so the camera does not smear across the teleport.
@@ -513,6 +770,34 @@ export function createStationFlow(
         // screen, selection and docked pose are ready. No other path writes on
         // docking.
         autosave();
+        break;
+      }
+      case "escapePodLaunched": {
+        // DEATH-02: the eject uses up the pod. Oolite removes the item at the
+        // launch (`removeEquipmentItem`, `PlayerEntity.m:5883`), so no later
+        // commit, autosave or rescue keeps a pod that was used. No save here:
+        // the pod is never saved (D-12).
+        commitProfile(withoutEscapePod(ctx.core.profile));
+        ejectLostHoldCargo = event.holdCargoLost;
+        messages.enqueue(ESCAPE_SEQUENCE_TEXT, ESCAPE_SEQUENCE_SECONDS);
+        // The chart and the status overlay close as at a dock, each restoring
+        // its saved context, before the ride's context is set (D-03).
+        if (ctx.chart.chartOpen) closeChart();
+        if (ctx.flightStatus.open) closeFlightStatus();
+        ctx.runtime.input?.setContext("escapeSequence");
+        // "we're staying in this system" (`PlayerEntity.m:5886-5887`): the
+        // target and the chart's selection become the current system, as
+        // the hyperspace arrival clears the selection.
+        ctx.core.hyperspaceTargetId = ctx.core.system.id;
+        ctx.chart.chartSelectedId = undefined;
+        // The pod starts about 54 m from the ship: collapse the
+        // interpolation window onto its pose, as the docked arm does.
+        const podState = ctx.core.state;
+        if (podState !== undefined) {
+          const podPose = poseOf(podState);
+          ctx.core.previousPose = podPose;
+          ctx.core.currentPose = podPose;
+        }
         break;
       }
     }
@@ -699,6 +984,12 @@ export interface HudMessagesDeps {
    * `Math.random` by default.
    */
   readonly commsRandom?: () => number;
+  /**
+   * The session's galaxy, the 256 systems a scooped capsule's crew is named
+   * from (`crewContentOf`, plan 32-08). Absent, or a chart of other than 256
+   * systems, the scoop message names nobody.
+   */
+  readonly galaxy?: readonly System[];
 }
 
 /**
@@ -743,6 +1034,18 @@ export function createHudMessages(
         // D-11: fixed copy, for Oolite's 4.5 s of a docking computer
         // message (PlayerEntityControls.m:4754).
         messages.enqueue(DOCK_DENIED_TEXT[event.reason], 4.5);
+        break;
+      case "ejectRefused":
+        // D-09: only a double press reaches the simulation, so a single
+        // Escape never prints this. It clears the last message first, as
+        // Oolite's refusals of a jump do (`PlayerEntity.m:6584-6586`), so a
+        // second double press prints the line again within the queue's 6 s
+        // repeat window (FIDELITY E-434).
+        messages.clearPrevious();
+        messages.enqueue(
+          EJECT_REFUSED_TEXT[event.reason],
+          MESSAGE_DURATION_SECONDS,
+        );
         break;
       case "torusEngaged":
         messages.enqueue(
@@ -861,20 +1164,28 @@ export function createHudMessages(
         break;
       }
       case "cargoScooped":
-        // ShipEntity.m:11337-11339.
         messages.clearPrevious();
-        messages.enqueue(
-          describeCommodity(
-            ctx.core.commodities?.find(
-              ({ key }) => key === event.commodity,
-            ) ?? {
-              name: event.commodity,
-              unit: "t",
-            },
-            event.amount,
-          ),
-          4.5,
-        );
+        if (event.crew !== undefined) {
+          // A capsule's crew instead of the commodity (ShipEntity.m:11317-11330).
+          messages.enqueue(
+            scoopedCrewLine(ctx, event.crew, deps.galaxy, commsRandom),
+            4.5,
+          );
+        } else {
+          // ShipEntity.m:11337-11339.
+          messages.enqueue(
+            describeCommodity(
+              ctx.core.commodities?.find(
+                ({ key }) => key === event.commodity,
+              ) ?? {
+                name: event.commodity,
+                unit: "t",
+              },
+              event.amount,
+            ),
+            4.5,
+          );
+        }
         // hold-full (descriptions.plist:547, PlayerEntity.m:5152-5157).
         if (event.holdFull) messages.enqueue("Cargo hold full.", 4.5);
         break;
@@ -979,13 +1290,16 @@ export interface DockFeedbackDeps {
 
 /**
  * bounce and scrape (the dock-feedback envelopes and their messages),
- * laserFired (CBT-05) and shipDestroyed (WORLD-17, D16-21): the session's
- * presentation-feedback subscriber, so the pinned subscriber order is
- * unchanged. A shot goes to the scene's shot layer as positions, a laser kind
- * and, for an NPC hull with an authored shipdata `laser_color`, its colour; the
- * shooter id is never stored. An explosion goes to the scene's
- * explosion layer as a position and a radius only: the arm never reads the
- * destroyed ship's id or its killer, and writes nothing to the world.
+ * laserFired (CBT-05), shipDestroyed (WORLD-17, D16-21) and wreckExploded
+ * (Phase 29, D-05, D-12): the session's presentation-feedback subscriber, so
+ * the pinned subscriber order is unchanged. A shot goes to the scene's shot
+ * layer as positions, a laser kind and, for an NPC hull with an authored
+ * shipdata `laser_color`, its colour; the shooter id is never stored. An
+ * explosion goes to the scene's explosion layer as a position, a radius and
+ * the drift: the arm never reads the destroyed ship's id or its killer, and
+ * writes nothing to the world. A burnt-out wreck's clouds go there too, with
+ * the settings its model lists in Oolite (Phase 32, D-08) and no flash, as the
+ * event holds no id and nobody to credit.
  */
 export function createDockFeedbackFlow(
   ctx: SessionState,
@@ -1023,6 +1337,16 @@ export function createDockFeedbackFlow(
         const setting = ctx.core.npcTraffic?.explosion;
         const scene = ctx.core.scene;
         if (scene !== undefined && setting !== undefined) {
+          if (event.specKey === ESCAPE_CAPSULE_KEY) {
+            // D-06: the escape capsule draws the owner's "Collapse" and
+            // nothing else (a FIDELITY divergence from Oolite's builtins).
+            scene.explosions.addCollapse(
+              event.position,
+              ctx.core.state?.flightTime ?? 0,
+              { velocity: event.velocity },
+            );
+            break;
+          }
           scene.explosions.add(
             event.position,
             event.radius,
@@ -1032,6 +1356,49 @@ export function createDockFeedbackFlow(
             { velocity: event.velocity },
           );
         }
+        break;
+      }
+      case "wreckExploded": {
+        // Read the live scene and the compiled settings at call time (G-8);
+        // traffic off has no setting, so nothing is drawn. Oolite's wreckage
+        // explosions have no flash (D-05).
+        const traffic = ctx.core.npcTraffic;
+        const setting = traffic?.wreckageExplosion;
+        const scene = ctx.core.scene;
+        if (scene === undefined || traffic === undefined) break;
+        const flightTime = ctx.core.state?.flightTime ?? 0;
+        const record = traffic.debrisModels?.find(
+          (model) => model.key === event.specKey,
+        );
+        const listed = record?.explosionType ?? null;
+        if (listed === null) {
+          // No record or no list: Phase 29's wreckage cloud, the safe default.
+          if (setting !== undefined) {
+            scene.explosions.add(
+              event.position,
+              event.radius,
+              setting,
+              flightTime,
+              { flash: false, velocity: event.velocity },
+            );
+          }
+          break;
+        }
+        // D-08: each setting the wreck model lists (Oolite's explosion_type,
+        // ShipEntity.m:7966-7980), drifting with the wreck. A key that is not
+        // a compiled setting draws nothing. Each add takes its index as the
+        // seed variant, so two clouds of one wreck draw different particles.
+        listed.forEach((key, index) => {
+          const listedSetting = traffic.explosionSettings?.get(key);
+          if (listedSetting === undefined) return;
+          scene.explosions.add(
+            event.position,
+            event.radius,
+            listedSetting,
+            flightTime,
+            { flash: false, velocity: event.velocity, variant: index },
+          );
+        });
         break;
       }
       case "bounce":
@@ -1196,7 +1563,9 @@ function killRewardLines(
 
 /**
  * equipmentDamaged and cargoDestroyed (Phase 19, D-01, D-04, D-07), and
- * killRewarded (plan 25-01, D1): what a fight changes in the profile.
+ * killRewarded (plan 25-01, D1): what a fight changes in the profile; and
+ * fuelScooped (Phase 30, D-11), the tenth of fuel a sun skim adds to it, without
+ * a message.
  * `equipmentDamaged` applies the pure profile operation, commits it once, and
  * prints Oolite's message only when `commitProfile` returned true. A refused
  * operation returns the same profile, so nothing is committed and nothing is
@@ -1258,6 +1627,9 @@ export function createDamageFlow(
           messages.enqueue(text, seconds);
         }
         break;
+      case "fuelScooped":
+        commitProfile(addScoopedFuel(ctx.core.profile));
+        break;
     }
   };
 }
@@ -1271,6 +1643,10 @@ export interface EventRouter {
  * The world lifecycle subscriber (plan 08-15; D-02): `launched` begins a world
  * from the live market seed, `docked` ends it. It tests the kind with `if`, not
  * a `case` label, and reads the lifecycle and the seed from `ctx` at call time.
+ *
+ * `docked` also empties the scene's explosion layer: the flight clock that
+ * retires its clouds stands still while docked, so a live one would show again
+ * at the next launch.
  *
  * With traffic on, the player's launch then blocks the new world's slot for
  * 6 s from the launch step's tick (`notePlayerLaunch`, plan 25-14;
@@ -1300,6 +1676,8 @@ export function createWorldLifecycleFlow(ctx: SessionState): EventSubscriber {
       }
     } else if (event.kind === "docked") {
       ctx.core.worldLifecycle?.end();
+      ctx.core.scene?.explosions.clear();
+      ctx.core.scene?.shots.clear();
     }
   };
 }
@@ -1351,10 +1729,10 @@ export const PLAYER_EXPLOSION_FACTOR = 4;
  * explosion catalogue joins the boot load only with traffic on, a traffic-off
  * cold start must request no explosion chunk (`tests/e2e/budget.spec.ts`,
  * Phase 16 criterion 4), and a load started at the death would delay the
- * explosion or lose it on a failed fetch. It is defensive today (the
- * orchestrator's decision of 2026-11-22, not an owner decision): no lethal
- * record exists with traffic off, but the constant keeps the death flow
- * independent of the traffic setting for any later damage source.
+ * explosion or lose it on a failed fetch. The constant keeps the death flow
+ * independent of the traffic setting (the orchestrator's decision of
+ * 2026-11-22, not an owner decision), and a player does die with traffic off:
+ * in the docking slot and on contact with the planet or the sun.
  */
 export const PLAYER_EXPLOSION_SETTINGS: ExplosionSettings = Object.freeze({
   alpha: 0.8500000238418579,
@@ -1405,20 +1783,28 @@ export function createDeathFlow(
     deps.closeSaveScreen();
     ctx.runtime.input?.setContext("gameOver");
     deps.messages.clear();
+    ctx.core.heatWarning = createHeatWarningState();
+    ctx.core.heatWarningPending = false;
     deps.launchSequence.reset();
     deps.hudCanvas.hidden = true;
     // DEATH-01, D-02, D-03, D-05: the four lines in the dispatch that latched.
     // The culprit's name comes from compiled content only (never the key); a
-    // harness without the DOM has no overlay and shows nothing.
+    // harness without the DOM has no overlay and shows nothing. The static names
+    // load only with traffic on, so the session's own station, which kills in its
+    // docking slot without traffic, is named from its spec (Phase 29, D-04).
+    const { culprit } = event.cause;
+    const station = ctx.core.stationDef;
+    const culpritName =
+      resolveCulpritName(
+        culprit,
+        ctx.core.npcTraffic?.catalogue,
+        ctx.core.targetNames,
+      ) ?? (station?.key === culprit ? station?.name : undefined);
     const kills = ctx.core.combat?.standing.kills ?? 0;
     ctx.runtime.gameOverOverlay?.show(
       buildGameOverLines(
         event.cause,
-        resolveCulpritName(
-          event.cause.culprit,
-          ctx.core.npcTraffic?.catalogue,
-          ctx.core.targetNames,
-        ),
+        culpritName,
         ctx.core.profile.credits,
         ctx.core.labels?.rating[ratingIndex(kills)] ?? "",
         kills,

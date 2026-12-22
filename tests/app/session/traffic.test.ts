@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_SHIP_EXPLOSION_KEY,
+  WRECKAGE_EXPLOSION_KEY,
   createInertPopulate,
   createSystemPopulate,
   debrisContentFrom,
@@ -77,12 +78,12 @@ describe("trafficContent", () => {
     ]);
   });
 
-  it("maps the 29 committed records to records and masses in catalogue order", () => {
+  it("maps the 31 committed records to records and masses in catalogue order", () => {
     const source = catalogue();
-    expect(source).toHaveLength(29);
+    expect(source).toHaveLength(31);
     const content = trafficContent(source);
-    expect(content.records).toHaveLength(29);
-    expect(content.masses).toHaveLength(29);
+    expect(content.records).toHaveLength(31);
+    expect(content.masses).toHaveLength(31);
     source.forEach((ship, index) => {
       expect(content.records[index]).toEqual({
         key: ship.key,
@@ -104,7 +105,7 @@ describe("trafficContent", () => {
   it("builds the flight table with flightTableFrom, one row per catalogue ship (plan 14-18)", () => {
     const source = catalogue();
     const content = trafficContent(source);
-    expect(content.flight).toHaveLength(29);
+    expect(content.flight).toHaveLength(31);
     // One builder: the table equals the sim's own, not a second mapping.
     expect(content.flight).toEqual(flightTableFrom(source));
     source.forEach((ship, index) => {
@@ -123,7 +124,7 @@ describe("trafficContent", () => {
   it("builds the per-facing weapon map: fore always, aft only for the six aft-armed hulls, never port or starboard (plan 21-12)", () => {
     const source = catalogue();
     const content = trafficContent(source);
-    expect(content.weapons.size).toBe(29);
+    expect(content.weapons.size).toBe(31);
     const aftArmed: string[] = [];
     for (const ship of source) {
       const weapons = content.weapons.get(ship.key);
@@ -185,13 +186,13 @@ function explosionRecords(): ExplosionRecord[] {
 }
 
 describe("debrisContentFrom (plan 16-06, WORLD-17)", () => {
-  it("maps the 29 hulls with their boxes, the pod, the plate and five wrecks in catalogue order", () => {
+  it("maps the 31 hulls with their boxes, the pod, the plate and five wrecks in catalogue order", () => {
     const source = catalogue();
     const records = debrisRecords();
     const content = debrisContentFrom(source, records);
     if (content === undefined) throw new Error("no debris content");
     expect(content.hulls).toBeInstanceOf(Map);
-    expect(content.hulls.size).toBe(29);
+    expect(content.hulls.size).toBe(31);
     for (const ship of source) {
       const [minX, minY, minZ] = ship.boundingBox.min;
       const [maxX, maxY, maxZ] = ship.boundingBox.max;
@@ -334,6 +335,47 @@ describe("trafficContent with the debris and explosion catalogues (plan 16-06)",
   it("restates the schema's default explosion key", () => {
     expect(DEFAULT_SHIP_EXPLOSION_KEY).toBe(DEFAULT_EXPLOSION_KEY);
   });
+
+  it("fills the wreckage cloud from the compiled catalogue: 10 particles over 4.5 seconds (Phase 29, D-05)", () => {
+    expect(WRECKAGE_EXPLOSION_KEY).toBe("oolite-wreckage-explosion");
+    const full = trafficContent(catalogue(), {
+      explosions: explosionRecords(),
+    });
+    expect(full.wreckageExplosion?.key).toBe("oolite-wreckage-explosion");
+    expect(full.wreckageExplosion?.count).toBe(10);
+    expect(full.wreckageExplosion?.duration).toBe(4.5);
+    // The ship's own setting is still the default one.
+    expect(full.explosion?.key).toBe("oolite-default-ship-explosion");
+  });
+
+  it("exposes every compiled setting by key, the fragment settings among them (Phase 32, D-08)", () => {
+    const records = explosionRecords();
+    const full = trafficContent(catalogue(), { explosions: records });
+    const settings = full.explosionSettings;
+    if (settings === undefined) throw new Error("no explosion settings");
+    expect([...settings.keys()]).toEqual(records.map((record) => record.key));
+    expect(settings.get("oolite-fragment-explosion")?.texture).toBe(
+      "oolite-particle-fragments.png",
+    );
+    expect(settings.get("oolite-fragment-explosion-b")?.texture).toBe(
+      "oolite-particle-fragments2.png",
+    );
+    for (const record of records) {
+      expect(settings.get(record.key)).toBe(record);
+    }
+    expect("explosionSettings" in trafficContent(catalogue())).toBe(false);
+  });
+
+  it("has no wreckage cloud without the explosion catalogue, nor without its record", () => {
+    expect("wreckageExplosion" in trafficContent(catalogue())).toBe(false);
+    const withoutWreck = trafficContent(catalogue(), {
+      explosions: explosionRecords().filter(
+        (record) => record.key !== WRECKAGE_EXPLOSION_KEY,
+      ),
+    });
+    expect("wreckageExplosion" in withoutWreck).toBe(false);
+    expect(withoutWreck.explosion).toBeDefined();
+  });
 });
 
 describe("createInertPopulate", () => {
@@ -441,7 +483,7 @@ describe("populationRecordsFrom (plan 22-13, WORLD-08)", () => {
   it("is carried by trafficContent beside the unchanged inert records", () => {
     const content = trafficContent(catalogue());
     expect(content.populationRecords).toEqual(committedPopulationRecords());
-    expect(content.records).toHaveLength(29);
+    expect(content.records).toHaveLength(31);
     expect(Object.keys(content.records[0] ?? {}).sort()).toEqual([
       "energyRechargeRate",
       "key",
@@ -599,9 +641,9 @@ describe("the Node replay's Lave launch world (plan 22-13, WORLD-08)", () => {
 });
 
 /**
- * The merged hull table (plan 18-13, DATA-15): the ship hulls (plan 21-08: 19
- * entries, one per model, carrying 30 keys through their aliases) and, with
- * traffic on, the four static hulls of the separate artifact. Expected keys,
+ * The merged hull table (plan 18-13, DATA-15): the ship hulls (20 entries, one
+ * per model, carrying 32 keys through their aliases, plans 21-08 and 27-08)
+ * and, with traffic on, the four static hulls of the separate artifact. Expected keys,
  * positions and masses are the committed artifact's (pinned against Oolite in
  * `tests/content/ships-static-hulls.test.ts`), written out here literally.
  */
@@ -617,6 +659,7 @@ describe("hullTable with the static hulls (plan 18-13)", () => {
     "oolite_template_cobra3-player",
     "cobra3-alternate",
     "cobra3-pirate",
+    "cobra3-player",
     "cobra3-trader",
     "adder",
     "anaconda",
@@ -628,6 +671,7 @@ describe("hullTable with the static hulls (plan 18-13)", () => {
     "boa-mk2-pirate",
     "cobramk1",
     "cobramk1-alt",
+    "escape-capsule",
     "ferdelance",
     "gecko",
     "krait",
@@ -647,16 +691,16 @@ describe("hullTable with the static hulls (plan 18-13)", () => {
   ];
   const STATIC_KEYS = ["coriolis-station", "buoy", "barrel", "alloy"];
 
-  it("without statics holds the 30 ship keys on 19 hulls, none with a subentity or frangible key", () => {
+  it("without statics holds the 32 ship keys on 20 hulls, none with a subentity or frangible key", () => {
     const table = hullTable(ships);
     expect([...table.keys()]).toEqual(SHIP_KEYS);
-    expect(new Set(table.values()).size).toBe(19);
+    expect(new Set(table.values()).size).toBe(20);
     for (const hull of table.values()) {
       expect(Object.keys(hull).sort()).toEqual(["collisionRadius", "octree"]);
     }
   });
 
-  it("with statics holds 34 keys, the statics after the ship keys", () => {
+  it("with statics holds 36 keys, the statics after the ship keys", () => {
     const table = hullTable(ships, statics.hulls);
     expect([...table.keys()]).toEqual([...SHIP_KEYS, ...STATIC_KEYS]);
     // The ship hulls are unchanged by the merge.

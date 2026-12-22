@@ -113,11 +113,56 @@ const { save: SAVE, flight: FLIGHT } = flightStartAt("Onisqu", POSE);
  * and the fourth creates the light pirate pack of gate 19 at the planet.
  */
 const FIRST_CREATED_FIRE_TICK = 8565;
-const REPOP_HASH = "647b38b4";
+/**
+ * Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval, extended by
+ * "Phase 30 extends the standing re-pin approval"), from "647b38b4" to
+ * "0ec035a1". Cause, measured by switching the plan's two insulation writes
+ * off (`kit.ts`, `traders.ts` and `spawn.ts` of the population as before the
+ * task, which gives "647b38b4" and "c38eece1" again): the courier carries
+ * Oolite's insulation 6 (`oolite-populator.js:1467`, D-05). Diffing the world
+ * text at the tick against that run: the courier mother ship `e112`
+ * (`role:"trader-courier"`) gains `;ins:6.000000`; no other field or line
+ * moves. The browser row in `repopulation.spec.ts` follows it.
+ *
+ * Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval), from "0ec035a1"
+ * to "f4955389". Cause, measured by putting `conditions-route.ts` and
+ * `configurations.ts` back as before the task (which gives "0ec035a1" and
+ * "6f092112" again): a courier short of fuel flies to the sun
+ * (`oolite-priorityai.js:1998-2006`, `:4662-4671`, D-05). Diffing the world text
+ * at the tick against that run: only the courier mother ship `e112`
+ * (`role:"trader-courier"`, fuel 14 tenths, `ins:6`) differs, in `p`, `q`,
+ * `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
+ * 15 km) and its `__cache` (its own cached position and `friendlyStationExists`,
+ * which only the station branch sets); no other line moves. The browser row in
+ * `repopulation.spec.ts` follows it.
+ *
+ * Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval), from "f4955389"
+ * to "109b5495". Cause, measured by answering the police capsule scan's scoop
+ * check without the cache write (which gives "f4955389" and "a63361a4" again):
+ * the police capsule scan asks `conditionCanScoopCargo` before its scan
+ * (`oolite-priorityai.js:2179-2182`, plan 32-10, FIDELITY E-368), which caches
+ * its false answer for a police hull without scoops as Oolite does
+ * (`:2484-2497`; every recorded police fixture with an entry holds
+ * `oolite_conditionCanScoopCargo: false`). Diffing the whole input of
+ * `hashWorld` at the tick against that run: only the station patrol `e189`
+ * differs, in one `__cache` slot (`conditionCanScoopCargo`, -1 to 0); no other
+ * field or line moves. The browser row in `repopulation.spec.ts` follows it.
+ */
+const REPOP_HASH = "109b5495";
 const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
-/** The same session without `repop=1` at the same tick. */
-const PLAIN_HASH = "c38eece1";
+/**
+ * The same session without `repop=1` at the same tick. Re-pinned in plan
+ * 30-08, Task 1, from "c38eece1" to "6f092112", with the cause of
+ * `REPOP_HASH`: only `e112`'s `;ins:6.000000` differs. Node only: no browser
+ * copy compares it. Re-pinned in plan 30-09, Task 1, from "6f092112" to
+ * "a63361a4", with the cause of `REPOP_HASH` and the same fields of `e112`
+ * alone (the whole input of `hashWorld` diffed). Node only. Re-pinned in plan
+ * 32-10, Task 2, from "a63361a4" to "38ea483a", with the cause of
+ * `REPOP_HASH` and the same slot of `e189` alone (the whole input of
+ * `hashWorld` diffed). Node only.
+ */
+const PLAIN_HASH = "38ea483a";
 
 /** The tick of the first fire of the world the save continues. */
 const FIRST_FIRE_TICK = 1362;

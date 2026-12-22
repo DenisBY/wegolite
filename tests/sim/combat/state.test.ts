@@ -3,7 +3,8 @@
 
 /**
  * The player combat state: the pristine predicate, the dock and launch resets
- * (DOCK-10, F7), the repairing sanitiser (T-13-09) and the canonical text.
+ * (DOCK-10, F7), the repairing sanitiser (T-13-09) and the canonical text, and
+ * that a docked session hashes like its reload (Phase 30).
  *
  * Reset values come from `PlayerEntity.m:6321-6325` (docked) and `:6439-6448`
  * (launch); shot timers are not reset because Oolite only advances them in
@@ -13,20 +14,30 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
+import { combatFromSave } from "../../../src/persistence/autosave.js";
 import { SHOT_TIMER_SATURATION_TICKS } from "../../../src/sim/combat/constants.js";
 import type { Facing } from "../../../src/sim/combat/mounts.js";
 import {
   MAX_HELD_PODS,
   createPlayerCombatState,
   dockReset,
+  isHeldPod,
   isPristineCombat,
   launchReset,
   sanitizeCombat,
   serializeCombat,
 } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
+import { DOCK_COMPUTER_KEY } from "../../../src/sim/dock/computer.js";
 import type { HoldPod } from "../../../src/sim/economy/cargo.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
+import { initFlightState } from "../../../src/sim/flight/state.js";
+import { stepSim } from "../../../src/sim/sim.js";
+import { DT } from "../../../src/sim/time.js";
+import type { CrewRecord } from "../../../src/sim/world/crew.js";
 import { MAX_BOUNTY, MAX_KILL_TALLY } from "../../../src/sim/world/limits.js";
+import { hashWorld } from "../../../src/sim/world/serialize.js";
+import { laveFixture } from "../../helpers/lave.js";
 
 const FACING_LIST: readonly Facing[] = ["fore", "aft", "port", "starboard"];
 
@@ -48,6 +59,8 @@ function dirtyState(): PlayerCombatState {
     cargoDumpedSinceShot: false,
     cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
     hold: [],
+    fuelAccumulator: 0,
+    airResistanceFactor: 0,
   };
 }
 
@@ -72,6 +85,8 @@ function singleFieldEdits(): readonly (readonly [
     ["cargoDumpTicks", (s) => void (s.cargoDumpTicks = 5)],
     ["markedForFines", (s) => void (s.markedForFines = true)],
     ["hold", (s) => void s.hold.push({ commodity: "food", amount: 1 })],
+    ["fuelAccumulator", (s) => void (s.fuelAccumulator = 0.25)],
+    ["airResistanceFactor", (s) => void (s.airResistanceFactor = 0.5)],
   ];
   for (const facing of FACING_LIST) {
     edits.push([`laserTemp.${facing}`, (s) => void (s.laserTemp[facing] = 1)]);
@@ -103,6 +118,8 @@ describe("createPlayerCombatState and isPristineCombat", () => {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     });
   });
 
@@ -162,6 +179,50 @@ describe("dockReset (DOCK-10)", () => {
     state.lastShotTicks = SHOT_TIMER_SATURATION_TICKS;
     dockReset(state);
     expect(isPristineCombat(state)).toBe(true);
+  });
+});
+
+describe("the partial fuel unit and the air factor at docking (Phase 30)", () => {
+  it("should make a docked session hash like its reload, on the docking tick and after it", () => {
+    // Arrange: in flight by the station, with both values carried.
+    const { layout, config } = laveFixture();
+    const player = initFlightState(layout);
+    const combat = createPlayerCombatState();
+    const step = (commands: Parameters<typeof stepSim>[5]): void => {
+      stepSim(
+        player,
+        undefined,
+        layout,
+        config,
+        ZERO_INTENT,
+        commands,
+        DT,
+        { equipment: new Set([DOCK_COMPUTER_KEY]) },
+        combat,
+      );
+    };
+    step([{ kind: "launch" }]);
+    step([{ kind: "skipLaunch" }]);
+    for (let tick = 0; tick < 600; tick += 1) step([]);
+    expect(player.mode).toBe("inFlight");
+    combat.standing = { legalStatus: 7, kills: 12 };
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    combat.fuelAccumulator = 0.25;
+    combat.airResistanceFactor = 0.5;
+
+    // Act
+    step([{ kind: "dockingComputer" }]);
+
+    // Assert: the state a Load rebuilds, with the same pods in the hold.
+    expect(player.mode).toBe("docked");
+    const reloaded = combatFromSave({ legalStatus: 7, kills: 12 });
+    reloaded.hold = [{ commodity: "food", amount: 1 }];
+    for (let tick = 0; tick < 30; tick += 1) {
+      expect(hashWorld(player, undefined, combat)).toBe(
+        hashWorld(player, undefined, reloaded),
+      );
+      step([]);
+    }
   });
 });
 
@@ -287,6 +348,17 @@ describe("sanitizeCombat", () => {
       port: 3,
       starboard: 256,
     });
+  });
+
+  it("keeps a cabin above 256 degrees, up to the bound of a ship's temperature", () => {
+    const state = createPlayerCombatState();
+    state.cabinTemp = 300;
+    expect(sanitizeCombat(state)).toBe(0);
+    expect(state.cabinTemp).toBe(300);
+
+    state.cabinTemp = 1e9;
+    expect(sanitizeCombat(state)).toBe(1);
+    expect(state.cabinTemp).toBe(1e6);
   });
 
   it("repairs a non-finite laser temperature to 0", () => {
@@ -746,6 +818,78 @@ describe("sanitizeCombat on the held pods (D-02, T-24-04)", () => {
         expect(() => serializeCombat(state)).not.toThrow();
         expect(sanitizeCombat(state)).toBe(0);
       }),
+    );
+  });
+});
+
+describe("the held pods' crew (FOUND-21)", () => {
+  const CREW: CrewRecord = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+
+  it("should accept a pod with a valid crew or none, and reject one with an invalid crew", () => {
+    expect(isHeldPod({ commodity: "slaves", amount: 1, crew: CREW })).toBe(
+      true,
+    );
+    expect(isHeldPod({ commodity: "slaves", amount: 1 })).toBe(true);
+    expect(
+      isHeldPod({
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, legalStatus: 65536 },
+      }),
+    ).toBe(false);
+  });
+
+  it("should reject a pod whose crew holds an insurance no character holds", () => {
+    expect(
+      isHeldPod({
+        commodity: "slaves",
+        amount: 1,
+        crew: { ...CREW, insuranceCredits: 1000 },
+      }),
+    ).toBe(false);
+  });
+
+  it("should strip an invalid crew from a held pod, keep the pod and count one repair", () => {
+    // Arrange
+    const state = createPlayerCombatState();
+    const hold: unknown[] = [
+      { commodity: "slaves", amount: 1, crew: { ...CREW, seed: [1, 2, 3] } },
+      { commodity: "slaves", amount: 1, crew: CREW },
+    ];
+    state.hold = hold as HoldPod[];
+
+    // Act
+    const repairs = sanitizeCombat(state);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(state.hold).toEqual([
+      { commodity: "slaves", amount: 1 },
+      { commodity: "slaves", amount: 1, crew: CREW },
+    ]);
+    expect(sanitizeCombat(state)).toBe(0);
+  });
+
+  it("should print +<crew> after a crewed pod's amount in the hold part only", () => {
+    // Arrange
+    const state = createPlayerCombatState();
+    const pristineText = serializeCombat(state);
+    state.hold = [
+      { commodity: "slaves", amount: 1, crew: CREW },
+      { commodity: "food", amount: 2 },
+    ];
+
+    // Act
+    const text = serializeCombat(state);
+
+    // Assert
+    expect(text).toBe(
+      `${pristineText}|hold:slaves,1+12.200.7.0.255.99.7.64.250;food,2`,
     );
   });
 });

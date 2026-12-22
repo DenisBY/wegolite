@@ -342,7 +342,6 @@ function harness(options: HarnessOptions = {}): Harness {
     ensureSelection: () => log.push("ensureSelection"),
     updateProbe: () => log.push("updateProbe"),
     syncSaveProbe: () => log.push("syncSaveProbe"),
-    syncEconomyProbe: () => log.push("syncEconomyProbe"),
     bindTestHook: (active: FlightState) => {
       log.push("bindTestHook");
       bound.push(active);
@@ -1281,6 +1280,22 @@ describe("loadFromSave order", () => {
     expect(h.ctx.core.jettisonGuard).toEqual(createJettisonGuardState());
   });
 
+  it("a Load makes the overheating warning ready again, so a hot flight is warned of (D-01, plan 30-06)", async () => {
+    const h = harness();
+    h.ctx.core.heatWarning.armed = false;
+    h.ctx.core.heatWarningPending = true;
+    h.readResult.current = Promise.resolve({
+      kind: "ok",
+      raw: dockedBlob().raw,
+    });
+
+    await h.controller.loadFromSave();
+
+    expect(h.ctx.core.heatWarning.armed).toBe(true);
+    // A line asked for and not yet posted goes with the queue (review WR-01).
+    expect(h.ctx.core.heatWarningPending).toBe(false);
+  });
+
   it("a docked Load forgets the question before a launch with restricted cargo (D-07)", async () => {
     const h = harness();
     h.ctx.core.launchGuard = stepLaunchGuard(createLaunchGuardState(), {
@@ -2012,7 +2027,6 @@ describe("the station follows the saved system (Phase 22.1, WORLD-20)", () => {
       ensureSelection: quiet,
       updateProbe: quiet,
       syncSaveProbe: quiet,
-      syncEconomyProbe: quiet,
       bindTestHook: quiet,
     });
     return { ctx, controller, read, entered, hullHeldAtEnter };

@@ -105,8 +105,9 @@ const REBOUND_MIN_GAIN = 100;
 // traffic dock in 3.2 min and once past 4 min on the 0.9.0 push (run
 // 46686714324), against 1.5 min on the remote machine: above the owner's 60 %
 // rule (.planning/todos/pending/2026-11-16-ci-e2e-timeout-margins.md) of the
-// former 240 s, so the budget is 480 s (3.2 min is 40 %).
-test.setTimeout(480_000);
+// former 240 s, so the budget was raised to 480 s. Run 50973063191 took 5.9 min
+// (74 % of that) on a slower runner, so it is 720 s now (49 %).
+test.setTimeout(720_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

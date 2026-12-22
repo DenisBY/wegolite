@@ -27,6 +27,7 @@
  * Plan 17-10 adds `spawnTestAttacker` (one Viper that attacks the player and fires).
  * Plan 21-16 adds `spawnTestAnarchy` (one inert ship of every catalogue record).
  * Plan 24-17 adds `spawnTestPods` (cargo pods at rest ahead of the scoop).
+ * Plan 32-04 adds `spawnTestCapsules` (escape capsules at rest ahead of the player).
  */
 
 import type * as THREE from "three";
@@ -45,6 +46,7 @@ import {
   TEST_SHOOTER_KEY,
   spawnTestAnarchy,
   spawnTestAttacker,
+  spawnTestCapsules,
   spawnTestFlyers,
   spawnTestPods,
   spawnTestShooter,
@@ -52,6 +54,7 @@ import {
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
 import { portQuaternion } from "../../sim/dock/port-frame.js";
 import { hashWorld } from "../../sim/world/serialize.js";
+import { doppelgangerAlive } from "../../sim/world/doppelganger.js";
 import { liveEntityCount } from "../../sim/world/world.js";
 import { maxRelativeMagnitude } from "../../render/sync.js";
 import { frameCounts } from "../../render/frame-counters.js";
@@ -375,6 +378,44 @@ export function createProbePublisher(
     return spawnTestPods(world, liveState, pod, liveState.tick, count);
   }
 
+  /**
+   * The hook's escape capsule seam (plan 32-04, AI-17): `count` capsules at rest
+   * ahead of the player on the scoop line or the nose line, with the fixed test
+   * crews and no AI. It needs a ship in flight, a live world and the capsule
+   * model, which loads with the traffic content; anything else returns false
+   * and changes nothing, taint included. The session is tainted before the
+   * world is touched, so no autosave can make a capsule durable.
+   *
+   * The page may pass anything: after the taint, a defined `count` that is not
+   * a number or a defined `line` other than `"scoop"` or `"nose"` returns
+   * false; the sim accepts an integer 1 to `MAX_TEST_PODS` and spawns all the
+   * capsules or none.
+   */
+  function spawnCapsules(count?: unknown, line?: unknown): boolean {
+    const liveState = ctx.core.state;
+    if (
+      liveState === undefined ||
+      ctx.runtime.disposed ||
+      liveState.mode !== "inFlight"
+    ) {
+      return false;
+    }
+    const world = ctx.core.worldLifecycle?.world;
+    const model = ctx.core.npcTraffic?.debris?.capsule;
+    if (world === undefined || model === undefined) return false;
+    markHookMutation();
+    if (count !== undefined && typeof count !== "number") return false;
+    if (line !== undefined && line !== "scoop" && line !== "nose") return false;
+    return spawnTestCapsules(
+      world,
+      liveState,
+      model,
+      liveState.tick,
+      count,
+      line,
+    );
+  }
+
   /** The sim members of the hook, bound at call time (G-8). */
   const simHook: WegoliteSimTestHook = {
     worldHash,
@@ -384,6 +425,7 @@ export function createProbePublisher(
     spawnTestAttacker: spawnAttacker,
     spawnTestAnarchy: spawnAnarchy,
     spawnTestPods: spawnPods,
+    spawnTestCapsules: spawnCapsules,
   };
 
   /**
@@ -417,11 +459,13 @@ export function createProbePublisher(
   }
 
   /**
-   * `?test=1` seam: grant only a key the validated catalogue knows and F3 can
-   * install (`SINGLE_INSTANCE_KEYS`), so no laser and no key the repair door
-   * cannot repair ever enters `equipment` (CONTEXT D-03, Pitfall 13). A damaged
-   * key is refused, and both lists count against the 64-key bound, so the hook
-   * cannot build a profile the save would refuse.
+   * `?test=1` seam: grant only a key the validated catalogue knows and that is
+   * held at most once (`SINGLE_INSTANCE_KEYS`), so no laser and no key outside
+   * the save's allow-list ever enters `equipment` (CONTEXT D-03, Pitfall 13).
+   * That is the eight single-instance keys F3 sells, the escape pod among
+   * them since Phase 31, so a granted key that takes internal damage has its
+   * repair row. A damaged key is refused, and both lists count against the 64-key
+   * bound, so the hook cannot build a profile the save would refuse.
    */
   function applyTestEquipment(key: string): boolean {
     const catalogue = ctx.core.equipmentCatalogue;
@@ -599,6 +643,9 @@ export function createProbePublisher(
         traffic: ctx.runtime.testFlags.traffic,
         clock: ctx.runtime.testFlags.manualClock ? "manual" : "realtime",
         aiFaults: ctx.runtime.aiFaults,
+        doppelganger:
+          lifecycle?.world !== undefined &&
+          doppelgangerAlive(lifecycle.world, currentState),
       };
     } else {
       delete probe.sim;
@@ -665,6 +712,8 @@ export function createProbePublisher(
         npcFlashers: currentScene.npcFlashers.count,
         // The overlay's current alpha (plan 22.3-16): the render's own fact.
         sunGlare: currentScene.sun.glareAlpha,
+        // The star-glare overlay's current alpha (plan 28-08), likewise.
+        starGlare: currentScene.sun.starGlareAlpha,
         stationOrientation: [
           stationQuat.w,
           stationQuat.x,
@@ -707,6 +756,7 @@ export function createProbePublisher(
                 blip: model.compass.blip,
               },
         aegis: model === undefined ? "none" : model.aegis,
+        scoop: model === undefined ? "none" : model.scoop.status,
         message: model === undefined ? "" : model.message,
         messageRows:
           model === undefined ? [] : model.messageRows.map((row) => row.text),

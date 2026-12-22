@@ -40,6 +40,8 @@ import {
   formatDamageMessage,
 } from "../../../src/app/session/event-router.js";
 import type { EventRouter } from "../../../src/app/session/event-router.js";
+import { applyFlightStart } from "../../../src/app/session/flight-start.js";
+import type { FlightStartDescriptor } from "../../../src/app/session/flight-start.js";
 import { createHyperspaceController } from "../../../src/app/session/hyperspace-controller.js";
 import type { HyperspaceControllerDeps } from "../../../src/app/session/hyperspace-controller.js";
 import { createProbePublisher } from "../../../src/app/session/probe-publisher.js";
@@ -64,6 +66,7 @@ import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { Command } from "../../../src/sim/commands.js";
 import type { SimEvent } from "../../../src/sim/events.js";
+import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
 import {
   arrivalMarketSeed,
@@ -81,7 +84,7 @@ import {
   NO_LASER,
 } from "../../../src/sim/combat/mounts.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
-import { identity, vec } from "../../../src/sim/math.js";
+import { add, identity, vec } from "../../../src/sim/math.js";
 import { worldSeedFor } from "../../../src/sim/rng.js";
 import { npcContacts } from "../../../src/sim/world/contacts.js";
 import { STATION_NAV_BUOY_ID } from "../../../src/sim/world/ids.js";
@@ -770,8 +773,51 @@ const POPULATED_AI_PIN_TICK = 1804;
  * (e101..e128); no other field or line moves (D-11 moves nothing here: no
  * ship of this Lave world is placed within scanner range of the witchpoint).
  * The browser row follows it.
+ *
+ * Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "f454d865"
+ * to "bef7e8f0". Cause, measured by switching each half of the change off on its
+ * own: the player's cabin is a float32 as in Oolite (D-09), which alone gives
+ * "4ea094bb", and it cools toward the sun's outside temperature (about 11
+ * degrees at Lave's station) instead of toward 0, which alone gives "5bd26611";
+ * with both off the hash is "f454d865" again. Diffing the world text at N
+ * against the code before the task: the player's `cabin:59.967957` becomes
+ * `cabin:59.929783`; no other field or line moves. The browser row follows it.
+ *
+ * Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "bef7e8f0"
+ * to "a14d03ec". Cause, measured by switching the plan's two insulation writes
+ * off (the three population files `kit.ts`, `traders.ts` and `spawn.ts` as
+ * before the task, which gives "bef7e8f0" again and all of this file green):
+ * the couriers carry Oolite's insulation 6 (`oolite-populator.js:1467`, D-05).
+ * Diffing the world text at N against that run: the two courier mother ships
+ * `e106` and `e107` (`role:"trader-courier"`) gain `;ins:6.000000`; no other
+ * field or line moves. The browser row follows it.
+ *
+ * Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval), from "a14d03ec"
+ * to "885ccf0a". Cause, measured by putting `conditions-route.ts` and
+ * `configurations.ts` back as before the task (which gives "a14d03ec" again and
+ * all of this file green): a courier short of fuel flies to the sun
+ * (`conditionSunskimPossible` and `configurationSetDestinationToSunskimStart`,
+ * `oolite-priorityai.js:1998-2006`, `:4662-4671`, D-05). Diffing the world text
+ * at N against that run: only the two courier mother ships `e106` and `e107`
+ * (`role:"trader-courier"`, fuel 34 tenths, `ins:6`) differ, in `p`, `q`,
+ * `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
+ * 15 km) and one `__cache` slot (`friendlyStationExists`, which the station
+ * branch had set and the sun branch never reads); no other line moves. The
+ * browser row follows it.
+ *
+ * Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval), from "885ccf0a"
+ * to "e313afa8". Cause, measured by answering the scan's scoop check without
+ * the cache write (which gives "885ccf0a" again and all of this file green):
+ * the police capsule scan asks `conditionCanScoopCargo` before its scan
+ * (`oolite-priorityai.js:2179-2182`, plan 32-10, FIDELITY E-368), which caches
+ * its false answer for a police hull without scoops as Oolite does
+ * (`:2484-2497`; every recorded police fixture with an entry holds
+ * `oolite_conditionCanScoopCargo: false`). Diffing the whole input of
+ * `hashWorld` at N against that run: only the police ships `e124`..`e128`
+ * differ, in one `__cache` slot (`conditionCanScoopCargo`, -1 to 0); no other
+ * field or line moves. The browser row follows it.
  */
-const POPULATED_AI_HASH = "f454d865";
+const POPULATED_AI_HASH = "e313afa8";
 /**
  * The Node pin's timeout (R3-M5): twice its measured run time (at most 3.9 s
  * locally for either test below, plan 23.1-20), rounded up to the next minute.
@@ -1259,7 +1305,18 @@ const ENTITIES_AT_KILL = 33;
 // D-11 off gives "9c90e249", both off "e37407d7"; the world text 60 ticks after
 // the kill differs only in the 28 populated ships' `spawn:0`, now `spawn:1`,
 // the launch step's tick (e101..e128). The browser twin follows it.
-const HASH_60_AFTER_KILL = "9c90e249";
+// Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "9c90e249"
+// to "e7cbdb18", with the same measured cause as `POPULATED_AI_HASH`: the
+// float32 cabin alone gives "1553bf45", the sun's outside temperature alone
+// "9107c952", both off "9c90e249"; the world text 60 ticks after the kill
+// differs only in the player's `cabin:80.575948`, now `cabin:84.000610`. The
+// browser twin follows it.
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "e7cbdb18"
+// to "de08d4f8", with the same measured cause as `POPULATED_AI_HASH`: the
+// insulation writes off give "e7cbdb18" again; the world text 60 ticks after
+// the kill differs only in the two courier mother ships `e106` and `e107`,
+// which gain `;ins:6.000000`. The browser twin follows it.
+const HASH_60_AFTER_KILL = "de08d4f8";
 
 /** The world's live debris by kind: pods, plates and wrecks. */
 function debrisCounts(world: NonNullable<WorldLifecycle["world"]>): {
@@ -1638,7 +1695,17 @@ const DAMAGE_ENTITIES_AT_KILL = 29;
 // same measured cause as `POPULATED_AI_HASH`: D-09 off gives "ee442d26" again,
 // D-11 off gives "62b24238", both off "ee442d26"; only the 28 populated ships'
 // `spawn:0`, now `spawn:1` (e101..e128), differs. The browser twin follows it.
-const DAMAGE_HASH_60_AFTER_KILL = "62b24238";
+// Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "62b24238"
+// to "5574ee2d", with the same measured cause as `POPULATED_AI_HASH`: the
+// float32 cabin alone gives "0135d460", the sun's outside temperature alone
+// "f6550283", both off "62b24238"; only the player's `cabin:80.575948`, now
+// `cabin:84.000610`, differs. The browser twin follows it.
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "5574ee2d"
+// to "364cc94d", with the same measured cause as `POPULATED_AI_HASH`: the
+// insulation writes off give "5574ee2d" again; only the two courier mother
+// ships `e106` and `e107`, which gain `;ins:6.000000`, differ. The browser
+// twin follows it.
+const DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
 
 describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
   it("a hook-spawned fight destroys the shooter into its debris and leaves the player a damaged item", () => {
@@ -1689,6 +1756,46 @@ describe("the CBT-08 twin (plan 19-13, CBT-08)", () => {
     expect(fight.damagedAt60).toEqual(DAMAGED_AT_KILL);
     expect(fight.hash60).toBe(DAMAGE_HASH_60_AFTER_KILL);
     expect(fight.hash60).toBe(fight.sessionHash60);
+  });
+});
+
+describe("the sun skim's twin (plan 30-04, DEATH-05, D-11)", () => {
+  it("should give the replay the live session's fuel, scooped ticks and hash", () => {
+    const { sun } = lave.layout;
+    // Across the sun at 1.12 radii: the nose of the identity pose is -z.
+    const { x, y, z } = add(sun.position, vec(1.12 * sun.radius, 0, 0));
+    const flightStart: FlightStartDescriptor = {
+      position: [x, y, z],
+      orientation: [1, 0, 0, 0],
+      speed: 350,
+    };
+    const profile: PlayerProfile = {
+      ...newProfile(),
+      fuel: 10,
+      equipment: ["EQ_FUEL_SCOOPS"],
+    };
+    const s = session("?test=1&clock=manual", false, false, true);
+    s.ctx.core.profile = profile;
+    const { state } = s.ctx.core;
+    if (state === undefined) throw new Error("no state");
+    applyFlightStart(state, s.lifecycle, LAVE_SEED, flightStart);
+    expect(sessionHash(s)).toBe(
+      runTickScript([], { profile, flightStart }).hash,
+    );
+
+    s.driver.advanceTicks(300);
+    const replay = runTickScript([{ commands: [], ticks: 300 }], {
+      profile,
+      flightStart,
+    });
+
+    // 300 steps of 350 / 120 m are 875 m: 8.75 tenths.
+    const live = s.tapped.filter(({ event }) => event.kind === "fuelScooped");
+    expect(live).toHaveLength(8);
+    expect(s.ctx.core.profile.fuel).toBe(18);
+    expect(replay.fuel).toBe(18);
+    expect(replay.fuelScoopedTicks).toEqual(live.map(({ tick }) => tick));
+    expect(replay.hash).toBe(sessionHash(s));
   });
 });
 
@@ -1845,6 +1952,7 @@ describe("probe.sim", () => {
       traffic: true,
       clock: "manual",
       aiFaults: 0,
+      doppelganger: false,
     });
     expect(typeof sim.entities).toBe("number");
     for (const value of Object.values(sim)) {
@@ -1863,6 +1971,7 @@ describe("probe.sim", () => {
       traffic: false,
       clock: "realtime",
       aiFaults: -1,
+      doppelganger: false,
     };
     expect(liveEntityCount(world)).toBe(1);
     expect(s.probe.test?.worldHash()).toBe(hashBefore);
@@ -1879,6 +1988,7 @@ describe("probe.sim", () => {
       traffic: false,
       clock: "realtime",
       aiFaults: 0,
+      doppelganger: false,
     });
 
     const plain = session("?clock=manual&traffic=0");

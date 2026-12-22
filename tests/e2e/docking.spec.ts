@@ -222,8 +222,9 @@ test("a bounce shakes, flashes and messages, and a retry is immediate", async ({
   page,
 }) => {
   // The old 150 s non-launch budget plus the first-launch wait (quick
-  // 261120-ryc).
-  test.setTimeout(150_000 + FIRST_LAUNCH_WAIT_MS);
+  // 261120-ryc). 270 s since Phase 33: about 220 s on the slowest CI runner
+  // measured (run 50980185513), 67 % of the former 330 s.
+  test.setTimeout(270_000 + FIRST_LAUNCH_WAIT_MS);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());

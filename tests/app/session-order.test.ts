@@ -170,12 +170,22 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
     counted: true,
     kills: 1,
   },
+  fuelScooped: { kind: "fuelScooped" },
   legalStatusChanged: {
     kind: "legalStatusChanged",
     from: "clean",
     to: "offender",
   },
   aiFaulted: { kind: "aiFaulted", id: 101, site: "think" },
+  wreckExploded: {
+    kind: "wreckExploded",
+    position: { x: 10, y: 20, z: 30 },
+    radius: 20,
+    specKey: "wreckage-component",
+    velocity: { x: 1, y: 2, z: 3 },
+  },
+  escapePodLaunched: { kind: "escapePodLaunched", holdCargoLost: true },
+  ejectRefused: { kind: "ejectRefused", reason: "noPod" },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -192,7 +202,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 33 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 37 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -225,10 +235,14 @@ describe("the pinned subscriber order and routing table", () => {
       jettisonRefused: ["hudMessages"],
       cargoRotated: ["hudMessages"],
       killRewarded: ["damageFlow"],
+      fuelScooped: ["damageFlow"],
       legalStatusChanged: ["hudMessages"],
       aiFaulted: ["aiFaultLog"],
+      wreckExploded: ["dockFeedback"],
+      escapePodLaunched: ["stationFlow"],
+      ejectRefused: ["hudMessages"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(33);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(37);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
@@ -540,6 +554,37 @@ describe("event arm sequences (the pre-move side-effect order)", () => {
       "autosave poseSet=true clockDelta=1200",
     ]);
     expect(ctx.station.stationMessage).toBe("Docking computers engaged");
+  });
+
+  it("docked (escape pod): shows the rescue line and renders a second time before the pose and autosave (D-07)", () => {
+    const { ctx, log, router } = harness();
+    router.dispatch({ kind: "escapePodLaunched", holdCargoLost: true });
+    log.length = 0;
+    router.dispatch({ kind: "docked", via: "escapePod", clockDelta: 259_200 });
+    expect(log).toEqual([
+      "launchSequence.reset",
+      "input.setContext dockHome screen=home page=1 pending=null notice= message=",
+      "docked.show Lave",
+      "ensureSelection",
+      "renderStation message=",
+      "syncStationNav",
+      "messages.enqueue Rescued after 3 days. Escape pod and hold cargo lost. for 4",
+      "renderStation message=Rescued after 3 days. Escape pod and hold cargo lost.",
+      "input.clearAll",
+      "autosave poseSet=true clockDelta=259200",
+    ]);
+    expect(ctx.station.stationMessage).toBe(
+      "Rescued after 3 days. Escape pod and hold cargo lost.",
+    );
+  });
+
+  it("docked (escape pod) after an eject that emptied no hold cargo: the rescue line names only the pod (D-07)", () => {
+    const { ctx, router } = harness();
+    router.dispatch({ kind: "escapePodLaunched", holdCargoLost: false });
+    router.dispatch({ kind: "docked", via: "escapePod", clockDelta: 259_200 });
+    expect(ctx.station.stationMessage).toBe(
+      "Rescued after 3 days. Escape pod lost.",
+    );
   });
 
   it("docked with a pod and a fine due: the hold is unloaded, the fine charged, the station rendered, the autosave last (LAW-02)", () => {
@@ -1263,21 +1308,22 @@ describe("shipDestroyed reaches the scene's explosion layer (WORLD-17, D16-21)",
     expect(h.log).toEqual([]);
   });
 
-  it("never reads the id, the killer or the spec key", () => {
+  // Plan 32-04 (D-06): the arm reads the spec key, only to send the escape
+  // capsule to the collapse (tests/app/session/event-router-capsule.test.ts);
+  // it still never reads the id or the killer.
+  it("never reads the id or the killer", () => {
     const { h, added } = withExplosions();
     const event = {
       kind: "shipDestroyed",
       velocity: { x: 0, y: 0, z: 0 },
       position: { x: 1, y: 2, z: 3 },
       radius: 5,
+      specKey: "viper",
       get id(): never {
         throw new Error("the arm read the entity id");
       },
       get killer(): never {
         throw new Error("the arm read the killer");
-      },
-      get specKey(): never {
-        throw new Error("the arm read the spec key");
       },
     } as unknown as SimEvent;
     expect(() => {

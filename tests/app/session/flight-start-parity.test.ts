@@ -80,6 +80,46 @@ interface FrozenOldContinue {
 
 // The frozen record of the old in-flight Continue (D-14). Measured, never
 // derived: a change here needs the cause, as a twin re-pin does.
+//
+// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval, extended by
+// "Phase 30 extends the standing re-pin approval"; Node only, no browser copy):
+// the four `worldHash` values, death ram "30e2f8a7" to "b48004ad" and
+// "3b0ae2aa" to "e770c38a", Onisqu "1a6bfe3c" to "67a13a9c" and "ed6561f3" to
+// "e4d3e45b", and no other field. Cause, measured by switching the plan's two
+// insulation writes off (`kit.ts`, `traders.ts` and `spawn.ts` of the
+// population as before the task, which gives the four old values again):
+// the couriers carry Oolite's insulation 6 (`oolite-populator.js:1467`, D-05).
+// Diffing the whole input of `hashWorld` (flight, combat and world text) at
+// each of the four against that run: the two courier mother ships `e104` and
+// `e105` (`role:"trader-courier"`) gain `;ins:6.000000`; no other field or line
+// moves.
+//
+// Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval, extended by
+// "Phase 30 extends the standing re-pin approval"; Node only, no browser copy):
+// the two `worldHash` values after 240 ticks, death ram "e770c38a" to
+// "3fc856d8" and Onisqu "e4d3e45b" to "88677759", and no other field (the start
+// records do not move). Cause, measured by putting `conditions-route.ts` and
+// `configurations.ts` back as before the task (which gives both old values
+// again): a courier short of fuel flies to the sun
+// (`oolite-priorityai.js:1998-2006`, `:4662-4671`, D-05). Diffing the whole input
+// of `hashWorld` after 240 ticks against that run: only the courier mother ships
+// differ (death ram `e104` and `e105`, adders with fuel 26 tenths; Onisqu `e105`,
+// a Fer-de-Lance with 42; all `role:"trader-courier"`, `ins:6`), in `p`, `q`,
+// `steer`, `nav` (the sun's centre at 1.125 sun radii instead of the station at
+// 15 km) and one `__cache` slot (`friendlyStationExists`, which only the station
+// branch sets); no other line moves.
+//
+// Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval; Node only, no
+// browser copy): the two `worldHash` values after 240 ticks, death ram
+// "3fc856d8" to "80de6e2e" and Onisqu "88677759" to "39283c27", and no other
+// field. Cause, measured by answering the police capsule scan's scoop check
+// without the cache write (which gives both old values again): the scan asks
+// `conditionCanScoopCargo` first (`oolite-priorityai.js:2179-2182`, FIDELITY
+// E-368), which caches its false answer for a police hull without scoops as
+// Oolite does (`:2484-2497`). Diffing the whole input of `hashWorld` after 240
+// ticks against that run: only the station patrol differs (death ram `e116`,
+// Onisqu `e179`), in one `__cache` slot (`conditionCanScoopCargo`, -1 to 0);
+// no other line moves.
 
 const FROZEN_DEATH_RAM: FrozenOldContinue = {
   start: {
@@ -112,6 +152,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     combat: {
       view: "fore",
@@ -129,6 +170,8 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,
@@ -172,7 +215,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
     epoch: 0,
     worldNextId: 117,
     flightHash: "922a651e",
-    worldHash: "30e2f8a7",
+    worldHash: "b48004ad",
   },
   afterTicks: {
     state: {
@@ -204,9 +247,10 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "station",
+      doppelgangerId: 0,
     },
     flightHash: "471af4af",
-    worldHash: "3b0ae2aa",
+    worldHash: "80de6e2e",
   },
 };
 
@@ -242,6 +286,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     combat: {
       view: "fore",
@@ -259,6 +304,8 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       cargoDumpedSinceShot: false,
       cargoDumpTicks: 12000,
       hold: [],
+      fuelAccumulator: 0,
+      airResistanceFactor: 0,
     },
     profile: {
       credits: 1000,
@@ -302,7 +349,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
     epoch: 3,
     worldNextId: 180,
     flightHash: "2459d6a5",
-    worldHash: "1a6bfe3c",
+    worldHash: "67a13a9c",
   },
   afterTicks: {
     state: {
@@ -339,9 +386,10 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       repairCount: 0,
       compassMode: "auto",
       compassTarget: "planet",
+      doppelgangerId: 0,
     },
     flightHash: "047f08c4",
-    worldHash: "ed6561f3",
+    worldHash: "39283c27",
   },
 };
 

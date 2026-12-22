@@ -297,30 +297,39 @@ function fakeSun(): {
 } {
   const discGeometry = new THREE.SphereGeometry(1, 4, 2);
   const disc = new THREE.Mesh(discGeometry, new THREE.MeshBasicMaterial());
-  const corona = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial(),
-  );
   // The direct-vision glare overlay (plan 22.3-16), owned by the body too.
   const glare = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.MeshBasicMaterial(),
   );
   glare.name = "sun-glare";
+  // The star glare overlay (plan 28-04), owned by the body too.
+  const starGlare = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial(),
+  );
+  starGlare.name = "star-glare";
   let disposals = 0;
   let glareAlpha = 0;
+  let starGlareAlpha = 0;
   const discGeometryDisposals = countDisposals(discGeometry);
   return {
     body: {
       sun: disc,
-      corona,
       glare,
-      coronaRadius: 1,
+      starGlare,
+      coronaFlare: 0.028528,
       get glareAlpha() {
         return glareAlpha;
       },
       setGlare: (alpha: number) => {
         glareAlpha = alpha;
+      },
+      get starGlareAlpha() {
+        return starGlareAlpha;
+      },
+      setStarGlare: (alpha: number) => {
+        starGlareAlpha = alpha;
       },
       update: () => undefined,
       dispose: () => {
@@ -1096,6 +1105,7 @@ describe("SystemScene owns only what it created", () => {
       root,
       add: () => undefined,
       update: () => undefined,
+      clear: () => undefined,
       dispose: () => {
         disposals += 1;
       },
@@ -1135,7 +1145,9 @@ describe("SystemScene owns only what it created", () => {
     const layer: ExplosionLayer = {
       root: real.root,
       add: () => undefined,
+      addCollapse: () => undefined,
       update: () => undefined,
+      clear: () => undefined,
       dispose: () => {
         disposals += 1;
       },

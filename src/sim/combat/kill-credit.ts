@@ -45,6 +45,7 @@ export function killVictimOf(
   return {
     scanClass: entity.scanClass,
     bounty: entity.kind === "cargo" ? DEBRIS_BOUNTY : entity.bounty,
+    ...(entity.hulk ? { hulk: true } : {}),
   };
 }
 

@@ -15,6 +15,7 @@ import type { Facing } from "../combat/mounts.js";
 import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import type { CrewRecord } from "./crew.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import type { Body, SystemLayout } from "./layout.js";
 
@@ -73,16 +74,6 @@ export interface WeaponComponent {
   portTemperature: number;
   starboardTemperature: number;
   loadedFacing: Facing;
-}
-
-/**
- * The fuel-injector state (FOUND-20): Oolite's `fuel_accumulator`, a float in
- * `0..MAX_INJECTOR_ACCUMULATOR`. It starts at 1.0 (`ShipEntity.m:557`) and burns
- * `delta_t * afterburner_rate` while the afterburner runs, wrapping from below 0
- * by adding 1.0 and spending one unit of `Entity.fuel` (`:5845-5852`).
- */
-export interface InjectorState {
-  accumulator: number;
 }
 
 /**
@@ -240,12 +231,26 @@ export interface Entity {
   homeSystem: number;
   destinationSystem: number;
   /**
-   * The fuel-injector state (FOUND-20): null = no fuel injectors. Oolite's
-   * `fuel_accumulator` (see `InjectorState`); the equipment roll is a stateless
-   * `inj` fork at spawn (Phase 22) and NPC injector use is CBT-20 (Phase 23).
-   * Hashed as the optional `;inj:` segment (null omitted).
+   * Whether the ship has fuel injectors (FOUND-20, D-07): Oolite's
+   * `has_fuel_injection`, rolled once at spawn. The populator draws it from the
+   * `injector` tag of the population stream (`./population/streams.ts`) into
+   * its draft boolean; NPC injector use is CBT-20 (Phase 23). While true, the
+   * ship hashes its `fuelAccumulator` as the optional `;inj:` segment, the v5
+   * text unchanged.
    */
-  injector: InjectorState | null;
+  hasInjectors: boolean;
+  /**
+   * The ship's fuel accumulator (D-07, snapshot v6): Oolite's per-ship
+   * `fuel_accumulator`, a float in `0..MAX_FUEL_ACCUMULATOR`. It starts at 1.0
+   * for every NPC, with or without injectors (`ShipEntity.m:557`,
+   * `NPC_START_FUEL_ACCUMULATOR`), and burns `delta_t * afterburner_rate` while
+   * the afterburner runs, wrapping from below 0 by adding 1.0 and spending one
+   * unit of `Entity.fuel` (`:5845-5852`). One value per ship, shared by the
+   * injector burn and the sun skim (Phase 30), which needs no injectors.
+   * Hashed as `;inj:` while `hasInjectors` (above), else as the optional last
+   * v6 segment `;facc:` (1 omitted).
+   */
+  fuelAccumulator: number;
   /**
    * The per-facing weapon types (FOUND-20): all null = the record's compiled
    * types. Hashed as one optional `;wty:` segment naming all four facings,
@@ -313,6 +318,81 @@ export interface Entity {
    * `;lights:` segment and snapshotted only when true.
    */
   lightsActive?: boolean;
+  /**
+   * The ship's cabin temperature (FOUND-21, snapshot v6): Oolite's
+   * `ship_temperature`, which starts at `SHIP_MIN_CABIN_TEMP` 60
+   * (`ShipEntity.m:209`), a finite number in `0..MAX_SHIP_TEMPERATURE`. Since
+   * Phase 30 (AI-16) the heat step of a ship (`stepShipHeat`,
+   * `../combat/heat.ts`, `ShipEntity.m:2254-2265`) heats it near the sun and
+   * cools it toward 60, writing the field only when the value changes, and a
+   * ship above 256 burns. Pods, plates and wrecks keep it as it is. Hashed as
+   * the optional `;tmp:` segment (60 omitted).
+   */
+  temperature: number;
+  /**
+   * The ship's heat insulation (FOUND-21, snapshot v6, Phase 27 D-14): Oolite's
+   * per-ship `heat_insulation`, the divisor of every heat term
+   * (`ShipEntity.m:2256-2261`, `:11432-11440`), read by the AI's sun-skim
+   * decision (`oolite-priorityai.js:2005`). Pristine `DEFAULT_HEAT_INSULATION`
+   * (1, `ShipEntity.m:697`), bounded `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`
+   * (`./limits.ts`); nothing writes it in Phase 27. Its writers (Phase 30,
+   * plan 30-08): the courier's 6 on the mother ship
+   * (`oolite-populator.js:1467`) and `makeSunSkimmer`'s
+   * `1000 / maxFlightSpeed + 1` for a sun-skimmer, launched or arriving
+   * (`Universe.m:8062-8071`, `:2676-2690`), both passed at spawn. The two
+   * inheritance rules, an escort taking a higher mother value
+   * (`ShipEntity.m:1759-1760`) and a station-launched ship taking the
+   * station's (`StationEntity.m:1356`, `:1453`), are not coming: nothing in
+   * the population reaches them (FIDELITY E-426, D-12). The record's compiled
+   * `heatInsulation` is still read by nobody, because every record holds 1.
+   * Debris and cargo entities keep the pristine 1;
+   * the wreck's Oolite insulation 1e7 (`Universe.m:5515`) is not stored, it
+   * stays folded into `WRECK_COOLING_PER_SECOND` (`./debris.ts`) unless Phase
+   * 30 decides otherwise. Hashed as the optional `;ins:` segment (1 omitted).
+   */
+  heatInsulation: number;
+  /**
+   * The ship's crew (FOUND-21, snapshot v6): one Oolite `OOCharacter` as a
+   * `CrewRecord` (`./crew.ts`), or null for none. Phase 32 creates it at
+   * abandonment and moves it into the launched capsule; nothing writes it in
+   * Phase 27. Hashed as the optional `;crew:` segment (null omitted).
+   */
+  crew: CrewRecord | null;
+  /**
+   * Whether the ship is an abandoned hulk (FOUND-21, snapshot v6): Oolite's
+   * `isHulk`, which `launchEscapeCapsule` sets once the crew's main pod
+   * launched (`ShipEntity.m:10838`); pristine false. Nothing sets it before
+   * Phase 32. The flag is only Oolite's `setHulk:` (`ShipEntity.m:7707-7712`).
+   * Phase 32 hand-offs: `abandonShip` (`ShipEntity.m:11576-11606`) also removes
+   * every `EQ_ESCAPE_POD` item (here `escapePodsLaunched` above 0), switches to
+   * `nullAI` and `BEHAVIOUR_IDLE`, sets `CLASS_CARGO` (the existing
+   * `scanClass`), halves the thrust to at most 5 (derivable from the record's
+   * thrust and `hulk`, so no thrust field), zeroes the desired speed and leaves
+   * its group and owner (the existing `groupId` and `ownerId`); none of those
+   * needs a new hashed field. Hashed as the optional `;hulk:1` segment (false
+   * omitted).
+   */
+  hulk: boolean;
+  /**
+   * The absolute world tick at which an abandoned police or defence hull
+   * explodes (FOUND-21, snapshot v6): Oolite's 10 s timer under
+   * `oolite_flag_selfDestructAbandonedShip` (`oolite-priorityai.js:5583-5588`).
+   * The world steps at a fixed 120 ticks per second, so Phase 32 writes the
+   * abandonment tick plus 1,200 (E-320, a recorded cut until then). A uint32,
+   * present only on a hulk (Oolite starts the timer from the
+   * `shipLaunchedEscapePod` response, after the main pod set the hulk). Hashed
+   * as the optional `;sd:` segment (absent omitted).
+   */
+  selfDestructTick?: number;
+  /**
+   * The escape capsules this ship launched (FOUND-21, snapshot v6), an integer
+   * 0 to `MAX_ESCAPE_PODS` (Oolite caps `n_pods` at 65,
+   * `ShipEntity.m:10821-10823`). A ship has its pod while its stateless fitting
+   * roll passed and this is 0, which replaces Oolite's removal of
+   * `EQ_ESCAPE_POD` at abandonment. Nothing launches one before Phase 32.
+   * Hashed as the optional `;pods:` segment (0 omitted).
+   */
+  escapePodsLaunched: number;
 }
 
 /**
@@ -386,11 +466,13 @@ export interface SpawnInit {
   homeSystem?: number;
   /** The destination system index (FOUND-20): -1 or 0 to `MAX_SYSTEM_INDEX`. Defaults to -1. */
   destinationSystem?: number;
+  /** Whether the ship has fuel injectors (D-07). Defaults to false; Phase 22's populator rolls it. */
+  hasInjectors?: boolean;
   /**
-   * The fuel-injector state (FOUND-20): null (the default) or an accumulator in
-   * `0..MAX_INJECTOR_ACCUMULATOR`. Phase 22's populator rolls the equipment.
+   * The fuel accumulator (D-07): a finite number in `0..MAX_FUEL_ACCUMULATOR`.
+   * Defaults to `NPC_START_FUEL_ACCUMULATOR` (1, `ShipEntity.m:557`).
    */
-  injector?: InjectorState | null;
+  fuelAccumulator?: number;
   /**
    * The per-facing weapon types (FOUND-20): all four members, each null or an
    * `EQ_WEAPON_*` key of at most `MAX_WEAPON_TYPE_LENGTH`. Defaults to all null.
@@ -398,6 +480,28 @@ export interface SpawnInit {
   weaponTypes?: WeaponTypes;
   /** Oolite's `being_fined` bit (FOUND-20). Defaults to false. */
   markedForFines?: boolean;
+  /**
+   * The cabin temperature (FOUND-21): a finite number in
+   * `0..MAX_SHIP_TEMPERATURE`. Defaults to `SHIP_MIN_CABIN_TEMP` (60).
+   */
+  temperature?: number;
+  /**
+   * The heat insulation (FOUND-21, D-14): a finite number in
+   * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION`. Defaults to
+   * `DEFAULT_HEAT_INSULATION` (1).
+   */
+  heatInsulation?: number;
+  /** The crew (FOUND-21): null (the default) or a valid `CrewRecord`, stored as a copy. */
+  crew?: CrewRecord | null;
+  /** Whether the ship is an abandoned hulk (FOUND-21). Defaults to false. */
+  hulk?: boolean;
+  /**
+   * The self-destruct tick (FOUND-21): a uint32, only with `hulk` true.
+   * Defaults to absent.
+   */
+  selfDestructTick?: number;
+  /** The launched escape pods (FOUND-21): an integer in `0..MAX_ESCAPE_PODS`. Defaults to 0. */
+  escapePodsLaunched?: number;
 }
 
 /**

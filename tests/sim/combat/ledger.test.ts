@@ -22,7 +22,7 @@ import type {
   InternalDamagePod,
 } from "../../../src/sim/combat/internal-damage.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
-import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import type { HitReaction, HitRecord } from "../../../src/sim/combat/ledger.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerDeathCause, SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -32,8 +32,10 @@ import { createRngState, rngNext } from "../../../src/sim/rng.js";
 import {
   MAIN_STATION_ID,
   NO_ENTITY,
+  PLANET_ID,
   PLAYER_ID,
   STATION_NAV_BUOY_ID,
+  SUN_ID,
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -86,6 +88,34 @@ function energyOf(world: World, id: number): number {
   const entity = world.store.get(id);
   if (entity === undefined) throw new Error(`no entity ${id}`);
   return entity.energy;
+}
+
+function temperatureOf(world: World, id: number): number {
+  const entity = world.store.get(id);
+  if (entity === undefined) throw new Error(`no entity ${id}`);
+  return entity.temperature;
+}
+
+/** `run` with the mass lookup that `resolveShots` builds from the NPC facts. */
+function hitWithMasses(
+  world: World,
+  records: readonly HitRecord[],
+  massOf: (id: number) => number,
+): void {
+  applyLedger(
+    world,
+    true,
+    player(),
+    createPlayerCombatState(),
+    records,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    massOf,
+  );
 }
 
 function run(
@@ -550,6 +580,486 @@ describe("applyLedger", () => {
     const { lethal } = run(world, [record(victim, PLAYER_ID, 6)]);
     expect(lethal).toEqual([{ victim, killer: PLAYER_ID }]);
     expect(energyOf(world, victim)).toBe(0);
+  });
+});
+
+/**
+ * Contact with the planet or the sun (DEATH-03, Phase 29): the entity half of
+ * the branch, with hand-built records as the pass queues them, amount 0. The
+ * player's half runs through the pass in `stellar.test.ts`.
+ */
+describe("applyLedger stellar records", () => {
+  it("should collect a ship and a pod once each, with nobody credited and no hit event", () => {
+    const world = createWorld(1);
+    const trader = ship(world, 100);
+    const pod = ship(world, 1, "cargo");
+
+    const { lethal, events } = run(world, [
+      record(trader, PLANET_ID, 0, "stellar"),
+      record(pod, SUN_ID, 0, "stellar"),
+      record(trader, SUN_ID, 0, "stellar"),
+    ]);
+
+    expect(lethal).toEqual([
+      { victim: trader, killer: NO_ENTITY },
+      { victim: pod, killer: NO_ENTITY },
+    ]);
+    expect(events).toEqual([]);
+    expect([energyOf(world, trader), energyOf(world, pod)]).toEqual([0, 0]);
+    // The ledger marks nothing dead.
+    expect(world.store.get(trader)?.dead).toBe(false);
+  });
+
+  it("should keep the killer of an earlier lethal laser record of the same call", () => {
+    const world = createWorld(1);
+    const victim = ship(world, 10);
+
+    const { lethal } = run(world, [
+      record(victim, PLAYER_ID, 15),
+      record(victim, PLANET_ID, 0, "stellar"),
+    ]);
+
+    expect(lethal).toEqual([{ victim, killer: PLAYER_ID }]);
+  });
+
+  it("should kill a pod in tow: the pass decided who touched, the ledger asks for the kind only", () => {
+    const world = createWorld(1);
+    const pod = ship(world, 1, "cargo");
+    const entity = world.store.get(pod);
+    if (entity === undefined) throw new Error("no pod");
+    entity.nav.behaviour = "TRACTORED";
+
+    const { lethal } = run(world, [record(pod, PLANET_ID, 0, "stellar")]);
+
+    expect(lethal).toEqual([{ victim: pod, killer: NO_ENTITY }]);
+  });
+
+  it("should skip a wreck, a buoy, the station and a missing id", () => {
+    const world = createWorld(1);
+    const wreck = ship(world, 10, "wreckage");
+    const buoyHealth = { ...world.staticHealth };
+
+    const result = run(
+      world,
+      [wreck, STATION_NAV_BUOY_ID, MAIN_STATION_ID, 9999].map((target) =>
+        record(target, PLANET_ID, 0, "stellar"),
+      ),
+    );
+
+    expect(result).toEqual({ lethal: [], events: [] });
+    expect(energyOf(world, wreck)).toBe(10);
+    expect(world.staticHealth).toEqual(buoyHealth);
+  });
+
+  it("should do nothing to a ship on a tick that did not step the world, or with no world", () => {
+    const world = createWorld(1);
+    const trader = ship(world, 100);
+    const records = [record(trader, PLANET_ID, 0, "stellar")];
+
+    expect(run(world, records, { stepped: false })).toEqual({
+      lethal: [],
+      events: [],
+    });
+    expect(run(undefined, records)).toEqual({ lethal: [], events: [] });
+    expect(energyOf(world, trader)).toBe(100);
+  });
+
+  it("should skip the player when there is no combat state", () => {
+    expect(
+      run(undefined, [record(PLAYER_ID, SUN_ID, 0, "stellar")], {
+        combat: false,
+      }),
+    ).toEqual({ lethal: [], events: [] });
+  });
+});
+
+describe("applyLedger heat records", () => {
+  it("should drain both shields alike and kill by the bank, naming the body", () => {
+    const { combat, outcome } = burn([heat(600, SUN_ID)]);
+
+    expect([combat.fwdShield, combat.aftShield, combat.energy]).toEqual([
+      0, 0, 0,
+    ]);
+    expect(outcome.playerDeath).toEqual({ damage: "heat", culprit: "sun" });
+  });
+
+  it("should name no culprit when no body is the source", () => {
+    const { outcome } = burn([heat(600, NO_ENTITY)]);
+
+    expect(outcome.playerDeath).toEqual({ damage: "heat" });
+  });
+
+  it("should not kill while the bank holds, and kill when it reaches 0 exactly", () => {
+    // 2 * 128 of shield, then 256 of energy.
+    expect(burn([heat(511, SUN_ID)]).combat.energy).toBe(1);
+    expect(burn([heat(511, SUN_ID)]).outcome).toEqual({});
+    expect(burn([heat(512, SUN_ID)]).outcome.playerDeath?.damage).toBe("heat");
+  });
+
+  it("should post no hit, make no reaction and roll no internal damage", () => {
+    for (let tick = 0; tick < 50; tick += 1) {
+      const { combat, events, reactions } = burn([heat(400, SUN_ID)], tick);
+
+      expect(combat.energy).toBe(112);
+      expect(events).toEqual([]);
+      expect(reactions).toEqual([]);
+      expect(combat.hold).toEqual([{ commodity: "food", amount: 1 }]);
+    }
+  });
+
+  it("should ignore heat after a lethal laser hit of the same call, and the other way round", () => {
+    const laser = record(PLAYER_ID, NO_ENTITY, 600);
+
+    expect(burn([laser, heat(600, SUN_ID)]).outcome.playerDeath).toEqual({
+      damage: "laser",
+    });
+    const heatFirst = burn([heat(600, SUN_ID), laser]);
+    expect(heatFirst.outcome.playerDeath).toEqual({
+      damage: "heat",
+      culprit: "sun",
+    });
+    expect(heatFirst.events).toEqual([]);
+  });
+
+  it("should skip the player when there is no combat state", () => {
+    expect(run(undefined, [heat(600, SUN_ID)], { combat: false })).toEqual({
+      lethal: [],
+      events: [],
+    });
+  });
+
+  function heat(amount: number, source: number): HitRecord {
+    return record(PLAYER_ID, source, amount, "heat");
+  }
+
+  /** One ledger call on a new ship with a pod and an item that always breaks. */
+  function burn(records: readonly HitRecord[], tick = 0) {
+    const combat = createPlayerCombatState();
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    const flight = player();
+    flight.tick = tick;
+    const events: SimEvent[] = [];
+    const reactions: HitReaction[] = [];
+    const outcome: { playerDeath?: PlayerDeathCause } = {};
+    applyLedger(
+      createWorld(1),
+      true,
+      flight,
+      combat,
+      records,
+      events,
+      { items: [{ key: "k_ecm", damageProbability: 1 }], capacityPods: 20 },
+      outcome,
+      reactions,
+    );
+    return { combat, events, outcome, reactions };
+  }
+});
+
+describe("applyLedger records on the player (Phase 31, D-05)", () => {
+  /** One ledger call of `records` on a ship with 3 energy and no shields. */
+  function hit(mode: FlightState["mode"], records: readonly HitRecord[]) {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    combat.aftShield = 0;
+    combat.energy = 3;
+    combat.hold = [{ commodity: "food", amount: 1 }];
+    const before = structuredClone(combat);
+    const flight = player();
+    flight.mode = mode;
+    const events: SimEvent[] = [];
+    const reactions: HitReaction[] = [];
+    const outcome: { playerDeath?: PlayerDeathCause } = {};
+    const lethal = applyLedger(
+      createWorld(1),
+      true,
+      flight,
+      combat,
+      records,
+      events,
+      { items: [{ key: "k_ecm", damageProbability: 1 }], capacityPods: 20 },
+      outcome,
+      reactions,
+    );
+    return { combat, before, events, reactions, outcome, lethal };
+  }
+
+  const RECORDS: readonly (readonly [string, HitRecord])[] = [
+    ["laser", record(PLAYER_ID, NO_ENTITY, 600)],
+    ["scrape", record(PLAYER_ID, NO_ENTITY, 600, "scrape")],
+    ["heat", record(PLAYER_ID, SUN_ID, 600, "heat")],
+    ["stellar", record(PLAYER_ID, PLANET_ID, 0, "stellar")],
+  ];
+
+  it.each(RECORDS)(
+    "should apply no %s record to a player in the escape pod",
+    (_kind, lethalRecord) => {
+      const { combat, before, events, reactions, outcome, lethal } = hit(
+        "escapePod",
+        [lethalRecord],
+      );
+
+      expect(combat).toEqual(before);
+      expect(events).toEqual([]);
+      expect(reactions).toEqual([]);
+      expect(outcome).toEqual({});
+      expect(lethal).toEqual([]);
+    },
+  );
+
+  it.each(RECORDS)(
+    "should kill a player in flight with the same %s record",
+    (_kind, lethalRecord) => {
+      const { combat, outcome } = hit("inFlight", [lethalRecord]);
+
+      expect(combat.energy).toBe(0);
+      expect(outcome.playerDeath).toBeDefined();
+    },
+  );
+});
+
+describe("applyLedger laser heat on NPC ships (AI-16, ShipEntity.m:11432-11440)", () => {
+  it("should warm a ship by half the damage without a mass lookup", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should divide the heat by the ship's insulation", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+    world.store.get(id)!.heatInsulation = 6;
+
+    run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(Math.fround(60 + 50 / 6));
+  });
+
+  it("should read the mass from the lookup: a hull above 400,000 warms less", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    hitWithMasses(world, [record(id, PLAYER_ID, 100)], () => 800_000);
+
+    expect(temperatureOf(world, id)).toBe(85);
+  });
+
+  it("should take the light hull's factor for a mass of 0", () => {
+    const world = createWorld(1);
+    const id = ship(world, 500);
+
+    hitWithMasses(world, [record(id, PLAYER_ID, 100)], () => 0);
+
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should stop at 256 and never go above", () => {
+    const world = createWorld(1);
+    const id = ship(world, 5_000);
+    world.store.get(id)!.temperature = 250;
+
+    run(world, [record(id, PLAYER_ID, 100), record(id, PLAYER_ID, 100)]);
+
+    expect(temperatureOf(world, id)).toBe(256);
+  });
+
+  it("should warm a ship that the hit kills too", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal } = run(world, [record(id, PLAYER_ID, 100)]);
+
+    expect(lethal).toEqual([{ victim: id, killer: PLAYER_ID }]);
+    expect(temperatureOf(world, id)).toBe(110);
+  });
+
+  it("should warm nobody with a scrape, and no pod with a laser", () => {
+    const world = createWorld(1);
+    const scraped = ship(world, 500);
+    const pod = ship(world, 500, "cargo");
+
+    run(world, [
+      record(scraped, PLAYER_ID, 100, "scrape"),
+      record(pod, PLAYER_ID, 100),
+    ]);
+
+    expect(temperatureOf(world, scraped)).toBe(60);
+    expect(temperatureOf(world, pod)).toBe(60);
+  });
+});
+
+describe("applyLedger heat records on ships (AI-16, Phase 30, D-09)", () => {
+  it("should lower the energy and post no hit while the ship holds", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [record(id, SUN_ID, 4, "heat")]);
+
+    expect(energyOf(world, id)).toBe(6);
+    expect(lethal).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("should credit nobody, whatever the record's source", () => {
+    for (const source of ["sun", "player", "ship"] as const) {
+      const world = createWorld(1);
+      const burning = ship(world, 10);
+      const shooter = ship(world, 10);
+      const id =
+        source === "sun" ? SUN_ID : source === "player" ? PLAYER_ID : shooter;
+
+      const { lethal } = run(world, [record(burning, id, 10, "heat")]);
+
+      expect(lethal, source).toEqual([{ victim: burning, killer: NO_ENTITY }]);
+    }
+  });
+
+  it("should make no reaction", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+    const reactions: HitReaction[] = [];
+
+    applyLedger(
+      world,
+      true,
+      player(),
+      createPlayerCombatState(),
+      [record(id, PLAYER_ID, 20, "heat")],
+      [],
+      undefined,
+      undefined,
+      reactions,
+    );
+
+    expect(reactions).toEqual([]);
+  });
+
+  it("should count a doomed ship once and skip a later laser on it", () => {
+    const world = createWorld(1);
+    const id = ship(world, 10);
+
+    const { lethal, events } = run(world, [
+      record(id, SUN_ID, 20, "heat"),
+      record(id, SUN_ID, 20, "heat"),
+      record(id, PLAYER_ID, 15),
+    ]);
+
+    expect(lethal).toEqual([{ victim: id, killer: NO_ENTITY }]);
+    expect(events).toEqual([]);
+  });
+
+  it("should heat no pod, plate or wreck, and nothing on a world that was not stepped", () => {
+    const world = createWorld(1);
+    const pod = ship(world, 1, "cargo");
+    const wreck = ship(world, 1, "wreckage");
+    const cobra = ship(world, 10);
+
+    run(world, [
+      record(pod, SUN_ID, 5, "heat"),
+      record(wreck, SUN_ID, 5, "heat"),
+    ]);
+    run(world, [record(cobra, SUN_ID, 5, "heat")], { stepped: false });
+
+    expect(energyOf(world, pod)).toBe(1);
+    expect(energyOf(world, wreck)).toBe(1);
+    expect(energyOf(world, cobra)).toBe(10);
+  });
+});
+
+describe("applyLedger laser heat and the insulation (CBT-13)", () => {
+  /** One laser hit that overflows a spent shield, at the given insulation. */
+  function hit(insulation?: number) {
+    const combat = createPlayerCombatState();
+    combat.fwdShield = 0;
+    const events: SimEvent[] = [];
+    const args = [
+      undefined,
+      true,
+      player(),
+      combat,
+      [record(PLAYER_ID, NO_ENTITY, 40)],
+      events,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ] as const;
+    if (insulation === undefined) applyLedger(...args);
+    else applyLedger(...args, insulation);
+    return { combat, events };
+  }
+
+  it("should heat by half as much with insulation 2 and change nothing else", () => {
+    const bare = hit(1);
+    const shielded = hit(2);
+
+    expect(bare.combat.cabinTemp).toBe(80);
+    expect(shielded.combat.cabinTemp).toBe(70);
+    expect(shielded.combat.energy).toBe(bare.combat.energy);
+    expect(shielded.combat.fwdShield).toBe(bare.combat.fwdShield);
+    expect(shielded.combat.aftShield).toBe(bare.combat.aftShield);
+    expect(shielded.events).toEqual(bare.events);
+  });
+
+  it("should heat like insulation 1 when none is passed", () => {
+    expect(hit().combat.cabinTemp).toBe(hit(1).combat.cabinTemp);
+  });
+
+  it("should heat both hits of one call by half when the first breaks the shield", () => {
+    const facts: InternalDamageFacts = {
+      items: [{ key: "EQ_HEAT_SHIELD", damageProbability: 1 }],
+      capacityPods: 20,
+    };
+    const hits = [
+      record(PLAYER_ID, NO_ENTITY, 40),
+      record(PLAYER_ID, NO_ENTITY, 40),
+    ];
+    // Spent shields, so each hit overflows: 40 * 0.5 / 2 = 10 degrees a hit.
+    const callAt = (tick: number, insulation: number) => {
+      const combat = createPlayerCombatState();
+      combat.fwdShield = 0;
+      combat.aftShield = 0;
+      const flight = player();
+      flight.tick = tick;
+      const events: SimEvent[] = [];
+      applyLedger(
+        createWorld(1),
+        true,
+        flight,
+        combat,
+        hits,
+        events,
+        facts,
+        undefined,
+        undefined,
+        undefined,
+        insulation,
+      );
+      return { combat, events };
+    };
+    // The first tick whose roll after the first hit breaks the shield.
+    let tick = 0;
+    while (
+      !callAt(tick, 2).events.some((event) => event.kind === "equipmentDamaged")
+    ) {
+      tick += 1;
+      if (tick > 500) throw new Error("vacuity guard: the shield never breaks");
+    }
+
+    const { combat, events } = callAt(tick, 2);
+
+    // The break comes after the first hit, and the second still heats by half.
+    expect(events.map((event) => event.kind)).toEqual([
+      "shipHit",
+      "equipmentDamaged",
+      "shipHit",
+    ]);
+    expect(combat.cabinTemp).toBe(80);
+    // Not vacuous: at insulation 1 both hits heat in full.
+    expect(callAt(tick, 1).combat.cabinTemp).toBe(100);
   });
 });
 

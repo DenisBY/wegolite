@@ -48,6 +48,9 @@
  * no draw above moves. The survivor at capsule index `i` is the pod `hold[i]`
  * (`[jetsam objectAtIndex:i]`, `ShipEntity.m:7841`); a `null` entry is an
  * anonymous pod. A plate carries 1 t of Alloys (`ShipEntity.m:8105`).
+ * A surviving entry with a crew is a scooped escape capsule (D-10, plan 32-11):
+ * after the same draws it is released as a flying capsule through the caller's
+ * `relaunch` (`releaseDebris`, `ShipEntity.m:7863-7873`).
  *
  * Records (D16-15): a pod or a plate is kind `cargo`, scan class `CLASS_CARGO`, max energy
  * 1, no recharge, no AI, speed 0, the pod model's radius. Its position is the
@@ -62,15 +65,17 @@
  * A wreck (D16-15) is kind `wreckage`, scan class `CLASS_NO_DRAW`
  * (`shipdata.plist:4243`), no AI, no recharge, with `energy = maxEnergy =
  * lifetime / 2 = 375 u + 125 i + 50` (`ShipEntity.m:8063-8064`, `Universe.m:
- * 5517`; Oolite's `max_energy` 20000 is irrelevant because nothing recharges a
+ * 5516`; Oolite's `max_energy` 20000 is irrelevant because nothing recharges a
  * wreck). Its position is the victim's position plus a random solid point of
  * the victim's octree (`randomOctreePoint`, the origin when the table does not
  * hold it) rotated by the victim's orientation; its model is rescaled
  * uniformly to `0.1 x victim mass x (0.75 .. 1.25)`, so its radius is
  * `model.radius x cbrt(expected mass / model.mass)`; its velocity is the
  * victim's total velocity plus `normal(dir) x u x radius`. It burns down in
- * `stepDebris` (`./step.ts`, D16-11) and leaves through `killShip`. Wreckage
- * spawns only while fewer than `WRECKAGE_ENTITY_LIMIT` entities are live.
+ * `stepDebris` (`./step.ts`, D16-11) and leaves through `killShip`. A wreck
+ * shares the debris gate: it spawns only while fewer than `DEBRIS_ENTITY_LIMIT`
+ * entities are live, tested per wreck after its draws (Phase 32 D-05, FIDELITY
+ * E-74; Oolite's separate `0.50 * UNIVERSE_MAX_ENTITIES` is not scaled down).
  *
  * Debris is no laser, ident, scanner, mass-lock or jump-blockage candidate in
  * this phase (D16-03, OC-3): the existing `kind === "ship"` and
@@ -103,6 +108,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
+import type { HoldPod } from "../economy/cargo.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { Entity } from "./entity.js";
 import { MAX_ENTITIES } from "./ids.js";
@@ -125,6 +131,8 @@ import {
   isBuoySubentityAttached,
 } from "./statics.js";
 import type { BuoyKey } from "./statics.js";
+import type { CapsuleModel } from "./capsule.js";
+import type { CrewRecord } from "./crew.js";
 import { liveEntityCount, spawnEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -178,6 +186,12 @@ export interface DebrisContent {
    * Absent means anonymous pods.
    */
   readonly market?: readonly PodMarketEntry[];
+  /**
+   * The escape capsule's spawn facts (plan 32-04), for the abandonment, the
+   * jettison relaunch and the `?test=1` hook (`./capsule.ts`, `spawnCapsule`).
+   * Absent means no capsule can spawn.
+   */
+  readonly capsule?: CapsuleModel;
 }
 
 /** One good's stock in `DebrisContent.market`: a commodity key and its quantity. */
@@ -281,13 +295,6 @@ export const DEFAULT_FRAGMENT_CHANCE = Math.fround(0.9);
  */
 export const DEBRIS_ENTITY_LIMIT = 0.95 * MAX_ENTITIES;
 
-/**
- * The live-entity limit below which a wreck spawns (`ShipEntity.m:8047`,
- * `0.5 * UNIVERSE_MAX_ENTITIES`), 128: wreckage spawns while at most 127
- * entities are live (`wreckAdmitted`).
- */
-export const WRECKAGE_ENTITY_LIMIT = 0.5 * MAX_ENTITIES;
-
 /** Draws per surviving pod: box 3, jitter 3, velocity 3, quaternion 4. */
 export const POD_DRAWS_PER_SURVIVOR = 13;
 
@@ -311,14 +318,14 @@ export const WRECK_LIFETIME_BASE = 100;
 
 /**
  * A wreck's mass as a fraction of its victim's: `expected_mass = 0.1f * [ship
- * mass] * (0.75 + 0.5 * randf())` (`Universe.m:5503`).
+ * mass] * (0.75 + 0.5 * randf())` (`Universe.m:5502`).
  */
 export const WRECK_MASS_FRACTION = 0.1;
 
-/** The low end of the wreck-mass spread, `0.75` (`Universe.m:5503`). */
+/** The low end of the wreck-mass spread, `0.75` (`Universe.m:5502`). */
 const WRECK_MASS_SPREAD_LOW = 0.75;
 
-/** The width of the wreck-mass spread, `0.5` (`Universe.m:5503`). */
+/** The width of the wreck-mass spread, `0.5` (`Universe.m:5502`). */
 const WRECK_MASS_SPREAD = 0.5;
 
 /**
@@ -329,14 +336,14 @@ const WRECK_MASS_SPREAD = 0.5;
  */
 export const OCTANT_DRAWS_PER_WRECK = MAX_OCTREE_DEPTH;
 
-/** A wreck starts at 1000 degrees (`Universe.m:5515`, `setTemperature:1000.0`). */
+/** A wreck starts at 1000 degrees (`Universe.m:5514`, `setTemperature:1000.0`). */
 export const WRECK_START_TEMPERATURE = 1000;
 
 /**
  * A wreck cools by 10 degrees per second: the cooling branch of
  * `ShipEntity.m:2254-2272` with no sun is `(0 - 100 * insulation - T) * dt *
  * SHIP_COOLING_FACTOR / insulation` with `SHIP_COOLING_FACTOR` 0.1
- * (`ShipEntity.h:63`) and the wreck's insulation 1e7 (`Universe.m:5516`), that
+ * (`ShipEntity.h:63`) and the wreck's insulation 1e7 (`Universe.m:5515`), that
  * is `-(10 + 1e-8 T) dt`. The `1e-8 T` term is dropped (below 1e-5 relative).
  */
 export const WRECK_COOLING_PER_SECOND = 10;
@@ -472,10 +479,15 @@ export function debrisAdmitted(world: World): boolean {
 
 /**
  * True when the cap admits one more wreck: the live count is below
- * `WRECKAGE_ENTITY_LIMIT` (128, which also keeps it below the debris limit).
+ * `DEBRIS_ENTITY_LIMIT`, the same gate as a pod or plate (Phase 32 D-05,
+ * FIDELITY E-74). Oolite's wreck gate is `0.50 * UNIVERSE_MAX_ENTITIES`
+ * (`ShipEntity.m:8047`, 1,024), which no stock system reaches, so Oolite throws
+ * wrecks whenever its debris gate admits debris; scaled to 128 it refused every
+ * wreck in a busy system (Dizaoner starts with 134 live). Asked once per wreck
+ * after its draws, so no draw moves.
  */
 function wreckAdmitted(world: World): boolean {
-  return liveEntityCount(world) < WRECKAGE_ENTITY_LIMIT;
+  return liveEntityCount(world) < DEBRIS_ENTITY_LIMIT;
 }
 
 /**
@@ -526,9 +538,10 @@ function finiteVecOrZero(v: Vec3): Vec3 {
 }
 
 /**
- * Attempt one wreck's spawn behind the wreckage gate (D16-05). As for a pod,
- * the result is never read: a missing model, a non-finite or non-positive
- * radius or energy, or the cap leaves `nextId` and every later draw untouched.
+ * Attempt one wreck's spawn behind the debris gate (`wreckAdmitted`, D16-05).
+ * As for a pod, the result is never read: a missing model, a non-finite or
+ * non-positive radius or energy, or the cap leaves `nextId` and every later
+ * draw untouched.
  */
 function spawnWreck(
   world: World,
@@ -922,8 +935,9 @@ function modelOf(value: unknown): DebrisModel | undefined {
 }
 
 /**
- * The mass in kg of a debris entity: the model among the pod, the plate and
- * the wrecks whose key is the entity's spec key, scaled by the cube of the
+ * The mass in kg of a debris entity: the model among the pod, the plate, the
+ * wrecks and the escape capsule (plan 32-08: a capsule in tow is pulled with
+ * its mass) whose key is the entity's spec key, scaled by the cube of the
  * entity's radius over the model's (`rescaleBy:` scales the mass by the cube
  * of the factor, `Universe.m:5505`). A pod or plate keeps its model mass; a
  * wreck's equals its expected mass because its scale is uniform (D16-04).
@@ -935,6 +949,7 @@ export function debrisMassOf(
 ): number | undefined {
   const candidates: unknown[] = [content.pod, content.plate];
   for (const wreck of wreckModelsOf(content)) candidates.push(wreck);
+  candidates.push(content.capsule);
   for (const candidate of candidates) {
     const model = modelOf(candidate);
     if (model === undefined || model.key !== entity.specKey) continue;
@@ -1239,8 +1254,9 @@ export function blastBuoy(
  * (`becomeExplosion`, `ShipEntity.m:8123-8126`, which deals momentum for
  * every exploding ship; a wreck's through `takeHeatDamage:`, `11690-11697`,
  * plan 23-29): one blast from its centre with its `debrisMassOf` mass (a
- * wreck's rescaled mass) and its radius, after `killShip` marked it dead. It
- * draws nothing. Nothing for an unknown spec key.
+ * wreck's rescaled mass) and its radius, after `killShip` marked it dead. The
+ * blast itself draws nothing; a wreck's cloud is the `wreckExploded` event that
+ * `killShip` posts (Phase 29, D-05, D-12). Nothing for an unknown spec key.
  */
 export function blastDebrisPiece(
   world: World,
@@ -1259,16 +1275,39 @@ export function blastDebrisPiece(
 }
 
 /**
+ * Spawn a scooped escape capsule with `crew` at the scatter `piece` of a
+ * destroyed salvager on `tick`, from `model`; the spawned capsule, or
+ * undefined when refused. `releaseCrewedCapsule` of `./eject.ts`, passed in by
+ * `killShip`, so this module imports neither `./eject.ts` nor `./capsule.ts`.
+ */
+export type CapsuleRelaunch = (
+  world: World,
+  model: CapsuleModel,
+  crew: CrewRecord,
+  piece: Scatter,
+  tick: number,
+) => Entity | undefined;
+
+/**
  * Release the debris of the ship `victim`, already marked dead by `killShip`,
  * into `world` on tick `ctx.tick`. `hold` is what the victim held, in eject
  * order (`currentHold`), a parameter because `./npc-hold.ts` imports this
  * module. Total; see the module doc for the rule, the draw order and the cap.
+ *
+ * A surviving entry with a crew (a scooped escape capsule, D-10, plan 32-11)
+ * takes the same survival draw and the same `scatter` draws as a pod, and is
+ * then released as a capsule by `relaunch` when one is given and the content
+ * has a capsule model: Oolite releases the capsule entity itself at the
+ * scatter pose, sets `CLASS_CARGO`, restores its AI and makes it its own owner
+ * (`releaseCargoPodsDebris`, `ShipEntity.m:7863-7873`). Without either it is a
+ * pod of slaves, as before.
  */
 export function releaseDebris(
   world: World,
   victim: Entity,
-  hold: readonly (PodContents | null)[],
+  hold: readonly (HoldPod | null)[],
   ctx: DebrisContext,
+  relaunch?: CapsuleRelaunch,
 ): void {
   const stream = createRngState(victim.rng.combat);
   const hull = hullOf(ctx.content, victim.specKey);
@@ -1295,13 +1334,18 @@ export function releaseDebris(
       if (chance > POD_CARGO_CHANCE_FLOOR) chance -= POD_CARGO_CHANCE_STEP;
       limit -= 1;
       // A refused spawn (the cap gate, a missing model) still had its draws.
-      spawnCargoPiece(
-        world,
-        pod,
-        scatter(stream, box, origin, base),
-        ctx.tick,
-        hold[i] ?? undefined,
-      );
+      const entry = hold[i] ?? undefined;
+      const piece = scatter(stream, box, origin, base);
+      const capsule = ctx.content.capsule;
+      if (
+        entry?.crew !== undefined &&
+        relaunch !== undefined &&
+        capsule !== undefined
+      ) {
+        relaunch(world, capsule, entry.crew, piece, ctx.tick);
+      } else {
+        spawnCargoPiece(world, pod, piece, ctx.tick, entry);
+      }
     }
     if (limit <= 0) break;
   }

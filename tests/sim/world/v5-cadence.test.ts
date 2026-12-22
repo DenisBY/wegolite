@@ -81,7 +81,8 @@ const FULL_FIELDS: Partial<SpawnInit> = {
   fuel: 7,
   homeSystem: 12,
   destinationSystem: 200,
-  injector: { accumulator: 0.25 },
+  hasInjectors: true,
+  fuelAccumulator: 0.25,
   weaponTypes: {
     fore: "EQ_WEAPON_PULSE_LASER",
     aft: "EQ_WEAPON_BEAM_LASER",
@@ -312,7 +313,8 @@ describe("the whole v5 field set replays equally at 30, 60 and 144 Hz (FOUND-20,
       fuel: 7,
       homeSystem: 12,
       destinationSystem: 200,
-      injector: { accumulator: 0.25 },
+      hasInjectors: true,
+      fuelAccumulator: 0.25,
       markedForFines: true,
     });
     expect(first.weaponTypes).toEqual({

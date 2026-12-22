@@ -36,6 +36,7 @@ function context(overrides: Partial<HintContext>): HintContext {
     pitchRollInput: false,
     flightTime: 2,
     inDockingRange: false,
+    capsuleNearby: false,
     gauges: CALM_HINT_GAUGES,
     ...overrides,
   };
@@ -107,6 +108,8 @@ describe("the safe-zone hint (quick task 261118-cyn, D-07)", () => {
       "energy",
       "cabinTemp",
       "fuel",
+      "altitude",
+      "escapeCapsule",
     ]);
     expect(hintText("aegis", bindings)).toBe(AEGIS);
   });
@@ -163,8 +166,18 @@ const NEW_TEXTS: readonly (readonly [HintId, string])[] = [
   ["laserTemp", "LT: laser temperature — ease off before it overheats"],
   ["shields", "FWD/AFT: forward and aft shields — they recharge"],
   ["energy", "E1-E4: energy banks — they recharge over time"],
-  ["cabinTemp", "CT: cabin temperature — hits past the shields heat it"],
-  ["fuel", "FUEL: hyperspace fuel — refuel when docked"],
+  [
+    "cabinTemp",
+    "CT: cabin temperature — the sun, fast flight in air and laser hits heat it",
+  ],
+  [
+    "fuel",
+    "FUEL: hyperspace fuel — refuel when docked, or near the sun with Fuel Scoops",
+  ],
+  [
+    "altitude",
+    "ALT: altitude — fly slowly near a planet, or the ship overheats",
+  ],
 ];
 
 describe("the LT gauge hint (quick task 261118-ioj, D-03 to D-05)", () => {
@@ -231,24 +244,31 @@ describe("hintGauges (quick task 261118-ioj, D-03)", () => {
   };
 
   it("is the calm set without bars", () => {
-    expect(hintGauges(undefined)).toEqual({
+    expect(hintGauges(undefined, 0.1)).toEqual({
       laserTemp: 0,
       cabinTemp: 0,
       shields: 1,
       energy: 1,
       fuel: 1,
+      altitude: 1,
     });
-    expect(hintGauges(undefined)).toBe(CALM_HINT_GAUGES);
+    expect(hintGauges(undefined, 0.1)).toBe(CALM_HINT_GAUGES);
   });
 
-  it("maps the drawn bars: lower shield, mean energy", () => {
-    expect(hintGauges(bars)).toEqual({
+  it("maps the drawn bars: lower shield, mean energy, and the planet's altitude dial it is given", () => {
+    expect(hintGauges(bars, 0.2)).toEqual({
       laserTemp: 0.3,
       cabinTemp: 0.4,
       shields: 0.6,
       energy: 0.875,
       fuel: 0.7,
+      altitude: 0.2,
     });
+  });
+
+  it("never reads the bar that also shows the sun's surface", () => {
+    // The ALT bar is red (0.2) because of a small sun; the planet is far.
+    expect(hintGauges({ ...bars, altitude: 0.2 }, 1).altitude).toBe(1);
   });
 });
 
@@ -269,6 +289,8 @@ describe("the other gauge hints (quick task 261118-ioj, D-03 to D-08)", () => {
       fires: 0.3,
     },
     { id: "fuel", key: "fuel", quiet: [1], fires: 0.9 },
+    // The ALT bar's red level: 10 km of the 40 km dial, strictly below.
+    { id: "altitude", key: "altitude", quiet: [1, 0.75, 0.25], fires: 0.2499 },
   ];
 
   for (const { id, key, quiet, fires } of cases) {
@@ -346,7 +368,7 @@ describe("the other gauge hints (quick task 261118-ioj, D-03 to D-08)", () => {
     expect(hints.maybeShow(context({ gauges }))).toBeNull();
   });
 
-  it("offers all five in the order laserTemp, shields, energy, cabinTemp, fuel", () => {
+  it("offers all six in the order laserTemp, shields, energy, cabinTemp, fuel, altitude", () => {
     const hints = createHintController({ bindings, seen: seenAll });
     const gauges = {
       laserTemp: 1,
@@ -354,6 +376,7 @@ describe("the other gauge hints (quick task 261118-ioj, D-03 to D-08)", () => {
       shields: 0,
       energy: 0,
       fuel: 0,
+      altitude: 0,
     };
     const shown = NEW_TEXTS.map(() => hints.maybeShow(context({ gauges })));
     expect(shown).toEqual(NEW_TEXTS.map(([, text]) => text));
@@ -365,5 +388,89 @@ describe("every hint reaches the HUD whole (plan 23-31)", () => {
     const text = hintText(id, bindings);
     expect(text).not.toBe("");
     expect(cutsOf(text, throughHud(text).rows)).toEqual([]);
+  });
+});
+
+describe("the hint list in the stored settings (Phase 30, plan 30-06)", () => {
+  /** The eleven ids a settings blob could hold before the ALT hint existed. */
+  const BEFORE_ALT = HINT_IDS.filter(
+    (id) => id !== "altitude" && id !== "escapeCapsule",
+  );
+
+  it("has the ALT hint as a twelfth id, after the other gauge hints", () => {
+    expect(BEFORE_ALT).toHaveLength(11);
+    expect(HINT_IDS).toHaveLength(13);
+    expect(HINT_IDS.at(-2)).toBe("altitude");
+  });
+
+  it("gives a pilot who has seen the eleven older hints the new one, once, and no old one again", () => {
+    const hints = createHintController({ bindings, seen: BEFORE_ALT });
+    const low = { ...CALM_HINT_GAUGES, altitude: 0.2, fuel: 0.5, cabinTemp: 1 };
+
+    expect(hints.maybeShow(context({ gauges: low }))).toBe(
+      hintText("altitude", bindings),
+    );
+    expect(hints.maybeShow(context({ gauges: low }))).toBeNull();
+  });
+});
+
+describe("the escape capsule hint (Phase 32, D-13)", () => {
+  const CAPSULE =
+    "Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station.";
+  /** Every id but the capsule hint, so only it can come back. */
+  const BEFORE_CAPSULE = HINT_IDS.filter((id) => id !== "escapeCapsule");
+
+  it("has the D-13 text, reaches the HUD whole and names no key", () => {
+    expect(hintText("escapeCapsule", bindings)).toBe(CAPSULE);
+    expect(cutsOf(CAPSULE, throughHud(CAPSULE).rows)).toEqual([]);
+  });
+
+  it("is the thirteenth and last id, within the cap", () => {
+    expect(HINT_IDS).toHaveLength(13);
+    expect(HINT_IDS.at(-1)).toBe("escapeCapsule");
+  });
+
+  it("shows once in flight when a capsule is near, and is marked seen", () => {
+    const persisted: HintId[] = [];
+    const hints = createHintController({
+      bindings,
+      seen: BEFORE_CAPSULE,
+      onSeen: (id) => persisted.push(id),
+    });
+    expect(hints.maybeShow(context({}))).toBeNull();
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBe(CAPSULE);
+    expect(hints.isSeen("escapeCapsule")).toBe(true);
+    expect(persisted).toEqual(["escapeCapsule"]);
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBeNull();
+  });
+
+  it("is not shown while docked or with no capsule near", () => {
+    const hints = createHintController({ bindings, seen: BEFORE_CAPSULE });
+    expect(
+      hints.maybeShow(
+        context({ mode: "docked", capsuleNearby: true, flightTime: 3 }),
+      ),
+    ).toBeNull();
+    expect(hints.maybeShow(context({ capsuleNearby: false }))).toBeNull();
+    expect(hints.isSeen("escapeCapsule")).toBe(false);
+  });
+
+  it("comes after the gauge hints when both trigger on one frame", () => {
+    const hints = createHintController({ bindings, seen: [...NON_GAUGE] });
+    const gauges = { ...CALM_HINT_GAUGES, shields: 0.5 };
+    const frame = context({ capsuleNearby: true, gauges });
+    expect(hints.maybeShow(frame)).toBe(hintText("shields", bindings));
+    expect(hints.maybeShow(frame)).toBe(CAPSULE);
+  });
+
+  it("is never shown once its id is in the seen list", () => {
+    const hints = createHintController({ bindings, seen: [...HINT_IDS] });
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBeNull();
+  });
+
+  it("still comes to a pilot whose stored list holds the twelve older ids", () => {
+    const hints = createHintController({ bindings, seen: BEFORE_CAPSULE });
+    expect(BEFORE_CAPSULE).toHaveLength(12);
+    expect(hints.maybeShow(context({ capsuleNearby: true }))).toBe(CAPSULE);
   });
 });

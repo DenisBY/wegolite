@@ -17,9 +17,10 @@
  * A wreck's `fragment_chance` is 0 (`shipdata.plist`, the wreckage template),
  * so it releases no wreckage of its own and no plates, and its sub-wreckage
  * needs the detail level `DETAIL_LEVEL_EXTRAS` (`ShipEntity.m:7918`, `:8053`),
- * above Wegolite's reference level (FIDELITY E-84): it releases nothing and
- * draws nothing. A launching player is not pushed (E-147, kept by Phase 23
- * D-07).
+ * above Wegolite's reference level (FIDELITY E-84): its explosion releases
+ * nothing. What it shows is the render-only `wreckExploded` event, one wreckage
+ * cloud and no flash (Phase 29, D-05, D-12), which is not a kill. A launching
+ * player is not pushed (E-147, kept by Phase 23 D-07).
  */
 
 import { describe, expect, it } from "vitest";
@@ -270,7 +271,7 @@ describe("a burnt-out wreck explodes with its momentum (E-150, D-06)", () => {
     expect(combat.standing).toEqual({ legalStatus: 0, kills: 0 });
   });
 
-  it("releases nothing and draws nothing for a heavy wreck (no sub-wreckage at the reference detail level)", () => {
+  it("releases nothing for a heavy wreck (no sub-wreckage at the reference detail level); its cloud is the wreckExploded event's", () => {
     const player = flyingPlayer();
     const combat = createPlayerCombatState();
     const world = createWorld(31);
@@ -287,6 +288,44 @@ describe("a burnt-out wreck explodes with its momentum (E-150, D-06)", () => {
     expect(JSON.stringify(wreck.rng)).toBe(streams);
     expect(world.store.nextId).toBe(nextId);
     expect(world.store.live.filter((e) => !e.dead)).toHaveLength(0);
+  });
+
+  it("posts one wreckExploded on the burn-out tick, at the wreck, with no debris context too (Phase 29, D-05, D-12)", () => {
+    const wreckAt = add(FAR, vec(0, 0, -90));
+    for (const options of [debrisOptions(), {}]) {
+      const player = flyingPlayer();
+      const combat = createPlayerCombatState();
+      const world = createWorld(43);
+      const wreck = spawnWreck(world, wreckAt, player.tick);
+      const seen: SimEvent[] = [];
+      for (let i = 1; i < BURN_OUT_TICKS; i += 1) {
+        seen.push(...step(player, world, combat, options));
+        expect(wreck.dead).toBe(false);
+      }
+      // Nothing is signalled while the wreck burns.
+      expect(seen.some((e) => e.kind === "wreckExploded")).toBe(false);
+      const events = step(player, world, combat, options);
+      expect(wreck.dead).toBe(true);
+      const exploded = events.filter((e) => e.kind === "wreckExploded");
+      expect(exploded).toEqual([
+        {
+          kind: "wreckExploded",
+          position: wreckAt,
+          radius: WRECK_RADIUS,
+          specKey: "wreckage-component",
+          velocity: vec(0, 0, 0),
+        },
+      ]);
+      // Not a kill: no shipDestroyed, no credit.
+      expect(events.some((e) => e.kind === "shipDestroyed")).toBe(false);
+      expect(combat.standing).toEqual({ legalStatus: 0, kills: 0 });
+      // And never again on the next tick.
+      expect(
+        step(player, world, combat, options).some(
+          (e) => e.kind === "wreckExploded",
+        ),
+      ).toBe(false);
+    }
   });
 
   it("pushes nobody without debris content", () => {

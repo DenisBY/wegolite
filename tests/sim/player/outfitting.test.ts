@@ -34,13 +34,16 @@ import {
   MAX_PASSENGER_BERTHS,
   REMOVAL_DESCRIPTIONS,
   VISIBLE_EQUIPMENT_KEYS,
+  addScoopedFuel,
   applyFit,
   applyLaserFit,
   applyRepair,
   checkFit,
   checkLaserFit,
   checkRepair,
+  escapePodStatusFor,
   fitPrice,
+  heatInsulationFor,
   isListedForPurchase,
   laserFitKey,
   laserPriceMap,
@@ -50,6 +53,7 @@ import {
   repairFitKey,
   repairPrice,
   repairTechLevel,
+  withoutEscapePod,
 } from "../../../src/sim/player/outfitting.js";
 import type {
   FitContext,
@@ -100,6 +104,8 @@ const missile = item("EQ_MISSILE");
 const berth = item("EQ_PASSENGER_BERTH");
 const berthRemoval = item("EQ_PASSENGER_BERTH_REMOVAL");
 const missileRemoval = item("EQ_MISSILE_REMOVAL");
+const heatShield = item("EQ_HEAT_SHIELD");
+const escapePod = item("EQ_ESCAPE_POD");
 
 describe("the D-11 visible set", () => {
   it("is exactly the ordered peaceful set", () => {
@@ -107,6 +113,7 @@ describe("the D-11 visible set", () => {
       "EQ_FUEL",
       "EQ_CARGO_BAY",
       "EQ_FUEL_SCOOPS",
+      "EQ_ESCAPE_POD",
       "EQ_DOCK_COMP",
       "EQ_GAL_DRIVE",
       "EQ_ADVANCED_COMPASS",
@@ -115,6 +122,7 @@ describe("the D-11 visible set", () => {
       "EQ_PASSENGER_BERTH",
       "EQ_PASSENGER_BERTH_REMOVAL",
       "EQ_MISSILE_REMOVAL",
+      "EQ_HEAT_SHIELD",
     ]);
   });
 
@@ -139,7 +147,6 @@ describe("notOffered", () => {
       "EQ_ECM",
       "EQ_WEAPON_PULSE_LASER",
       "EQ_SHIELD_BOOSTER",
-      "EQ_ESCAPE_POD",
       "EQ_FUEL_INJECTION",
     ]) {
       expect(checkFit(profile, item(key), makeContext())).toEqual({
@@ -1636,5 +1643,285 @@ describe("providesCargoScoop (Oolite hasCargoScoop, D-01)", () => {
     expect(
       providesCargoScoop(["EQ_CARGO_BAY", "EQ_DOCK_COMP", "EQ_GAL_DRIVE"], []),
     ).toBe(false);
+  });
+});
+
+describe("addScoopedFuel (DEATH-05, D-11)", () => {
+  it.each([
+    { fuel: 0, after: 1 },
+    { fuel: 69, after: 70 },
+  ])("should bring a tank of $fuel tenths to $after", ({ fuel, after }) => {
+    const profile = makeProfile({ fuel });
+
+    expect(addScoopedFuel(profile)).toEqual({ ...profile, fuel: after });
+    expect(profile.fuel).toBe(fuel);
+  });
+
+  it.each([70, 71, 69.5, -1, Number.NaN, Infinity])(
+    "should give the same object back for a tank of %s",
+    (fuel) => {
+      const profile = makeProfile({ fuel });
+
+      expect(addScoopedFuel(profile)).toBe(profile);
+    },
+  );
+});
+
+describe("External Heat Shielding (Phase 30, CBT-13)", () => {
+  const rich = (overrides: Partial<PlayerProfile> = {}) =>
+    makeProfile({ credits: 1_000_000, ...overrides });
+
+  it("carries Oolite's price and tech level (equipment.plist:417-430)", () => {
+    expect(heatShield.price).toBe(15_000);
+    expect(heatShield.techLevel).toBe(4);
+    expect(heatShield.damageProbability).toBe(1);
+  });
+
+  it("is on sale from raw tech level 4, equality allowed, and not at 3", () => {
+    expect(
+      checkFit(rich(), heatShield, makeContext({ techLevelRaw: 4 })),
+    ).toEqual({ ok: true });
+    expect(
+      checkFit(rich(), heatShield, makeContext({ techLevelRaw: 3 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+  });
+
+  it("is bought with exactly 15,000 decicredits and not with one less", () => {
+    const ctx = makeContext({ techLevelRaw: 4 });
+    const exact = rich({ credits: 15_000 });
+    const bought = applyFit(exact, heatShield, ctx);
+    expect(bought.equipment).toEqual(["EQ_HEAT_SHIELD"]);
+    expect(bought.credits).toBe(0);
+
+    const short = rich({ credits: 14_999 });
+    expect(checkFit(short, heatShield, ctx)).toEqual({
+      ok: false,
+      reason: "insufficientCredits",
+    });
+    expect(applyFit(short, heatShield, ctx)).toBe(short);
+  });
+
+  it("is bought once and refused a second time as owned", () => {
+    const ctx = makeContext({ techLevelRaw: 4 });
+    const bought = applyFit(rich(), heatShield, ctx);
+    expect(checkFit(bought, heatShield, ctx)).toEqual({
+      ok: false,
+      reason: "owned",
+    });
+    expect(applyFit(bought, heatShield, ctx)).toBe(bought);
+  });
+
+  it("is repaired at half price from raw tech level 3 and insulates again", () => {
+    const damaged = rich({ damagedEquipment: ["EQ_HEAT_SHIELD"] });
+    expect(
+      checkRepair(damaged, heatShield, makeContext({ techLevelRaw: 2 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+    expect(
+      checkRepair(damaged, heatShield, makeContext({ techLevelRaw: 3 })),
+    ).toEqual({ ok: true });
+    const repaired = applyRepair(
+      damaged,
+      heatShield,
+      makeContext({ techLevelRaw: 3 }),
+    );
+    expect(repaired.credits).toBe(1_000_000 - 7_500);
+    expect(
+      heatInsulationFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe(2);
+  });
+});
+
+describe("the Escape Pod (Phase 31, DEATH-02)", () => {
+  const rich = (overrides: Partial<PlayerProfile> = {}) =>
+    makeProfile({ credits: 1_000_000, ...overrides });
+
+  it("carries Oolite's price and tech level (equipment.plist:52-59)", () => {
+    expect(escapePod.price).toBe(10_000);
+    expect(escapePod.techLevel).toBe(6);
+    expect(escapePod.damageProbability).toBe(1);
+  });
+
+  it("is on sale from raw tech level 6, equality allowed, and not at 5", () => {
+    expect(
+      checkFit(rich(), escapePod, makeContext({ techLevelRaw: 6 })),
+    ).toEqual({ ok: true });
+    expect(
+      checkFit(rich(), escapePod, makeContext({ techLevelRaw: 5 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+  });
+
+  it("is bought with exactly 10,000 decicredits and not with one less", () => {
+    const ctx = makeContext({ techLevelRaw: 6 });
+    const exact = rich({ credits: 10_000 });
+    const bought = applyFit(exact, escapePod, ctx);
+    expect(bought.equipment).toEqual(["EQ_ESCAPE_POD"]);
+    expect(bought.credits).toBe(0);
+    expect(escapePodStatusFor(bought.equipment, bought.damagedEquipment)).toBe(
+      "working",
+    );
+
+    const short = rich({ credits: 9_999 });
+    expect(checkFit(short, escapePod, ctx)).toEqual({
+      ok: false,
+      reason: "insufficientCredits",
+    });
+    expect(applyFit(short, escapePod, ctx)).toBe(short);
+  });
+
+  it("is bought once and refused a second time as owned", () => {
+    const ctx = makeContext({ techLevelRaw: 6 });
+    const bought = applyFit(rich(), escapePod, ctx);
+    expect(checkFit(bought, escapePod, ctx)).toEqual({
+      ok: false,
+      reason: "owned",
+    });
+    expect(applyFit(bought, escapePod, ctx)).toBe(bought);
+  });
+
+  it("is repaired at half price from raw tech level 5 and works again", () => {
+    const damaged = rich({ damagedEquipment: ["EQ_ESCAPE_POD"] });
+    expect(
+      checkRepair(damaged, escapePod, makeContext({ techLevelRaw: 4 })),
+    ).toEqual({ ok: false, reason: "techLevel" });
+    expect(
+      checkRepair(damaged, escapePod, makeContext({ techLevelRaw: 5 })),
+    ).toEqual({ ok: true });
+    const repaired = applyRepair(
+      damaged,
+      escapePod,
+      makeContext({ techLevelRaw: 5 }),
+    );
+    expect(repaired.credits).toBe(1_000_000 - 5_000);
+    expect(
+      escapePodStatusFor(repaired.equipment, repaired.damagedEquipment),
+    ).toBe("working");
+  });
+});
+
+describe("heatInsulationFor (CBT-13, Oolite oolite-equipment-control.js:229-239)", () => {
+  it("is 1 for a ship with no equipment", () => {
+    expect(heatInsulationFor([], [])).toBe(1);
+  });
+
+  it("is 2 with the shield fitted and not damaged", () => {
+    expect(heatInsulationFor(["EQ_HEAT_SHIELD"], [])).toBe(2);
+  });
+
+  it("is 1 with the shield damaged, even forged into both lists", () => {
+    expect(heatInsulationFor([], ["EQ_HEAT_SHIELD"])).toBe(1);
+    expect(heatInsulationFor(["EQ_HEAT_SHIELD"], ["EQ_HEAT_SHIELD"])).toBe(1);
+  });
+
+  it("does not depend on the place of the key or on other items", () => {
+    expect(
+      heatInsulationFor(
+        ["EQ_CARGO_BAY", "EQ_HEAT_SHIELD", "EQ_DOCK_COMP"],
+        ["EQ_FUEL_SCOOPS"],
+      ),
+    ).toBe(2);
+    expect(
+      heatInsulationFor(["EQ_HEAT_SHIELD", "EQ_CARGO_BAY"], ["EQ_DOCK_COMP"]),
+    ).toBe(2);
+    expect(heatInsulationFor(["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"], [])).toBe(1);
+  });
+
+  it("is exactly 1 or exactly 2 for any lists", () => {
+    const keys = fc.constantFrom(
+      "EQ_HEAT_SHIELD",
+      "EQ_FUEL_SCOOPS",
+      "EQ_DOCK_COMP",
+      "EQ_CARGO_BAY",
+    );
+    fc.assert(
+      fc.property(fc.array(keys), fc.array(keys), (equipment, damaged) => {
+        expect([1, 2]).toContain(heatInsulationFor(equipment, damaged));
+      }),
+    );
+  });
+});
+
+describe("escapePodStatusFor (DEATH-09, D-09)", () => {
+  it("is none for a ship without the pod", () => {
+    expect(escapePodStatusFor([], [])).toBe("none");
+    expect(escapePodStatusFor(["EQ_CARGO_BAY", "EQ_FUEL_SCOOPS"], [])).toBe(
+      "none",
+    );
+  });
+
+  it("is working with the pod fitted and not damaged, wherever the key stands", () => {
+    expect(escapePodStatusFor(["EQ_ESCAPE_POD"], [])).toBe("working");
+    expect(
+      escapePodStatusFor(
+        ["EQ_CARGO_BAY", "EQ_ESCAPE_POD", "EQ_DOCK_COMP"],
+        ["EQ_FUEL_SCOOPS"],
+      ),
+    ).toBe("working");
+  });
+
+  it("is damaged with the pod damaged, even forged into both lists", () => {
+    expect(escapePodStatusFor([], ["EQ_ESCAPE_POD"])).toBe("damaged");
+    expect(escapePodStatusFor(["EQ_ESCAPE_POD"], ["EQ_ESCAPE_POD"])).toBe(
+      "damaged",
+    );
+    expect(
+      escapePodStatusFor(["EQ_CARGO_BAY"], ["EQ_DOCK_COMP", "EQ_ESCAPE_POD"]),
+    ).toBe("damaged");
+  });
+});
+
+describe("withoutEscapePod (D-09: the pod is consumed by the eject)", () => {
+  const keys = fc.constantFrom(
+    "EQ_ESCAPE_POD",
+    "EQ_HEAT_SHIELD",
+    "EQ_FUEL_SCOOPS",
+    "EQ_DOCK_COMP",
+    "EQ_CARGO_BAY",
+  );
+
+  it("removes the pod and keeps the other items in their order", () => {
+    const profile = makeProfile({
+      equipment: ["EQ_CARGO_BAY", "EQ_ESCAPE_POD", "EQ_DOCK_COMP"],
+      damagedEquipment: ["EQ_FUEL_SCOOPS"],
+    });
+
+    const after = withoutEscapePod(profile);
+
+    expect(after).toEqual({
+      ...profile,
+      equipment: ["EQ_CARGO_BAY", "EQ_DOCK_COMP"],
+    });
+    // The profile handed in is not written.
+    expect(profile.equipment).toEqual([
+      "EQ_CARGO_BAY",
+      "EQ_ESCAPE_POD",
+      "EQ_DOCK_COMP",
+    ]);
+  });
+
+  it("returns the same profile when no pod is fitted", () => {
+    const profile = makeProfile({
+      equipment: ["EQ_CARGO_BAY"],
+      damagedEquipment: ["EQ_ESCAPE_POD"],
+    });
+
+    expect(withoutEscapePod(profile)).toBe(profile);
+  });
+
+  it("removes exactly the first pod key of any equipment list and nothing else", () => {
+    fc.assert(
+      fc.property(fc.array(keys), fc.array(keys), (equipment, damaged) => {
+        // Arrange
+        const profile = makeProfile({ equipment, damagedEquipment: damaged });
+        const first = equipment.indexOf("EQ_ESCAPE_POD");
+        const expected =
+          first < 0 ? equipment : equipment.filter((_, i) => i !== first);
+
+        // Act
+        const after = withoutEscapePod(profile);
+
+        // Assert
+        expect(after).toEqual({ ...profile, equipment: expected });
+      }),
+    );
   });
 });

@@ -1,7 +1,7 @@
 # Headless Oolite reference
 
 A real Oolite to measure Wegolite against, for the todo
-`.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md`. It
+`.planning/todos/completed/2026-11-14-measure-oolite-reference-in-docker.md` (closed). It
 runs one scripted Oolite session under Xvfb with Mesa llvmpipe on the remote
 test machine and fetches screenshots and `Latest.log` back.
 
@@ -67,6 +67,7 @@ directory is kept and its path printed.
 Output layout:
 
 - `screenshots/NN-name.png`: one per `shot`, numbered in order.
+- `videos/NN-name.mp4`: one per `record`, numbered in order on their own.
 - `logs/Latest.log`: Oolite's own log, written straight into the mount.
 - `oolite-stdout.log`: stdout and stderr of the launcher and Oolite.
 - `session.txt`: version, AppImage SHA256, UTC times, every step with its status
@@ -76,7 +77,8 @@ Output layout:
 - `wrapper.txt`: local git short SHA and whether the tool tree was dirty, host,
   remote image ID, add-on folder names, container exit code, `fetch=ok` or
   `fetch=failed`, container name, elapsed seconds.
-- `xvfb.log`, `import.log`, and `xwininfo.txt` when no window appeared.
+- `xvfb.log`, `import.log`, `ffmpeg.log` (the last recording's warnings), and
+  `xwininfo.txt` when no window appeared.
 
 Run one session at a time (one run at a time): concurrent runs share
 `~/oolite-reference` and its `.tmp` sync directory on the remote, and can break
@@ -132,7 +134,20 @@ validated before anything starts.
   fails the step. A miss fails the session with exit 1. `session.txt` records
   the matched line number.
 - `shot NAME`: capture the window to `screenshots/NN-NAME.png`. NAME matches
-  `[A-Za-z0-9_-]+`.
+  `[A-Za-z0-9_-]+`. `session.txt` records the capture time with the step
+  (`step <n>: shot <name> ok <bytes> bytes at=<hh:mm:ss.mmm>`): UTC, the clock
+  of the Oolite log in the container, stamped just before the grab, so every
+  shot's time carries the same small offset of one grab's duration, which
+  leaves the spacing between shots unchanged.
+- `record NAME SECONDS`: record the window to `videos/NN-NAME.mp4` for SECONDS
+  of real time, an integer from 1 to 120 with no leading zero, and wait for it
+  to end. NAME as for `shot`. ffmpeg (x11grab) reads the window's area of the
+  display 30 times a second and writes H.264 (yuv420p), so the file repeats a
+  frame whenever Oolite draws more slowly than that. `session.txt` records
+  the start (`step <n>: record <name> ok <bytes> bytes <seconds>s <width>x<height> at=<hh:mm:ss.mmm>`,
+  the clock of `shot`). A recording that fails, during which Oolite exits, that has
+  no `window` step before it or does not fit the time left before the deadline
+  fails the session with exit 1.
 
 Shipped files:
 
@@ -164,6 +179,16 @@ Shipped files:
   a probe OXP that is not in the repository.
 - `steps/law-probe.steps`: the Phase 25 law measurement (see "Law measurement
   (Phase 25)" below). It needs a probe OXP that is not in the repository.
+- `steps/sun-close-lave.steps`, `steps/sun-close-oresri.steps`,
+  `steps/sun-close-isence.steps`: the Phase 28 close-range sun measurement (see
+  "Close-range sun measurement (Phase 28)" below). They need a probe OXP that is
+  not in the repository.
+- `steps/sun-close-video-lave.steps`, `steps/sun-close-video-oresri.steps`: the
+  Phase 28 footage of the corona's shimmer (see "Close-range sun footage (Phase
+  28)" below). They need a probe OXP that is not in the repository.
+- `steps/abandonment-staged.steps`, `steps/capsule-journey.steps`: the Phase 33
+  abandonment and capsule measurement (see "Abandonment and capsules (Phase
+  33)" below). They need a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -718,8 +743,9 @@ radii out at 40 radii), which stays at the dither floor in both passes, so they 
   card outline lands within 2 px of its measured edges.
 - **Timing.** Each pose is held 12 s (the flasher poses 20 s, the dust poses 45 s); a shot is taken
   3 s after its `waitlog` match, because Oolite flushes `Latest.log` every 2 s; `sleep` takes integers
-  only. `session.txt` records no time per step and the screenshots carry no timestamp chunk, so the
-  spacing of back-to-back shots is not recorded; a flasher row names its shot (`shot-0` to `shot-7`).
+  only. In the Phase 22.3 runs `session.txt` recorded no time per step and the screenshots carry no
+  timestamp chunk, so the spacing of their back-to-back shots is not recorded (since Phase 28 the shot
+  line carries `at=`, see "Steps file grammar"); a flasher row names its shot (`shot-0` to `shot-7`).
 - **Rectangle rule (card).** Inside each tile's projected outline (shrunk by 6 px) the reader takes
   the largest 4-connected region within 6 levels of the outline's median on every channel and the
   25 x 25 rectangle at its centroid; a rectangle with a channel's standard deviation above 3 levels,
@@ -826,6 +852,400 @@ the end of a frame, so a lifetime is the continuous one rounded up to a frame.
 Fed these frame times, `wreckHeatDrain` gives every logged energy within 0.01
 (for example 50 - 0.25 x 997.5 = -199.375, logged as `-199.375`) and the same
 dying frame: SAME, no code changed.
+
+## Close-range sun measurement (Phase 28)
+
+**What and why.** Phase 28 draws the sun the way Oolite does from inside seven sun radii, where the
+corona fills the window and the sun's billboard reaches the eye plane (WORLD-29). Plan 28-01
+captured what real Oolite draws there, in this container, before any Wegolite prediction existed:
+three systems (Lave, Oresri, Isence), eighteen poses, two sessions per system, each a fresh Oolite
+start. The numbers are committed as `tests/fixtures/oolite-reference/sun-close.json` (numbers only),
+read from the shots by `tools/oolite-reference/sun-close/read-captures.ts` with the estimator of
+`tools/oolite-reference/sun-close/reading.ts`, and `tests/render/sun-close.oolite.test.ts` checks
+the fixture's shape and the reader against Oolite alone: every measured disc edge lies within 2 px
+of Oolite's analytic angle.
+
+A pose holds the camera still for 60 s of game time while the steps file takes 16 shots, about 2.5 s
+apart, so the corona's shimmer is sampled over the hold. Three kinds of pose, told apart by name:
+
+- **Band poses** (thirteen: `lave-2R-off25a`, `lave-2R-off25b`, `lave-3R-axis`, `lave-3R-off20a`,
+  `lave-3R-off25b`, `lave-4R-axis`, `lave-4R-off20a`, `lave-4R-off25b`, `oresri-1p5R-side80`,
+  `oresri-2p1R-off40a`, `oresri-3R-off20a`, `isence-2R-off25a`, `isence-3R-off20a`): the name gives
+  the eye distance in sun radii (`2p1R` is 2.1), the angle between the view axis and the sun-centre
+  ray, and its direction ("a": the sun displaced toward the window's +x; "b": toward the upper left,
+  135 degrees from +x). `oresri-1p5R-side80` looks 80 degrees past the sun from 1.5 radii, where
+  the outer rings lie behind the eye.
+- **Star-glare poses** (`lave-glare-110` to `lave-glare-140`, the eye 1.1 to 1.4 radii out): the
+  view turned 150 degrees away from the sun, so the window holds only Oolite's full-screen star
+  glare.
+- **The glare background** (`lave-away-200`): the same eye ray, forward and up at 2.0 radii, outside
+  the glare altitude.
+
+### The probe (not committed)
+
+`wegolite-sun-close` 0.1.0 lives under
+`/home/opencode/oolite-probes/sun-close-<session>/sun-close.oxp/`, one directory per session
+(`lave-1`, `lave-2`, `oresri-1`, `oresri-2`, `isence-1`, `isence-2`), each with its own `CONFIG`
+line in `Config/script.js` (the session name, the expected system and the pose list as name, eye
+distance, off-axis angle and displacement azimuth) and the same `Config/planetinfo.plist`. The
+Oresri and Isence directories also carry the scenario save and `Config/scenarios.plist` of the Phase
+22.3 scene-colour probes. Its output is CC BY-NC-SA Oolite output and stays outside the repository,
+with the run directories, the shots and the logs.
+
+- At start it logs `SETUP` (session, system, detail level, tone mapper, `fovValue`, the system's
+  `corona_flare`, `corona_shimmer`, `corona_hues` and `sun_color`, the sun's radius, bloom at start,
+  `nebula_count_multiplier`) and stops with an `ERROR` line on a wrong system, a nebula multiplier
+  other than `0` or bloom not on at start.
+- It launches after 3 s, stops the ship, waits 2 s and logs `BLOOM-CHECK`: 25 s on the sun's axis at
+  40 radii, where the steps file takes one shot, presses F9 and takes a second (the script API
+  exposes no bloom state; see "Settings recorded with the numbers").
+- Then every pose: the eye is placed on the line from the sun's centre toward the planet, the pose's
+  eye distance out, and the ship is turned to the pose's off-axis angle and azimuth. For 60 s of
+  game time a frame callback puts the ship back at that position and orientation with zero velocity,
+  keeps the cabin temperature at 0 and the energy full (the ship would burn up otherwise), keeps
+  `sunGlareFilter` at 1 and the HUD hidden. Ships within 60 km other than the player and the main
+  station are removed.
+- Per pose it logs `POSE` (serial, name, eye distance, the game clock, the frame count, and in
+  Oolite world axes the eye, the ship, the sun, the ship's right, up and forward vectors, the view
+  offset, the planet's and the main station's position and radius), `ORIENT` (the requested angles
+  and the fit of the quaternion it set, 2 when forward and up both match) and, when the hold ends,
+  `POSE-END` (the game seconds held, the clock, the frame count and the largest frame delta); the
+  last line is `SUN-CLOSE-DONE`.
+
+### Repeat the runs
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-lave-1 \
+  --out /tmp/oolite-sun-close-lave-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-lave-2 \
+  --out /tmp/oolite-sun-close-lave-2-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-oresri-1 \
+  --out /tmp/oolite-sun-close-oresri-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-oresri-2 \
+  --out /tmp/oolite-sun-close-oresri-2-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-isence.steps \
+  --addons /home/opencode/oolite-probes/sun-close-isence-1 \
+  --out /tmp/oolite-sun-close-isence-1-try<k> --timeout 1500 --no-build
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-isence.steps \
+  --addons /home/opencode/oolite-probes/sun-close-isence-2 \
+  --out /tmp/oolite-sun-close-isence-2-try<k> --timeout 1500 --no-build
+```
+
+Each run starts Oolite afresh and takes about 14 minutes for Lave (837 s both times), about 4
+minutes for Oresri (253 s) and about 3 minutes for Isence (192 s and 193 s). The first run after the
+Phase 28 change to `entrypoint.sh` (the `at=` field of the shot line) omits `--no-build` once, so
+the image is rebuilt.
+
+Then read all six run directories into the fixture. Mount each run directory at its own path, so
+the fixture records the directory names:
+
+```sh
+D=/tmp/oolite-sun-close
+docker compose run --rm -T \
+  -v $D-lave-1-try<k>:$D-lave-1-try<k>:ro -v $D-lave-2-try<k>:$D-lave-2-try<k>:ro \
+  -v $D-oresri-1-try<k>:$D-oresri-1-try<k>:ro -v $D-oresri-2-try<k>:$D-oresri-2-try<k>:ro \
+  -v $D-isence-1-try<k>:$D-isence-1-try<k>:ro -v $D-isence-2-try<k>:$D-isence-2-try<k>:ro \
+  test npx tsx tools/oolite-reference/sun-close/read-captures.ts \
+  $D-lave-1-try<k>,$D-lave-2-try<k>,$D-oresri-1-try<k>,$D-oresri-2-try<k>,$D-isence-1-try<k>,$D-isence-2-try<k> \
+  > tests/fixtures/oolite-reference/sun-close.json
+docker compose run --rm -T lint npx prettier --write tests/fixtures/oolite-reference/sun-close.json
+```
+
+The reader refuses a session rather than letting a test fail later: a log that crosses 00:00 UTC, a
+`SETUP` line whose nebula multiplier is not the text `0`, an `ERROR` line, a bloom check that does
+not show bloom going off, a pose without its `POSE-END` line or with fewer than 12 counted frames, a
+hold whose game clock ran below 0.98 or above 1.02 of the wall clock (rerun that session), and two
+sessions of one pose whose geometry differs: each session's eye must lie its `eyeRadii` from the sun
+within 1e-6, and its eye in sun radii and its forward and up vectors must equal the other session's
+within 1e-6 per component.
+
+### Settings recorded with the numbers
+
+- **Oolite.** 1.93.1-255 on llvmpipe, a 1280 x 720 window, `fovValue` 57.2, detail level
+  `DETAIL_LEVEL_EXTRAS`, the ACES tone mapper, the HUD hidden. The fixture's `source` block records
+  them with each session's run directory, image id and the wrapper's `git_sha` and `tool_tree`.
+- **Bloom off, checked.** Bloom is on at start at this detail level (`Universe.m:471`) and the
+  script API cannot read or set it, so the steps file presses F9 once during `BLOOM-CHECK` and the
+  reader compares a 9 x 9 patch at the centre of the disc before and after: the sun's disc at 40
+  radii reads lave-1 (93, 93.2, 92.6) with bloom and (4.2, 5.6, 3.1) without; lave-2 (93.3, 93.5,
+  92.9) with bloom and (5.1, 6.6, 3.7) without; oresri-1 (61.1, 56.5, 46.5) with bloom and (6, 4.5,
+  1.2) without; oresri-2 (61.5, 56.7, 46.6) with bloom and (7, 5.7, 1.4) without; isence-1 (80.5,
+  75.3, 61.9) with bloom and (6, 3.5, 1.6) without; isence-2 (80.4, 75.3, 61.9) with bloom and (6,
+  3.4, 1.5) without. The reader fails a session whose drop is below 3 levels on every channel.
+- **Nebulae off.** The probe's `Config/planetinfo.plist` sets `nebula_count_multiplier = 0` for "0
+  7", "0 43" and "0 35" (Lave, Oresri, Isence). Oolite's sky draws nebula blobs as additive quads
+  (`SkyEntity.m:96-106`, `OOSkyDrawable.m:330-400`); Phase 22.3 measured a Lave patch at levels
+  (24.32, 48.86, 42.95). A patch under one band and not under the background beyond ring 4 would
+  bias the band comparison by far more than its 1.5-level floor, and a faint one would read as black
+  sky, so neither the background estimate nor its checks could see it. With the override the sky
+  holds only stars and dust specks, which the cell medians reject. The override changes no sun draw:
+  `Universe.m` reseeds its generator before the sun is built (`:1444`, before `:1522`). The
+  guarantee is the logged value: the probe and the reader both stop unless `SETUP` says
+  `nebulaMultiplier=0`.
+- **Oresri's near band pose is at 2.1 radii, not 2.** Oolite's star glare (`OOSunEntity.m:584-605`,
+  `:669-675`) is a full-screen overlay of alpha x disc colour, alpha = 0.005 x (1 - altitude /
+  corona)^2 while the eye's altitude above the surface is below corona = 16 x `corona_flare` radii.
+  Oresri's glare reaches 1.0795 radii above the surface, so at 2 radii it would add an HDR of about
+  (0.0022, 0.0020, 0.0014) under every band pixel: below the tone map's dead zone, it reads as
+  black, and the background model would lose it. At 2.1 radii the alpha is exactly 0. Ring 4 is
+  then 57.8 degrees from the sun's centre, so the pose looks 40 degrees off the sun to bring the
+  background beyond it into the window. `starGlareCheck` in `reading.ts` repeats this check for
+  every band pose, on the pose table and on the captured `POSE` lines.
+- **Lit background at 1.5 radii.** `oresri-1p5R-side80` lies inside the glare altitude on purpose:
+  its glare is lit on every channel (undithered levels (66.09, 61.16, 50.42) from Oolite's formula;
+  the captured background reads (66.991, 62, 51)), so the measured background carries it.
+- **The glare poses look away at azimuth 90.** The four `lave-glare-*` poses and `lave-away-200`
+  share one eye ray, one forward and one up vector. Their view axis makes 150 degrees with the
+  eye-to-sun line, so the window starts about 118 degrees from the sun's centre, beyond ring 4
+  (about 102 degrees at 1.1 radii). The eye lies on the sun-to-planet line, so the planet is 30
+  degrees off the view axis; the displacement azimuth 90 puts it below the window (half-height 17
+  degrees), outside every shot.
+
+### Projection and the reader
+
+- **Projection (E1).** As in Phase 22.3: `fovValue` is the horizontal field of view, so f = 640 /
+  tan(28.6 deg) = 1173.8 px, the principal point the window's centre, pixel centres at +0.5. The eye
+  is the `POSE` line's `eye=` (the ship's position plus the forward view offset (0, 7.25, 31) m in
+  the ship's basis); the reader uses it directly. For every pixel theta is the angle between its ray
+  and the sun-centre ray and phi the azimuth about that ray from the camera's up vector. Pixels
+  within the planet's angular radius plus 0.5 degrees, or within 1 degree of the station, are
+  dropped.
+- **Cells, bins and statistics (E2 to E4).** Bins of 0.25 degrees in theta and 24 sectors of 15
+  degrees in phi. A cell's frame value is the per-channel median of its pixels (it rejects star
+  specks) and counts with at least 20 pixels; a bin's frame value is the mean over its counted
+  sectors, and a bin needs 2 of them. Per session the reader keeps the mean, the standard deviation
+  and the lag-1 autocorrelation of the frame values, and the standard error they give; the two
+  sessions combine by frame count. The fixture keeps every counted cell (bin, sector, mean, standard
+  error, within-session spread) and every bin with its per-session numbers.
+- **Background (E5).** Per channel the median of the bin means beyond the analytic ring-4 angle plus
+  1 degree; the glare poses take the window median of `lave-away-200`.
+- **Disc edge (E6).** Per sector, along its centre line, the first crossing of the midpoint between
+  the disc level and the level outside, near Oolite's analytic ring-0 angle atan(R d / (d^2 - R^2));
+  the pose's edge is the mean over its sectors.
+- **Glare (E7).** The window's per-channel median beyond ring 4 plus 1 degree.
+- **Wegolite's sample set (E8)** and the tolerances are in "The comparison rule" below.
+- **Shot times.** Since Phase 28 the shot line of `session.txt` carries `at=HH:MM:SS.mmm`, stamped
+  just before the grab. A shot counts for a pose when its time lies more than 2 s after the `POSE`
+  line's log time and before the `POSE-END` line's; the others are counted as rejected. The game
+  time of a counted frame is its wall time since the pose's first counted frame times the hold's
+  measured game rate (the game clock ran at 0.99999 to 1.00004 of the wall clock in every hold).
+  Oolite clamps a frame's delta at 0.25 s (`GameController.m:336-354`); the largest delta a hold
+  logged was 0.175 s.
+- **Coverage.** `poseCoverage` in `reading.ts` computes, from the projection alone, the counted
+  sectors of every band (ring j to ring j + 1, from the analytic mean ring radii 1, (1 + w/15)(1 +
+  0.02 b), (1 + w/3)(1 + 0.01 b), (1 + w/1.5)(1 + 0.02 b/3), 1 + w with w = 8 x `corona_flare` and
+  b = `corona_hues`) and of the background. `reading.test.ts` runs it on the pose table before a
+  capture, and the shape test on every captured `POSE` line with the masks: each band pose holds at
+  least 2 sectors in every band and in the background. No pose had to be renamed.
+
+### Result
+
+Oolite 1.93.1-255, measured 2026-12-15; two sessions per pose, 14 to 16 counted frames per session
+(572 frames in all), 4 rejected shots: `oresri-1p5R-side80` in oresri-1 (2), `oresri-1p5R-side80` in
+oresri-2 (2). The shots of `oresri-1p5R-side80` came 4.2 s apart (2.5 to 3.1 s at the other poses;
+its glare-lit window makes a PNG of about 530 kB against 180 to 350 kB), so the last two of its
+sixteen fell after the 60 s hold ended and the shot-time check dropped them.
+
+Band poses (angles in degrees from the sun's centre; frames per session as session 1 + session 2):
+
+| Pose                 | Frames (rejected shots) | Disc edge, analytic | Disc edge, measured | Difference / 2 px tolerance | Sectors | Background B          | Counted cells, bins |
+| -------------------- | ----------------------- | ------------------- | ------------------- | --------------------------- | ------- | --------------------- | ------------------- |
+| `lave-2R-off25a`     | 16 (0) + 16 (0)         | 33.6901             | 33.6897             | -0.0004 / 0.0932            | 4       | (0.543, 0.543, 0.547) | 1974, 218           |
+| `lave-2R-off25b`     | 16 (0) + 16 (0)         | 33.6901             | 33.6954             | +0.0054 / 0.0902            | 5       | (0.523, 0.514, 0.516) | 1637, 216           |
+| `lave-3R-axis`       | 16 (0) + 16 (0)         | 20.5560             | 20.5641             | +0.0081 / 0.0856            | 12      | (0.53, 0.509, 0.52)   | 2376, 125           |
+| `lave-3R-off20a`     | 16 (0) + 16 (0)         | 20.5560             | 20.5612             | +0.0052 / 0.0949            | 6       | (0.576, 0.568, 0.572) | 2160, 199           |
+| `lave-3R-off25b`     | 16 (0) + 16 (0)         | 20.5560             | 20.5679             | +0.0118 / 0.0859            | 8       | (0.553, 0.545, 0.554) | 1637, 216           |
+| `lave-4R-axis`       | 16 (0) + 16 (0)         | 14.9314             | 14.9306             | -0.0008 / 0.0911            | 24      | (0.553, 0.546, 0.549) | 2376, 125           |
+| `lave-4R-off20a`     | 16 (0) + 16 (0)         | 14.9314             | 14.9454             | +0.0140 / 0.0786            | 16      | (0.62, 0.608, 0.614)  | 2160, 199           |
+| `lave-4R-off25b`     | 16 (0) + 16 (0)         | 14.9314             | 14.9469             | +0.0155 / 0.0842            | 9       | (0.531, 0.519, 0.525) | 1637, 216           |
+| `oresri-1p5R-side80` | 14 (2) + 14 (2)         | off screen          | none                | none                        | none    | (66.991, 62, 51)      | 906, 230            |
+| `oresri-2p1R-off40a` | 16 (0) + 16 (0)         | 31.6262             | 31.6295             | +0.0033 / 0.0935            | 4       | (0.537, 0.531, 0.535) | 1150, 233           |
+| `oresri-3R-off20a`   | 16 (0) + 16 (0)         | 20.5560             | 20.5548             | -0.0013 / 0.0949            | 6       | (0.531, 0.516, 0.516) | 2160, 199           |
+| `isence-2R-off25a`   | 16 (0) + 16 (0)         | 33.6901             | 33.7073             | +0.0172 / 0.0932            | 4       | (0.527, 0.523, 0.531) | 1974, 218           |
+| `isence-3R-off20a`   | 16 (0) + 16 (0)         | 20.5560             | 20.5573             | +0.0012 / 0.0949            | 6       | (0.531, 0.52, 0.526)  | 2160, 199           |
+
+- **Disc edge.** Every measured edge lies within its 2 px tolerance angle of atan(R d / (d^2 -
+  R^2)); the largest difference is 0.37 px. `oresri-1p5R-side80` has no edge on screen (the disc's
+  rim is 50.2 degrees from the sun's centre and the window begins 51.25 degrees from it): its
+  `discEdge` is `null`.
+- **Background.** A black sky reads 0 or 1 after Oolite's dither, so B of a black channel lies
+  between 0 and 1; `oresri-1p5R-side80` reads the star glare.
+
+Star-glare poses and their background (Lave, the view 150 degrees from the sun):
+
+| Pose             | Eye distance | Frames (rejected shots) | Window median M      | SE                    |
+| ---------------- | ------------ | ----------------------- | -------------------- | --------------------- |
+| `lave-glare-110` | 1.1          | 16 (0) + 16 (0)         | (112, 112, 112)      | (0, 0, 0)             |
+| `lave-glare-120` | 1.2          | 16 (0) + 16 (0)         | (72, 72, 72)         | (0, 0, 0)             |
+| `lave-glare-130` | 1.3          | 16 (0) + 16 (0)         | (35, 35, 35)         | (0, 0, 0)             |
+| `lave-glare-140` | 1.4          | 16 (0) + 16 (0)         | (8, 8, 8)            | (0, 0, 0)             |
+| `lave-away-200`  | 2            | 16 (0) + 16 (0)         | (0.781, 0.688, 0.75) | (0.075, 0.089, 0.083) |
+
+The glare is grey because Lave's disc colour is white; the frames of a hold agree to the level, so
+the standard error is 0. `lave-away-200` is black: its window median flips between 0 and 1 from
+frame to frame with the dither.
+
+### The comparison rule
+
+How close Wegolite must come to these numbers was fixed in plan 28-01, before any Wegolite
+prediction existed, and nothing in it may be tuned after one is seen. The constants are
+`SUN_CLOSE_RULE` in `reading.ts`, the fixture's `rule` block repeats them, and the shape test fails
+when the two differ. A later change needs model consensus and a recorded `fix(28-01): ` commit:
+`tools/oolite-reference/sun-close/rule-guard.sh <base>` fails on any other change to `reading.ts`,
+the fixture or the guard itself.
+
+- **Wegolite's sample set (E8).** For every counted Oolite cell the prediction casts a fixed
+  sub-grid of rays, 2 across the bin and one per 1.5 degrees across the sector (20 rays per cell,
+  the floors of the cost check below), drops the rays that fall off the window or inside a mask, and
+  takes the per-channel median of the rays' own levels, as the reader takes the median of the cell's
+  pixels. A counted cell left with no ray drops its bin on both sides. `e8CellRays` and
+  `e8DroppedBins` implement this once.
+- **T1, disc edge.** Wegolite's ring 0 lies within the pose's 2 px tolerance angle of the measured
+  edge.
+- **T2, band.** The prediction casts those rays against the corona's band and fan triangles on the
+  CPU, in the per-frame precomputed form: after every array rewrite each triangle's ray-independent
+  terms are computed once for the frame, because every ray starts at the eye. Falling back to the
+  plain per-ray form is a rule change. It is an ensemble of 16 members. A member replays each of the
+  pose's sessions: its own hue offset (drawn by Oolite's rule), its own warm-up of the system's
+  shimmer, and the session's frames at their recorded game times, in game-time ticks of 0.25 s at
+  most. A sample's HDR is the background's plus k times the band's; the background model
+  `backgroundHdr` is exactly 0 for a channel whose B is at most 1 level (a black sky reads 0 or 1
+  after the dither) and the tone map's inverse of B less the dither's half level above that. One
+  scale k per system is fitted in displayed levels over [0.8, 1.2] (`fitScale`: a scan in steps of
+  0.01, then a golden-section refinement of every local minimum); it must lie in [0.85, 1.15], and
+  the scale fitted over all three systems in [0.93, 1.07], the bounds of the accepted 7-radii fit.
+  The replay runs twice: the first pass evaluates every cell at k = 0.8, 1.0 and 1.2 and only steers
+  the fit; the second pass is exact at the fitted k, and every verdict reads it. From the disc edge
+  plus 0.5 degrees to ring 4 plus 1 degree, each bin and channel must lie within max(1.5 levels,
+  sqrt(3^2 (SE_O^2 + s_W^2) + (1 px x slope)^2)) of Oolite's mean: SE_O is the fixture's standard
+  error, s_W the members' spread, the slope term one pixel of position. Per system at most 1 % of
+  these tests (at least one) may exceed the bound, none by more than twice, and every pose's RMS
+  difference is at most 4 levels.
+- **T3, behind the eye.** `oresri-1p5R-side80` takes T2 over every bin to the window edge, through
+  90 degrees and beyond.
+- **T4, star glare.** At the four glare poses Wegolite's level, the background of `lave-away-200`
+  under alpha x disc colour, lies within 1.5 levels of the measured window median on every channel.
+- **T5, saturation.** A bin-channel at or above level 254 in Oolite leaves the fit; one at or above
+  254 on either side leaves the tests.
+- **T6.** A failed test is a contradiction between Wegolite and Oolite: it is reported with its
+  numbers, and no tolerance is widened.
+- **T7, shimmer amplitude.** Per pose and channel the frame-to-frame spread of the band, pooled
+  within sessions, is compared as the ratio Q of Wegolite's to Oolite's. Only pose-channels whose
+  Oolite spread S_O is at least 1 level are gated by the ratio, which must stay within a factor of
+  2; the list was fixed from the Oolite numbers alone and is the fixture's `amplitudeGate`:
+  `isence-2R-off25a` red (S_O 1.177 levels over 58 bins); `isence-2R-off25a` green (S_O 1.211 levels
+  over 58 bins). Every other pose-channel fails only when Wegolite's own spread reaches 2 levels.
+- **Artefact audit (D-04).** `artefactCandidates` flags a second difference of the cell means above
+  10 levels and 5 standard errors, along theta within a sector (away from the analytic ring angles)
+  or across sectors within a bin; every candidate is looked at in its shots. Result: 13 band poses
+  audited, 1 with candidates, 0 confirmed artefacts. `oresri-2p1R-off40a`: 6 candidates, verdict
+  `none`. Every candidate is azimuthal and lies in bin 126 (31.50 to 31.75 degrees), the bin the
+  disc edge crosses (analytic 31.63 degrees): a cell there reads the disc (255) or the level just
+  outside it (about 147) by the share of its pixels on each side, so neighbouring sectors differ by
+  design of the cell median. Shots 01, 08 and 16 of both sessions (oresri-2p1R-off40a) looked at,
+  whole and enlarged about the candidates' sectors: a smooth disc edge (its column runs 821, 818,
+  816, 814, 813, 813, 813, 813, 815, 816, 818, 821 over rows 250 to 470, the same in all six shots;
+  the level just outside it stays at about (146, 138, 119)), with no torn triangle, wedge or
+  brightness jump.
+- **Bins E8 drops.** A counted cell clipped by the window to a sliver can keep no ray; its bin then
+  leaves T2 and T7. At the pinned sample set that is 32 bins over the 13 band poses (7 at the
+  benchmark's first sample set of 60 rays per cell): `lave-2R-off25a` 3, `lave-2R-off25b` 3,
+  `lave-3R-axis` 1, `lave-3R-off20a` 3, `lave-3R-off25b` 3, `lave-4R-axis` 1, `lave-4R-off20a` 3,
+  `lave-4R-off25b` 3, `oresri-1p5R-side80` 1, `oresri-2p1R-off40a` 2, `oresri-3R-off20a` 3,
+  `isence-2R-off25a` 3, `isence-3R-off20a` 3 (the fixture's `e8DroppedBinCount`).
+
+**Replay cost, measured before pinning.** A scratch benchmark timed the replay's full product on
+the remote test machine with a stand-in corona (no Wegolite prediction): the E8 rays of all 24307
+counted cells of the 13 band poses against 9 triangles each, for every member, session and frame,
+in both passes, with the medians at the three scales, the three per-system fits and the pooled fit.
+The budget was then 60 s, and three levers lowered the sample set in the order the plan fixed.
+Times in seconds, read with tsx at the committed snapshot (the tracked copy of these readings is
+28-REVIEWS.md, "Benchmark record"):
+
+| Snapshot                                                    | Radial samples / azimuth step / members | Rays    | Pass-1 trace | Node medians | Pass-2 trace | Pass-2 median | Total  |
+| ----------------------------------------------------------- | --------------------------------------- | ------- | ------------ | ------------ | ------------ | ------------- | ------ |
+| `8c90b39b`                                                  | 4 / 1 / 32                              | 1292704 | 124.92       | 161.00       | 121.20       | 58.57         | 466.43 |
+| `62084cc0`                                                  | 2 / 1 / 32                              | 646326  | 61.39        | 85.33        | 60.07        | 31.46         | 238.78 |
+| `387a8219`                                                  | 2 / 1.5 / 32                            | 430989  | 40.42        | 57.98        | 40.08        | 21.58         | 160.53 |
+| `76e83147`                                                  | 2 / 1.5 / 16                            | 430989  | 20.77        | 29.65        | 19.94        | 10.82         | 81.47  |
+| `76e83147`, precomputed trace form (informational, one run) | 2 / 1.5 / 16                            | 430989  | 7.65         | 29.02        | 7.58         | 10.95         | 55.49  |
+
+Ray set-up, E4 and the fits took under 0.3 s together. The replay's retained arrays were the same
+at every snapshot: 301728 bytes for Lave, 184800 for Oresri and 143760 for Isence, against a
+tripwire of 268435456 (256 MB) per system.
+
+At the floors the plain trace was still over 60 s, so the plan stopped before pinning and the
+question went to model consensus (28-REVIEWS.md, "Budget Consensus (2026-12-15, 28-01 Task 3
+pre-pin stop)"). Its decision is part of the rule:
+
+- the replay traces in the per-frame precomputed form, and a test in plan 28-05 pins that form
+  against the plain per-ray form (the same hit set, values within 1e-12);
+- the floors are pinned (2 radial samples, an azimuth step of 1.5 degrees, 16 members) and no lever
+  is relaxed;
+- one shimmer variant's replay may take 100 s alone on the remote test machine
+  (`REPLAY_BUDGET_SECONDS`) and 180 s within the remote full `test` run
+  (`REPLAY_BUDGET_LOADED_SECONDS`). Both are read from the test file under Vitest without coverage,
+  as the second stage of `npm test` runs it after the covered suite has ended, and recorded; neither
+  is asserted in a test, and an overrun stops for model consensus with the numbers. The tsx times
+  above only size the first timeouts;
+- the replay stays in the default suite, and its hooks and cases set timeouts as hang detectors: at
+  least 5 times their remote loaded reading and at least `REPLAY_BUDGET_SECONDS`.
+
+**Backgrounds.** Per pose and channel, B and its standard error are the fixture's `background` and
+`backgroundSe`. Black on every channel (B at most 1 level, modelled as HDR 0): 17 of 18 poses, the
+largest B 0.781. Lit on every channel: `oresri-1p5R-side80`, B (66.9911, 62, 51), the star glare. No
+channel lies near the model's one discontinuity at B = 1 (the shape test asserts it with each pose's
+star-glare verdict).
+
+## Close-range sun footage (Phase 28)
+
+Plan 28-06 puts Oolite's corona shimmer beside two Wegolite variants on video for the owner's choice
+(D-03). The footage is for looking at, not a measurement: the comparison rule above reads the stills.
+Run on 2026-12-15:
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-video-lave.steps \
+  --addons /home/opencode/oolite-probes/sun-close-video-lave \
+  --out /tmp/oolite-sun-close-video-lave-try<k> --timeout 900
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+  --steps tools/oolite-reference/steps/sun-close-video-oresri.steps \
+  --addons /home/opencode/oolite-probes/sun-close-video-oresri \
+  --out /tmp/oolite-sun-close-video-oresri-try<k> --timeout 900 --no-build
+```
+
+**Image.** `record` needs `ffmpeg` (Debian's package, 7:5.1.9-0+deb12u1), which the Dockerfile's
+runtime stage now installs. The rebuilt image is
+`sha256:71d9a267680801af6f8f5f636ddef79e6c0167f2f73b476464803eb9c3dc7d5d` (both runs' `wrapper.txt`).
+The tag did not change, so the sessions of the measurement above keep the image id the fixture
+records for each of them.
+
+**Probe.** A copy of the measurement's probe with one pose per system (`lave-2R-off25a`,
+`oresri-2p1R-off40a`), held 70 s of game time, that logs a `RATE` line once per second of real time:
+the frames drawn so far and the game seconds held. The other settings are the measurement's, so the
+recorded sky has no nebula blobs and no direct-vision glare (`sunGlareFilter` 1), bloom is off and
+the HUD is hidden.
+
+**Measured rates**, from the first to the last `RATE` line inside the 40 s recording:
+
+| System | Frames per second | Game seconds per real second |
+| ------ | ----------------- | ---------------------------- |
+| Lave   | 22.16             | 1.000                        |
+| Oresri | 22.26             | 1.000                        |
+
+Oolite draws on llvmpipe here, so the rate is this machine's, not the game's on a GPU. The game ran at
+full pace, so the footage needs no retiming. The videos stay outside the repository (CC BY-NC-SA),
+in `/home/opencode/oolite-probes/sun-close-video/`.
 
 ## Slow-bump jam against a turned ship (Phase 23)
 
@@ -1233,6 +1653,187 @@ packs' own group fighters thinned out over the same 60 s (a group of 13 to
 `destination` is still the origin there, so every ship reads
 `boundForWitchpoint`. The behaviour buckets are therefore read from the
 censuses at 20 to 300 only (and at 300 on its own).
+
+## Crew character measurement (Phase 32)
+
+**What and why.** Wegolite ports Oolite's crew character (`basicSetUp`,
+`OOCharacter.m:149-216`) for the escape capsules of Phase 32: the name, the
+legal status and the insurance all come from one legacy random stream seeded
+from the character's six seed bytes. Three things the source leaves open
+decide those values, and plan 32-02 measured them in this container: the
+order in which the two name parts of `[NSString stringWithFormat:@"%@ %@",
+first, surname]` are evaluated (C leaves argument order unspecified, and the
+name walk moves the stream), the operand order of the criminal legal status
+`ct + ct * (r & 3) + (r & r & 0x7f)` (`OOCharacter.m:192`, the same), and
+whether GNUstep's `capitalizedString` starts a new word after the `’` of the
+`A’` digram. The records are committed as
+`tests/fixtures/oolite-reference/crew-characters.json`, and
+`tests/sim/world/crew-character.oolite.test.ts` replays every one through the
+port.
+
+**The route.** `ship.setCrew({ origin, random_seed })` (`OOJSShip.m:2866-2898`;
+it refuses an explicitly unpiloted ship) builds an `OOCharacter` through
+`setCharacterFromDictionary` (`OOCharacter.m:397-441`), which runs
+`basicSetUp` and calls `castInRole` only when the dictionary has a `role`. The
+probe passes no role: `castInRole`'s draws come from the restored global
+stream, which a fixed seed cannot reproduce. `random_seed` must be a string of
+six decimal integers separated by spaces (`RandomSeedFromString`,
+`OOStringParsing.m:217-237`); an array or a short string gives no seed. The
+character is read back through `ship.crew[0]` (`OOJSShip.m:720-721`,
+`OOCharacter.m:327-337`). The container runs 1.93.1-255, 14 commits past the
+pin 7437f22, none touching `OOCharacter.m`, `OOStringExpander.m`,
+`legacy_random.c` or `OOJSShip.m`.
+
+### The probe (not committed)
+
+`/tmp/oolite-probes/crew-characters/crew-characters.oxp/Config/script.js` is a
+world script (`wegolite-crew-characters` 0.0.1). Two seconds after the launch
+at Lave it adds one trader 300 km from the origin along unit(planet x sun),
+freezes it with `oolite-nullAI.js`, logs `CREW-HEADER` (the current system,
+the `%H` of a surname such as `nom1`'s `"%H[nom2]"`), then for each listed
+character calls `setCrew` and logs one `CREW-CHAR` line as JSON (origin, seed,
+name, description, species, legal status, insurance, home system), and
+`CREW-DONE`, all inside one script call.
+
+The 394 characters were chosen before the run by a scratch script that runs
+the port under `/tmp`, with a fixed generator: 40 seeds per government 0 to 7
+from galaxy-0 origins whose inhabitants are human, with `f & 3` not 3 so the
+species is the origin's; 50 seeds whose species is not human (25 through
+system `e` with `f & 3 = 3`, 25 from a non-human origin); then 12 human seeds
+whose two `+` orders give different legal statuses under both name orders,
+and 12 whose names differ under the two capitalisations under both name
+orders. So 344 records are human (320 by government plus the 24 witnesses).
+
+```sh
+tools/oolite-reference/run-remote.sh --steps tools/oolite-reference/steps/crew-characters.steps \
+  --addons /tmp/oolite-probes/crew-characters --out /tmp/oolite-crew-characters --timeout 300
+```
+
+A run takes about 40 s with a cached image.
+
+### Result (Oolite 1.93.1-255, measured 2026-12-20)
+
+| Port variant                                 | Full matches (name, legal status, insurance) |
+| -------------------------------------------- | -------------------------------------------- |
+| first name first, left to right, no new word | 394 of 394 (344 of 344 human)                |
+| surname first (either `+` order)             | 0 of 344 human                               |
+| first name first, right to left              | 336 of 394                                   |
+| first name first, a new word after the `’`   | 352 of 394                                   |
+
+Witnesses among the 344 human records, where the two candidates give a
+different result: 157 for the name order (legal status or insurance), 55 for
+the `+` order (criminal records) and 39 for the capitalisation. So all three
+are measured: the first name is expanded first, the `+` operands are drawn left
+to right, and `capitalizedString` keeps the letter after `’` lower case
+(`Bea’re`, not `Bea’Re`). The port already had all three: no code changed. The
+descriptions ("a human colonial from Bibe") and species match on every record.
+
+## Abandonment and capsules (Phase 33)
+
+**What and why.** Does Wegolite abandon ships, launch escape capsules and fly
+them home as Oolite does? The rules came first:
+`tests/measure/abandonment-thresholds.ts` (commit `e65857f9`, pinned by
+`tests/guards/frozen-harness.test.ts`) states the staging of each case on both
+sides, the sample sizes and the verdict rules, and was committed before any
+probe ran. This section holds Oolite's numbers only. The verdicts are in
+`.planning/milestones/v2.5-phases/33-milestone-acceptance/33-COMPARISON.md`.
+
+### The hash check
+
+The container runs 1.93.1-255, 14 commits past the pin 7437f22. Before the
+first session 73 files were hashed in the image and in the checkout: 3 scripts,
+8 configuration tables and the 62 files of `AIs/`. All 73 pairs are equal. For
+the populator, the priority AI and `AIs/` the values are those of the table in
+"Repopulation comparison (Phase 26)"; the others are:
+
+| File                                    | SHA-256, image = checkout                                          |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| `Scripts/oolite-default-ship-script.js` | `3bf7dc179542ac7abd1e4a487f639a117e3e7c049ed6ae617f16494a261826bd` |
+| `Config/shipdata.plist`                 | `f4910d79b88cc803f7bd785fd2fa7d34597c0c891925659c23748313052ac166` |
+| `Config/shipdata-overrides.plist`       | `8d0baba2360ebe1e47deae4b751ad4aadab58e4451cfca8130e69cafe7b84673` |
+| `Config/autoAImap.plist`                | `b03109ab761b8ad59733999bd6da17eefc33fe75954c72a5a740b2b8c78d598b` |
+| `Config/role-categories.plist`          | `3e128fd355a601d30e99c3c508637028ef9b5789d81b789cbe4fc0dde92c83fb` |
+| `Config/pirate-victim-roles.plist`      | `c7bc47bf389ed518b06e85423988fffd66e8c8a3c4075c48082037152d87cb1a` |
+| `Config/equipment.plist`                | `486a3776a8c37ed95801d3dd17db49f3781f7935587d1f71e474947c8207d67a` |
+| `Config/shipyard.plist`                 | `944d7ab51943eda3d403b81430fbb3f8ef4f107db8ade61561e6b2bbf0b1643d` |
+| `Config/planetinfo.plist`               | `f525367d0f0f164a9dd5607c686ea3965b52018afd5c7087f230d80c4320bdf6` |
+
+### The route
+
+Both probes run at Lave with the player docked. A frame callback works through
+the cases and logs one line per trial on the channel `wegolite-abandonment`. The
+probe switches the system's repopulation off and removes every ship that is not
+its own, the station's traffic and the debris of explosions included; the main
+station and the two buoys stay.
+
+- **Type A** stages who carries a pod (C0), when a hit makes a ship abandon
+  (C1), the launch and the first 30 seconds of a capsule (C2, C3), its first
+  choice of a destination (C4) and the state of the hulk (C6).
+- **Type B** launches capsules, takes one bound for the station and three bound
+  for the planet, moves them near their destination and watches them for up to
+  1,200 s (C5).
+
+| Place | Where                                                | Why there                                                                   |
+| ----- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| F     | 40,000 m beyond the station, seen from the planet    | far from every body, for C0 to C3 and C6                                    |
+| N     | 25,000 m from the station toward the planet          | both bodies count as near                                                   |
+| W0    | 20,000 m beyond the witchpoint, seen from the planet | both bodies count as far                                                    |
+| P     | 160,000 m beyond the station, seen from the planet   | only the station is near                                                    |
+| J     | 40,000 m beside the station                          | both bodies can be chosen, and no capsule is near enough to ask for docking |
+
+The station capsule of C5 starts on the dock's side of the station. The probes
+are not in the repository; the contract in the thresholds file is enough to
+write them again.
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+  --steps tools/oolite-reference/steps/abandonment-staged.steps \
+  --addons <directory of the type A probe> --out <new directory> --timeout 1200
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+  --steps tools/oolite-reference/steps/capsule-journey.steps \
+  --addons <directory of the type B probe> --out <new directory> --timeout 1800
+```
+
+### The sessions (2026-12-22)
+
+| Sessions       | Type | Valid    | Length of one |
+| -------------- | ---- | -------- | ------------- |
+| `a1` to `a3`   | A    | 3 of 3   | 349 to 350 s  |
+| `b01` to `b10` | B    | 10 of 10 | 325 to 409 s  |
+
+Each is a new start of Oolite; none was replaced. The ledger with the start,
+the tool commit and the largest frame step of each is
+`.planning/milestones/v2.5-phases/33-milestone-acceptance/33-RUNS.md`. The game ran at about
+six frames a second (0.18 s a frame on average while the capsules of C3 flew).
+
+### Result (Oolite 1.93.1-255)
+
+Pooled over the sessions; the counts and means of each session are in
+`tests/fixtures/oolite-reference/abandonment.json`.
+
+| Case                                         | Oolite                                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| C0, ships with a pod of 300                  | `cobra3-trader` 288, `cobra3-pirate` 266, `python` 216, `ferdelance` 71, `viper` 300, `adder` 0 |
+| C1a, abandoned below an eighth of the energy | 368 of 1,440                                                                                    |
+| C1b, abandoned below 64 and twice the hit    | 114 of 480                                                                                      |
+| C1c, the three controls                      | 0 of 300 each                                                                                   |
+| C2, launches outside the source's bounds     | 0 of 60 for each of three hulls                                                                 |
+| C4 at N, station and planet                  | 53 and 49                                                                                       |
+| C4 at W0, station and planet                 | 48 and 54                                                                                       |
+| C4 at P, station and planet                  | 30 and 0                                                                                        |
+| C5, station capsules                         | 10 of 10 docked, after 259 to 333 s                                                             |
+| C5, planet capsules                          | 30 of 30 landed, after 184 to 193 s                                                             |
+| C6, `viper` hulks                            | 21 of 21 as expected, exploded 10.09 to 10.14 s after the hand-off                              |
+| C6, `cobra3-trader` hulks                    | 21 of 21 as expected, all alive after 60 s                                                      |
+
+C3, means over 60 capsules per hull; every capsule flew at 50.0 m/s at each
+time:
+
+| Hull            | First choice | Distance to the hulk at 5, 10, 20 and 30 s |
+| --------------- | ------------ | ------------------------------------------ |
+| `viper`         | 0.77 s       | 345.5, 527.6, 942.3 and 1,417.1 m          |
+| `cobra3-trader` | 0.71 s       | 352.3, 471.2, 830.0 and 1,290.4 m          |
+| `python`        | 0.82 s       | 387.4, 542.1, 896.2 and 1,349.7 m          |
 
 ## Headless notes and troubleshooting
 

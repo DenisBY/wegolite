@@ -22,11 +22,16 @@ import { isMountKey, NO_LASER } from "../combat/mounts.js";
 import type { LaserMounts, MountKey } from "../combat/mounts.js";
 import type { ScoopFacts } from "../combat/scoop.js";
 import type { DockGeometry } from "../dock/geometry.js";
+import type { FlightMode } from "../flight/state.js";
 import type { PlayerLaw } from "../law/legal-status.js";
 import { vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { createRngState, forkSeed, rngNext } from "../rng.js";
-import type { DebrisContent, PodMarketEntry } from "../world/debris.js";
+import type {
+  DebrisContent,
+  DebrisContext,
+  PodMarketEntry,
+} from "../world/debris.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_ENTITY_MAGNITUDE, MAX_STEER_RATE } from "../world/limits.js";
 import type { Neighbourhood, NeighbourSystem } from "../world/neighbourhood.js";
@@ -219,6 +224,21 @@ export interface AiShipKind {
    * E-194) sets the load, never the capacity.
    */
   readonly missileCapacity: number;
+  /**
+   * Oolite's `has_escape_pod` as the record compiled it (Phase 32): the
+   * probability that a ship of the kind is fitted with an escape pod
+   * (`ShipEntity.m:320-341`, a fuzzy boolean), which
+   * `npcHasEscapePod` (`../world/pod-fit.ts`) rolls for one ship. Absent reads
+   * 0: no ship of the kind has a pod.
+   */
+  readonly hasEscapePod?: number;
+  /**
+   * The hull's role tokens as compiled (`roles`, each a role with an optional
+   * weight in brackets, as in `"interceptor"` or `"trader(0.375)"`). The
+   * abandonment's crew rule reads them to tell an interceptor hull among the
+   * populated station patrol (`../world/abandon.ts`). Absent reads as none.
+   */
+  readonly roles?: readonly string[];
 }
 
 /**
@@ -299,6 +319,10 @@ export interface AiShipKindRecord {
   readonly starboardWeapon: string;
   readonly maxMissiles: number;
   readonly hyperspaceMotor: boolean;
+  /** The record's `hasEscapePod`; absent in a record that carries none. */
+  readonly hasEscapePod?: number;
+  /** The record's `roles`; absent in a record that carries none. */
+  readonly roles?: readonly string[];
 }
 
 /** Oolite's `VALID_WEAPON_FACINGS` (`OOTypes.h:196-206`): the default and the mask. */
@@ -342,7 +366,9 @@ function missileCapacityOf(capacity: number): number {
  * - a weapon key outside the mount vocabulary reads as no weapon, as
  *   `flightTableFrom` treats an unknown forward weapon;
  * - a `maxMissiles` that is not a finite positive number becomes a capacity
- *   of 0, a fraction is floored, and the capacity is at most 32.
+ *   of 0, a fraction is floored, and the capacity is at most 32;
+ * - `hasEscapePod` needs no fallback, as `hasScoop` needs none; it and `roles`
+ *   are copied only when the record carries them.
  */
 export function aiShipKindsFrom(
   records: readonly AiShipKindRecord[],
@@ -375,6 +401,12 @@ export function aiShipKindsFrom(
         // capacity, never the load: every NPC still spawns with no missile
         // (FIDELITY E-194).
         missileCapacity: missileCapacityOf(record.maxMissiles),
+        ...(record.hasEscapePod === undefined
+          ? {}
+          : { hasEscapePod: record.hasEscapePod }),
+        ...(record.roles === undefined
+          ? {}
+          : { roles: Object.freeze([...record.roles]) }),
       }),
     ),
   );
@@ -549,6 +581,12 @@ export interface NpcStepFacts {
    * the content has loaded; then no debris piece is weighed.
    */
   readonly debris?: DebrisContent;
+  /**
+   * The hull octrees (`CombatOptions.hulls`), absent until the lazy hull file
+   * has loaded: the self-destruct pass of the world step (plan 32-09) places
+   * the wrecks of an exploding hull on them, as the combat step's kills do.
+   */
+  readonly octrees?: DebrisContext["octrees"];
 }
 
 /**
@@ -562,6 +600,29 @@ export interface NpcStepFacts {
  * parity. A test pins it to the compiled row.
  */
 export const PLAYER_COLLISION_RADIUS_M = 72.69734954833984;
+
+/**
+ * The escape capsule's collision radius in metres: the size the player has for
+ * the NPCs while the pod rides (Phase 31, DEATH-02). Oolite puts the capsule's
+ * mesh on the player at the eject (`setMesh:`, `PlayerEntity.m:5856-5860`), so
+ * every range read of the player sees the capsule. A compiled constant for the
+ * reason `PLAYER_COLLISION_RADIUS_M` is one;
+ * `tests/contract/doppelganger-record.test.ts` pins it to the compiled
+ * capsule's row.
+ */
+export const ESCAPE_CAPSULE_RADIUS_M = 5.892836570739746;
+
+/**
+ * The player's collision radius in flight `mode`: the capsule's while the pod
+ * rides, the Cobra's otherwise. The one source of the player's size for the
+ * NPCs (the step's view, the proximity pass and the tractor's range), so no
+ * reader can see the hull while another sees the capsule.
+ */
+export function playerCollisionRadius(mode: FlightMode): number {
+  return mode === "escapePod"
+    ? ESCAPE_CAPSULE_RADIUS_M
+    : PLAYER_COLLISION_RADIUS_M;
+}
 
 /** The fields of a compiled NPC record the flight table reads. */
 export interface FlightRecord {

@@ -6228,7 +6228,7 @@
       "kind": "absent"
     },
     "model": "oolite_escape_capsule.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "escape-capsule"
     ],
@@ -17116,7 +17116,7 @@
       "kind": "absent"
     },
     "model": "oolite_escape_capsule.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "escape-capsule"
     ],

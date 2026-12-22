@@ -1,42 +1,43 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.4
-milestone_name: Pirates and Police
-status: Awaiting next milestone
-stopped_at: Phase 26.1 complete — all phases complete
-last_updated: "2026-12-13T09:06:22.308Z"
-last_activity: 2026-12-13
-last_activity_desc: Milestone v2.4 completed and archived
-state_head: d7c62044c471b5e9ac1e37d86b32896fc1591ca8
+milestone: v2.5
+milestone_name: Sun, Planet and Pod
+status: completed
+stopped_at: Phase 33 complete — all phases complete
+last_updated: "2026-12-22T13:39:50.546Z"
+last_activity: 2026-12-22
+last_activity_desc: Milestone v2.5 completed and archived
+state_head: d1f1e9ae6455b86a1b3ceeb0eabf17aa4d44c466
 progress:
-  total_phases: 11
-  completed_phases: 11
-  total_plans: 206
-  completed_plans: 206
+  total_phases: 7
+  completed_phases: 7
+  total_plans: 64
+  completed_plans: 64
   percent: 100
-current_phase: "26.1"
+current_phase: 33
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-13)
+See: .planning/PROJECT.md (updated 2026-12-22)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Planning the next milestone (v2.4 shipped as release v0.10.0)
+**Current focus:** Planning next milestone
 
 ## Current Position
 
-Phase: Milestone v2.4 complete
+Phase: Milestone v2.5 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-12-13 — Milestone v2.4 completed and archived
+Last activity: 2026-12-22 — Milestone v2.5 completed and archived
+
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 423
+- Total plans completed: 487
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -74,6 +75,13 @@ Last activity: 2026-12-13 — Milestone v2.4 completed and archived
 | 25 | 20 | - | - |
 | 26 | 18 | - | - |
 | 26.1 | 16 | - | - |
+| 27 | 10 | - | - |
+| 28 | 8 | - | - |
+| 29 | 3 | - | - |
+| 30 | 11 | - | - |
+| 31 | 8 | - | - |
+| 32 | 14 | - | - |
+| 33 | 10 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -254,6 +262,13 @@ Last activity: 2026-12-13 — Milestone v2.4 completed and archived
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Phase 31, 2026-12-19]: The player's escape pod follows Oolite's `launchEscapeCapsule` and the end of the escape sequence: F3 sells the pod (1,000 Cr, TL6); a double Escape in flight ejects; the abandoned ship explodes in front of the pod on tick E+1200 with nobody credited and the rescue docks on E+1380 through the shared `enterDocked` path, keeping ship, equipment, credits, fuel and the safe and losing the hold, the pod and the legal status; the escape sequence is never saved. Five owner divergences (D-01, D-03, D-06, D-07, D-09) and the tick-order rows are FIDELITY E-430 to E-445. Code review in three rounds, all 18 findings fixed (31-REVIEW-DISPOSITION.md); a pod in tow at the eject keeps being pulled and may be scooped (Oolite), and the rescue line names the hold cargo only when the eject lost some.
+- [Phase 29, 2026-12-16]: The planet and the sun destroy every ship and pod that touches them, through one `"stellar"` ledger record and the one player death path, with nobody credited; the planet spares a landing ship (owner, D-01) and one that broke off its landing only to dodge another ship (owner, D-01a), the sun spares nobody. The game-over line names the body, a burnt-out wreck shows its wreckage cloud, the torus drive reads the live buoys. The soak has a class of its own for these deaths (vote 3:0); its one failure is the known `d28OutsideShape` of Phase 25. `verify-full` exit 0 at 92a9694c.
+- [Phase 28, 2026-12-16]: Close to the sun the player sees Oolite's sun: one mesh with a flat disc and corona rings pulled toward the eye, Oolite's shimmer (owner, D-03) and the star glare; the comparison rule was pinned before the port, the sun-proximity tripwire went with the geometry, and the capture replay runs as a second, uncovered stage of `npm test`. Render-only: no `src/sim/` change. All review findings closed but IN-06 (todo 2026-12-16-paused-frame-draws-the-previous-tick); `verify-full` exit 0 at f8c45b51.
+- [Phase 27, 2026-12-14]: World snapshot v6 holds every v2.5 hashed field (pristine-omit, so a world that sets none hashes as v5); every golden, pin, twin hash and the three acceptance runs stayed byte-identical (baseline, round 1, round 2); the NPC catalogue compiles `has_escape_pod` and `heat_insulation`, and the escape capsule and `cobra3-player` records, models and wreckage explosion exist; nothing plays differently (no production path sets a v6 field; F3 sells neither new key). Code review WR-01/WR-02 fixed after execution; IN-01 deferred to Phase 30.
+- [v2.5 Roadmap, 2026-12-13]: Seven phases, 27 to 33 (no reset), the research's cut kept; 19 of 19 requirements mapped, each to the phase that completes it. Phase 27 Snapshot v6 and Content (FOUND-21, DATA-10); Phase 28 Close-Range Sun (WORLD-29), render-only and beside 27; Phase 29 Planet and Sun Contact (DEATH-03, QUAL-14, WORLD-30); Phase 30 Cabin Heat, Heat Shielding and Sun Skimming (DEATH-07, DEATH-08, CBT-13, DEATH-05, AI-16, QUAL-15); Phase 31 Player Escape Pod (DEATH-02, DEATH-09, FOUND-22); Phase 32 NPC Escape Capsules and Rescue (AI-10, AI-17, LAW-05), may be split at planning (32a content, crew, hulk, scoop, payout; 32b shuttle AI and police response; ejection stays off in ordinary play until the shuttle tree lands); Phase 33 Milestone Acceptance (QUAL-16). Order: 27 and 28 side by side, then 29, 30, 31, 32, 33.
+- [v2.5 Roadmap, 2026-12-13]: Changes from the research: AI-16 (NPC heat and NPC sun skimming, owner S7) joins Phase 30, its fields (NPC cabin temperature, the NPC fuel accumulator out of `InjectorState`) land in Phase 27's v6 bump, Phase 30 moves the combat goldens once with a measured cause and reruns the traffic run too; the F3 sale of Heat Shielding and the Escape Pod moves from Phase 27 to Phases 30 and 31 (no build sells an item that does nothing; Phase 27 adds both keys to the single-instance, damageable and save sets only); Phase 27 reruns all three acceptance runs (FOUND-21 names them), each required unchanged.
+- [v2.5 Roadmap, 2026-12-13]: Acceptance reruns on the remote: all three after 27 (unchanged), 29, 30, 32 and 33; the 20-seed and collisions runs after 31 (traffic too if a plan changes `src/sim/world/**` or `src/sim/npc/**`); none after 28 (render-only). `verify-full` on the remote at every phase gate, `test:oolite-src` at every phase close. Research flags: 28 (close-range capture measurement), 29, 30 (High), 31, 32 (High); 27 and 33 standard. Re-pins go to model consensus with a measured cause unless the owner extends the v2.4 standing approval (asked once in Phase 27).
 - [v2.4 Roadmap, 2026-11-25]: Six phases, 21 to 26 (no reset), the top of the 4-6 standard-granularity guide; 25 of 25 requirements mapped, each to the phase that completes it. Phase 21 Roster, State Shape and Seams (FOUND-20, DATA-17, DATA-18); Phase 22 Initial Population (WORLD-08, QUAL-09); Phase 23 Priority AI, Traders and Pirates (AI-02, AI-03, CBT-19, CBT-20, WORLD-09); Phase 24 Loot, Scooping and Jettison (CBT-11, LAW-06, AI-12, SAVE-11); Phase 25 Police, Legal Status, Bounty and Rating (AI-05, AI-04, LAW-01 to LAW-04, LAW-08); Phase 26 Repopulation and Milestone Acceptance (WORLD-19, AI-13, QUAL-12, QUAL-13). Strictly sequential.
 - [v2.4 Roadmap, 2026-11-25]: Changes from the research's seven phases (21-27): the departure and launch stand-in (WORLD-09) is one seam and traders need it to dock or jump out, so it lands whole in Phase 23; repopulation (WORLD-19) is then one requirement and folds into the milestone acceptance (Phase 26), which needs a system that turns over and supplies the soak data for the populator ceiling. Loot comes before the law (research: after repopulation) because D7 puts the scooped-pod list in save v6 and D10 puts jettison in scope: the pirate loop closes right after Phase 23, the one save bump lands in Phase 24 with legal status and the kill tally designed in, and Phase 25's hunters find a real `CollectSalvage`. The pod commodity draw lands with its field in Phase 21 (research D7a).
 - [v2.4 Roadmap, 2026-11-25]: Staged requirements, each mapped once to the completing phase: QUAL-09 (spike 21, browser proof 22), CBT-11 (pod identity 21, scooping 24), AI-04 (pirates 23, loot 24, light hunters 25), AI-13 (reachability built 23, grown 24-25, acceptance runs 26), QUAL-12 (standing gate from 21, completed 26), QUAL-13 (boxed real-Oolite census spike 22, completed 26).
@@ -623,8 +638,17 @@ Recent decisions affecting current work:
 - Phase 18 UAT (2026-11-20): all 3 items passed; seven divergence todos opened for later discussion (no fix decided) (E-131, E-135, E-147, E-150, E-138, D-08, E-126), E-151/E-152/E-133 accepted, collisions-on acceptance variant deferred, traffic-off raw ident key accepted.
 - [Phase 19]: 19-01: damage probability is 0 for a missile or mine (authored is_external_store, else _MISSILE/_MINE suffix; explicit no overrides the suffix), else authored damage_probability, else 1; malformed values fail the build with SCHEMA
 - [Phase 22.2]: E-135 ported (the main station is a collider and the prime of every pair; subentity contacts answered from both sides; z collision-chain prefilter on every NPC pair class); E-131 kept by the owner on a real-Oolite measurement; DOCK-09 taken up (D-05): with both hulls loaded the player's station contact is collideWithShip with the station's mass, the box and bounce only while a hull is missing; slot band damage 5 x dt x speed. Full log in PROJECT.md Key Decisions.
+- [Phase 32]: Planned as one phase with 14 plans, past the "about 11 plans" split trigger of CONTEXT (Claude's Discretion), on purpose: the three extra plans come from owner additions after the research count (the "Collapse" capsule explosion, the wreck fragments, the capsule hint) and from context-budget splits, and the single `combat.ejection` switch still flips only in 32-14; the 32a/32b line does not cut the plan graph cleanly (plan checker, 2026-12-19).
 
 ### Pending Todos
+
+v2.5 roadmap (2026-12-13): the pending todos the phases consume (61 files in `.planning/todos/pending/`; each phase sorts the rest at its own triage, AGENTS.md).
+
+- [2026-11-18] [ui] The altitude bar's first-use hint — Phase 30 (QUAL-15) — [todo file](.planning/todos/pending/2026-11-18-wire-the-hud-altitude-bar.md)
+- [2026-12-13] [app] Remove the unused `SaveControllerDeps.syncEconomyProbe` — Phase 31 (FOUND-22) — [todo file](.planning/todos/pending/2026-12-13-unused-save-controller-economy-probe-dep.md)
+- Candidates at phase triage: `2026-11-28-game-over-station-name-traffic-off.md` (Phase 29, the same game-over line), `2026-12-11-wrecks-never-spawn-in-busy-systems.md` (Phase 32, the entity-budget recompute), `2026-11-14-measure-oolite-reference-in-docker.md` (Phase 33, capture items)
+- Deferred by S9 and S10, not consumed: `2026-12-13-hud-fuel-scoop-status-indicator.md`, `2026-12-13-atmosphere-sky-tint-and-fog.md`, `2026-12-13-heat-and-damage-sparks.md`, `2026-12-13-world-13-faithful-station-queue.md`
+- Standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (60 % rule)
 
 v2.4 roadmap (2026-11-25): the pending todos the phases consume (41 files in `.planning/todos/pending/`; the list below the block is the older v2.3 snapshot, kept as history).
 
@@ -636,7 +660,6 @@ v2.4 roadmap (2026-11-25): the pending todos the phases consume (41 files in `.p
 - [2026-11-25] [economy] Cargo legality penalties stay deferred (LAW-07) — scooped contraband is legal in Phase 24 — [todo file](.planning/todos/pending/2026-11-25-cargo-legality-penalties.md)
 - [2026-11-18] [sim] Mutual kill credit symmetry (D11) — Phase 25 first plan (guard `kill-credit-consumers`) — [todo file](.planning/todos/pending/2026-11-18-mutual-kill-credit-symmetry.md)
 - [2026-11-20] [tests] Acceptance run with collisions on — owner question in Phase 26 (does the traffic run close it) — [todo file](.planning/todos/pending/2026-11-20-acceptance-run-with-collisions-on.md)
-- [2026-11-14] [testing] Measure the Oolite reference in Docker — Phase 26 (headless-Oolite comparison) — [todo file](.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md)
 - [2026-11-20] [sim] Collision chain prefilter for all pairs — candidate in Phase 26 if the soak's per-tick cost needs it — [todo file](.planning/todos/pending/2026-11-20-collision-chain-prefilter-all-pairs.md)
 - [2026-11-16] [tests] Phase 14 review follow-ups and the CI e2e timeout margins — standing in every phase (by-hand acceptance rerun; 60 % rule for new specs) — [todo file](.planning/todos/pending/2026-11-16-phase-14-review-followups.md), [todo file](.planning/todos/pending/2026-11-16-ci-e2e-timeout-margins.md)
 
@@ -648,13 +671,11 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 
 - [2026-11-14] [app] Clear the origin world when a hyperspace arrival's `begin()` is refused (review WR-01) — Phase 13, first plan (FOUND-17); IN-01, IN-02 and IN-04 of the same todo are candidates for Phases 13 and 14 — [todo file](.planning/todos/pending/2026-11-14-clear-world-when-arrival-begin-is-refused.md)
 - [2026-11-14] [flight] Make buoys block hyperspace like Oolite — unscheduled — [todo file](.planning/todos/pending/2026-11-14-make-buoys-block-hyperspace-like-oolite.md)
-- [2026-11-14] [testing] Measure the Oolite reference mass in Docker — unscheduled — [todo file](.planning/todos/pending/2026-11-14-measure-oolite-reference-in-docker.md)
 
 - [2026-11-11] [testing] Check CI after 0.2.0 and the Shift+C docking timeout — before Phase 8 — [todo file](.planning/todos/pending/2026-11-11-check-ci-after-0-2-0-and-the-shift-c-docking-timeout.md)
 - [2026-11-10] [app] Decide whether the F6 chart should pause the flight — Phase 12 (WORLD-11) — [todo file](.planning/todos/pending/2026-11-10-keep-simulating-behind-the-chart.md)
 - [2026-11-10] [flight] Do not report "Torus disengaged" when the torus never engaged — Phase 12 — [todo file](.planning/todos/pending/2026-11-10-fix-torus-refusal-message-under-mass-lock.md)
 - [2026-11-10] [app] Decide what happens below 24 fps — decide in Phase 12, evidence in the later performance phase (former Phase 23, unscheduled) — [todo file](.planning/todos/pending/2026-11-10-decide-behaviour-below-24-fps.md)
-- [2026-11-10] [flight] Stop the player flying through the planet, the sun and the buoys — later, former Phase 15 (DEATH-03, CBT-08), unscheduled — [todo file](.planning/todos/pending/2026-11-10-add-planet-and-sun-collision.md)
 - [2026-11-11] [economy] Track cargo purchase cost basis — unscheduled; not in the minimal v3; needs its own save bump — [todo file](.planning/todos/pending/2026-11-11-cargo-purchase-cost-basis-tracking.md)
 - [2026-11-11] [ui] Add terminal color palette switcher in game settings — unscheduled — [todo file](.planning/todos/pending/2026-11-11-terminal-color-palette-setting.md)
 
@@ -678,6 +699,8 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [v2.3 start] REQUIREMENTS.md is fresh for v2.3 (16 requirements, all mapped to Phases 15-20). Open items for the phases that own them: whether the Coriolis octree fits the hull caps or needs its own file (Phase 18, measured first); what a destroyed buoy means for the scanner, the witchpoint beacon and `hyperspace-failure.spec.ts` (Phase 18); the wreckage lifetime formula, LOW confidence (Phase 16); what a pod holds, count-only against market-driven (Phase 16); whether the cargo-pod-loss branch that opens Oolite's `takeInternalDamage` roll is ported or recorded as a divergence, since the requirements name equipment only (Phase 19); whether a death with a pending save write is safe, i.e. that `store.read()` waits for a queued write (Phase 20). The frozen acceptance run throws on any flyer death, so fire and collisions must stay opt-in for the frozen worlds. `verify-full` is owner-gated per phase (render, input and persistence phases 16, 19 and 20).
 - [v2.4 start] REQUIREMENTS.md is fresh for v2.4 (25 requirements, all mapped to Phases 21-26; owner scope decisions D1-D13 of 2026-11-25). Open items for the phases that own them: whether the Phase 18 standing approval to re-pin twin hashes covers v2.4's re-pins (ask once in Phase 21's first plan; the inert world must stay byte-identical); the draw-call cost of about 28 hull keys against the 50-call budget, unmeasured (Phase 21 spike, completed in Phase 22; a raise is an owner decision); population size and the entity budget, sources disagree (about 40 to 65 ships on average, up to about 110 in an anarchy; Phase 22 computes all 2,048 systems, Phase 26 sets the ceiling); the owner's edit of Phase 15 criterion 1 if the kill-time `shipTargetLost` is narrowed, before the priority AI defines `onEvent` (Phase 23); recorder stub cost per role AI, one stub session per role with a hand-trace fallback (Phases 23 and 25); real-Oolite census feasibility LOW and the reference scripts not yet hashed against the checkout (boxed spike in Phase 22, comparison in Phase 26); whether the new traffic acceptance run closes the collisions-on variant todo (owner, Phase 26). The frozen 20-seed run stays manual on the remote machine after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (D12).
 - [Phase 22.2] Code review: WR-01 (unreachable station pose fallback in `positionOf`/`orientationOf`) and IN-01..IN-05 (stale FIDELITY anchors, no CHANGELOG entry for the hull retry, four-place station-contact decision, positional optionals, hard-coded e2e contact distance) are open in 22.2-REVIEW-DISPOSITION.md (advisory); `/gsd-code-review 22.2 --fix` to apply.
+- [v2.5 start] REQUIREMENTS.md is fresh for v2.5 (19 requirements, all mapped to Phases 27-33; owner scope decisions S1-S10 of 2026-12-13). Open items for the phases that own them: whether the owner extends the v2.4 standing re-pin approval to v2.5 (Phase 27; otherwise model consensus with a measured cause, and Phase 30's NPC hit heat moves the combat goldens); where the NPC fuel accumulator lives for ships without injectors (Phase 27, inside the v6 bump); no close-range sun reference capture exists yet (Phase 28 measures first); the landing exemption is unmeasured in headless Oolite (Phase 29); the game-over wording for planet, sun and heat deaths (Phase 29 and 30); the low-altitude planet look below 5 km, never tuned (Phase 30); the doppelganger on the rescue tick and what the docked path autosaves (Phase 31); `has_escape_pod`'s integer reading, crew RNG and the debris reserve of 104 (Phase 32); whether Phase 32 is split. The 20-seed, collisions and traffic runs stay manual on the remote after every touching plan.
+- [Phase 27] Follow-ups for later v2.5 phases: Phase 28 imports the atmosphere constants from `src/sim/world/atmosphere.ts`; Phase 30 persists or resets the player's `fuelAccumulator` and `airResistanceFactor` (todo 2026-12-14-player-heat-fuel-persistence, tripwire guard); Phase 32 must carry the pod crew through the hold copies at `npc-hold.ts:87`, `internal-damage.ts:190` and `probe-publisher.ts:182`, and pick the capsule explosion type (todo 2026-12-13-capsule-explosion-type); stale FIDELITY anchors `ship-npc.ts:137` (row 106) and `:211` (row 238).
 - [Phase 26] GPU paced frame p95 16.8 ms at the 152-entity ceiling against a 16.7 budget (the 60 Hz frame grain; unpaced 3.3 ms), owner kept 152; repopulation robustness follow-ups (six unreachable edges) wait in todo 2026-12-12-repopulation-robustness-followups
 
 ### Quick Tasks Completed
@@ -783,6 +806,29 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| todos | 2026-12-13-atmosphere-sky-tint-and-fog.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-heat-and-damage-sparks.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-move-to-typescript-7.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-13-world-13-faithful-station-queue.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-comms-from-a-ship-that-dies-this-tick.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-paused-frame-draws-the-previous-tick.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-repop-soak-contact-class.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-16-steps-after-failed-arrival.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-17-lt-bar-colours.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-18-low-altitude-speed-cue.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-explosion-designs-for-later.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-oolite-bloom.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-player-explosion-burst-model.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-19-population-shuttles-shuttle-tree.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-21-cargo-pod-owner-during-and-after-a-tow.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-21-stand-in-dock-approach-from-behind.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-capsule-landing-time-differs-from-oolite.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-companion-run-docked-floor.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-new-ship-destination-default.md | (presence-only) | 2026-12-22 | v2.5 |
+| todos | 2026-12-22-v2.5-test-gaps.md | (presence-only) | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 1. Two browser vacuity guards pin the old particle texture list (found by plan 32-04, caused by plan 32-01)  - **Seen in:** the remote `verify-full` a | acknowledged | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 2. A ship that starts behind the main station flies through it on its way to the dock (found by plan 32-06, pre-existing)  - **Seen in:** a scratch ru | acknowledged | 2026-12-22 | v2.5 |
+| deferred_items | 32/deferred-items.md: 3. One repopulation case times out in the remote full suite under load (found by plan 32-08, pre-existing)  - **Seen in:** four remote full-suite runs | acknowledged | 2026-12-22 | v2.5 |
 | debug_sessions | player-offence-marked-15-not-7 | diagnosed (no code fix: the expected value was wrong, Phase 25) | 2026-12-13 | v2.4 |
 | todos | 2026-11-25-missiles-and-ecm.md | (presence-only) | 2026-12-13 | v2.4 |
 | todos | 2026-11-25-move-to-node-26-lts.md | (presence-only) | 2026-12-13 | v2.4 |
@@ -869,7 +915,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 | todos | 2026-11-16-phase-14-review-followups.md | open | 2026-11-16 | v2.2 |
 | todos | 2026-11-14-clear-world-when-arrival-begin-is-refused.md | open | 2026-11-14 | v2.1 |
 | todos | 2026-11-14-make-buoys-block-hyperspace-like-oolite.md | open | 2026-11-14 | v2.1 |
-| todos | 2026-11-14-measure-oolite-reference-in-docker.md | open | 2026-11-14 | v2.1 |
+| todos | 2026-11-14-measure-oolite-reference-in-docker.md | closed 2026-12-21 (Phase 33, D-03) | 2026-11-14 | v2.1 |
 | debug_sessions | bounce-orientation-preservation | unknown | 2026-11-13 | v2.0 |
 | debug_sessions | disabled-buy-control | diagnosed | 2026-11-13 | v2.0 |
 | debug_sessions | disarmed-tunnel-end-clamp | unknown | 2026-11-13 | v2.0 |
@@ -893,9 +939,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T10:21:21.131Z
-Stopped at: Phase 26.1 complete — all phases complete
-Resume file: .planning/phases/26.1-post-audit-fixes/26.1-CONTEXT.md
+Last session: 2026-12-21T17:32:00.386Z
+Stopped at: Phase 33 complete — all phases complete
+Resume file: .planning/phases/33-milestone-acceptance/33-CONTEXT.md
 
 ## Operator Next Steps
 

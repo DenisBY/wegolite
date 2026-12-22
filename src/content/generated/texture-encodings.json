@@ -1113,6 +1113,58 @@
         "-noalpha",
         "-quiet"
       ],
+      "bytes": 121416,
+      "encoder": "cwebp 1.2.4",
+      "path": "public/textures/oolite_escape_capsule_diffuse.webp",
+      "sha256": "e8612314594b85eb25f2578885f4ab48d0a68dab77ed63628d8214a3b00b8325",
+      "source": "third_party/oolite/Textures/oolite_escape_capsule_diffuse.png",
+      "sourceSha256": "43367f5770c90f756f5557a6f96a6b1aa55067034f8f8b9351516f6d4a720a6a"
+    },
+    {
+      "args": [
+        "-near_lossless",
+        "60",
+        "-z",
+        "9",
+        "-noalpha",
+        "-quiet"
+      ],
+      "bytes": 125490,
+      "encoder": "cwebp 1.2.4",
+      "path": "public/textures/oolite_escape_capsule_normal.webp",
+      "sha256": "b9be2113af0ce5ee166ea101286ae5e15f9d1d0cea05f6a5764e3048d781ba73",
+      "source": "third_party/oolite/Textures/oolite_escape_capsule_normal.png",
+      "sourceSha256": "15629fb022ed56bc2cb36b9d11f4b950ee192534a93820cdffd0720bd714cc3d"
+    },
+    {
+      "args": [
+        "-q",
+        "90",
+        "-m",
+        "6",
+        "-sharp_yuv",
+        "-exact",
+        "-alpha_q",
+        "100",
+        "-quiet"
+      ],
+      "bytes": 657874,
+      "encoder": "cwebp 1.2.4",
+      "path": "public/textures/oolite_escape_capsule_specular.webp",
+      "sha256": "072b3a9456ef6db10af3d344c74bcfffec4fa5db9808648a321553566f7b6b04",
+      "source": "third_party/oolite/Textures/oolite_escape_capsule_specular.png",
+      "sourceSha256": "44f91c85e95150075a6672cb9f3afa7d055977c9b5cda22c08419084a0580b28"
+    },
+    {
+      "args": [
+        "-q",
+        "90",
+        "-m",
+        "6",
+        "-sharp_yuv",
+        "-noalpha",
+        "-quiet"
+      ],
       "bytes": 265476,
       "encoder": "cwebp 1.2.4",
       "inputs": [

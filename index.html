@@ -7,7 +7,7 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Wegolite 0.10.0</title>
+    <title>Wegolite 0.11.0</title>
     <link rel="icon" href="data:," />
     <style>
       /* Measured at runtime so every station overlay can reserve exactly the
@@ -697,27 +697,28 @@
       }
 
       /*
-       * The fine block in red (G-25-4, owner 2026-12-10, sketch variant E): a
-       * red frame and corner marks, a dark red background and a card header
-       * with the legal status after the fine. Each override has a higher
+       * The report of a fine in red (G-25-4, owner 2026-12-10, sketch variant
+       * E): a red frame and corner marks, a dark red background and a card
+       * header with the legal status after the fine. A report with no fine
+       * keeps the green card (owner 2026-12-21). Each override has a higher
        * specificity than the green .home-card rule it replaces.
        */
-      .home-card.home-report {
+      .home-card.home-report[data-fined] {
         border-color: #ff3b3b;
         background: rgba(60, 0, 0, 0.78);
       }
 
-      .home-card.home-report::before {
+      .home-card.home-report[data-fined]::before {
         border-top-color: #ff3b3b;
         border-left-color: #ff3b3b;
       }
 
-      .home-card.home-report::after {
+      .home-card.home-report[data-fined]::after {
         border-bottom-color: #ff3b3b;
         border-right-color: #ff3b3b;
       }
 
-      .home-report .home-card-header {
+      .home-report[data-fined] .home-card-header {
         border-bottom-color: #ff3b3b;
         color: #ff5c5c;
       }
@@ -1709,7 +1710,7 @@
     <canvas id="view" tabindex="-1"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
     <div id="overlay">
-      <div id="title">Wegolite 0.10.0</div>
+      <div id="title">Wegolite 0.11.0</div>
       <div id="status"></div>
       <div id="stats"></div>
     </div>
@@ -1801,7 +1802,7 @@
             hidden
           >
             <div class="home-card-header">
-              <span>GalCop Fine</span>
+              <span>Docking Report</span>
               <span
                 class="home-card-tag home-report-tag"
                 data-field="home-report-tag"
@@ -2493,7 +2494,7 @@
     <footer>
       <span id="fps" hidden aria-hidden="true"></span>
       <p class="footer-meta">
-        Wegolite 0.10.0 ·
+        Wegolite 0.11.0 ·
         <a href="./NOTICE">NOTICE</a> · <a href="./LICENSE">LICENSE</a> ·
         <a href="./ASSETS.md">ASSETS.md</a> ·
         <a href="./CHANGELOG.md">CHANGELOG</a> ·

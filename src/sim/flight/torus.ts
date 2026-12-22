@@ -23,7 +23,7 @@
  * recorded in the plan summary.
  */
 
-import { clamp, length, lengthSquared, sub } from "../math.js";
+import { add, clamp, length, lengthSquared, sub } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { SimEvent } from "../events.js";
 import type { SystemLayout } from "../world/layout.js";
@@ -49,26 +49,42 @@ export interface TorusEngagement {
   readonly massLocked: boolean;
 }
 
-/** The distance from `position` to the nearest body surface, never negative. */
+/** The two buoys, in the order the surface distance reads them. */
+const BUOY_KEYS = ["navBuoy", "witchpoint"] as const;
+
+/**
+ * The distance from `position` to the nearest body surface, never negative.
+ *
+ * The station, the planet and the sun count from their layout. Each buoy counts
+ * where it is now: with `ships`, a destroyed buoy is skipped and a pushed one is
+ * measured from its layout position plus the field's offset (PD-02), as
+ * `buoyBlocker` reads it for the jump (`../flight/step.ts`); Oolite takes the
+ * nearest live entity (`PlayerEntity.m:2917-2924`). Without `ships` (no world)
+ * both buoys count as alive and unmoved. NPC ships stay out of the factor
+ * (PROJECT.md, "Torus factor ignores NPC ships").
+ */
 export function nearestSurfaceDistance(
   position: Vec3,
   layout: SystemLayout,
+  ships?: Pick<ShipField, "buoy">,
 ): number {
-  const bodies = [
-    layout.station,
-    layout.navBuoy,
-    layout.witchpoint,
-    layout.planet,
-    layout.sun,
-  ];
   let nearest = Infinity;
-  for (const body of bodies) {
-    const surface = Math.max(
-      0,
-      length(sub(position, body.position)) - body.radius,
-    );
+  const consider = (centre: Vec3, radius: number): void => {
+    const surface = Math.max(0, length(sub(position, centre)) - radius);
     nearest = Math.min(nearest, surface);
+  };
+  consider(layout.station.position, layout.station.radius);
+  for (const key of BUOY_KEYS) {
+    const buoy = ships?.buoy(key);
+    if (buoy !== undefined && !buoy.alive) continue;
+    const base = layout[key].position;
+    consider(
+      buoy === undefined ? base : add(base, buoy.offset),
+      layout[key].radius,
+    );
   }
+  consider(layout.planet.position, layout.planet.radius);
+  consider(layout.sun.position, layout.sun.radius);
   return nearest;
 }
 
@@ -157,7 +173,7 @@ export function engageTorus(
   }
 
   state.torus.factor = torusFactor(
-    nearestSurfaceDistance(state.position, layout),
+    nearestSurfaceDistance(state.position, layout, ships),
   );
   state.torus.lastFactor = state.torus.factor;
   state.torus.engaged = true;
@@ -249,7 +265,7 @@ export function stepTorus(
 
   // Recomputed every tick: the factor rises as the ship leaves a body.
   state.torus.factor = torusFactor(
-    nearestSurfaceDistance(state.position, layout),
+    nearestSurfaceDistance(state.position, layout, ships),
     config.scannerRange,
   );
   state.torus.lastFactor = state.torus.factor;

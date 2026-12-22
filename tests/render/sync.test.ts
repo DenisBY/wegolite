@@ -55,7 +55,7 @@ describe("sync.ts structure", () => {
     expect(helpers).toHaveLength(1);
     // Every body placement goes through the one helper.
     const calls = code.match(/placeRelative\(/g) ?? [];
-    expect(calls.length).toBeGreaterThanOrEqual(8); // 1 definition + 7 bodies
+    expect(calls.length).toBeGreaterThanOrEqual(8); // 1 definition + 6 body placements + the buoy group
     // Only one function definition may contain the world->render subtraction.
     const definitions = code.split(/\n(?=(?:export )?function )/);
     const transformDefinitions = definitions.filter((block) =>
@@ -197,7 +197,6 @@ describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
       planet: { mesh: new THREE.Object3D(), update: () => undefined },
       sun: {
         sun: new THREE.Object3D(),
-        corona: new THREE.Object3D(),
         update: () => undefined,
       },
       station: {
@@ -254,5 +253,71 @@ describe("applyFrame and the station flashers (Phase 22.3, WORLD-26)", () => {
     applyFrame(scene, pose, pose, 1, layout, null, 12.5, 20);
     expect(calls[0]?.[0]).toBe(20);
     expect(buoyCalls).toEqual([[12.5, 20]]);
+  });
+});
+
+describe("applyFrame and the sun: place, then update (Phase 28, D-08)", () => {
+  /** A scene with real Object3Ds; the sun records each update. */
+  function sunScene() {
+    const seen: THREE.Vector3[] = [];
+    const seconds: number[] = [];
+    const sun = new THREE.Object3D();
+    const scene = {
+      camera: new THREE.PerspectiveCamera(),
+      planet: { mesh: new THREE.Object3D(), update: () => undefined },
+      sun: {
+        sun,
+        update: (time: number) => {
+          seen.push(sun.position.clone());
+          seconds.push(time);
+        },
+      },
+      station: {
+        root: new THREE.Object3D(),
+        update: () => undefined,
+        flasherCount: 0,
+        updateFlashers: () => undefined,
+      },
+      ship: new THREE.Object3D(),
+      navBuoy: new THREE.Object3D(),
+      witchpoint: new THREE.Object3D(),
+      buoys: [],
+      starfield: new THREE.Object3D(),
+    } as unknown as SystemScene;
+    return { scene, seen, seconds };
+  }
+
+  it("hands the sun's update the position placed in the same frame", () => {
+    const { scene, seen } = sunScene();
+    const orientation = { w: 1, x: 0, y: 0, z: 0 };
+    // Two poses 1000 m apart: a frame late, the second update would see the first.
+    const cameras = [vec(3_000, 0, 0), vec(3_000, 1_000, 0)].map((offset) => ({
+      position: add(layout.sun.position, offset),
+      quaternion: orientation,
+    }));
+
+    for (const camera of cameras) {
+      const pose = { position: camera.position, orientation };
+      applyFrame(scene, pose, pose, 1, layout, camera, 0);
+    }
+
+    expect(seen.map((position) => position.toArray())).toEqual(
+      cameras.map((camera) => {
+        const placed = sub(layout.sun.position, camera.position);
+        return [placed.x, placed.y, placed.z];
+      }),
+    );
+  });
+
+  it("runs the corona on the flashers' clock, which keeps going while dead and before the launch (Phase 28 plan 05, D-01)", () => {
+    const { scene, seconds } = sunScene();
+    const pose = {
+      position: layout.station.position,
+      orientation: { w: 1, x: 0, y: 0, z: 0 },
+    };
+
+    applyFrame(scene, pose, pose, 1, layout, null, 12.5, 20);
+
+    expect(seconds).toEqual([20]);
   });
 });

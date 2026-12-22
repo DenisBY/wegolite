@@ -203,6 +203,47 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 
 ---
 
+## Milestone: v2.5 - Sun, Planet and Pod
+
+**Shipped:** 2026-12-22
+**Phases:** 7 (none inserted) | **Plans:** 64
+
+### What Was Built
+- One snapshot v6 bump for every new hashed field, with the capsule model and the two new NPC record fields, moving no golden or acceptance result.
+- Oolite's close-range sun: disc fan, corona rings, shimmer and star glare, checked against captures of headless Oolite.
+- Solid planet and sun, cabin heat in the sun and the air, Heat Shielding, sun skimming with its HUD indicator, and NPC ships that heat, burn and refuel.
+- The player's Escape Pod from the purchase to the rescue, and NPC crews that abandon ship in capsules the player can scoop for insurance or a bounty.
+- An acceptance phase with a frozen comparison of abandonment and capsules against headless Oolite.
+
+### What Worked
+- The field design came first, so Phases 28 to 33 needed no second snapshot bump.
+- The NPC abandonment stayed behind one switch until the last plan of its phase, so half-built behaviour never reached ordinary play.
+- Thresholds and instruments were frozen before the first judged number. The comparison then found a real port error (the destination of a new capsule), which unit tests had not.
+- A separate narrow review of late fixes, with four models, found the one test nobody had written.
+
+### What Was Inefficient
+- The release gate had never run on GitHub's runners during the milestone. The acceptance phase needed five CI runs and a change from four to nine browser shards.
+- The first frozen commit was named before its CI run ended; it came back red and the seven final runs were made again.
+- The companion ejection run has a floor that rests on one capsule. A correct fix moved that capsule, and the run fails since.
+
+### Patterns Established
+- A draft pull request runs CI on the milestone's code before the release.
+- A table of what each kind of later change repeats, so that a record edit does not cost a full gate.
+- A miss of a frozen rule is recorded with its cause and shown to the owner; the rule is not changed on the result that failed.
+
+### Key Lessons
+1. Freeze a commit only after CI on it has ended.
+2. A coverage floor needs several independent samples; one chance event is no floor.
+3. Give long simulation tests a time budget from the slowest full run, not from a run alone.
+4. Run CI on a draft pull request from the first phase of a milestone, not from the last.
+
+### Cost Observations
+- Model mix: not tracked (Opus orchestrator and critical executors, Sonnet mechanical executors and verifiers, external reviewers Codex, DeepSeek and SubQ)
+- Sessions: not tracked
+- Notable: about 740 commits in 10 days; the remote `verify-full` took 52 minutes and the traffic run 36
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -215,6 +256,7 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 | v2.2 | not tracked | 2 | Independent oracle plus frozen thresholds, delegated owner checkpoints with ratification, re-verify instead of override |
 | v2.3 | not tracked | 6 | Up-front field design with one snapshot and one save bump, one kill path, divergences recorded before code, automatic remote gate |
 | v2.4 | not tracked | 11 | Oracles recorded from Oolite's own code, model consensus for test decisions, zone reviews with an inserted fix phase before close |
+| v2.5 | not tracked | 7 | Comparison with headless Oolite on frozen rules as an acceptance phase, CI on a draft pull request before the release |
 
 ### Cumulative Quality
 
@@ -226,6 +268,7 @@ v1.0 (Phases 1-7) closed before this file existed; its record is in `MILESTONES.
 | v2.2 | 4,997 unit tests in 203 files | not recorded | 0 (no new npm packages) |
 | v2.3 | 7,546 unit tests, 147 Chromium specs | not recorded | 0 (no new npm packages) |
 | v2.4 | 17,153+ unit tests in 521 files, 223 Chromium specs | not recorded | 0 (no new npm packages; version bumps only) |
+| v2.5 | 20,051 unit tests (19,703 + 348), 239 browser tests | not recorded | 0 (no new npm packages; version bumps only) |
 
 ### Top Lessons (Verified Across Milestones)
 

@@ -15,8 +15,8 @@
  * blast push.
  *
  * The cause names the lethal record's source by a key the app can look up: the
- * spec key of an NPC ship or the ident key of a static (a buoy, or the main
- * station's kind). It never carries an
+ * spec key of an NPC ship, the ident key of a static (a buoy, or the main
+ * station's kind), or `planet` or `sun` for a body. It never carries an
  * entity id (an id is valid only in the world that issued it), and it reads no
  * credit of the kill path (D-04).
  */
@@ -25,7 +25,8 @@ import type { PlayerDeathCause, SimEvent } from "../events.js";
 import { clearHyperspaceAttempt } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import { playerVelocity } from "../world/drift.js";
-import { NO_ENTITY } from "../world/ids.js";
+import { NO_ENTITY, PLANET_ID, SUN_ID } from "../world/ids.js";
+import type { EntityId } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import { staticIdentKey, staticTargetById } from "../world/statics.js";
 import type { World } from "../world/world.js";
@@ -33,10 +34,20 @@ import type { HitRecord } from "./ledger.js";
 import type { PlayerCombatState } from "./state.js";
 
 /**
+ * The culprit keys of the two stellar bodies (DEATH-03, D-10). They are not
+ * rows of `STATIC_TARGETS`, which lists what a laser can hit.
+ */
+const BODY_CULPRITS: ReadonlyMap<EntityId, string> = new Map([
+  [PLANET_ID, "planet"],
+  [SUN_ID, "sun"],
+]);
+
+/**
  * The cause of the death the lethal `record` brings (D-04): its damage kind and
  * the culprit key of its source, the spec key of a live or just-killed NPC in
  * the store, else the ident key of a static: a buoy's, or, with a `layout`, the
- * main station's kind (`layout.stationKey`, through `staticIdentKey`), else none.
+ * main station's kind (`layout.stationKey`, through `staticIdentKey`), else
+ * `planet` or `sun` for a body's id (whatever the damage kind), else none.
  *
  * The main station's row has no key of its own, because the system's station is
  * one of three kinds (Phase 22.1): the layout names it. It can kill the player
@@ -57,7 +68,10 @@ export function playerDeathCause(
     else if (layout !== undefined)
       staticKey = staticIdentKey(staticRow, layout);
   }
-  const culprit = world?.store.get(record.source)?.specKey ?? staticKey;
+  const culprit =
+    world?.store.get(record.source)?.specKey ??
+    staticKey ??
+    BODY_CULPRITS.get(record.source);
   return culprit === undefined
     ? { damage: record.kind }
     : { damage: record.kind, culprit };
@@ -83,6 +97,9 @@ export function killPlayer(
   combat.energy = 0;
   combat.identEngaged = false;
   combat.identTarget = NO_ENTITY;
+  // A defensive clear the pod cannot reach today (only a ship in flight dies):
+  // the id names a ship of the world this death ends.
+  player.doppelgangerId = NO_ENTITY;
   events.push({
     kind: "playerDestroyed",
     position: { ...player.position },

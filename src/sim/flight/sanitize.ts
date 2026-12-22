@@ -20,8 +20,9 @@ import type { FlightConfig } from "./config.js";
 import { dockMouthPosition } from "./state.js";
 import type { FlightState } from "./state.js";
 import { TORUS_MAX_FACTOR } from "./torus.js";
+import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
-import { MAX_ENTITY_VELOCITY } from "../world/limits.js";
+import { MAX_ENTITY_VELOCITY, MAX_UINT32 } from "../world/limits.js";
 
 function finiteVec(value: { x: number; y: number; z: number }): boolean {
   return (
@@ -104,6 +105,17 @@ export function sanitizeFlightState(
   }
   if (!Number.isFinite(state.torus.factor)) {
     state.torus.factor = 1;
+    repaired = true;
+  }
+  // The doppelganger id (FOUND-21): an id that is not an integer in
+  // `0..MAX_UINT32` is cleared, so `canon` never sees a non-finite value.
+  const doppelganger = state.doppelgangerId;
+  if (
+    !Number.isSafeInteger(doppelganger) ||
+    doppelganger < 0 ||
+    doppelganger > MAX_UINT32
+  ) {
+    state.doppelgangerId = NO_ENTITY;
     repaired = true;
   }
 

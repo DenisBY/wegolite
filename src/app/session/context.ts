@@ -52,6 +52,8 @@ import { AI_DEFAULT } from "./test-flags.js";
 import type { TestFlags } from "./test-flags.js";
 import type { StationRecords } from "./station-install.js";
 import type { TrafficContent } from "./traffic.js";
+import { createHeatWarningState } from "../heat-warning.js";
+import type { HeatWarningState } from "../heat-warning.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import type { JettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
@@ -95,7 +97,7 @@ import type { FlightStatusMount } from "../../ui/flight-status.js";
 import type { ChartCamera } from "../../ui/chart-model.js";
 import { galaxyPreset } from "../../ui/chart-model.js";
 import type { ControlsPanel } from "../../ui/controls.js";
-import type { FineReport, MarketSort } from "../../ui/station-model.js";
+import type { DockingReport, MarketSort } from "../../ui/station-model.js";
 import type { FpsCounter } from "../../ui/fps-counter.js";
 import type { GameOverOverlay } from "../../ui/game-over.js";
 import type { PauseOverlay } from "../../ui/pause.js";
@@ -208,6 +210,21 @@ export interface SessionCore {
    */
   jettisonGuard: JettisonGuardState;
   /**
+   * Whether the next approach to half of the CT gauge shows "Cabin overheating"
+   * (D-01). Session state: never saved or hashed; it starts new where the
+   * message queue is emptied (a Load and a death), since a line cleared with
+   * the queue must not stay spent. Docking cools the cabin to 60, which arms it
+   * by itself.
+   */
+  heatWarning: HeatWarningState;
+  /**
+   * A "Cabin overheating" line asked for and not yet posted (D-01, review
+   * WR-01): the sim driver sets it on the fixed step that spends
+   * `heatWarning`, and the next rendered frame posts the line once and clears
+   * it. Session state, never saved or hashed; reset with `heatWarning`.
+   */
+  heatWarningPending: boolean;
+  /**
    * The question before a launch with restricted cargo (D-07). Session state:
    * never saved or hashed; forgotten when the player leaves Home, at launch,
    * at docking and on Load.
@@ -219,11 +236,11 @@ export interface SessionCore {
    */
   announcedStatus: LegalStatus;
   /**
-   * What the last docking's fine cost, for the block on docked Home (D-05,
-   * G-25-4): the lines and the legal status after the fine, or null.
-   * Session state, never saved: null after a launch and on Load.
+   * What the last docking reported, for the block on docked Home (D-05,
+   * G-25-4, D-11): the rescue lines and the fine's lines and legal status, or
+   * null. Session state, never saved: null after a launch and on Load.
    */
-  dockReport: FineReport | null;
+  dockReport: DockingReport | null;
   /** Replaced, not cleared, on Load: a fresh instance drops both envelopes. */
   dockFeedback: DockFeedback;
   lastModel: HudModel | undefined;
@@ -544,6 +561,8 @@ export function createSessionState(init: SessionStateInit): SessionState {
       lastScrapeMessageTime: null,
       lastCombatMessageTimes: createCombatMessageTimes(),
       jettisonGuard: createJettisonGuardState(),
+      heatWarning: createHeatWarningState(),
+      heatWarningPending: false,
       launchGuard: createLaunchGuardState(),
       announcedStatus: "clean",
       dockReport: null,

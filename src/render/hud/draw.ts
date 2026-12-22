@@ -175,6 +175,7 @@ export type HudElementId =
   | "scanner"
   | "compass"
   | "aegis"
+  | "scoop"
   | "speed"
   | "roll"
   | "pitch"
@@ -183,12 +184,16 @@ export type HudElementId =
   | "condition"
   | "message";
 
-/** The eleven-element v1 set (FLGT-05, D-06); nothing post-v1 is drawn. */
+/**
+ * The twelve HUD elements: the eleven of v1 (FLGT-05, D-06) and Oolite's fuel
+ * scoop indicator (Phase 30, D-03); nothing else is drawn.
+ */
 export const HUD_ELEMENTS: readonly HudElementId[] = [
   "crosshair",
   "scanner",
   "compass",
   "aegis",
+  "scoop",
   "speed",
   "roll",
   "pitch",
@@ -242,6 +247,10 @@ export const HUD_LAYOUT: Readonly<Record<HudElementId, HudRect>> = {
   },
   // `hud.plist:53-59`: x -132, y 32, `AEGIS_WIDTH` x `AEGIS_HEIGHT` 24.
   aegis: { x: 636, y: 981, width: 54, height: 54 },
+  // `hud.plist:60-66` (D-03): `drawScoopStatus:` x -132, y 92, the default
+  // 16x16 units at 2.25 px per unit, centre (663, 873). It lies in the corner
+  // of the scanner's box, outside the scanner's ellipse.
+  scoop: { x: 645, y: 855, width: 36, height: 36 },
   // `hud.plist:67-75` and the SPD legend (`hud.plist:311-319`): the surround
   // around the 80x8 bar at (200, 95), the legend and the readout.
   speed: { x: 1315.5, y: 852.75, width: 335, height: 27 },
@@ -318,6 +327,23 @@ export interface HudBars {
   readonly altitude: number;
 }
 
+/**
+ * What the scoop indicator shows (`dialFuelScoopStatus`,
+ * `PlayerEntity.m:4437-4450`): nothing without a working scoop, ready, active
+ * (fuel flows or a pod is towed) and a full hold.
+ */
+export type ScoopStatus = "none" | "ready" | "active" | "full";
+
+/** The scoop indicator's state and the time its pulse runs on. */
+export interface HudScoop {
+  readonly status: ScoopStatus;
+  /**
+   * The game time in seconds, Oolite's `[UNIVERSE getTime]`: the flight time,
+   * so a paused flight holds the pulse where it is. Only `active` reads it.
+   */
+  readonly time: number;
+}
+
 export interface HudModel {
   readonly speed: number;
   readonly clockSeconds: number;
@@ -336,6 +362,8 @@ export interface HudModel {
   readonly contacts: readonly HudContact[];
   readonly compass: HudCompass;
   readonly aegis: AegisStatus;
+  /** Oolite's fuel scoop indicator (`drawScoopStatus:`, D-03). */
+  readonly scoop: HudScoop;
   readonly bars: HudBars;
   readonly speedText: string;
   readonly fuelText: string;
@@ -785,6 +813,248 @@ function drawAegis(
   }
 }
 
+/** `drawScoopStatus:` default alpha (`hud.plist:61`, `HeadUpDisplay.m:2870`). */
+const SCOOP_ALPHA = 0.75;
+/** `darkgreen_color` of `HeadUpDisplay.m`: (0, 0.75, 0). */
+const SCOOP_DARK_GREEN = 191;
+/** The red of the lower section when the hold is full: the HUD's own red (`HUD_RED`). */
+const SCOOP_FULL_RED = [255, 68, 68] as const;
+
+/** One section of the scoop indicator: a colour and its alpha. */
+export interface ScoopSection {
+  readonly red: number;
+  readonly green: number;
+  readonly blue: number;
+  readonly alpha: number;
+}
+
+/** The indicator's three sections, top to bottom. */
+type ScoopSections = readonly [ScoopSection, ScoopSection, ScoopSection];
+
+/** The green of the ready and the active indicator. */
+const SCOOP_GREEN = [0, 255, 0] as const;
+
+/** The ready indicator: green at `alpha`, built once. */
+const SCOOP_READY_SECTIONS: ScoopSections = (() => {
+  const [red, green, blue] = SCOOP_GREEN;
+  const section: ScoopSection = { red, green, blue, alpha: SCOOP_ALPHA };
+  return [section, section, section];
+})();
+
+/** The full indicator: dark green over red at `alpha * 0.75`, built once. */
+const SCOOP_FULL_SECTIONS: ScoopSections = (() => {
+  const alpha = SCOOP_ALPHA * 0.75;
+  const dark: ScoopSection = {
+    red: 0,
+    green: SCOOP_DARK_GREEN,
+    blue: 0,
+    alpha,
+  };
+  const [red, green, blue] = SCOOP_FULL_RED;
+  return [dark, dark, { red, green, blue, alpha }];
+})();
+
+/**
+ * The active indicator's alpha for section `k` at `time`: `alpha * alpha * 0.5
+ * * (1 + sin(8 t - k))`, at the mean of its swing for a time that is not
+ * finite.
+ */
+function scoopPulseAlpha(time: number, k: number): number {
+  return (
+    SCOOP_ALPHA *
+    SCOOP_ALPHA *
+    0.5 *
+    (1 + (Number.isFinite(time) ? Math.sin(8 * time - k) : 0))
+  );
+}
+
+/**
+ * The colours of the indicator's three sections, top to bottom, or null when
+ * nothing is drawn (`drawScoopStatus:`, `HeadUpDisplay.m:2879-2896`). Pure and
+ * total: a time that is not finite draws the pulse at its mean, the middle of
+ * its swing, instead of failing or drawing a NaN alpha.
+ *
+ * - none: nothing;
+ * - active: green at `alpha * alpha * 0.5 * (1 + sin(8 t - k))` for the section
+ *   k = 0, 1, 2 from the top, so the pulse runs from the top to the bottom;
+ * - full: sections 1 and 2 dark green, section 3 red, all at `alpha * 0.75`;
+ * - ready: green at `alpha`.
+ */
+export function scoopSections(scoop: HudScoop): ScoopSections | null {
+  switch (scoop.status) {
+    case "none":
+      return null;
+    case "active": {
+      const [red, green, blue] = SCOOP_GREEN;
+      const section = (k: number): ScoopSection => ({
+        red,
+        green,
+        blue,
+        alpha: scoopPulseAlpha(scoop.time, k),
+      });
+      return [section(0), section(1), section(2)];
+    }
+    case "full":
+      return SCOOP_FULL_SECTIONS;
+    case "ready":
+      return SCOOP_READY_SECTIONS;
+  }
+}
+
+/** A section's canvas fill style. */
+function scoopFill(section: ScoopSection): string {
+  return `rgba(${String(section.red)}, ${String(section.green)}, ${String(section.blue)}, ${String(section.alpha)})`;
+}
+
+/** The three fill styles of a section tuple. */
+type ScoopFills = readonly [string, string, string];
+
+const SCOOP_READY_FILLS: ScoopFills = [
+  scoopFill(SCOOP_READY_SECTIONS[0]),
+  scoopFill(SCOOP_READY_SECTIONS[1]),
+  scoopFill(SCOOP_READY_SECTIONS[2]),
+];
+
+const SCOOP_FULL_FILLS: ScoopFills = [
+  scoopFill(SCOOP_FULL_SECTIONS[0]),
+  scoopFill(SCOOP_FULL_SECTIONS[1]),
+  scoopFill(SCOOP_FULL_SECTIONS[2]),
+];
+
+/** The active fill style up to its alpha, which the pulse changes. */
+const SCOOP_PULSE_FILL_PREFIX = `rgba(${String(SCOOP_GREEN[0])}, ${String(SCOOP_GREEN[1])}, ${String(SCOOP_GREEN[2])}, `;
+
+/** The active indicator's fill styles, rewritten on each drawn frame. */
+const scoopPulseFills: [string, string, string] = ["", "", ""];
+
+/**
+ * The fill styles of `scoopSections(scoop)`, or null when nothing is drawn:
+ * the ready and full ones are constants, and the active ones are three strings
+ * a frame, one per section, with only the pulse's alpha changing.
+ */
+function scoopFills(scoop: HudScoop): ScoopFills | null {
+  switch (scoop.status) {
+    case "none":
+      return null;
+    case "active":
+      scoopPulseFills[0] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 0))})`;
+      scoopPulseFills[1] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 1))})`;
+      scoopPulseFills[2] = `${SCOOP_PULSE_FILL_PREFIX}${String(scoopPulseAlpha(scoop.time, 2))})`;
+      return scoopPulseFills;
+    case "full":
+      return SCOOP_FULL_FILLS;
+    case "ready":
+      return SCOOP_READY_FILLS;
+  }
+}
+
+/**
+ * The indicator's quads in Oolite's units of an eighth of the rectangle, y up
+ * from the centre (`HeadUpDisplay.m:2928-2951`): section 1 a small diamond,
+ * section 2 a wide chevron of two quads, section 3 a narrow chevron of two.
+ */
+const SCOOP_QUADS: ReadonlyArray<{
+  readonly section: 0 | 1 | 2;
+  readonly corners: readonly [
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+  ];
+}> = [
+  {
+    section: 0,
+    corners: [
+      [0, 1],
+      [-2, 2],
+      [0, 3],
+      [2, 2],
+    ],
+  },
+  {
+    section: 1,
+    corners: [
+      [0, -1],
+      [-4, 1],
+      [-4, 2],
+      [0, 0],
+    ],
+  },
+  {
+    section: 1,
+    corners: [
+      [0, -1],
+      [4, 1],
+      [4, 2],
+      [0, 0],
+    ],
+  },
+  {
+    section: 2,
+    corners: [
+      [0, -4],
+      [-2, -2],
+      [-2, -1],
+      [0, -2],
+    ],
+  },
+  {
+    section: 2,
+    corners: [
+      [0, -4],
+      [2, -2],
+      [2, -1],
+      [0, -2],
+    ],
+  },
+];
+
+/** A canvas point in design pixels. */
+type ScoopPoint = readonly [number, number];
+
+/**
+ * The quads' canvas vertices, built once from the constant rectangle: w =
+ * width / 8 and h = height / 8 about its centre. Oolite's y points up, so
+ * vertex (vx, vy) is at (x + w vx, y - h vy) on the canvas.
+ */
+const SCOOP_PATHS: ReadonlyArray<{
+  readonly section: 0 | 1 | 2;
+  readonly points: readonly [ScoopPoint, ScoopPoint, ScoopPoint, ScoopPoint];
+}> = (() => {
+  const rect = HUD_LAYOUT.scoop;
+  const { x, y } = rectCentre(rect);
+  const w = rect.width / 8;
+  const h = rect.height / 8;
+  const at = ([vx, vy]: readonly [number, number]): ScoopPoint => [
+    x + w * vx,
+    y - h * vy,
+  ];
+  return SCOOP_QUADS.map(({ section, corners }) => ({
+    section,
+    points: [at(corners[0]), at(corners[1]), at(corners[2]), at(corners[3])],
+  }));
+})();
+
+/**
+ * Oolite's `drawScoopStatus:` (`HeadUpDisplay.m:2857-2955`): three sections of
+ * quads about the rectangle's centre (`SCOOP_PATHS`), in the colours of
+ * `scoopSections`.
+ */
+function drawScoop(context: CanvasRenderingContext2D, scoop: HudScoop): void {
+  const fills = scoopFills(scoop);
+  if (fills === null) return;
+  for (const { section, points } of SCOOP_PATHS) {
+    context.fillStyle = fills[section];
+    context.beginPath();
+    context.moveTo(points[0][0], points[0][1]);
+    context.lineTo(points[1][0], points[1][1]);
+    context.lineTo(points[2][0], points[2][1]);
+    context.lineTo(points[3][0], points[3][1]);
+    context.closePath();
+    context.fill();
+  }
+}
+
 /**
  * A bar centred on `centreY` with its left edge at `barX` (`hudDrawBarAt`),
  * filled to `value` of `BAR_WIDTH`, with an optional surround 2 units out
@@ -990,7 +1260,7 @@ function drawLeftGauges(
     unitY(51),
     barHeight,
     model.bars.cabinTemp,
-    HUD_COLOR,
+    cabinTempBarColor(model.bars.cabinTemp, model.scannerFlash),
   );
   drawBar(
     context,
@@ -1065,6 +1335,23 @@ export function altitudeBarColor(altitude: number, flash: boolean): string {
     return altitude < 0.1 && flash ? HUD_CRITICAL_COLOR : HUD_RED;
   }
   if (altitude < 0.75) return HUD_SCANNER_NEUTRAL_COLOR;
+  return HUD_COLOR;
+}
+
+/**
+ * The CT bar's fill colour for a cabin temperature gauge (`0..1`), Oolite's
+ * `drawCabinTempBar:` (`HeadUpDisplay.m:2213-2225`): green up to 0.25, yellow
+ * above it, red above 0.80, and above 0.90 flashing between red and the
+ * critical colour on the scanner's 4 Hz flash phase. The yellow and red are the
+ * HUD's palette, as for the speed and ALT bars; the flash is white as the ALT
+ * bar's, not Oolite's `redplus_color` (E-421). The cold cabin of 60 of 256
+ * (0.234) stays green.
+ */
+export function cabinTempBarColor(temperature: number, flash: boolean): string {
+  if (temperature > 0.8) {
+    return temperature > 0.9 && flash ? HUD_CRITICAL_COLOR : HUD_RED;
+  }
+  if (temperature > 0.25) return HUD_SCANNER_NEUTRAL_COLOR;
   return HUD_COLOR;
 }
 
@@ -1247,6 +1534,23 @@ function drawMessageRows(
 }
 
 /**
+ * Clear the design space and draw the message rows alone, under the same lift
+ * as `drawHud` (Phase 31, D-04): Oolite skips the HUD in the escape sequence
+ * but draws the message area on every screen (`Universe.m:4718-4736`).
+ */
+export function drawHudMessages(
+  context: CanvasRenderingContext2D,
+  rows: readonly MessageRow[],
+  lift = 0,
+): void {
+  context.clearRect(0, 0, HUD_DESIGN_WIDTH, HUD_DESIGN_HEIGHT);
+  context.save();
+  if (Number.isFinite(lift) && lift > 0) context.translate(0, -lift);
+  drawMessageRows(context, rows);
+  context.restore();
+}
+
+/**
  * Clear the design space and draw the model.
  *
  * @param lift The HUD-ANCHOR lift in design px (option B, owner 2026-11-18):
@@ -1270,6 +1574,7 @@ export function drawHud(
   drawScanner(context, model);
   drawCompass(context, model.compass);
   drawAegis(context, model.aegis);
+  drawScoop(context, model.scoop);
   drawLeftGauges(context, model);
   drawRightGauges(context, model);
   drawCondition(context, model.condition);
@@ -1290,7 +1595,7 @@ export function drawHud(
   );
 
   // D-12/A2: the committed target is a second line inside the existing clock
-  // rectangle. HUD_ELEMENTS and every HUD_LAYOUT rectangle stay unchanged.
+  // rectangle: the line adds no HUD element and no HUD_LAYOUT rectangle.
   context.fillText(
     `Hyperspace: ${model.hyperspaceTarget === "" ? "(Unknown)" : model.hyperspaceTarget}`,
     HUD_LAYOUT.clock.x,

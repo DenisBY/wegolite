@@ -366,6 +366,7 @@ export function analyseReach(
     police: total("police"),
     hunter: total("hunter"),
     defence: total("defence"),
+    shuttle: total("shuttle"),
     station: total("station"),
   };
 
@@ -484,23 +485,6 @@ const MISSILES: Cut = {
     "NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
   owner: "after v2.4 (FIDELITY E-194)",
 };
-const ESCAPE_PODS: Cut = {
-  reason:
-    "no escape pods in v2.4: the launch handler and its 10 s self-destruct timer (:5579-5591) never run",
-  owner: "AI-10 (deferred)",
-};
-/** The police script's capsule scan (plan 25-10). */
-const CAPSULE_SCAN: Cut = {
-  reason:
-    "no escape capsules in v2.4: the scan is always false, and no police hull of the base game can scoop, so Oolite's is false for them before its draw",
-  owner: "AI-10 (deferred)",
-  fidelity: "E-368",
-};
-const SUNSKIM: Cut = {
-  reason:
-    "no sun-skimming in v2.4: the sun-skim conditions answer false, so the scooping handlers and destinations are never installed",
-  owner: "after v2.4 (no sun-skimming requirement)",
-};
 const WORMHOLE_SEARCH: Cut = {
   reason:
     "no wormhole entity is visible to third parties (the D-02 jump stand-in leaves no wormhole object)",
@@ -555,16 +539,6 @@ const FUNCTION_CUTS: Readonly<Record<string, Cut>> = {
   fireECM: MISSILES,
   responseComponent_standard_shipAttackedWithMissile: MISSILES,
   responseComponent_standard_shipFiredMissile: MISSILES,
-  responseComponent_standard_shipLaunchedEscapePod: ESCAPE_PODS,
-  conditionScannerContainsEscapePods: CAPSULE_SCAN,
-  conditionSunskimPossible: SUNSKIM,
-  conditionReadyToSunskim: SUNSKIM,
-  behaviourSunskim: SUNSKIM,
-  responsesAddScooping: SUNSKIM,
-  responseComponent_scooping_shipAchievedDesiredRange: SUNSKIM,
-  responseComponent_scooping_shipScoopedFuel: SUNSKIM,
-  configurationSetDestinationToSunskimStart: SUNSKIM,
-  configurationSetDestinationToSunskimEnd: SUNSKIM,
   conditionWormholeNearby: WORMHOLE_SEARCH,
   configurationSetDestinationToNearestWormhole: WORMHOLE_SEARCH,
   conditionInInterstellarSpace: INTERSTELLAR,
@@ -601,8 +575,9 @@ const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
 };
 
 /**
- * Functions ported although the committed manifest records them `unreached`
- * (or recorded them `deferred-25`, a status plan 25-13 removed): a committed
+ * Functions and engine calls ported although the committed manifest records
+ * them `unreached` or `cut` (or recorded them `deferred-25`, a status plan
+ * 25-13 removed): a committed
  * disposition is kept on a rerun, so a function
  * that becomes reachable (plan 23.1-15) or ported is listed here. The interceptor script sets its
  * generator at its start (`oolite-pirateInterceptorAI.js:49`, `:57`) and
@@ -610,7 +585,11 @@ const FUNCTION_UNREACHED: Readonly<Record<string, Unreached>> = {
  * are ported in `src/sim/ai/priority/waypoints.ts` (plan 23.1-11). The law
  * functions are plan 25-07's (`conditions-law.ts`, `behaviours-law.ts`,
  * `configurations-law.ts` and the shared modules there). The main station's
- * patrol entry is plan 26-11's.
+ * patrol entry is plan 26-11's. The escape-pod response and its `explode`
+ * engine call are plan 32-09's (`standardShipLaunchedEscapePod` in
+ * `src/sim/ai/priority/responses.ts`, `ShipControl.startSelfDestruct`):
+ * engine calls are looked up here too, so a ported call replaces its
+ * committed cut on a rerun.
  */
 const NOW_PORTED: ReadonlySet<string> = new Set([
   "getWaypointGenerator",
@@ -639,6 +618,10 @@ const NOW_PORTED: ReadonlySet<string> = new Set([
   "homeStation",
   "templateLeadHuntingMission",
   "waypointsWitchpointPatrol",
+  "responseComponent_standard_shipLaunchedEscapePod",
+  "explode",
+  // The police capsule scan (plan 32-10, FIDELITY E-368).
+  "conditionScannerContainsEscapePods",
 ]);
 
 /**
@@ -657,15 +640,11 @@ const PATROL_REPORT: Cut = {
  * `unreached` (or `deferred-25`, before plan 25-13): their cuts replace the
  * committed labels on a rerun.
  */
-const NOW_CUT: ReadonlySet<string> = new Set([
-  "conditionScannerContainsEscapePods",
-  "patrolReportIn",
-]);
+const NOW_CUT: ReadonlySet<string> = new Set(["patrolReportIn"]);
 
 /** Recorded cuts, by engine call. */
 const ENGINE_CALL_SEEDS: Readonly<Record<string, ManifestDisposition>> = {
   fireECM: { status: "cut", ...MISSILES },
-  explode: { status: "cut", ...ESCAPE_PODS },
   patrolReportIn: { status: "cut", ...PATROL_REPORT },
 };
 
@@ -698,7 +677,12 @@ const PLAN = (n: string): string => `plan 23-${n} (Phase 23)`;
  * holds to the `src/` files that post each event today (plan 23-25).
  */
 const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
-  approachingPlanetSurface: { producer: "none", owner: PLAN("19") },
+  approachingPlanetSurface: {
+    producer: "none",
+    owner:
+      "none: Oolite never delivers it, and since plan 32-06 (Phase 32) Wegolite does not either",
+    note: "Oolite's engine sends shipApproachingPlanetSurface (ShipEntity.m:6685) and the library registers the handler as approachingPlanetSurface (oolite-priorityai.js:4890), so the handler never runs there (measured in headless Oolite: 250 engine events, 0 handler calls); plan 23-19 posted it from departure.ts until plan 32-06 stopped it",
+  },
   cargoDumpedNearby: {
     producer: "none",
     owner: "Phase 24 (cargo pods and scooping)",
@@ -748,15 +732,18 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
     owner: "Phase 15 (kill credit; D-13 narrowing in plan 23-05)",
   },
   shipLaunchedEscapePod: {
-    producer: "none",
-    owner:
-      "AI-10 (deferred): no escape pods in v2.4; the handler body is a recorded cut",
+    producer: ["src/sim/world/abandon.ts"],
+    owner: "AI-10, Phase 32 (plan 32-07)",
   },
   shipLaunchedFromStation: {
     producer: ["src/sim/world/departure.ts"],
     owner: PLAN("18"),
   },
-  shipScoopedFuel: { producer: "none", owner: `cut: ${SUNSKIM.reason}` },
+  shipScoopedFuel: {
+    producer: ["src/sim/combat/step.ts"],
+    owner: "plan 30-09 (Phase 30, D-05)",
+    note: "Oolite posts it for each tenth a ship scoops from the sun (ShipEntity.m:2246-2250); Wegolite's combat step posts it after the heat step wrote the tenths",
+  },
   shipScoopedOther: {
     producer: "none",
     owner: "Phase 24 (salvage and scooping); pirate reach only (Phase 23.1)",
@@ -911,8 +898,10 @@ export function buildManifest(
       roles: c.roles,
       resultUsed: c.resultUsed,
       ...(c.resultUsed && returns !== undefined ? { returns } : {}),
-      ...((NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
-        seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited)),
+      ...(NOW_PORTED.has(member)
+        ? { status: "port" as const }
+        : ((NOW_CUT.has(member) ? undefined : keep("engineCalls", member)) ??
+          seedDisposition(ENGINE_CALL_SEEDS[member] ?? inherited))),
     };
   }
   const events: AiManifest["events"] = {};

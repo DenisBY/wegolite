@@ -24,6 +24,19 @@
  * Every think draws only from the thinking entity's own "ai" stream, so
  * spawning or killing another entity never changes its draws (D-04).
  *
+ * Abandoned hulls (AI-10, plan 32-09). A hulk has no AI but is still steered:
+ * Oolite's `abandonShip` leaves it `BEHAVIOUR_IDLE` with desired speed 0 and
+ * its thrust halved and capped at 5 (`ShipEntity.m:11597-11603`), so it takes
+ * its sticks to 0 (`behaviour_idle:`, `:3708-3722`) and slows to a stop at that
+ * thrust (`applyThrust:`, `:5808-5843`; `hulkThrust`, `./drift.ts`); having
+ * released its escorts (`:11609-11632`) it re-aims nobody. A hull whose
+ * `selfDestructTick` the escape-pod response set (police and station
+ * defenders, `oolite-priorityai.js:5579-5589`) is destroyed with no killer
+ * once the absolute tick has come (`OOJSShip.m:3123-3125`), in the pass after
+ * the debris drift where a burnt-out wreck explodes; the tick is absolute, so
+ * a save and a load keep the hull's moment, and the sanitizer unsets it on a
+ * ship that is no hulk before the pass reads it.
+ *
  * Fault containment (FOUND-15, D-04): `invoke` is the only containment point.
  * A throw from an AI module's `think` or `onEvent` is caught there, the entity
  * becomes nullAI (`ai = null`, hash line `ai:none`), one `aiFaulted` event is
@@ -52,12 +65,17 @@ import type {
 } from "../ai/types.js";
 import type { AiFaultSite, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
+import { add, rotate, scale, vec } from "../math.js";
 import { BEHAVIOUR_ROUTES, steerShip } from "../npc/dispatch.js";
 import { refreshEscorts } from "../npc/escort.js";
 import { runProximityPass } from "../npc/proximity.js";
-import { PLAYER_COLLISION_RADIUS_M, statsFor } from "../npc/stats.js";
+import {
+  PLAYER_COLLISION_RADIUS_M,
+  playerCollisionRadius,
+  statsFor,
+} from "../npc/stats.js";
 import { startPendingTrackingCurves } from "../npc/tracking-curve.js";
-import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
+import type { AiShipKind, NpcFlightStats, NpcStepFacts } from "../npc/stats.js";
 import { createRngState, rngNext } from "../rng.js";
 import { flushPlayerComms } from "./comms.js";
 import { createShipControl } from "./control-impl.js";
@@ -68,13 +86,14 @@ import {
   flushJumpOuts,
   flyLaunching,
   isLaunching,
-  nearSurfaceShips,
   stepDepartures,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
+import { isEscapeCapsule } from "./capsule.js";
 import { debrisMassOf, wreckHeatDrain } from "./debris.js";
 import type { BlastPush, DebrisContent, DebrisContext } from "./debris.js";
-import { stepBuoyDrift, stepShipDrift } from "./drift.js";
+import { liveDoppelgangerId } from "./doppelganger.js";
+import { hulkThrust, stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
@@ -110,6 +129,9 @@ import {
   requestFire,
 } from "./world.js";
 import type { World } from "./world.js";
+
+/** A ship's local forward axis: Wegolite's axes are Oolite's with z negated. */
+const LOCAL_FORWARD = vec(0, 0, -1);
 
 /** The most passes one AI event drain makes; events posted in a pass arrive in the next. */
 export const MAX_AI_EVENT_PASSES = 8;
@@ -192,9 +214,6 @@ export function stepWorld(
   world.aiTickBudget = MAX_AI_EVENTS_PER_TICK;
   // The length snapshot: spawns made during the tick land at indices >= n.
   const n = world.store.live.length;
-  // The ships near a stellar surface as the previous tick left them, the
-  // "before" of `approachingPlanetSurface` (plan 23-19, D-03).
-  const nearSurface = nearSurfaceShips(world, layout);
 
   // Update. Every live entity that has an AI is flown by the native steering
   // (`steerShip`, plan 14-11), in ascending id order over the length snapshot,
@@ -232,8 +251,13 @@ export function stepWorld(
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
     keepPoliceClean(world, entity);
-    if (entity.ai === null) continue;
+    // A ship with no AI is not steered, except a hulk, which coasts on IDLE
+    // at its reduced thrust (`ShipEntity.m:11597-11603`, `steerEntity`).
+    if (entity.ai === null && !entity.hulk) continue;
     steerEntity(world, entity, getView(), dt, npc, port);
+    // A hulk has released its escorts (`ShipEntity.m:11609-11632`) and leads
+    // nobody: a ship that still names it as owner is not re-aimed.
+    if (entity.hulk) continue;
     // The escort leader refresh (ShipEntity.m:2427-2436): right after the
     // leader's own update, every steered ship it owns gets its formation
     // destination. It writes other ships, so it lives here and not in
@@ -248,16 +272,32 @@ export function stepWorld(
   // debris drift (D-01, D16-19): every live cargo or wreckage piece moves by
   // its velocity, and wreckage burns down (D16-11); a wreck that burns out
   // explodes with a blast when the step has debris content (plan 23-29).
-  stepShipDrift(world, dt, npc);
-  stepBuoyDrift(world, dt);
-  stepDebris(
+  // The player's abandoned ship drifts unbraked from the tick after its spawn
+  // (Phase 31); a stale id that names another ship reaches the pass as none.
+  // An escape capsule in tow is pulled and moved forward first, once
+  // (`stepTowedCapsules`, plan 32-08), and its drift is not braked.
+  const tow = towContext(tick, player, npc, playerCaptures, getView);
+  stepTowedCapsules(world, dt, tow);
+  stepShipDrift(
     world,
-    tick,
     dt,
-    events,
-    heatDeathBlastContext(tick, layout, player, npc?.debris, playerPush),
-    towContext(player, npc, playerCaptures, getView),
+    npc,
+    liveDoppelgangerId(world, player.doppelgangerId),
+    tick,
   );
+  stepBuoyDrift(world, dt);
+  const blast = heatDeathBlastContext(
+    tick,
+    layout,
+    player,
+    npc?.debris,
+    playerPush,
+  );
+  stepDebris(world, tick, dt, events, blast, tow);
+  // The self-destruct of an abandoned police or defence hull (plan 32-09,
+  // D-01), where a burnt-out wreck explodes: Oolite's timer fires between two
+  // updates, so the hull has moved this tick and explodes before any think.
+  stepSelfDestructs(world, tick, events, selfDestructContext(blast, npc));
   // The queued dumps that are due (plan 24-12). Oolite queues them as delayed
   // calls (OOJSShip.m:2185-2187), which its run loop makes between two updates,
   // so never in the middle of one. Here, after everything moved and before the
@@ -317,7 +357,6 @@ export function stepWorld(
     drain: (from) => {
       drainAiEvents(scope, from);
     },
-    nearSurface,
     roleInCategory: (role, category) =>
       getView().roleInCategory(role, category),
   });
@@ -468,7 +507,7 @@ export function runStation(
  * - Drift: the piece moves by `velocity * dt`; a zero velocity writes nothing.
  *   Ships and buoys drift in `stepShipDrift` and `stepBuoyDrift` (`./drift.ts`).
  * - Burn-down (wreckage only, D16-11): a wreck's energy is its remaining
- *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5517`), not
+ *   lifetime (D-02: Oolite's `setEnergy:lifetime`, `Universe.m:5516`), not
  *   health. Each step it loses `wreckHeatDrain(ageSeconds, dt)` with
  *   `ageSeconds = (tick - spawnTick) * dt`: the temperature `1000 - 10 x age`
  *   times `dt` while above 256 (`ShipEntity.m:2254-2272`, the `1e-8 T` cooling
@@ -481,7 +520,9 @@ export function runStation(
  *   (`takeHeatDamage:` into `getDestroyedBy:nil`, `ShipEntity.m:11690-11697`,
  *   whose `becomeExplosion` deals momentum, `8123-8126`; plan 23-29, Phase 23
  *   D-06, FIDELITY E-150): one blast with its own mass and radius
- *   (`blastDebrisPiece`), which draws nothing. A receiver with a higher id
+ *   (`blastDebrisPiece`), which draws nothing; `killShip` also posts the
+ *   render-only `wreckExploded` event for the wreck's cloud (Phase 29, D-05,
+ *   D-12), with no credit and no `shipDestroyed`. A receiver with a higher id
  *   drifts with its push in this same pass, a lower one from the next tick.
  *   No new state is read: the age comes from the hashed `spawnTick`.
  *
@@ -516,8 +557,97 @@ export function stepDebris(
   }
 }
 
+/**
+ * The self-destruct pass (AI-10, plan 32-09, D-01): every live ship whose
+ * `selfDestructTick` has come (`tick >= selfDestructTick`, an absolute tick, so
+ * a save and a load keep it) is destroyed through `killShip` with no killer.
+ * That is Oolite's `ship.explode()` from the timer the
+ * `shipLaunchedEscapePod` response starts (`oolite-priorityai.js:5579-5589`),
+ * whose `RemoveOrExplodeShip` sets the energy to 1 and deals 500,000,000 of
+ * damage from nil (`OOJSShip.m:3123-3125`): a normal explosion with its
+ * `shipDestroyed` event, its blast and its debris (`debris`), and no kill
+ * credit and no bounty for anyone. Only a hulk carries the tick (the
+ * sanitizer unsets it on any other ship and the snapshot decoder refuses it),
+ * and the kill marks the hull dead, so it explodes once. One ascending pass
+ * over a length snapshot of the live store; a ship killed earlier in the tick
+ * is skipped.
+ */
+function stepSelfDestructs(
+  world: World,
+  tick: number,
+  events: SimEvent[],
+  debris: DebrisContext | undefined,
+): void {
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    const due = entity.selfDestructTick;
+    if (due === undefined || tick < due) continue;
+    killShip(world, entity.id, NO_ENTITY, events, debris);
+  }
+}
+
+/**
+ * The debris context of a self-destruct on this tick (plan 32-09): the burn-
+ * out wrecks' blast context with the hull octrees when they are loaded, so an
+ * exploding hull's wrecks lie on its hull as a kill's do (`../combat/step.ts`
+ * `debrisContext`); undefined without debris content, and then the hull is
+ * only destroyed.
+ */
+function selfDestructContext(
+  blast: DebrisContext | undefined,
+  npc: NpcStepFacts | undefined,
+): DebrisContext | undefined {
+  const octrees = npc?.octrees;
+  if (blast === undefined || octrees === undefined) return blast;
+  return { ...blast, octrees };
+}
+
+/**
+ * The tow pass of the escape capsules (LAW-05, AI-17, plan 32-08): one
+ * ascending pass over a length snapshot of the live store, for every live,
+ * non-dead escape capsule (`isEscapeCapsule`) whose behaviour is `TRACTORED`,
+ * only with a `tow` context. It runs between the steer loop and
+ * `stepShipDrift`, so a capsule in tow moves exactly once per tick:
+ *
+ * - `towPod`, the same tractor rule and capture as a pod's
+ *   (`behaviour_tractored:`, `ShipEntity.m:3729-3803`); a captured capsule is
+ *   marked dead and the pass moves on.
+ * - The forward move of `applyThrust:` (`5808-5843`): the tractor leaves the
+ *   capsule's thrust at 0 (`3799-3802`), so its speed neither ramps nor brakes
+ *   (`dt_thrust` is 0), and `moveForward:` still moves it along its nose by
+ *   `speed x dt` (`5843`), as `applyThrust` does for a steered ship
+ *   (`../npc/flight.ts`). A capsule with no speed is not written.
+ *
+ * `stepShipDrift` then moves it by its velocity, unbraked (its thrust is 0),
+ * and `stepDebris` never sees it: it is a ship. With no AI (`scoopIn`) it is
+ * never steered.
+ */
+function stepTowedCapsules(
+  world: World,
+  dt: number,
+  tow: TowContext | undefined,
+): void {
+  if (tow === undefined) return;
+  const live = world.store.live;
+  const n = live.length;
+  for (let i = 0; i < n; i += 1) {
+    const entity = live[i];
+    if (entity === undefined || !isEscapeCapsule(entity)) continue;
+    if (entity.nav.behaviour !== "TRACTORED") continue;
+    towPod(world, entity, tow, dt);
+    if (entity.dead || entity.speed === 0) continue;
+    const forward = rotate(entity.orientation, LOCAL_FORWARD);
+    entity.position = add(entity.position, scale(forward, dt * entity.speed));
+  }
+}
+
 /** What the debris pass needs to tow pods to a ship (CBT-11, AI-12). */
 interface TowContext {
+  /** The tick being stepped: a capsule let go first thinks on the next. */
+  readonly tick: number;
   /** Where the masses of the pods come from. */
   readonly content: DebrisContent;
   /** Absent: a pod in tow by the player is left as it is. */
@@ -551,13 +681,13 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
   if (mass === undefined) return;
   if (pod.nav.targetId === PLAYER_ID) {
     if (tow.player !== undefined) {
-      towPodToPlayer(world, pod, tow.player, tow.getView, mass, dt);
+      towPodToPlayer(world, pod, tow, tow.player, mass, dt);
     }
     return;
   }
   const ship = world.store.get(pod.nav.targetId);
   if (ship?.kind !== "ship") {
-    releaseTow(pod);
+    releaseTow(pod, tow.tick);
     return;
   }
   towPodToNpc(world, pod, ship, tow, mass, dt);
@@ -568,30 +698,32 @@ function towPod(world: World, pod: Entity, tow: TowContext, dt: number): void {
  * tick's earlier captures. A pod in reach of a full hold is let go and flies
  * free; Oolite leaves it in tow until room frees (FIDELITY.md PD-05). A pod out
  * of reach is let go when the scoop stops working, the hold fills or the pod is
- * out of the tractor's range (`3767-3794`). A pod in reach is captured even
- * when the scoop was damaged meanwhile, as in Oolite (`3736-3741`).
+ * out of the tractor's range (`3767-3794`), which counts the hauler's collision
+ * radius: the capsule's while the pod rides (`setMesh:`, Phase 31). A pod in
+ * reach is captured even when the scoop was damaged meanwhile, as in Oolite
+ * (`3736-3741`).
  */
 function towPodToPlayer(
   world: World,
   pod: Entity,
+  { tick, getView }: TowContext,
   { state, facts, captures }: PlayerTow,
-  getView: () => WorldView,
   mass: number,
   dt: number,
 ): void {
   const hauler = playerTractorHauler(state);
   const full = facts.held + captures.length >= facts.capacityPods;
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (full) releaseTow(pod);
+    if (full) releaseTow(pod, tick);
     else scoopUp(world, pod, captures, getView);
     return;
   }
   if (
     full ||
     !facts.working ||
-    outOfTractorRange(pod, hauler.point, PLAYER_COLLISION_RADIUS_M)
+    outOfTractorRange(pod, hauler.point, playerCollisionRadius(state.mode))
   ) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
   }
 }
 
@@ -606,22 +738,22 @@ function towPodToNpc(
   world: World,
   pod: Entity,
   ship: Entity,
-  { flight, kinds, getView }: TowContext,
+  { tick, flight, kinds, getView }: TowContext,
   mass: number,
   dt: number,
 ): void {
   const facts = npcScoopFacts(world, ship, kinds);
   if (facts === undefined) {
-    releaseTow(pod);
+    releaseTow(pod, tick);
     return;
   }
   const hauler = npcTractorHauler(ship, statsFor(flight, ship.specKey));
   if (tractorStep(pod, hauler, mass, dt) === "inReach") {
-    if (facts.held >= facts.capacityPods) releaseTow(pod);
+    if (facts.held >= facts.capacityPods) releaseTow(pod, tick);
     else scoopUpByNpc(world, ship, pod, getView);
     return;
   }
-  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod);
+  if (outOfTractorRange(pod, hauler.point, ship.radius)) releaseTow(pod, tick);
 }
 
 /**
@@ -630,7 +762,8 @@ function towPodToNpc(
  * world (`STATUS_IN_HOLD`, `11344`, makes it no valid target), and only then the
  * scooper hears `shipScoopedOther` (`11351`) and its rivals lose the pod
  * (`11360-11375`). A pod with no contents goes into no hold, but the event is
- * sent ("always fire, even without commodity").
+ * sent ("always fire, even without commodity"). A salvaged escape capsule's
+ * crew goes into the hold with it (plan 32-08; `npcHoldScoop` copies it).
  */
 function scoopUpByNpc(
   world: World,
@@ -638,9 +771,15 @@ function scoopUpByNpc(
   pod: Entity,
   getView: () => WorldView,
 ): void {
-  const { podCommodity: commodity, podAmount: amount } = pod;
+  const { podCommodity: commodity, podAmount: amount, crew } = pod;
   const hasContents = commodity !== "" && amount > 0;
-  if (hasContents) npcHoldScoop(ship, { commodity, amount });
+  if (hasContents) {
+    npcHoldScoop(ship, {
+      commodity,
+      amount,
+      ...(crew === null ? {} : { crew }),
+    });
+  }
   world.store.kill(pod.id);
   postAiEvent(world, {
     to: ship.id,
@@ -656,6 +795,7 @@ function scoopUpByNpc(
  * The player tows only with its scoop facts and the caller's accumulator.
  */
 function towContext(
+  tick: number,
   player: FlightState,
   npc: NpcStepFacts | undefined,
   captures: PlayerCapture[] | undefined,
@@ -665,6 +805,7 @@ function towContext(
   if (content === undefined) return undefined;
   const facts = npc?.playerScoop;
   return {
+    tick,
     content,
     flight: npc?.flight,
     kinds: npc?.system?.shipKinds,
@@ -769,14 +910,16 @@ function steerEntity(
   const docking =
     port === undefined ? undefined : dockingSteerFor(port, entity);
   // D-05: `ctx.fire` and `ctx.fireAft` exist only for a pilot that opted in
-  // through its AI params (`fire: true`). A ship with no AI is never steered, so
-  // an inert or populated ship has no way to ask. Each call queues the ship's id
+  // through its AI params (`fire: true`). A ship with no AI is never steered
+  // (a hulk is, but has no AI either), so an inert, populated or abandoned ship
+  // has no way to ask. Each call queues the ship's id
   // and facing through the one push `ShipControl.fire` shares and takes no draw:
   // the gate at the drain draws (CBT-19, plan 23.1-04 for the aft request).
   const fires = entity.ai?.params["fire"] === true;
+  const stats = statsFor(npc?.flight, entity.specKey);
   steerShip(entity, {
     view,
-    stats: statsFor(npc?.flight, entity.specKey),
+    stats: entity.hulk ? hulkStatsOf(stats) : stats,
     dt,
     draw: () => rngNext(stream),
     emit: (event) => {
@@ -796,6 +939,24 @@ function steerEntity(
     ...(docking === undefined ? {} : { docking }),
   });
   entity.rng.combat = stream.s;
+}
+
+/** The hulk stats per flight table row (`hulkStatsOf`). */
+const HULK_STATS = new WeakMap<NpcFlightStats, NpcFlightStats>();
+
+/**
+ * The flight stats of a hulk of the kind `stats` describes: the same with the
+ * thrust replaced by its hulk thrust (`hulkThrust`, `ShipEntity.m:11601-11603`),
+ * so the thrust ramp of its IDLE coast slows it at `SHIP_THRUST_FACTOR` times
+ * that. The stats object is the flight table's shared row, so the copy is
+ * cached per row (a `WeakMap`): no allocation per tick.
+ */
+function hulkStatsOf(stats: NpcFlightStats): NpcFlightStats {
+  const cached = HULK_STATS.get(stats);
+  if (cached !== undefined) return cached;
+  const copy: NpcFlightStats = { ...stats, thrust: hulkThrust(stats.thrust) };
+  HULK_STATS.set(stats, copy);
+  return copy;
 }
 
 /**

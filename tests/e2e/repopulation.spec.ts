@@ -40,7 +40,16 @@ const POSE: FixturePose = {
  * live entities on the tick before it and on it, and the world hash there.
  */
 const FIRST_CREATED_FIRE_TICK = 8565;
-const REPOP_HASH = "647b38b4";
+// Follows the Node twin's re-pin in plan 30-08, from "647b38b4": the courier
+// mother ship `e112` carries Oolite's insulation 6 (D-05), so its
+// `;ins:6.000000` is the only difference.
+// Follows the Node twin's re-pin in plan 30-09, from "0ec035a1": the courier
+// mother ship `e112` flies to the sun for fuel (D-05), so its course, pose,
+// steering and cache are the only difference.
+// Follows the Node twin's re-pin in plan 32-10, from "f4955389": the station
+// patrol `e189` caches the police capsule scan's false scoop check (E-368),
+// so one cache slot is the only difference.
+const REPOP_HASH = "109b5495";
 const LIVE_BEFORE_FIRE = 101;
 const LIVE_AFTER_FIRE = 104;
 

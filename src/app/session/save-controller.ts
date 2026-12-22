@@ -53,6 +53,7 @@ import type { SystemLayout } from "../../sim/world/layout.js";
 import type { StationShell } from "../../ui/station.js";
 import { createDockFeedback } from "../dock-feedback.js";
 import type { GameSessionSave } from "../game-session.js";
+import { createHeatWarningState } from "../heat-warning.js";
 import { createJettisonGuardState } from "../jettison-guard.js";
 import { createLaunchGuardState } from "../launch-guard.js";
 import type { WegoliteProbe } from "../probe.js";
@@ -83,7 +84,6 @@ export interface SaveControllerDeps {
   /** The probe publisher's functions (G-8: the hook rebinds on a Load). */
   readonly updateProbe: () => void;
   readonly syncSaveProbe: () => void;
-  readonly syncEconomyProbe: () => void;
   readonly bindTestHook: (activeState: FlightState) => void;
 }
 
@@ -685,6 +685,8 @@ export function createSaveController(
       // survive the restored clock; the dock envelopes and scrape throttle are
       // keyed the same way. A fresh feedback instance drops both envelopes.
       messages.clear();
+      ctx.core.heatWarning = createHeatWarningState();
+      ctx.core.heatWarningPending = false;
       ctx.core.lastScrapeMessageTime = null;
       ctx.core.lastCombatMessageTimes = createCombatMessageTimes();
       ctx.core.jettisonGuard = createJettisonGuardState();

@@ -131,6 +131,9 @@ export const VENDORED_TEXTURES: readonly string[] = [
   "oolite_dodo_faceplate_specular.png",
   "oolite_dodo_normal.png",
   "oolite_dodo_specular.png",
+  "oolite_escape_capsule_diffuse.png",
+  "oolite_escape_capsule_normal.png",
+  "oolite_escape_capsule_specular.png",
   "oolite_ferdelance_diffuse.png",
   "oolite_ferdelance_normal.png",
   "oolite_ferdelance_specular.png",
@@ -268,6 +271,15 @@ function pushReference(
  *
  * Both directions are fatal: a reference outside the allowlist and an
  * allowlisted file with no reference each throw `TEXTURE_MISSING`.
+ *
+ * Each owner key is visited once (plan 27-08): `cobra3-player` owns two GLB
+ * rows (`cobra3.glb`, the player's build, and `cobra3-player.glb`, the
+ * doppelganger's), and a second visit would push each of its references
+ * twice. The owners are collected in first-seen order, so `cobra3-player` is
+ * now first seen at its `cobra3-player.glb` row, ahead of `cobra3-trader`,
+ * and the order of the reference lists of the `oolite_cobra3_*` textures it
+ * shares can change. Nothing reads that order beyond the first entry of a
+ * texture missing from the allowlist, so the build output is unchanged.
  */
 export function resolveReferencedTextures(
   catalogue: ShipCatalogue,
@@ -275,76 +287,74 @@ export function resolveReferencedTextures(
   const entries = new Map(catalogue.map((entry) => [entry.key, entry]));
   const references = new Map<string, TextureReference[]>();
 
-  for (const shipKeys of Object.values(EMITTED_ENTRIES)) {
-    for (const shipKey of shipKeys) {
-      const entry = entries.get(shipKey);
-      if (entry === undefined) {
-        throw contentError("SCHEMA", SHIPDATA_SOURCE_FILE, shipKey, {
-          excerpt: "emitted GLB names a shipdata entry that is not resolved",
+  const ownerKeys = new Set(Object.values(EMITTED_ENTRIES).flat());
+  for (const shipKey of ownerKeys) {
+    const entry = entries.get(shipKey);
+    if (entry === undefined) {
+      throw contentError("SCHEMA", SHIPDATA_SOURCE_FILE, shipKey, {
+        excerpt: "emitted GLB names a shipdata entry that is not resolved",
+      });
+    }
+
+    const materials = entry.shipDef.materials;
+    for (const materialKey of Object.keys(materials)) {
+      const config = materials[materialKey];
+      if (config === undefined) continue;
+      const base = { shipKey, materialKey };
+
+      const authoredDiffuse = asString(config.diffuse_map);
+      const diffuse =
+        authoredDiffuse ?? (materialKey.endsWith(".png") ? materialKey : null);
+      if (diffuse !== null) {
+        pushReference(references, diffuse, { ...base, mapKind: "diffuse" });
+      }
+
+      const normal = asString(config.normal_map);
+      if (normal !== null) {
+        pushReference(references, normal, { ...base, mapKind: "normal" });
+      }
+
+      const specular = asString(config.specular_map);
+      if (specular !== null) {
+        pushReference(references, specular, {
+          ...base,
+          mapKind: "specular",
         });
       }
 
-      const materials = entry.shipDef.materials;
-      for (const materialKey of Object.keys(materials)) {
-        const config = materials[materialKey];
-        if (config === undefined) continue;
-        const base = { shipKey, materialKey };
-
-        const authoredDiffuse = asString(config.diffuse_map);
-        const diffuse =
-          authoredDiffuse ??
-          (materialKey.endsWith(".png") ? materialKey : null);
-        if (diffuse !== null) {
-          pushReference(references, diffuse, { ...base, mapKind: "diffuse" });
-        }
-
-        const normal = asString(config.normal_map);
-        if (normal !== null) {
-          pushReference(references, normal, { ...base, mapKind: "normal" });
-        }
-
-        const specular = asString(config.specular_map);
-        if (specular !== null) {
-          pushReference(references, specular, {
-            ...base,
-            mapKind: "specular",
-          });
-        }
-
-        const emissionMap = config.emission_map;
-        const emission =
-          typeof emissionMap === "object" && emissionMap !== null
-            ? asString((emissionMap as Record<string, unknown>).name)
-            : null;
-        if (emission !== null) {
-          pushReference(references, emission, {
-            ...base,
-            mapKind: "emission",
-          });
-        }
-        // A bare file name is an RGB illumination map, served as it is.
-        const illumination = asString(emissionMap);
-        if (illumination !== null) {
-          pushReference(references, illumination, {
-            ...base,
-            mapKind: "illumination",
-          });
-        }
-      }
-
-      // A legacy-textured entry (the wrecks) authors no material for its
-      // texture: Oolite's default material draws it as the diffuse map.
-      const legacy = Object.hasOwn(LEGACY_TEXTURED_ENTRIES, shipKey)
-        ? (LEGACY_TEXTURED_ENTRIES[shipKey] ?? [])
-        : [];
-      for (const name of legacy) {
-        if (Object.hasOwn(materials, name)) continue;
-        pushReference(references, name, {
-          shipKey,
-          materialKey: name,
-          mapKind: "diffuse",
+      const emissionMap = config.emission_map;
+      const emission =
+        typeof emissionMap === "object" && emissionMap !== null
+          ? asString((emissionMap as Record<string, unknown>).name)
+          : null;
+      if (emission !== null) {
+        pushReference(references, emission, {
+          ...base,
+          mapKind: "emission",
         });
       }
+      // A bare file name is an RGB illumination map, served as it is.
+      const illumination = asString(emissionMap);
+      if (illumination !== null) {
+        pushReference(references, illumination, {
+          ...base,
+          mapKind: "illumination",
+        });
+      }
+    }
+
+    // A legacy-textured entry (the wrecks) authors no material for its
+    // texture: Oolite's default material draws it as the diffuse map.
+    const legacy = Object.hasOwn(LEGACY_TEXTURED_ENTRIES, shipKey)
+      ? (LEGACY_TEXTURED_ENTRIES[shipKey] ?? [])
+      : [];
+    for (const name of legacy) {
+      if (Object.hasOwn(materials, name)) continue;
+      pushReference(references, name, {
+        shipKey,
+        materialKey: name,
+        mapKind: "diffuse",
+      });
     }
   }
 
@@ -410,20 +420,28 @@ export async function copySkyTextures({
 }
 
 /**
- * The explosion particle textures the render draws (D16-08, D16-22).
+ * The explosion particle textures the render draws (D16-08, D16-22, Phase 32
+ * D-07).
  *
  * `oolite-particle-cloud2.png` is the default explosion cloud texture
  * (`explosions.plist` `oolite-default-ship-explosion`, and the default of
  * `OOExplosionCloudEntity.m:88`); `oolite-particle-flash.png` is the flash
- * texture `OOFlashEffectEntity.m` loads (`sFlashTexture`). No ship material
+ * texture `OOFlashEffectEntity.m` loads (`sFlashTexture`).
+ * `oolite-particle-blur.png` is the escape capsule's collapse (plan 32-04);
+ * `oolite-particle-fragments.png` and `oolite-particle-fragments2.png` are the
+ * textures of `oolite-fragment-explosion` and `oolite-fragment-explosion-b`,
+ * the burning wrecks' fragments (plan 32-05). No ship material
  * references them, so like the sky textures they sit outside
  * `VENDORED_TEXTURES`. They are small alpha masks, copied byte-for-byte and
  * never re-encoded, with both digests compared. Every compiled explosion
  * record's texture must be one of these (`convert/explosions.ts`).
  */
 export const PARTICLE_TEXTURES: readonly string[] = [
+  "oolite-particle-blur.png",
   "oolite-particle-cloud2.png",
   "oolite-particle-flash.png",
+  "oolite-particle-fragments.png",
+  "oolite-particle-fragments2.png",
 ];
 
 /** Copy the explosion particle textures byte-for-byte into `public/textures/`. */

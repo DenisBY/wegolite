@@ -7,9 +7,10 @@
  * item 5; plan 26-01, D-02).
  *
  * Every pinned text has a SHA-256 in `FROZEN_PINS` (the harness of the Phase 14
- * acceptance run and the thresholds of both existing runs) or in
+ * acceptance run and the thresholds of both existing runs), in
  * `PHASE_26_PINS` (the thresholds files of Phase 26 and the Oolite samples of
- * its comparison). The guard recomputes
+ * its comparison) or in `PHASE_33_PINS` (the thresholds of the abandonment
+ * comparison of Phase 33). The guard recomputes
  * each hash from the file on disk, over the UTF-8 text with nothing
  * normalised: a whitespace change is a change.
  *
@@ -196,10 +197,32 @@ const PHASE_26_PINS: readonly Pin[] = Object.freeze([
   },
 ]);
 
+/**
+ * The abandonment and capsule comparison (Phase 33, D-07). The thresholds file
+ * is pinned at the commit that creates it, before any probe output, and changes
+ * only with the owner's trailer. The fixture that plan 33-05 adds to this table
+ * changes only as a correction under that file's instrument rule, agreed by the
+ * model consensus and carried with the pin update, never because of a result.
+ */
+const PHASE_33_PINS: readonly Pin[] = Object.freeze([
+  {
+    target: { kind: "file", path: "tests/measure/abandonment-thresholds.ts" },
+    sha256: "779a92500e964f065cfb1df0409ee5ca5a415ec65694af552c48b34990f4596e",
+  },
+  {
+    target: {
+      kind: "file",
+      path: "tests/fixtures/oolite-reference/abandonment.json",
+    },
+    sha256: "9f2735e015cfff8bb1924f5eb192a49b130ab62fb915846a7a8ab49afa3abf46",
+  },
+]);
+
 /** Every pin, labelled for the test names. */
 const ALL_PINS: readonly (readonly [string, Pin])[] = [
   ...FROZEN_PINS,
   ...PHASE_26_PINS,
+  ...PHASE_33_PINS,
 ].map((pin) => [targetLabel(pin.target), pin] as const);
 
 describe("frozen harness pins (security item 5, D-02)", () => {

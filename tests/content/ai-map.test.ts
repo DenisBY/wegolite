@@ -353,10 +353,13 @@ describe("comms.json", () => {
     expect(comms.variables).toEqual([
       "%H",
       "%R",
+      "[characterName]",
       "[credits|dcr]",
       "[oolite_demandSize]",
       "[oolite_entityName]",
+      "[planet]",
       "[score|dcr]",
+      "[species]",
     ]);
   });
 
@@ -432,6 +435,33 @@ describe("CommsStringsSchema", () => {
     }
   });
 
+  it("accepts an empty alternative inside a list, as nom2's first (plan 32-01)", () => {
+    expect(
+      accepts({
+        ...base,
+        entries: [base.entries[0], { key: "b", value: ["", "son"] }],
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses an empty single-string value", () => {
+    expect(accepts({ ...base, entries: [{ key: "a", value: "" }] })).toBe(
+      false,
+    );
+  });
+
+  it("accepts a list of 36 alternatives, as nom1, and refuses one of 65", () => {
+    const list = (count: number): string[] =>
+      Array.from({ length: count }, (_, index) => `x${String(index)}`);
+    const withList = (count: number): unknown => ({
+      ...base,
+      entries: [base.entries[0], { key: "b", value: list(count) }],
+    });
+    expect(accepts(withList(36))).toBe(true);
+    expect(accepts(withList(64))).toBe(true);
+    expect(accepts(withList(65))).toBe(false);
+  });
+
   it("refuses a variable outside the pattern", () => {
     for (const variable of ["", "H", "%", "%HR", "[]", "[a[b]]", "name"]) {
       expect(accepts({ ...base, variables: [variable] }), variable).toBe(false);
@@ -440,7 +470,9 @@ describe("CommsStringsSchema", () => {
   });
 
   it("refuses a value that is not a string or a list of strings, and an over-long one", () => {
-    for (const value of [3, null, {}, [], [1], [""], ""]) {
+    // `[""]` is accepted since plan 32-01: an empty alternative inside a list
+    // is Oolite's "no suffix" (nom2); the empty single string stays refused.
+    for (const value of [3, null, {}, [], [1], ""]) {
       expect(accepts({ ...base, entries: [{ key: "a", value }] })).toBe(false);
     }
     const long = "x".repeat(MAX_COMMS_TEXT_LENGTH + 1);

@@ -49,7 +49,10 @@ import {
 } from "../../../src/sim/combat/internal-damage.js";
 import type { InternalDamageFacts } from "../../../src/sim/combat/internal-damage.js";
 import type { SimEvent } from "../../../src/sim/events.js";
-import { DAMAGEABLE_EQUIPMENT_KEYS } from "../../../src/sim/player/outfitting.js";
+import {
+  DAMAGEABLE_EQUIPMENT_KEYS,
+  SINGLE_INSTANCE_KEYS,
+} from "../../../src/sim/player/outfitting.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import { buildNeighbourhood } from "../../../src/sim/world/neighbourhood.js";
 import {
@@ -57,6 +60,7 @@ import {
   systemFactsFrom,
 } from "../../../src/sim/world/population/plan.js";
 import { commoditiesFixture } from "../../helpers/commodities.js";
+import { committedCrewContent } from "../../helpers/crew-content.js";
 import { galaxySystems } from "../../helpers/population-fixtures.js";
 import { laveFixture } from "../../helpers/lave.js";
 import { committedTrafficContent } from "../../helpers/tick-script.js";
@@ -72,15 +76,12 @@ const catalogue = parseEquipment(
 const commodities = commoditiesFixture();
 const lave = laveFixture();
 
-/** Every key F3 can install in `equipment` (`SINGLE_INSTANCE_KEYS`). */
-const F3_KEYS = [
-  "EQ_CARGO_BAY",
-  "EQ_FUEL_SCOOPS",
-  "EQ_DOCK_COMP",
-  "EQ_GAL_DRIVE",
-  "EQ_ADVANCED_COMPASS",
-  "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
-];
+/**
+ * Every single-instance key a profile can hold in `equipment`, in
+ * `SINGLE_INSTANCE_KEYS` iteration order (the six F3 keys plus the escape pod
+ * and the heat shield, D-10, Phase 27).
+ */
+const SINGLE_INSTANCE_PROFILE_KEYS = [...SINGLE_INSTANCE_KEYS];
 
 function holding(
   equipment: readonly string[],
@@ -256,12 +257,16 @@ describe("internalDamageFactsFor", () => {
   });
 
   it("D-03: the items above probability 0 are exactly the keys the repair door repairs", () => {
-    const facts = internalDamageFactsFor(holding(F3_KEYS), catalogue);
+    const facts = internalDamageFactsFor(
+      holding(SINGLE_INSTANCE_PROFILE_KEYS),
+      catalogue,
+    );
     const damageable = facts.items
       .filter((item) => item.damageProbability > 0)
       .map((item) => item.key);
-    // The profile order is EQ_CARGO_BAY, EQ_FUEL_SCOOPS, EQ_DOCK_COMP, ...
-    const expected = F3_KEYS.filter((key) =>
+    // The profile order is EQ_CARGO_BAY, EQ_FUEL_SCOOPS, EQ_ESCAPE_POD,
+    // EQ_DOCK_COMP, ..., EQ_HEAT_SHIELD.
+    const expected = SINGLE_INSTANCE_PROFILE_KEYS.filter((key) =>
       (DAMAGEABLE_EQUIPMENT_KEYS as readonly string[]).includes(key),
     );
     expect(damageable).toEqual(expected);
@@ -332,6 +337,88 @@ describe("buildStepOptions and the internal-damage facts", () => {
     const options = buildStepOptions({ ...input, internalDamage: facts });
     expect(options.combat?.internalDamage).toBe(facts);
   });
+});
+
+describe("buildStepOptions and the heat insulation (CBT-13)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("leaves the fact out of combat when the caller has none", () => {
+    expect(buildStepOptions(input).combat).not.toHaveProperty("heatInsulation");
+  });
+
+  it("places the given insulation under combat", () => {
+    expect(
+      buildStepOptions({ ...input, heatInsulation: 2 }).combat?.heatInsulation,
+    ).toBe(2);
+    expect(
+      buildStepOptions({ ...input, heatInsulation: 1 }).combat?.heatInsulation,
+    ).toBe(1);
+  });
+});
+
+describe("buildStepOptions and the escape pod (DEATH-09)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("leaves the pod status out when the caller has none", () => {
+    expect(buildStepOptions(input)).not.toHaveProperty("escapePod");
+  });
+
+  it("passes the given pod status through to the step", () => {
+    expect(buildStepOptions({ ...input, escapePod: "working" }).escapePod).toBe(
+      "working",
+    );
+    expect(buildStepOptions({ ...input, escapePod: "damaged" }).escapePod).toBe(
+      "damaged",
+    );
+    expect(buildStepOptions({ ...input, escapePod: "none" }).escapePod).toBe(
+      "none",
+    );
+  });
+});
+
+describe("buildStepOptions and the sun skim (DEATH-05)", () => {
+  const input: StepOptionsInput = {
+    fuel: 12,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+
+  it("should leave the fact out of combat when the caller has no scoop fact", () => {
+    expect(buildStepOptions(input).combat).not.toHaveProperty("skim");
+  });
+
+  it.each([true, false])(
+    "should carry the fuel, the tank of 70 tenths and a scoop that works: %s, without a jump target",
+    (working) => {
+      const options = buildStepOptions({
+        ...input,
+        scoop: { working, capacityPods: 20 },
+      });
+
+      expect(options.hyperspace).not.toHaveProperty("target");
+      expect(options.combat?.skim).toEqual({ working, fuel: 12, capacity: 70 });
+    },
+  );
 });
 
 /**
@@ -543,6 +630,51 @@ describe("the priority AI's system facts (plan 23-24, D-19)", () => {
 
     // Assert
     expect(b).toBe(a);
+  });
+});
+
+describe("the NPC abandonment's crew tables (Phase 32, AI-10)", () => {
+  const input: StepOptionsInput = {
+    fuel: 70,
+    system: lave.system,
+    target: undefined,
+    stationMass: lave.layout.stationMass,
+    equipment: new Set<string>(),
+    dock: undefined,
+    laserMounts: DEFAULT_LASER_MOUNTS,
+  };
+  const ai: AiStepContent = {
+    galaxy: galaxySystems(0),
+    commodities: commoditiesFixture(),
+    roleCategories: [],
+    shipKinds: [],
+  };
+  const crew = committedCrewContent();
+
+  it("should carry the crew tables as combat.ejection when the AI content has them", () => {
+    // Act
+    const options = buildStepOptions({ ...input, ai: { ...ai, crew } });
+
+    // Assert
+    expect(options.combat?.ejection).toEqual({ crew });
+    expect(options.combat?.ejection?.crew).toBe(crew);
+  });
+
+  it("should carry no combat.ejection without the AI content (the AI flag off)", () => {
+    // Act
+    const options = buildStepOptions(input);
+
+    // Assert
+    expect(options.combat).not.toHaveProperty("ejection");
+  });
+
+  it("should carry no combat.ejection when the AI content has no crew tables", () => {
+    // Act
+    const options = buildStepOptions({ ...input, ai });
+
+    // Assert
+    expect(options.combat).not.toHaveProperty("ejection");
+    expect(options).toHaveProperty("aiSystem");
   });
 });
 

@@ -45,6 +45,7 @@
  */
 
 import type { Equipment } from "../../content/types.js";
+import { PLAYER_HEAT_INSULATION } from "../combat/constants.js";
 import {
   LASER_KEYS,
   NO_LASER,
@@ -79,12 +80,17 @@ export const MAX_PASSENGER_BERTHS = 7;
  * The exact F3 set, in D-11's display order. Anything else is `notOffered`.
  * Fuel Scoops (Phase 24, CBT-11) sit right after the Large Cargo Bay, their
  * place in Oolite's `equipment.plist` order among the items F3 sells (the bay
- * at lines 26-34, the unsold E.C.M. at 35-42, Fuel Scoops at 43-51).
+ * at lines 26-34, the unsold E.C.M. at 35-42, Fuel Scoops at 43-51), and the
+ * Escape Pod (Phase 31, DEATH-02) right after Fuel Scoops, its place there
+ * (lines 52-59). External Heat Shielding (Phase 30, CBT-13) stands last, after
+ * the two removal rows: our list has its own order and claims no plist order
+ * for it.
  */
 export const VISIBLE_EQUIPMENT_KEYS = [
   "EQ_FUEL",
   "EQ_CARGO_BAY",
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
@@ -93,21 +99,29 @@ export const VISIBLE_EQUIPMENT_KEYS = [
   "EQ_PASSENGER_BERTH",
   "EQ_PASSENGER_BERTH_REMOVAL",
   "EQ_MISSILE_REMOVAL",
+  "EQ_HEAT_SHIELD",
 ] as const;
 
 export type VisibleEquipmentKey = (typeof VISIBLE_EQUIPMENT_KEYS)[number];
 
 /**
- * The six keys that live in `profile.equipment` and are bought exactly once.
- * Missiles and berths are integer counts, never duplicate keys.
+ * The eight keys that live in `profile.equipment` and are held at most once.
+ * Missiles and berths are integer counts, never duplicate keys. F3 sells all
+ * eight; the escape pod and the heat shield joined in Oolite's
+ * `equipment.plist` order (D-10, Phase 27: the pod right after Fuel Scoops at
+ * lines 52-59, the heat shield at 417-430). The heat shield reached the F3 sale
+ * in Phase 30 and the pod with its eject (Phase 31), the roadmap's
+ * no-inert-sale rule.
  */
 export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
   "EQ_CARGO_BAY",
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
   "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
+  "EQ_HEAT_SHIELD",
 ]);
 
 /**
@@ -119,13 +133,19 @@ export const SINGLE_INSTANCE_KEYS: ReadonlySet<string> = new Set([
  * (`applyEquipmentDamaged`), the repair door (19-05) and the save allow-list
  * (19-08) all read this one array. It is the only `src` file besides the F3
  * lists that the in-use tripwire (19-15) lets name the drive and ANA keys.
+ * The escape pod and the heat shield (D-10, Phase 27) are still `canBeDamaged`
+ * over the single-instance keys (both compile `damageProbability` 1) and keep
+ * their `equipment.plist` places, so the damage roll and the repair door see
+ * the existing keys in the existing order.
  */
 export const DAMAGEABLE_EQUIPMENT_KEYS = Object.freeze([
   "EQ_FUEL_SCOOPS",
+  "EQ_ESCAPE_POD",
   "EQ_DOCK_COMP",
   "EQ_GAL_DRIVE",
   "EQ_ADVANCED_COMPASS",
   "EQ_ADVANCED_NAVIGATIONAL_ARRAY",
+  "EQ_HEAT_SHIELD",
 ] as const);
 
 export type DamageableKey = (typeof DAMAGEABLE_EQUIPMENT_KEYS)[number];
@@ -156,6 +176,88 @@ export function providesCargoScoop(
   return (
     equipment.includes("EQ_FUEL_SCOOPS") && !damaged.includes("EQ_FUEL_SCOOPS")
   );
+}
+
+/**
+ * The player's heat insulation (Phase 30, CBT-13, D-09): the base insulation
+ * plus the strength of External Heat Shielding while it works. The item's
+ * script raises the player's insulation by `oolite_heat_insulation_strength`
+ * (1.0) when the item is added and lowers it when the item is removed or
+ * damaged (`Resources/Scripts/oolite-equipment-control.js:229-239`), so the
+ * insulation is exactly 1 without the shield and exactly 2 with it.
+ *
+ * The shield counts exactly when it is fitted and not damaged, as for
+ * `providesCargoScoop`: Wegolite moves a damaged key from `equipment` to
+ * `damagedEquipment`, and a key forged into both lists counts as damaged.
+ * The key stays spelled in this file only (guard rule (d) of
+ * `v25-seams-tripwire`).
+ */
+export function heatInsulationFor(
+  equipment: readonly string[],
+  damaged: readonly string[],
+): number {
+  const working =
+    equipment.includes("EQ_HEAT_SHIELD") && !damaged.includes("EQ_HEAT_SHIELD");
+  return working ? PLAYER_HEAT_INSULATION + 1 : PLAYER_HEAT_INSULATION;
+}
+
+/**
+ * What the eject key finds (Phase 31, DEATH-02, D-09): a working escape pod, a
+ * damaged one, or none.
+ */
+export type EscapePodStatus = "working" | "damaged" | "none";
+
+/**
+ * The state of the player's escape pod (Phase 31, DEATH-02, D-09).
+ *
+ * Oolite arms the eject key only for a ship with equipment providing
+ * `EQ_ESCAPE_POD` (`PlayerEntityControls.m:1434-1463`), and a damaged item
+ * provides nothing, as for `providesCargoScoop`. Wegolite tells "damaged" from
+ * "none" so the refusal can say which (D-09). The pod works exactly when it is
+ * fitted and not damaged; a key forged into both lists counts as damaged, as for
+ * `heatInsulationFor`. The key stays spelled in this file only (guard rule (d)
+ * of `v25-seams-tripwire`).
+ */
+export function escapePodStatusFor(
+  equipment: readonly string[],
+  damaged: readonly string[],
+): EscapePodStatus {
+  if (damaged.includes("EQ_ESCAPE_POD")) return "damaged";
+  return equipment.includes("EQ_ESCAPE_POD") ? "working" : "none";
+}
+
+/**
+ * The profile after an ejection used up its escape pod (Phase 31, DEATH-02):
+ * the first pod key is removed from `equipment`, and everything else, the order
+ * of the other keys included, is unchanged. Oolite removes the first item
+ * providing the pod (`PlayerEntity.m:5883`). The same profile comes back when
+ * no pod is fitted.
+ */
+export function withoutEscapePod(profile: PlayerProfile): PlayerProfile {
+  const index = profile.equipment.indexOf("EQ_ESCAPE_POD");
+  if (index < 0) return profile;
+  return {
+    ...profile,
+    equipment: [
+      ...profile.equipment.slice(0, index),
+      ...profile.equipment.slice(index + 1),
+    ],
+  };
+}
+
+/**
+ * The profile after its Fuel Scoops skimmed one tenth of a light year (Phase 30,
+ * DEATH-05, D-11): the one rule by which a `fuelScooped` event fills the tank,
+ * in live play and in the Node replay. The same profile comes back when the tank
+ * is full or does not hold whole tenths, so the tank never goes above
+ * `FUEL_CAPACITY` and never holds a fraction.
+ */
+export function addScoopedFuel(profile: PlayerProfile): PlayerProfile {
+  const { fuel } = profile;
+  if (!Number.isSafeInteger(fuel) || fuel < 0 || fuel >= FUEL_CAPACITY) {
+    return profile;
+  }
+  return { ...profile, fuel: fuel + 1 };
 }
 
 /** Player-facing copy that overrides the catalogue description in the F3 detail. */
@@ -380,9 +482,9 @@ export function fitPrice(
  *
  * The order is deliberate and differs from `canPurchase`: price is validated
  * before the tech gate, so a corrupt catalogue row can never reach arithmetic
- * (T-05-09). The six single-instance keys delegate tech, ownership and
- * affordability to `canPurchase`, keeping Phase 4's tested predicate on the
- * production path. Price and fuel are already valid by then, so its own
+ * (T-05-09). The eight single-instance keys F3 sells delegate tech,
+ * ownership and affordability to `canPurchase`, keeping Phase 4's tested
+ * predicate on the production path. Price and fuel are already valid by then, so its own
  * `invalidPrice` branch is unreachable here on purpose — do not drop the early
  * price check if this call order is refactored.
  */
@@ -507,8 +609,8 @@ export function checkFit(
  * `checkFit` is re-run first, so an out-of-set key, a stale context or a
  * forged price is refused here too. A refusal returns the **same** profile
  * object; the caller can compare identity instead of re-reading every field.
- * The six single-instance keys delegate their append-and-charge to
- * `purchase`, keeping exactly one implementation on the production path.
+ * The eight single-instance keys F3 sells delegate their append-and-charge
+ * to `purchase`, keeping exactly one implementation on the production path.
  *
  * Fuel fills to capacity, missiles and berths increment their counts, and the
  * removal entries follow Oolite: `EQ_MISSILE_REMOVAL` charges 200 dc and then

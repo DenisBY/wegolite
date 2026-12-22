@@ -26,6 +26,7 @@
  */
 
 import { canon, fnv1a32 } from "../hash.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import {
   isPristineCombat,
   sanitizeCombat,
@@ -37,9 +38,14 @@ import type { FlightState } from "../flight/state.js";
 import type { ParamValue } from "../ai/types.js";
 import type { Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import { crewHashText } from "./crew.js";
 import type { BuoyState, BuoyStates, Entity, StaticHealth } from "./entity.js";
 import type { EntityId } from "./ids.js";
-import { NO_SYSTEM_INDEX } from "./limits.js";
+import {
+  DEFAULT_HEAT_INSULATION,
+  NO_SYSTEM_INDEX,
+  NPC_START_FUEL_ACCUMULATOR,
+} from "./limits.js";
 import {
   sanitizeBuoyStates,
   sanitizeGroups,
@@ -118,8 +124,8 @@ const vecText = (v: Vec3): string =>
  * strip it and re-hash to the text before the record existed. The three
  * optional v4 segments (`;vel:`, `;wpn:`, `;cargo:`, D-09 pristine-omit) follow
  * it, in that order, and only when their field is not pristine; the optional v5
- * segments (FOUND-20) follow `;cargo:` in the order documented in
- * `serializeEntity`. Every field of
+ * segments (FOUND-20) follow `;cargo:` and the optional v6 segments (FOUND-21)
+ * follow `;lights:`, in the orders documented in `serializeEntity`. Every field of
  * the record prints, `escortSlot` included, in a fixed order; the two optional
  * parts carry explicit tags: `t0` or `t4:` (the tracking curve, whose ticks and
  * positions print only when the curve exists, so a stale sample at count 0
@@ -217,8 +223,10 @@ export function serializeEntity(entity: Entity): string {
     );
   }
   if (entity.fuel !== 0) segments.push(`fuel:${int(entity.fuel)}`);
-  if (entity.injector !== null) {
-    segments.push(`inj:${canon(entity.injector.accumulator)}`);
+  // The injectors (D-07): the ship's own accumulator, printed exactly while it
+  // has injectors, in the v5 text and place.
+  if (entity.hasInjectors) {
+    segments.push(`inj:${canon(entity.fuelAccumulator)}`);
   }
   if (
     entity.homeSystem !== NO_SYSTEM_INDEX ||
@@ -256,9 +264,12 @@ export function serializeEntity(entity: Entity): string {
   if (entity.odometer !== 0) segments.push(`odo:${canon(entity.odometer)}`);
   // The hold deltas (plan 24-06, a D-08 amendment inside version 5): the dumped
   // count and then every scooped pod, only when the hold is not as it spawned.
+  // A pod with a crew (FOUND-21, snapshot v6) adds `+<crew>` after its amount;
+  // a pod without one prints as in v5.
   if (entity.holdDumped !== 0 || entity.holdScooped.length > 0) {
     const scooped = entity.holdScooped.map(
-      (pod) => `,${encodeHashString(pod.commodity)},${int(pod.amount)}`,
+      (pod) =>
+        `,${encodeHashString(pod.commodity)},${int(pod.amount)}${pod.crew === undefined ? "" : `+${crewHashText(pod.crew)}`}`,
     );
     segments.push(`hold:${int(entity.holdDumped)}${scooped.join("")}`);
   }
@@ -273,6 +284,35 @@ export function serializeEntity(entity: Entity): string {
   // The lamps (plan 25-07, a D-08 amendment inside version 5): the last segment,
   // only when lit.
   if (entity.lightsActive === true) segments.push("lights:1");
+  // The optional v6 segments (FOUND-21, D-06): the fixed order tmp, ins, hulk,
+  // sd, pods, crew, facc, after `lights:`, each present only when its field is
+  // not pristine (an exact comparison, so a value one ulp off prints), so an
+  // entity that sets none of the v6 fields hashes byte-identically to its v5
+  // text. No existing segment changes.
+  if (entity.temperature !== SHIP_MIN_CABIN_TEMP) {
+    segments.push(`tmp:${canon(entity.temperature)}`);
+  }
+  if (entity.heatInsulation !== DEFAULT_HEAT_INSULATION) {
+    segments.push(`ins:${canon(entity.heatInsulation)}`);
+  }
+  // The abandoned-ship state (plan 27-03): the hulk flag, its self-destruct
+  // tick and the launched pods, each only when not pristine.
+  if (entity.hulk) segments.push("hulk:1");
+  if (entity.selfDestructTick !== undefined) {
+    segments.push(`sd:${int(entity.selfDestructTick)}`);
+  }
+  if (entity.escapePodsLaunched !== 0) {
+    segments.push(`pods:${int(entity.escapePodsLaunched)}`);
+  }
+  if (entity.crew !== null) segments.push(`crew:${crewHashText(entity.crew)}`);
+  // The accumulator of a ship without injectors (D-07): `inj:` above prints it
+  // for a ship with them, so `facc:` adds it only for one without, off 1.0.
+  if (
+    !entity.hasInjectors &&
+    entity.fuelAccumulator !== NPC_START_FUEL_ACCUMULATOR
+  ) {
+    segments.push(`facc:${canon(entity.fuelAccumulator)}`);
+  }
   return segments.join(";");
 }
 
@@ -380,8 +420,9 @@ export function serializeStation(station: StationRecord): string {
 /**
  * One queued launch of the `;pend:` segment: `kind.role.id` for a police or
  * defence launch (plan 25-12), `patrol.role` for a patrol launch and
- * `traffic.roll.gate.member`, then `.group` only when present, for a traffic
- * launch (plan 26-07). The kind leads, so no shape can forge another.
+ * `traffic.roll.gate.member`, then `.group` only when present (`.0` for an
+ * escort its abandoning mother released, Phase 32), for a traffic launch
+ * (plan 26-07). The kind leads, so no shape can forge another.
  */
 function pendingToken(entry: StationPending): string {
   switch (entry.kind) {

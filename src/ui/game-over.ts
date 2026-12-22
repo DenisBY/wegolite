@@ -81,10 +81,19 @@ export interface GameOverOverlay {
  */
 export const CAUSE_DESTROYED_BY_TEMPLATE = "Destroyed by %@";
 export const CAUSE_COLLIDED_WITH_TEMPLATE = "Collided with %@";
-/** The name-free wording of a laser death whose culprit has no name. */
+/**
+ * The name-free wording of a laser death whose culprit has no name, and the
+ * general one of a death with no line of its own.
+ */
 export const CAUSE_DESTROYED = "Destroyed";
 /** The name-free wording of a ram death whose culprit has no name. */
 export const CAUSE_DESTROYED_IN_COLLISION = "Destroyed in a collision";
+/** A contact with the planet or the sun (DEATH-03, Phase 29, D-03). */
+export const CAUSE_CRASHED_INTO_PLANET = "Crashed into the planet";
+export const CAUSE_FLEW_INTO_SUN = "Flew into the sun";
+/** A cabin too hot near the sun or in the air (DEATH-07, Phase 30, D-04). */
+export const CAUSE_BURNED_NEAR_SUN = "Burned up near the sun";
+export const CAUSE_BURNED_IN_ATMOSPHERE = "Burned up in the atmosphere";
 
 /**
  * The display name of a culprit key: the NPC catalogue's name, else the
@@ -107,19 +116,31 @@ export function resolveCulpritName(
 /** Oolite's credits unit as `formatDecicredits` ends it: a space and the sign. */
 const CREDIT_SUFFIX = " ₢";
 
+/** One case per damage kind and no default: a new kind must choose its text. */
 function causeLine(
   cause: PlayerDeathCause,
   culpritName: string | undefined,
 ): string {
   const named = culpritName !== undefined && culpritName !== "";
-  if (cause.damage === "laser") {
-    return named
-      ? CAUSE_DESTROYED_BY_TEMPLATE.replace("%@", () => culpritName)
-      : CAUSE_DESTROYED;
+  switch (cause.damage) {
+    case "laser":
+      return named
+        ? CAUSE_DESTROYED_BY_TEMPLATE.replace("%@", () => culpritName)
+        : CAUSE_DESTROYED;
+    case "scrape":
+      return named
+        ? CAUSE_COLLIDED_WITH_TEMPLATE.replace("%@", () => culpritName)
+        : CAUSE_DESTROYED_IN_COLLISION;
+    case "stellar":
+      if (cause.culprit === "planet") return CAUSE_CRASHED_INTO_PLANET;
+      if (cause.culprit === "sun") return CAUSE_FLEW_INTO_SUN;
+      return CAUSE_DESTROYED;
+    case "heat":
+      if (cause.culprit === "sun") return CAUSE_BURNED_NEAR_SUN;
+      if (cause.culprit === "planet") return CAUSE_BURNED_IN_ATMOSPHERE;
+      // A hot cabin carried through a jump burns far from both.
+      return CAUSE_DESTROYED;
   }
-  return named
-    ? CAUSE_COLLIDED_WITH_TEMPLATE.replace("%@", () => culpritName)
-    : CAUSE_DESTROYED_IN_COLLISION;
 }
 
 /**

@@ -615,17 +615,51 @@ describe("buildHomeModel", () => {
         equipment: catalogue,
         commodities,
         market,
-        report: { lines: ["One sentence."], status },
+        report: { rescue: [], fine: { lines: ["One sentence."], status } },
         launchWarning: "",
       });
 
       expect(model.report).toEqual({
-        lines: ["One sentence."],
-        status,
-        tagText,
+        rescue: [],
+        fine: { lines: ["One sentence."], status, tagText },
       });
     },
   );
+
+  it("passes rescue lines through before a fine, and with no fine gives no tag (D-11)", () => {
+    const build = (report: Parameters<typeof buildHomeModel>[0]["report"]) =>
+      buildHomeModel({
+        profile: newProfile(),
+        system,
+        targetSystem: undefined,
+        labels,
+        stationName: "Coriolis Station",
+        equipment: catalogue,
+        commodities,
+        market,
+        report,
+        launchWarning: "",
+      }).report;
+
+    expect(build({ rescue: ["A rescue."], fine: null })).toEqual({
+      rescue: ["A rescue."],
+      fine: null,
+    });
+    expect(
+      build({
+        rescue: ["A rescue."],
+        fine: { lines: ["One sentence."], status: "offender" },
+      }),
+    ).toEqual({
+      rescue: ["A rescue."],
+      fine: {
+        lines: ["One sentence."],
+        status: "offender",
+        tagText: "LEGAL STATUS: OFFENDER",
+      },
+    });
+    expect(build({ rescue: [], fine: null })).toBeNull();
+  });
 
   it("passes no report through as null", () => {
     const model = buildHomeModel({

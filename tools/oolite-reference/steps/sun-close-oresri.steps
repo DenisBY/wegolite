@@ -1,0 +1,142 @@
+# Phase 28 plan 01, Oresri (g0-s43) session: the close-range sun capture in real Oolite.
+# Needs the throwaway probe OXP
+# (outside the repository, never committed) in its own session directory, one per session <n>:
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh \
+#     --steps tools/oolite-reference/steps/sun-close-oresri.steps \
+#     --addons /home/opencode/oolite-probes/sun-close-oresri-<n> \
+#     --out /tmp/oolite-sun-close-oresri-<n>-try<k> --timeout 1500 --no-build
+# The probe is a world script (sun-close.oxp/Config/script.js, wegolite-sun-close 0.1.0, CONFIG
+# session "oresri-<n>", system "Oresri", holdSeconds 60, bloomCheckSeconds 25 and the poses below in this
+# order); the scenario save starts the player docked at Oresri (g0-s43).
+# Its Config/planetinfo.plist turns the nebulae off. The script
+# logs SETUP (and stops on a wrong system, on a nebulaMultiplier other than 0 or on bloom not on at
+# the start), launches after 3 s, holds a bloom check at 40 sun radii for 25 s (BLOOM-CHECK: one shot,
+# F9 turns bloom off, a second shot) and then holds each pose for 60 s of game time, logging POSE at
+# its start and POSE-END at its end. Each pose's first shot is taken 3 s after its waitlog match
+# (Oolite flushes Latest.log every 2 s), then 15 more, 2 s apart; session.txt records each shot's
+# time (at=). The file ends on the last POSE-END wait: the runner stops Oolite 3 s after the last
+# step, and a file that ended on a shot would lose the last pose's POSE-END line. Shot names drop
+# the dot of a distance (1.5 R is 1p5R).
+# Menu: the probe lists its one scenario eight times (one save), so the page holds 13 selectable
+# rows and wraps; three Up presses from Normal always end on a copy (see scene-colour-oresri.steps).
+# SETUP names the system, so a wrong landing shows.
+window 120
+sleep 10
+key Return
+sleep 3
+key Up
+sleep 4
+key Up
+sleep 4
+key Up
+sleep 4
+shot scenario-selected
+key Return
+waitlog 240 BLOOM-CHECK name=bloom-check
+sleep 3
+shot bloom-on
+key F9
+sleep 3
+shot bloom-off
+waitlog 120 POSE serial=1 name=oresri-1p5R-side80
+sleep 3
+shot oresri-1p5R-side80-01
+sleep 2
+shot oresri-1p5R-side80-02
+sleep 2
+shot oresri-1p5R-side80-03
+sleep 2
+shot oresri-1p5R-side80-04
+sleep 2
+shot oresri-1p5R-side80-05
+sleep 2
+shot oresri-1p5R-side80-06
+sleep 2
+shot oresri-1p5R-side80-07
+sleep 2
+shot oresri-1p5R-side80-08
+sleep 2
+shot oresri-1p5R-side80-09
+sleep 2
+shot oresri-1p5R-side80-10
+sleep 2
+shot oresri-1p5R-side80-11
+sleep 2
+shot oresri-1p5R-side80-12
+sleep 2
+shot oresri-1p5R-side80-13
+sleep 2
+shot oresri-1p5R-side80-14
+sleep 2
+shot oresri-1p5R-side80-15
+sleep 2
+shot oresri-1p5R-side80-16
+waitlog 90 POSE-END serial=1
+waitlog 120 POSE serial=2 name=oresri-2p1R-off40a
+sleep 3
+shot oresri-2p1R-off40a-01
+sleep 2
+shot oresri-2p1R-off40a-02
+sleep 2
+shot oresri-2p1R-off40a-03
+sleep 2
+shot oresri-2p1R-off40a-04
+sleep 2
+shot oresri-2p1R-off40a-05
+sleep 2
+shot oresri-2p1R-off40a-06
+sleep 2
+shot oresri-2p1R-off40a-07
+sleep 2
+shot oresri-2p1R-off40a-08
+sleep 2
+shot oresri-2p1R-off40a-09
+sleep 2
+shot oresri-2p1R-off40a-10
+sleep 2
+shot oresri-2p1R-off40a-11
+sleep 2
+shot oresri-2p1R-off40a-12
+sleep 2
+shot oresri-2p1R-off40a-13
+sleep 2
+shot oresri-2p1R-off40a-14
+sleep 2
+shot oresri-2p1R-off40a-15
+sleep 2
+shot oresri-2p1R-off40a-16
+waitlog 90 POSE-END serial=2
+waitlog 120 POSE serial=3 name=oresri-3R-off20a
+sleep 3
+shot oresri-3R-off20a-01
+sleep 2
+shot oresri-3R-off20a-02
+sleep 2
+shot oresri-3R-off20a-03
+sleep 2
+shot oresri-3R-off20a-04
+sleep 2
+shot oresri-3R-off20a-05
+sleep 2
+shot oresri-3R-off20a-06
+sleep 2
+shot oresri-3R-off20a-07
+sleep 2
+shot oresri-3R-off20a-08
+sleep 2
+shot oresri-3R-off20a-09
+sleep 2
+shot oresri-3R-off20a-10
+sleep 2
+shot oresri-3R-off20a-11
+sleep 2
+shot oresri-3R-off20a-12
+sleep 2
+shot oresri-3R-off20a-13
+sleep 2
+shot oresri-3R-off20a-14
+sleep 2
+shot oresri-3R-off20a-15
+sleep 2
+shot oresri-3R-off20a-16
+waitlog 90 POSE-END serial=3

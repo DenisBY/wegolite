@@ -908,7 +908,11 @@ export function createSessionLifecycle(ctx: SessionState, deps: LifecycleDeps) {
       },
     });
 
-    ctx.runtime.input = createKeyboardInputSource(bindingMap);
+    // D-10: an eject press counts only in flight, never while launching,
+    // whose input context is already `flight`.
+    ctx.runtime.input = createKeyboardInputSource(bindingMap, {
+      ejectAllowed: () => ctx.core.state?.mode === "inFlight",
+    });
     // The docked screen keys (F2 to F6, F8) from every docked screen, the
     // chart and the F2 screen included.
     ctx.runtime.input.setStationScreenHandler((action) => {

@@ -338,9 +338,10 @@ describe("profiles and encoder arguments", () => {
       VENDORED_TEXTURES.filter((name) => name.includes("specular")),
     );
     // The Dodecahedron and Icosahedron stations add six normal and four
-    // specular maps (Phase 22.1 plan 10).
-    expect(lossless).toHaveLength(41);
-    expect(alpha).toHaveLength(32);
+    // specular maps (Phase 22.1 plan 10); the escape capsule adds one of each
+    // (plan 27-08).
+    expect(lossless).toHaveLength(42);
+    expect(alpha).toHaveLength(33);
   });
 });
 

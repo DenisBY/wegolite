@@ -1,0 +1,17 @@
+# Abandonment comparison (Phase 33, plan 33-04), session type B: the journeys of row C5 of the staging
+# contract in tests/measure/abandonment-thresholds.ts (one capsule bound for the station and three
+# bound for the planet, from their starting points to their end). Needs the throwaway probe OXP
+# (outside the repository, never committed), passed with
+#   flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+#     --steps tools/oolite-reference/steps/capsule-journey.steps \
+#     --addons /home/opencode/oolite-probes/abandonment-src/type-b --out DIR --timeout 1800
+# Normal Start docks the player at Lave and the player stays docked. The probe stops the
+# repopulator, removes every foreign ship, launches the capsules, logs one record per line on the
+# channel wegolite-abandonment, and logs DONE B as soon as every capsule has its outcome.
+window 120
+sleep 10
+key Return
+sleep 3
+key Return
+waitlog 1500 DONE B
+sleep 3

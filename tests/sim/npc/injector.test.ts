@@ -99,9 +99,7 @@ describe("applyThrust (ShipEntity.m:5808-5854) against the injector fixtures", (
         Math.abs(entity.nav.desiredSpeed - entry.expected.desiredSpeed),
       ).toBeLessThanOrEqual(tolerance);
       expect(entity.fuel).toBe(entry.expected.fuel);
-      expect(entity.injector?.accumulator ?? 1).toBe(
-        entry.expected.accumulator,
-      );
+      expect(entity.fuelAccumulator).toBe(entry.expected.accumulator);
       const moved = Math.hypot(
         entity.position.x - start.x,
         entity.position.y - start.y,
@@ -127,7 +125,8 @@ describe("applyThrust for a ship without fuel injectors (criterion 5)", () => {
     expect(entity.nav.desiredSpeed).toBe(350);
     expect(entity.speed).toBeCloseTo(1050 - 32 * 5 * 32 * (1 / 120), 9);
     expect(entity.fuel).toBe(70);
-    expect(entity.injector).toBeNull();
+    expect(entity.hasInjectors).toBe(false);
+    expect(entity.fuelAccumulator).toBe(1);
   });
 
   it("should always fly exactly as Oolite's ship without fuel injection", () => {
@@ -181,9 +180,64 @@ describe("applyThrust for a ship with fuel injectors (CBT-20)", () => {
           expect(Number.isInteger(entity.fuel)).toBe(true);
           expect(entity.fuel).toBeGreaterThanOrEqual(0);
           expect(entity.fuel).toBeLessThanOrEqual(input.fuel);
-          const accumulator = entity.injector?.accumulator ?? 0;
+          const accumulator = entity.fuelAccumulator;
           expect(accumulator).toBeGreaterThanOrEqual(0);
           expect(accumulator).toBeLessThanOrEqual(1);
+        },
+      ),
+    );
+  });
+});
+
+describe("the injector burn on the per-ship accumulator (D-07, plan 27-03)", () => {
+  it("should burn the same accumulator and fuel as the injector-state arithmetic did", () => {
+    fc.assert(
+      fc.property(
+        // Fuel above `MIN_FUEL` 0, so the ship can burn (`canBurn`, 5811).
+        fc.integer({ min: 1, max: 65535 }),
+        fc.double({ min: 0, max: 1, noNaN: true }).map(Math.fround),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        (fuel, accumulator, dt) => {
+          // Arrange: a ship above its top speed that asks for 10x, so it burns.
+          const input: InjectorCaseInput = {
+            ...gridInput({ hasFuelInjection: true, fuel }),
+            accumulator,
+            dt,
+          };
+          const entity = shipFrom(input);
+          const expected = burnAsBefore(accumulator, fuel, dt);
+
+          // Act
+          applyThrust(entity, statsFrom(input), dt);
+
+          // Assert
+          expect(entity.fuelAccumulator).toBe(expected.accumulator);
+          expect(entity.fuel).toBe(expected.fuel);
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+
+  it("should leave the accumulator of a ship without injectors at what it holds", () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        fc.integer({ min: 0, max: 65535 }),
+        (accumulator, fuel) => {
+          // Arrange: the same burning pose without injectors.
+          const input: InjectorCaseInput = {
+            ...gridInput({ hasFuelInjection: false, fuel }),
+            accumulator,
+          };
+          const entity = shipFrom(input);
+
+          // Act
+          applyThrust(entity, statsFrom(input), input.dt);
+
+          // Assert
+          expect(entity.fuelAccumulator).toBe(accumulator);
+          expect(entity.fuel).toBe(fuel);
         },
       ),
     );
@@ -312,6 +366,27 @@ function gridInput(
   };
 }
 
+/**
+ * The injector burn as it ran on the v5 injector-state object before D-07
+ * moved the accumulator (`burnInjectorFuel` at 5c24d8ba, `ShipEntity.m:5845-5853`),
+ * kept only here as the reference of the equivalence property: the GLfloat
+ * accumulator loses `dt x 0.25`, and every wrap below 0 adds 1.0 and spends one
+ * unit of fuel, stopping at fuel 0 with the accumulator held at 0.
+ */
+function burnAsBefore(
+  start: number,
+  startFuel: number,
+  dt: number,
+): { accumulator: number; fuel: number } {
+  let accumulator = Math.fround(start - dt * 0.25);
+  let fuel = startFuel;
+  while (accumulator < 0 && fuel > 0) {
+    fuel -= 1;
+    accumulator = Math.fround(accumulator + 1);
+  }
+  return { accumulator: accumulator < 0 ? 0 : accumulator, fuel };
+}
+
 /** What a caller reads back after one call, in the fixture's terms. */
 function observed(entity: Entity): {
   flightSpeed: number;
@@ -325,7 +400,7 @@ function observed(entity: Entity): {
     flightSpeed: entity.speed,
     desiredSpeed: entity.nav.desiredSpeed,
     fuel: entity.fuel,
-    accumulator: entity.injector?.accumulator ?? 1,
+    accumulator: entity.fuelAccumulator,
     distance: Math.hypot(x, y, z),
   };
 }
@@ -344,8 +419,9 @@ function statsFrom(input: InjectorCaseInput): NpcFlightStats {
 
 /**
  * A ship at the origin in the fixture's state. A ship without injectors
- * carries none (`injector: null`); the fixture's accumulator 1 for it is
- * Oolite's initial `fuel_accumulator`, which such a ship never reads.
+ * (`hasInjectors: false`) keeps the fixture's accumulator 1, Oolite's initial
+ * `fuel_accumulator` for every ship (`ShipEntity.m:557`, D-07), which its
+ * thrust never reads.
  */
 function shipFrom(input: InjectorCaseInput): Entity {
   const result = spawnEntity(
@@ -358,9 +434,8 @@ function shipFrom(input: InjectorCaseInput): Entity {
       orientation: identity(),
       radius: 50,
       fuel: input.fuel,
-      injector: input.hasFuelInjection
-        ? { accumulator: input.accumulator }
-        : null,
+      hasInjectors: input.hasFuelInjection,
+      fuelAccumulator: input.accumulator,
     },
     0,
   );
@@ -414,7 +489,8 @@ const WEAPON_OF_RANGE: Readonly<Record<WeaponRange, Weapon>> = {
 function siteRun(input: SiteCaseInput): SiteRun {
   const setup = siteSetup(input);
   const entity = ship(setup.accuracy);
-  entity.injector = input.hasFuelInjection ? { accumulator: 1 } : null;
+  entity.hasInjectors = input.hasFuelInjection;
+  entity.fuelAccumulator = 1;
   entity.fuel = input.fuel;
   entity.speed = input.flightSpeed;
   entity.nav.desiredSpeed = input.desiredSpeed;

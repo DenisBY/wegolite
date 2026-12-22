@@ -112,10 +112,12 @@ function violations(row: CensusRow): string[] {
 }
 
 describe("glbTriangleCount", () => {
-  it("counts the committed hulls to within 1 % of the 27,019 triangles measured from the accessors", () => {
+  it("counts the committed hulls to within 1 % of the 28,883 triangles measured from the accessors", () => {
     let sum = 0;
     for (const triangles of catalogueHullTriangles().values()) sum += triangles;
-    expect(Math.abs(sum - 27_019) / 27_019).toBeLessThan(0.01);
+    // Plan 27-08: 27,019 plus cobra3-player (1,076, the Cobra Mk III mesh) and
+    // escape-capsule (788), each read from its GLB's index accessors.
+    expect(Math.abs(sum - 28_883) / 28_883).toBeLessThan(0.01);
   });
 
   it("counts every committed hull above zero", () => {

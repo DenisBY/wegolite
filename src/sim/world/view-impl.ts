@@ -50,7 +50,7 @@ import { ACCURACY_UNRESOLVED } from "../npc/state.js";
 import { createRngState } from "../rng.js";
 import {
   npcHasScoop,
-  PLAYER_COLLISION_RADIUS_M,
+  playerCollisionRadius,
   shipKindFor,
   statsFor,
 } from "../npc/stats.js";
@@ -60,6 +60,7 @@ import type {
   NpcStepFacts,
   PlayerHoldFacts,
 } from "../npc/stats.js";
+import { isEscapeCapsule } from "./capsule.js";
 import type { Entity } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import { playerVelocity, shipVelocity } from "./drift.js";
@@ -77,8 +78,9 @@ import type { SystemLayout } from "./layout.js";
 import { MAX_ENTITY_CARGO } from "./limits.js";
 import { routeFromSystem } from "./neighbourhood.js";
 import { currentHold, npcHoldCount } from "./npc-hold.js";
-import { locationByCode } from "./placement.js";
+import { locationByCode, randomSpatial } from "./placement.js";
 import type { LocationCode } from "./placement.js";
+import { npcHasEscapePod } from "./pod-fit.js";
 import { compareZOrder, OOLITE_Z } from "./sorted-lists.js";
 import { buoyPosition, isBuoyDestroyed } from "./statics.js";
 import type {
@@ -139,15 +141,33 @@ function copyBody(body: BodyView): BodyView {
     totalSpeed: body.totalSpeed,
     radius: body.radius,
     ...(body.commodity === undefined ? {} : { commodity: body.commodity }),
+    ...(body.escapeCapsule === true ? { escapeCapsule: true } : {}),
+    ...(body.hulk === true ? { hulk: true } : {}),
   };
 }
 
-/** `BodyView.commodity` of `entity`: only a cargo body with contents has one. */
+/**
+ * `BodyView.commodity` of `entity`: only a cargo body with contents has one,
+ * a pod or plate, or a live escape capsule (plan 32-08), whose one unit of
+ * slaves Oolite's salvage test reads as `CLASS_CARGO` with a commodity
+ * (`oolite-priorityai.js:2331-2336`).
+ */
 function commodityFact(entity: Entity): Pick<BodyView, "commodity"> {
   const { kind, podCommodity, podAmount } = entity;
-  return kind === "cargo" && podCommodity !== "" && podAmount > 0
+  const cargo = kind === "cargo" || isEscapeCapsule(entity);
+  return cargo && podCommodity !== "" && podAmount > 0
     ? { commodity: podCommodity }
     : {};
+}
+
+/** `BodyView.escapeCapsule` of `entity`: only a live escape capsule has it. */
+function capsuleFact(entity: Entity): Pick<BodyView, "escapeCapsule"> {
+  return isEscapeCapsule(entity) ? { escapeCapsule: true } : {};
+}
+
+/** `BodyView.hulk` of `entity`: only an abandoned hulk has it (plan 32-10). */
+function hulkFact(entity: Entity): Pick<BodyView, "hulk"> {
+  return entity.hulk ? { hulk: true } : {};
 }
 
 function distanceSquared(a: Vec3, b: Vec3): number {
@@ -463,6 +483,17 @@ export function locationFromLayout(
 }
 
 /**
+ * `Vector3D.random()` (`OOJSVector.m:1183-1195`): one draw from `random`
+ * seeds a mulberry32 stream exactly as `locationFromLayout` does, and
+ * `randomSpatial(rng, 1)` samples the unit ball on it. A capped rejection
+ * loop's fallback point is answered as is (`MAX_PLACEMENT_TRIES`).
+ */
+export function randomSpatialFrom(random: () => number): Vec3 {
+  const rng = createRngState(Math.floor(random() * 4_294_967_296));
+  return randomSpatial(rng, 1).position;
+}
+
+/**
  * A view of `world` as seen by AI code. `player` is read on every call through
  * the object it was created with; create a new view after replacing the
  * `FlightState`. The returned view is read-only and hands out copies.
@@ -551,6 +582,8 @@ export function createWorldView(
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
+      ...capsuleFact(entity),
+      ...hulkFact(entity),
     };
   }
 
@@ -565,6 +598,8 @@ export function createWorldView(
       totalSpeed: length(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
+      ...capsuleFact(entity),
+      ...hulkFact(entity),
       behaviour: entity.nav.behaviour,
       targetId: entity.nav.targetId,
       destination: copyVec(entity.nav.destination),
@@ -691,7 +726,7 @@ export function createWorldView(
       weaponFacings: kind?.weaponFacings ?? DEFAULT_WEAPON_FACINGS,
       weapons: weaponsOf(entity, kind),
       hasEcm: false,
-      hasFuelInjection: entity.injector !== null,
+      hasFuelInjection: entity.hasInjectors,
       isThargoid: entity.scanClass === "CLASS_THARGOID",
       isMothership: entity.role === THARGOID_MOTHERSHIP_ROLE,
       isFleeing: isFleeingEntity(entity),
@@ -972,17 +1007,24 @@ export function createWorldView(
       for (const group of world.groups) {
         if (group.id !== groupId) continue;
         // `OOShipGroup.leader` is a weak reference (`OOShipGroup.m:146-156`):
-        // a dead or retired leader reads as none.
-        return world.store.get(group.leader) === undefined
-          ? NO_ENTITY
-          : group.leader;
+        // a dead or retired leader reads as none; and a leader's removal
+        // clears it (`:277-278`), so a live leader out of the group does too.
+        return world.store.get(group.leader)?.groupId === group.id
+          ? group.leader
+          : NO_ENTITY;
       }
       return NO_ENTITY;
     },
     groupRecordLeader(groupId: EntityId): EntityId {
       if (groupId === STATION_GROUP_ID) return MAIN_STATION_ID;
       for (const group of world.groups) {
-        if (group.id === groupId) return group.leader;
+        if (group.id !== groupId) continue;
+        // A live leader that left the group was cleared (`OOShipGroup.m:
+        // 277-278`); a dead or retired one is kept, as the record holds it.
+        const leader = world.store.get(group.leader);
+        return leader === undefined || leader.groupId === group.id
+          ? group.leader
+          : NO_ENTITY;
       }
       return NO_ENTITY;
     },
@@ -1100,7 +1142,7 @@ export function createWorldView(
       if (entity === undefined) return false;
       switch (key) {
         case "EQ_FUEL_INJECTION":
-          return entity.injector !== null;
+          return entity.hasInjectors;
         case "EQ_FUEL_SCOOPS":
         case "EQ_CARGO_SCOOPS": {
           const kind = shipKindOf(entity);
@@ -1110,6 +1152,9 @@ export function createWorldView(
           );
         }
         case "EQ_ESCAPE_POD":
+          // Oolite's `hasEscapePod` (`ShipEntity.m:3613-3616`): the fitting
+          // roll, a stateless fork, unless the ship has abandoned (plan 32-10).
+          return npcHasEscapePod(world, entity, facts?.system?.shipKinds);
         case "EQ_ECM":
         case "EQ_MISSILE":
           return false;
@@ -1128,7 +1173,7 @@ export function createWorldView(
       // ship and every other id: 0 (see `WorldView.damageAssessment`).
       if (entity === undefined || entity.dead) return 0;
       const fuelTerm =
-        entity.injector !== null && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
+        entity.hasInjectors && entity.fuel < INJECTOR_LOW_FUEL ? 1 : 0;
       return D29_MISSILE_TERM + fuelTerm;
     },
     distanceTravelled(id: EntityId): number {
@@ -1142,6 +1187,12 @@ export function createWorldView(
       // Every Wegolite system has a planet and a sun (PLANET_ID and SUN_ID
       // are fixed statics; no sun goes nova), so the code's own region.
       return locationFromLayout(layout, true, code, random);
+    },
+    heatInsulation(id: EntityId): number {
+      return world.store.get(id)?.heatInsulation ?? 1;
+    },
+    randomSpatial(random: () => number): Vec3 {
+      return randomSpatialFrom(random);
     },
     cargoSpace(id: EntityId): CargoSpaceView {
       if (id === PLAYER_ID) return playerHoldOf(facts?.playerHold);
@@ -1354,7 +1405,8 @@ export function createWorldView(
  * The view every step of the simulation makes: `createWorldView` with the
  * player's compiled hull radius and a required `law`, so a new call site cannot
  * forget the player's standing (K5). `law` is undefined only in a step without
- * a combat state.
+ * a combat state. While the pod rides, the radius is the capsule's (Phase 31,
+ * DEATH-02): Oolite's `setMesh:` at the eject (`PlayerEntity.m:5856-5860`).
  */
 export function stepView(
   world: World,
@@ -1367,7 +1419,7 @@ export function stepView(
     world,
     player,
     layout,
-    PLAYER_COLLISION_RADIUS_M,
+    playerCollisionRadius(player.mode),
     law,
     facts,
   );

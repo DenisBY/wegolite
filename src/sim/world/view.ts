@@ -58,6 +58,21 @@ export interface BodyView {
    * Absent for every other body and for an empty pod (`CARGO_NOT_CARGO`).
    */
   readonly commodity?: string;
+  /**
+   * Present, and true, only on a live escape capsule: Oolite's
+   * `primaryRole == "escape-capsule"` test (`oolite-shuttleAI.js:37`,
+   * `oolite-priorityai.js:2184`). `spawnCapsule` (`./capsule.ts`) writes the
+   * capsule's key as both spec key and primary role, and `isEscapeCapsule`
+   * reads it. The AI zone reads this fact because it may neither import
+   * `./capsule.js` nor spell the key (plan 32-06).
+   */
+  readonly escapeCapsule?: true;
+  /**
+   * Present, and true, only on an abandoned hulk (`Entity.hulk`): Oolite's
+   * `isHulk`, which its `isDerelict` returns (`OOJSShip.m:994`). A per-step
+   * view field, not state (plan 32-10).
+   */
+  readonly hulk?: true;
 }
 
 /** A dynamic entity: a body plus its navigation state. */
@@ -166,7 +181,14 @@ export interface WorldView {
    * the stored leader is dead, retired or missing: Oolite's group holds its
    * leader through a weak reference (`OOShipGroup.m:146-156`), so a dead
    * leader reads as nil, which releases the escorts (plan 23-34, the escort
-   * release Phase 17 left for this phase).
+   * release Phase 17 left for this phase). A live stored leader that is no
+   * longer a member reads `NO_ENTITY` too: Oolite's `removeShip:` clears the
+   * leader it removes (`OOShipGroup.m:277-278`), as `setGroup:` does
+   * (`ShipEntity.m:5979-5980`), so the leader of a group an NPC left by
+   * abandoning its ship (Phase 32) reads as none and a member appoints another
+   * (`configurationAppointGroupLeader`). The record keeps the stored id until
+   * then; Oolite's escort-group case, where `setGroup:` keeps the leader, has
+   * no counterpart in the merged model (FIDELITY E-206, E-301).
    *
    * The main station's group (`STATION_GROUP_ID`, 3) answers the main
    * station, a leader outside the store, with or without its record (plan
@@ -188,7 +210,8 @@ export interface WorldView {
    * `STATUS_ENTERING_WITCHSPACE` (`oolite-priorityai.js:3261-3264`), which
    * the departure stand-in has already retired, so a fleeing follower can
    * still tell its own leader's wormhole apart. The main station's group
-   * answers the main station, as `groupLeader` does.
+   * answers the main station, as `groupLeader` does. A live stored leader that
+   * is no longer a member answers `NO_ENTITY`, as in `groupLeader`.
    */
   groupRecordLeader(groupId: EntityId): EntityId;
   /**
@@ -290,8 +313,11 @@ export interface WorldView {
    * `ShipEntity.m:2803-2818`) for a live dynamic entity: `EQ_FUEL_INJECTION`
    * from its injector state, `EQ_FUEL_SCOOPS` and `EQ_CARGO_SCOOPS` (which the
    * scoops provide, `equipment.plist`) from its own roll of its kind's
-   * `has_scoop` (`npcHasScoop`); false for `EQ_ESCAPE_POD` (no escape pods,
-   * E-194), `EQ_ECM` and `EQ_MISSILE`, and for any other id.
+   * `has_scoop` (`npcHasScoop`); `EQ_ESCAPE_POD` (`hasEscapePod`,
+   * `ShipEntity.m:3613-3616`) from its own roll of its kind's `has_escape_pod`
+   * (`npcHasEscapePod`, Phase 32), false for a hulk, a ship that launched its
+   * pod and an escape capsule; false for `EQ_ECM` and `EQ_MISSILE`, and for
+   * any other id.
    */
   equipment(id: EntityId, key: AiEquipmentKey): boolean;
   /**
@@ -350,6 +376,26 @@ export interface WorldView {
    * nothing, so a recorded draw sequence still matches.
    */
   locationFromCode(code: LocationCode, random: () => number): Vec3;
+  /**
+   * `ship.heatInsulation` (`ShipEntity heatInsulation`) of an entity in the
+   * store: its `Entity.heatInsulation`; 1, the pristine value, for an id that
+   * is gone or was never a dynamic entity. Read by `conditionSunskimPossible`
+   * (`oolite-priorityai.js:1998-2006`; Phase 30, D-05).
+   */
+  heatInsulation(id: EntityId): number;
+  /**
+   * Oolite's `Vector3D.random()` (`OOJSVector.m:1183-1195`, the default
+   * length 1: `OOHPVectorRandomSpatial(1)`), a point in the ball of radius 1,
+   * read by `configurationSetDestinationToSunskimEnd`
+   * (`oolite-priorityai.js:4648-4659`).
+   *
+   * Oolite draws it from the engine's generator; Wegolite draws exactly once
+   * from the caller's own stream (`random`, the ship's AI stream), seeds a
+   * short-lived stream with that draw as `locationFromCode` does, and answers
+   * `randomSpatial(rng, 1)` of `./placement.ts` on it, so no other stream
+   * moves. The replay view answers the recorded vector and draws nothing.
+   */
+  randomSpatial(random: () => number): Vec3;
   /**
    * `cargoSpaceCapacity`, `cargoSpaceUsed` and `cargoSpaceAvailable` of a live
    * dynamic entity: the capacity is its kind's `max_cargo` from the system

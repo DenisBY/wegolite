@@ -1,0 +1,1341 @@
+{
+  "kind": "judged",
+  "source": {
+    "oolite": "1.93.1-255",
+    "appimageSha256": "4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8",
+    "imageId": "sha256:6429198e1979adac1ca42f8c2d3727d1e5a104ad66623f95e249dc39212ef867",
+    "probeSha256": {
+      "A": "943960c9b894371726e715c563058b613adf0b0a73a538bfe147a89705eb2808",
+      "B": "53e075f01f86b1a408fa49efdb40d511e3515c9467b65bd4b1b8ea09c228439b"
+    },
+    "deriveSha256": "798120919e33665c4da607f6fc8909ae86fb769c67898e239594b218196e4190",
+    "hashCheck": {
+      "files": 73,
+      "equal": true
+    },
+    "date": "2026-12-22"
+  },
+  "sessions": [
+    {
+      "id": "a1",
+      "type": "A",
+      "status": "valid",
+      "lengthSeconds": 350,
+      "frames": {
+        "c0": {
+          "frames": 91,
+          "seconds": 14.934708952903748,
+          "largest": 0.25
+        },
+        "c1a": {
+          "frames": 161,
+          "seconds": 28.242817997932434,
+          "largest": 0.24910998344421387
+        },
+        "c1b": {
+          "frames": 51,
+          "seconds": 9.279091954231262,
+          "largest": 0.20783400535583496
+        },
+        "c1c-eighth": {
+          "frames": 38,
+          "seconds": 6.812214016914368,
+          "largest": 0.2078479528427124
+        },
+        "c1c-sixty-four": {
+          "frames": 38,
+          "seconds": 6.818632006645203,
+          "largest": 0.21575796604156494
+        },
+        "c1c-no-pod": {
+          "frames": 38,
+          "seconds": 6.815496921539307,
+          "largest": 0.23068594932556152
+        },
+        "c2": {
+          "frames": 12,
+          "seconds": 2.152929902076721,
+          "largest": 0.1999809741973877
+        },
+        "c3": {
+          "frames": 340,
+          "seconds": 60.390634059906006,
+          "largest": 0.22201991081237793
+        },
+        "c4": {
+          "frames": 684,
+          "seconds": 121.1815140247345,
+          "largest": 0.22338998317718506
+        },
+        "c6": {
+          "frames": 366,
+          "seconds": 65.16301393508911,
+          "largest": 0.22815191745758057
+        }
+      },
+      "fits": {
+        "cobra3-trader": {
+          "fitted": 96,
+          "ships": 100
+        },
+        "cobra3-pirate": {
+          "fitted": 89,
+          "ships": 100
+        },
+        "python": {
+          "fitted": 75,
+          "ships": 100
+        },
+        "ferdelance": {
+          "fitted": 30,
+          "ships": 100
+        },
+        "viper": {
+          "fitted": 100,
+          "ships": 100
+        },
+        "adder": {
+          "fitted": 0,
+          "ships": 100
+        }
+      },
+      "hits": {
+        "c1a": {
+          "launches": 123,
+          "rolls": 480
+        },
+        "c1b": {
+          "launches": 27,
+          "rolls": 160
+        },
+        "c1c-eighth": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-sixty-four": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-no-pod": {
+          "launches": 0,
+          "rolls": 100
+        }
+      },
+      "launches": {
+        "viper": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.7566572620124532,
+          "worstRecoil": 0.013753421171353475
+        },
+        "cobra3-trader": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.8950531065500229,
+          "worstRecoil": 0.002581417250544088
+        },
+        "python": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.802738541381828,
+          "worstRecoil": 0.00186476683971315
+        }
+      },
+      "flights": {
+        "viper": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.7093037366867065
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 347.3531332972758,
+              "meanSpeed": 50.00000193220172
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 530.3007090299126,
+              "meanSpeed": 50.00000113636739
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 945.7122591729956,
+              "meanSpeed": 50.00000113636739
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1419.788430814307,
+              "meanSpeed": 50.00000106932718
+            }
+          ]
+        },
+        "cobra3-trader": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.7887963950634003
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 344.0163683384265,
+              "meanSpeed": 50.00000131711868
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 467.0761253560163,
+              "meanSpeed": 50.00000104731749
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 820.8608996405985,
+              "meanSpeed": 50.00000104731749
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1279.148139007007,
+              "meanSpeed": 50.00000104731749
+            }
+          ]
+        },
+        "python": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.8136308491230011
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 386.32712318833245,
+              "meanSpeed": 50.00000201269593
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 541.4598834151245,
+              "meanSpeed": 50.000001842919
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 895.4629267178694,
+              "meanSpeed": 50.000001842919
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1348.1703366129789,
+              "meanSpeed": 50.000001866731864
+            }
+          ]
+        }
+      },
+      "choices": {
+        "N": {
+          "station": 18,
+          "planet": 16,
+          "none": 0
+        },
+        "W0": {
+          "station": 15,
+          "planet": 19,
+          "none": 0
+        },
+        "P": {
+          "station": 10,
+          "planet": 0,
+          "none": 0
+        }
+      },
+      "hulks": {
+        "viper": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": [
+            10.109301924705505, 10.109301924705505, 10.109301924705505,
+            10.109301924705505, 10.109301924705505, 10.109301924705505,
+            10.109301924705505
+          ]
+        },
+        "cobra3-trader": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": []
+        }
+      }
+    },
+    {
+      "id": "a2",
+      "type": "A",
+      "status": "valid",
+      "lengthSeconds": 349,
+      "frames": {
+        "c0": {
+          "frames": 83,
+          "seconds": 15.131919026374817,
+          "largest": 0.25
+        },
+        "c1a": {
+          "frames": 155,
+          "seconds": 28.009504914283752,
+          "largest": 0.22050201892852783
+        },
+        "c1b": {
+          "frames": 51,
+          "seconds": 9.1947500705719,
+          "largest": 0.21955204010009766
+        },
+        "c1c-eighth": {
+          "frames": 38,
+          "seconds": 6.894207954406738,
+          "largest": 0.20617401599884033
+        },
+        "c1c-sixty-four": {
+          "frames": 38,
+          "seconds": 6.86203396320343,
+          "largest": 0.2066899538040161
+        },
+        "c1c-no-pod": {
+          "frames": 38,
+          "seconds": 6.792375087738037,
+          "largest": 0.20803701877593994
+        },
+        "c2": {
+          "frames": 12,
+          "seconds": 2.161431074142456,
+          "largest": 0.20431005954742432
+        },
+        "c3": {
+          "frames": 339,
+          "seconds": 60.47799491882324,
+          "largest": 0.20982205867767334
+        },
+        "c4": {
+          "frames": 683,
+          "seconds": 121.15244197845459,
+          "largest": 0.23097002506256104
+        },
+        "c6": {
+          "frames": 367,
+          "seconds": 65.09079504013062,
+          "largest": 0.20865797996520996
+        }
+      },
+      "fits": {
+        "cobra3-trader": {
+          "fitted": 95,
+          "ships": 100
+        },
+        "cobra3-pirate": {
+          "fitted": 90,
+          "ships": 100
+        },
+        "python": {
+          "fitted": 66,
+          "ships": 100
+        },
+        "ferdelance": {
+          "fitted": 22,
+          "ships": 100
+        },
+        "viper": {
+          "fitted": 100,
+          "ships": 100
+        },
+        "adder": {
+          "fitted": 0,
+          "ships": 100
+        }
+      },
+      "hits": {
+        "c1a": {
+          "launches": 113,
+          "rolls": 480
+        },
+        "c1b": {
+          "launches": 42,
+          "rolls": 160
+        },
+        "c1c-eighth": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-sixty-four": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-no-pod": {
+          "launches": 0,
+          "rolls": 100
+        }
+      },
+      "launches": {
+        "viper": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.8863874866218282,
+          "worstRecoil": 0.016118533476040975
+        },
+        "cobra3-trader": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.8505949189046902,
+          "worstRecoil": 0.002451350397550345
+        },
+        "python": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.9522510826416095,
+          "worstRecoil": 0.00220932983997435
+        }
+      },
+      "flights": {
+        "viper": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.8642828941345215
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 341.63962422858697,
+              "meanSpeed": 50.000001555539356
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 523.4504596047384,
+              "meanSpeed": 50.00000115764275
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 936.6861457917355,
+              "meanSpeed": 50.000001024715566
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1413.0973043392235,
+              "meanSpeed": 50.000001024715566
+            }
+          ]
+        },
+        "cobra3-trader": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.6583122849464417
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 356.6130983120312,
+              "meanSpeed": 50.000002180011144
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 472.9581869759848,
+              "meanSpeed": 50.00000237129065
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 833.5872383956624,
+              "meanSpeed": 50.00000237129065
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1296.303842021451,
+              "meanSpeed": 50.00000237129065
+            }
+          ]
+        },
+        "python": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.7887226819992066
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 389.31092258991623,
+              "meanSpeed": 50.00000174648717
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 541.5662280033458,
+              "meanSpeed": 50.00000185756277
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 894.2654903041017,
+              "meanSpeed": 50.00000187220125
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1349.2821786558836,
+              "meanSpeed": 50.00000193052943
+            }
+          ]
+        }
+      },
+      "choices": {
+        "N": {
+          "station": 17,
+          "planet": 17,
+          "none": 0
+        },
+        "W0": {
+          "station": 19,
+          "planet": 15,
+          "none": 0
+        },
+        "P": {
+          "station": 10,
+          "planet": 0,
+          "none": 0
+        }
+      },
+      "hulks": {
+        "viper": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": [
+            10.143347978591919, 10.143347978591919, 10.143347978591919,
+            10.143347978591919, 10.143347978591919, 10.143347978591919,
+            10.143347978591919
+          ]
+        },
+        "cobra3-trader": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": []
+        }
+      }
+    },
+    {
+      "id": "a3",
+      "type": "A",
+      "status": "valid",
+      "lengthSeconds": 349,
+      "frames": {
+        "c0": {
+          "frames": 83,
+          "seconds": 15.289723992347717,
+          "largest": 0.25
+        },
+        "c1a": {
+          "frames": 155,
+          "seconds": 28.16249406337738,
+          "largest": 0.23893094062805176
+        },
+        "c1b": {
+          "frames": 51,
+          "seconds": 9.23010802268982,
+          "largest": 0.21914803981781006
+        },
+        "c1c-eighth": {
+          "frames": 38,
+          "seconds": 6.81704306602478,
+          "largest": 0.22403597831726074
+        },
+        "c1c-sixty-four": {
+          "frames": 38,
+          "seconds": 6.860617995262146,
+          "largest": 0.20725393295288086
+        },
+        "c1c-no-pod": {
+          "frames": 38,
+          "seconds": 6.896968960762024,
+          "largest": 0.21737301349639893
+        },
+        "c2": {
+          "frames": 12,
+          "seconds": 2.1352139711380005,
+          "largest": 0.2006620168685913
+        },
+        "c3": {
+          "frames": 340,
+          "seconds": 60.376691937446594,
+          "largest": 0.21973192691802979
+        },
+        "c4": {
+          "frames": 679,
+          "seconds": 121.11718809604645,
+          "largest": 0.22684097290039062
+        },
+        "c6": {
+          "frames": 368,
+          "seconds": 65.21952903270721,
+          "largest": 0.20770299434661865
+        }
+      },
+      "fits": {
+        "cobra3-trader": {
+          "fitted": 97,
+          "ships": 100
+        },
+        "cobra3-pirate": {
+          "fitted": 87,
+          "ships": 100
+        },
+        "python": {
+          "fitted": 75,
+          "ships": 100
+        },
+        "ferdelance": {
+          "fitted": 19,
+          "ships": 100
+        },
+        "viper": {
+          "fitted": 100,
+          "ships": 100
+        },
+        "adder": {
+          "fitted": 0,
+          "ships": 100
+        }
+      },
+      "hits": {
+        "c1a": {
+          "launches": 132,
+          "rolls": 480
+        },
+        "c1b": {
+          "launches": 45,
+          "rolls": 160
+        },
+        "c1c-eighth": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-sixty-four": {
+          "launches": 0,
+          "rolls": 100
+        },
+        "c1c-no-pod": {
+          "launches": 0,
+          "rolls": 100
+        }
+      },
+      "launches": {
+        "viper": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.9281687159576677,
+          "worstRecoil": 0.01687769141278217
+        },
+        "cobra3-trader": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.9614657307386381,
+          "worstRecoil": 0.0027718907236922163
+        },
+        "python": {
+          "launches": 20,
+          "violations": 0,
+          "worstCapsule": 0.8670649278603548,
+          "worstRecoil": 0.0020126889174067603
+        }
+      },
+      "flights": {
+        "viper": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.7505250215530396
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 347.3755733559806,
+              "meanSpeed": 50.0000018753596
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 529.1603985821309,
+              "meanSpeed": 50.00000190126885
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 944.4881968869153,
+              "meanSpeed": 50.00000190126885
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1418.3819189974695,
+              "meanSpeed": 50.00000190126885
+            }
+          ]
+        },
+        "cobra3-trader": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.6976900279521943
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 356.30564698788123,
+              "meanSpeed": 50.00000059405274
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 473.5715947489086,
+              "meanSpeed": 50.00000152847462
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 835.6628348142851,
+              "meanSpeed": 50.00000152847462
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1295.7300747833183,
+              "meanSpeed": 50.00000152847462
+            }
+          ]
+        },
+        "python": {
+          "firstChoice": {
+            "capsules": 20,
+            "meanSeconds": 0.8466437041759491
+          },
+          "samples": [
+            {
+              "seconds": 5,
+              "capsules": 20,
+              "meanDistance": 386.575386861086,
+              "meanSpeed": 50.00000271160927
+            },
+            {
+              "seconds": 10,
+              "capsules": 20,
+              "meanDistance": 543.1796639728271,
+              "meanSpeed": 50.00000194902114
+            },
+            {
+              "seconds": 20,
+              "capsules": 20,
+              "meanDistance": 898.7896091697878,
+              "meanSpeed": 50.00000194902114
+            },
+            {
+              "seconds": 30,
+              "capsules": 20,
+              "meanDistance": 1351.7523807862542,
+              "meanSpeed": 50.00000157421461
+            }
+          ]
+        }
+      },
+      "choices": {
+        "N": {
+          "station": 18,
+          "planet": 16,
+          "none": 0
+        },
+        "W0": {
+          "station": 14,
+          "planet": 20,
+          "none": 0
+        },
+        "P": {
+          "station": 10,
+          "planet": 0,
+          "none": 0
+        }
+      },
+      "hulks": {
+        "viper": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": [
+            10.09243094921112, 10.09243094921112, 10.09243094921112,
+            10.09243094921112, 10.09243094921112, 10.09243094921112,
+            10.09243094921112
+          ]
+        },
+        "cobra3-trader": {
+          "ships": 7,
+          "stateMismatches": 0,
+          "explosions": []
+        }
+      }
+    },
+    {
+      "id": "b01",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 333,
+      "frames": {
+        "c5": {
+          "frames": 1728,
+          "seconds": 306.55882692337036,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.0001543857015,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 266.2683290243149
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 187.2868630886078
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 187.11272609233856
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.41533601284027
+        }
+      ]
+    },
+    {
+      "id": "b02",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 333,
+      "frames": {
+        "c5": {
+          "frames": 1728,
+          "seconds": 307.02845299243927,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.000187390829,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 266.7439749240875
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 185.90331900119781
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.08616292476654
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.08616292476654
+        }
+      ]
+    },
+    {
+      "id": "b03",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 333,
+      "frames": {
+        "c5": {
+          "frames": 1733,
+          "seconds": 307.6116189956665,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.000033609948,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 267.2955321073532
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.65404403209686
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 184.5431740283966
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 188.57277309894562
+        }
+      ]
+    },
+    {
+      "id": "b04",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 334,
+      "frames": {
+        "c5": {
+          "frames": 1735,
+          "seconds": 308.14548194408417,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.0001168670697,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 267.8177169561386
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.49262690544128
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 190.2369339466095
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.49262690544128
+        }
+      ]
+    },
+    {
+      "id": "b05",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 330,
+      "frames": {
+        "c5": {
+          "frames": 1720,
+          "seconds": 305.11097502708435,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.000198245941,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 264.74690902233124
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.27674901485443
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 187.88769602775574
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 188.23563599586487
+        }
+      ]
+    },
+    {
+      "id": "b06",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 325,
+      "frames": {
+        "c5": {
+          "frames": 1685,
+          "seconds": 299.57998502254486,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.0001828142754,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 259.3008850812912
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 193.6104210615158
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 193.7831460237503
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 193.6104210615158
+        }
+      ]
+    },
+    {
+      "id": "b07",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 400,
+      "frames": {
+        "c5": {
+          "frames": 2100,
+          "seconds": 374.205579996109,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.000211118503,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 333.79610896110535
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 191.30079591274261
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 191.48364090919495
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.30390799045563
+        }
+      ]
+    },
+    {
+      "id": "b08",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 330,
+      "frames": {
+        "c5": {
+          "frames": 1712,
+          "seconds": 304.0165979862213,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.0000183953757,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 263.72873401641846
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.5248019695282
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 188.649090051651
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 187.95081305503845
+        }
+      ]
+    },
+    {
+      "id": "b09",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 409,
+      "frames": {
+        "c5": {
+          "frames": 2154,
+          "seconds": 383.23979008197784,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.0000805327327,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 302.4287450313568
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 187.7381980419159
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.86797404289246
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 186.5020500421524
+        }
+      ]
+    },
+    {
+      "id": "b10",
+      "type": "B",
+      "status": "valid",
+      "lengthSeconds": 335,
+      "frames": {
+        "c5": {
+          "frames": 1742,
+          "seconds": 309.40919399261475,
+          "largest": 0.25
+        }
+      },
+      "journeys": [
+        {
+          "body": "station",
+          "start": {
+            "distance": 3000.000063023367,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "docked",
+          "seconds": 269.1481519937515
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 188.9754320383072
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44159.99999999999,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.3230940103531
+        },
+        {
+          "body": "planet",
+          "start": {
+            "distance": 44160,
+            "speed": 50,
+            "drift": 0
+          },
+          "outcome": "landed",
+          "seconds": 189.3230940103531
+        }
+      ]
+    }
+  ]
+}

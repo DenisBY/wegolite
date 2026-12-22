@@ -14,11 +14,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  alertFlags,
+  flightAlertCondition,
+} from "../../../src/sim/combat/alert.js";
+import {
   COBRA_WEAPON_OFFSETS,
   LASER_STATS,
   toWegoliteLocal,
 } from "../../../src/sim/combat/constants.js";
 import { DEFAULT_LASER_MOUNTS } from "../../../src/sim/combat/mounts.js";
+import { cabinTempGauge } from "../../../src/sim/combat/shields.js";
 import {
   createPlayerCombatState,
   isPristineCombat,
@@ -37,7 +42,10 @@ import type { HullTable } from "../../../src/sim/combat/hit.js";
 import { applyLedger } from "../../../src/sim/combat/ledger.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { scoopIn } from "../../../src/sim/combat/scoop.js";
-import { resolveShots } from "../../../src/sim/combat/step.js";
+import {
+  resolveShots,
+  stepPlayerCombat,
+} from "../../../src/sim/combat/step.js";
 import type { ShotRequest } from "../../../src/sim/combat/step.js";
 import {
   add,
@@ -490,12 +498,110 @@ describe("bookkeeping runs only outside the dock (F6)", () => {
     stepOnce(player, undefined, combat, ZERO_INTENT, stockOptions());
     expect(combat.laserTemp.fore).toBeCloseTo(50 - 6 * DT, 9);
     expect(combat.shotTicks.fore).toBe(4);
-    // Cabin cooling: (0 - 100 - 120) * 0.1 * dt = -22 / 120 per tick.
-    expect(combat.cabinTemp).toBeCloseTo(120 - (220 * 0.1) / 120, 9);
+    // Cabin cooling: (outside - 100 - 120) * 0.1 * dt per tick, the outside
+    // temperature 1250 * R^2 / d^2 a fraction of a degree this far from the sun.
+    const toSun = sub(player.position, layout.sun.position);
+    const outside = (1250 * layout.sun.radius ** 2) / dot(toSun, toSun);
+    expect(outside).toBeLessThan(2);
+    expect(combat.cabinTemp).toBeCloseTo(
+      120 - ((220 - outside) * 0.1) / 120,
+      4,
+    );
     // The aft shield is below a quarter, so it may spend all the energy: it
     // gains 2 / 120 and the banks pay for it.
     expect(combat.aftShield).toBeCloseTo(10 + 2 / 120, 9);
   });
+});
+
+describe("the cabin near the sun (DEATH-07, Phase 30)", () => {
+  /** A player at rest 1.10 sun radii from the sun's centre. */
+  function atTheSun(): FlightState {
+    const player = flyingPlayer();
+    const { position, radius } = layout.sun;
+    player.position = vec(position.x, position.y, position.z - 1.1 * radius);
+    return player;
+  }
+
+  function stepCombat(
+    player: FlightState,
+    combat: PlayerCombatState,
+    flightEvents: readonly SimEvent[] = [],
+  ): void {
+    stepPlayerCombat(
+      combat,
+      player,
+      ZERO_INTENT,
+      [],
+      flightEvents,
+      stockOptions(),
+      DT,
+      layout,
+    );
+  }
+
+  /** Whether the cabin alone turns the condition light red. */
+  function hotCabinAlert(combat: PlayerCombatState): boolean {
+    const flags = alertFlags({
+      massLocked: false,
+      energy: combat.energy,
+      maxEnergy: 256,
+      heatLevel: cabinTempGauge(combat),
+      altitudeDial: 1,
+      hostiles: false,
+    });
+    return flightAlertCondition(flags) === "red";
+  }
+
+  it("fills the gauge as Oolite does: 109.77 degrees after 30 s at rest", () => {
+    const player = atTheSun();
+    const combat = createPlayerCombatState();
+    const before = cabinTempGauge(combat);
+
+    for (let tick = 0; tick < 30 * 120; tick += 1) stepCombat(player, combat);
+
+    expect(combat.cabinTemp).toBeCloseTo(109.77, 2);
+    expect(cabinTempGauge(combat)).toBeGreaterThan(before);
+    expect(hotCabinAlert(combat)).toBe(false);
+  });
+
+  it("turns the alert red when the cabin passes 0.9 of 256, after about 110 s", () => {
+    const player = atTheSun();
+    const combat = createPlayerCombatState();
+
+    let ticks = 0;
+    while (!hotCabinAlert(combat) && ticks < 200 * 120) {
+      stepCombat(player, combat);
+      ticks += 1;
+    }
+
+    expect(combat.cabinTemp).toBeGreaterThan(0.9 * 256);
+    expect(ticks / 120).toBeGreaterThan(105);
+    expect(ticks / 120).toBeLessThan(115);
+  });
+
+  it.each([100, 250])(
+    "neither heats nor cools a cabin of %d degrees on the tick of a jump (D-14)",
+    (cabinTemp) => {
+      const jumped: SimEvent = {
+        kind: "hyperspaceJumped",
+        destinationId: "g0-s129",
+        clockDeltaSeconds: 0,
+        fuelCost: 0,
+      };
+      const near = createPlayerCombatState();
+      near.cabinTemp = cabinTemp;
+      const far = createPlayerCombatState();
+      far.cabinTemp = cabinTemp;
+
+      stepCombat(atTheSun(), near, [jumped]);
+      stepCombat(flyingPlayer(), far, [jumped]);
+
+      expect(near.cabinTemp).toBe(cabinTemp);
+      expect(far.cabinTemp).toBe(cabinTemp);
+      stepCombat(flyingPlayer(), far);
+      expect(far.cabinTemp).toBeLessThan(cabinTemp);
+    },
+  );
 });
 
 describe("a refused laser (CBT-05)", () => {

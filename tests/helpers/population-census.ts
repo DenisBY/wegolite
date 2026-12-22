@@ -49,11 +49,13 @@ export const FIGHT_TRIANGLE_DELTA = 664;
  * Draw calls of the scene without ships (the `Lave in flight` row): 11 since
  * plan 22.3-15's output pass, which every scene draws once per frame
  * (`docs/PERFORMANCE.md` "Output architecture (Phase 22.3)"; re-pinned by
- * plan 22.3-16). The ceiling leaves out two conditional calls: the station's
+ * plan 22.3-16). The ceiling leaves out three conditional calls: the station's
  * flasher batch while the station is in view (plan 22.3-06; in the in-flight
- * pose the station is behind the camera, so the batch is culled) and the sun
- * glare overlay while the sun is in its cone (plan 22.3-16). With both, the
- * true ceiling is two calls above `callBound`.
+ * pose the station is behind the camera, so the batch is culled), the sun
+ * glare overlay while the sun is in its cone (plan 22.3-16) and the star glare
+ * overlay while the eye is inside its altitude (plan 28-04). With all three,
+ * the ceiling is three calls above `callBound`; `docs/PERFORMANCE.md` "Sun
+ * glare (Phase 22.3)" lists what this one pose leaves out besides.
  */
 export const SCENE_CALLS = 11;
 /** One laser-shot layer call, the two explosion layers and up to seven debris models. */

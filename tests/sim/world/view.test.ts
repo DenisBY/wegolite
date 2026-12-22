@@ -39,6 +39,11 @@ import type { NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { ACCURACY_UNRESOLVED } from "../../../src/sim/npc/state.js";
 import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/step.js";
+import {
+  ESCAPE_CAPSULE_KEY,
+  spawnCapsule,
+} from "../../../src/sim/world/capsule.js";
+import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import {
@@ -73,6 +78,7 @@ import {
 import {
   LANE_WIDTH,
   locationByCode,
+  randomSpatial,
 } from "../../../src/sim/world/placement.js";
 import type { LocationCode } from "../../../src/sim/world/placement.js";
 import { createRngState } from "../../../src/sim/rng.js";
@@ -118,6 +124,8 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   damageAssessment: true,
   distanceTravelled: true,
   locationFromCode: true,
+  heatInsulation: true,
+  randomSpatial: true,
   hyperspaceMotor: true,
   wormhole: true,
   cargoSpace: true,
@@ -145,9 +153,14 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
 
 /**
  * The exhaustive member set of ShipView (Phase 21 added the roster reads);
- * `commodity` is there only for a pod or plate with contents.
+ * `commodity` is there only for a pod or plate with contents,
+ * `escapeCapsule` only for a live escape capsule (plan 32-06) and `hulk` only
+ * for an abandoned hulk (plan 32-10).
  */
-const SHIP_MEMBERS: Record<Exclude<keyof ShipView, "commodity">, true> = {
+const SHIP_MEMBERS: Record<
+  Exclude<keyof ShipView, "commodity" | "escapeCapsule" | "hulk">,
+  true
+> = {
   id: true,
   kind: true,
   scanClass: true,
@@ -171,6 +184,19 @@ const SHIP_MEMBERS: Record<Exclude<keyof ShipView, "commodity">, true> = {
   escortSlot: true,
   ownerId: true,
   maxSpeed: true,
+};
+
+/** The compiled capsule's facts (`tests/contract/capsule-model.test.ts` pins them). */
+const CAPSULE_MODEL: CapsuleModel = {
+  key: ESCAPE_CAPSULE_KEY,
+  mass: 618.8812255859375,
+  radius: 5.892836570739746,
+  maxEnergy: 25,
+  energyRechargeRate: 2,
+  heatInsulation: 1,
+  scanClass: "CLASS_CARGO",
+  thrust: 5,
+  maxSpeed: 50,
 };
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -320,6 +346,59 @@ describe("the view's member set", () => {
       expect(view.ship(pod.id)?.commodity).toBe(commodity);
     },
   );
+
+  it("gives the body and the ship view of a live escape capsule the escapeCapsule fact (plan 32-06)", () => {
+    // Arrange: Oolite's `primaryRole == "escape-capsule"` test
+    // (`oolite-shuttleAI.js:37`); `spawnCapsule` writes the key as the role.
+    const world = createWorld(1);
+    const capsule = spawnCapsule(world, CAPSULE_MODEL, {
+      position: vec(1200, 2000, -3000),
+      orientation: identity(),
+      velocity: vec(0, 0, 0),
+      tick: 0,
+      crew: {
+        seed: [1, 2, 3, 4, 5, 6],
+        originSystem: 7,
+        legalStatus: 0,
+        insuranceCredits: 0,
+      },
+      ownerId: NO_ENTITY,
+      temperature: 60,
+      ai: null,
+    });
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert
+    expect(capsule).not.toBe(NO_ENTITY);
+    expect(view.body(capsule)?.escapeCapsule).toBe(true);
+    expect(view.ship(capsule)?.escapeCapsule).toBe(true);
+  });
+
+  it.each<[name: string, init: Partial<SpawnInit>]>([
+    [
+      "a cargo pod",
+      {
+        kind: "cargo",
+        scanClass: "CLASS_CARGO",
+        podCommodity: "food",
+        podAmount: 1,
+      },
+    ],
+    ["another ship", {}],
+    // An abandoned hull keeps its record; here even the capsule's own record
+    // does not make a hulk a capsule.
+    ["a hulk", { specKey: ESCAPE_CAPSULE_KEY, hulk: true, ai: null }],
+  ])("gives %s no escapeCapsule fact", (_name, init) => {
+    // Arrange
+    const world = createWorld(1);
+    const other = spawnOk(world, init);
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert: the member is absent, not false
+    expect(view.body(other.id)).toBeDefined();
+    expect(view.body(other.id)).not.toHaveProperty("escapeCapsule");
+    expect(view.ship(other.id)).not.toHaveProperty("escapeCapsule");
+  });
 });
 
 describe("isValid, body and ship across id classes", () => {
@@ -1139,6 +1218,8 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
       { id: founder.id, leader: founder.id },
       { id: other.id, leader: successor.id },
     );
+    founder.groupId = founder.id;
+    successor.groupId = other.id;
     const view = createWorldView(world, inFlight(), layout);
 
     expect(view.groupLeader(founder.id)).toBe(founder.id);
@@ -1169,18 +1250,23 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
         fc.uniqueArray(fc.integer({ min: 101, max: 400 }), { maxLength: 12 }),
         fc.array(fc.integer({ min: 0, max: 400 }), { maxLength: 12 }),
         fc.array(fc.boolean(), { maxLength: 12 }),
+        fc.array(fc.integer({ min: 0, max: 400 }), { maxLength: 12 }),
         fc.anything(),
-        (groupIds, leaders, alive, arbitrary) => {
+        (groupIds, leaders, alive, memberships, arbitrary) => {
           const world = createWorld(1);
           // Spawned ships take ids from the first dynamic id up; the ones
           // flagged false die, so a leader id may name a live ship, a dead
-          // one or none.
+          // one or none; each ship is in the group its membership names, so
+          // a live leader may be in its group or out of it.
           const live = new Set<EntityId>();
-          for (const keep of alive) {
+          const groupOf = new Map<EntityId, EntityId>();
+          alive.forEach((keep, index) => {
             const ship = spawnOk(world);
+            ship.groupId = memberships[index] ?? NO_ENTITY;
+            groupOf.set(ship.id, ship.groupId);
             if (keep) live.add(ship.id);
             else killEntity(world, ship.id);
-          }
+          });
           groupIds.forEach((id, index) => {
             world.groups.push({ id, leader: leaders[index] ?? NO_ENTITY });
           });
@@ -1203,7 +1289,9 @@ describe("the roster reads of the widened view (Phase 21, FOUND-20)", () => {
             expect(result).toBe(
               probe === 3
                 ? 3
-                : match === undefined || !live.has(match.leader)
+                : match === undefined ||
+                    !live.has(match.leader) ||
+                    groupOf.get(match.leader) !== match.id
                   ? NO_ENTITY
                   : match.leader,
             );
@@ -1284,12 +1372,13 @@ describe("the system facts (Phase 23, plan 23-04)", () => {
 });
 
 describe("the ship facts (Phase 23, plan 23-04)", () => {
-  it("should report fuel injection from the injector, and scoops on every ship of a kind that always has them", () => {
+  it("should report fuel injection from the injector flag, and scoops on every ship of a kind that always has them", () => {
     // Arrange
     const world = createWorld(1);
     const scooper = spawnOk(world, {
       specKey: "adder",
-      injector: { accumulator: 0 },
+      hasInjectors: true,
+      fuelAccumulator: 0,
     });
     const plain = spawnOk(world, { specKey: "test-ship" });
     const view = factsView(world);
@@ -1325,12 +1414,13 @@ describe("the ship facts (Phase 23, plan 23-04)", () => {
     expect(view.equipment(fitted.id, "EQ_CARGO_SCOOPS")).toBe(true);
   });
 
-  it("should report no escape pod, ECM or missile for any ship", () => {
+  it("should report no ECM or missile for any ship, and no escape pod for a kind without a pod chance", () => {
     // Arrange
     const world = createWorld(1);
     const ship = spawnOk(world, {
       specKey: "adder",
-      injector: { accumulator: 0 },
+      hasInjectors: true,
+      fuelAccumulator: 0,
     });
     const view = factsView(world);
 
@@ -1606,11 +1696,29 @@ describe("groupLeader and the dead leader (Phase 23, plan 23-34)", () => {
     const world = createWorld(1);
     const leader = spawnOk(world);
     world.groups.push({ id: leader.id, leader: leader.id });
+    leader.groupId = leader.id;
 
     // Act / Assert
     expect(
       createWorldView(world, inFlight(), layout).groupLeader(leader.id),
     ).toBe(leader.id);
+  });
+
+  it("should return NO_ENTITY for a live leader that left its group, as Oolite's removeShip: clears it", () => {
+    // Arrange: the leader left the group alive, as a ship that abandons does
+    // (`OOShipGroup.m:277-278`); the record still names it.
+    const world = createWorld(1);
+    const leader = spawnOk(world);
+    const member = spawnOk(world);
+    world.groups.push({ id: leader.id, leader: leader.id });
+    member.groupId = leader.id;
+
+    // Act
+    const view = createWorldView(world, inFlight(), layout);
+
+    // Assert
+    expect(view.groupLeader(leader.id)).toBe(NO_ENTITY);
+    expect(view.groupRecordLeader(leader.id)).toBe(NO_ENTITY);
   });
 
   it("should return NO_ENTITY on the next view once the leader is killed", () => {
@@ -2567,6 +2675,94 @@ describe("WorldView.locationFromCode (Oolite's system.locationFromCode, plan 23.
   });
 });
 
+describe("WorldView.heatInsulation (Oolite's ship.heatInsulation, Phase 30 D-05)", () => {
+  it("should answer the entity's own insulation", () => {
+    // Arrange
+    const world = createWorld(1);
+    const courier = spawnOk(world, { heatInsulation: 6 });
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.heatInsulation(courier.id)).toBe(6);
+  });
+
+  it("should answer the pristine 1 for a ship spawned without one and for an id that is gone", () => {
+    // Arrange
+    const world = createWorld(1);
+    const plain = spawnOk(world);
+    const view = viewOf(world);
+
+    // Act / Assert
+    expect(view.heatInsulation(plain.id)).toBe(1);
+    expect(view.heatInsulation(9_999)).toBe(1);
+  });
+});
+
+describe("WorldView.randomSpatial (Oolite's Vector3D.random(), Phase 30 D-05)", () => {
+  /** A draw source answering `u` and counting its calls. */
+  function counting(u: number): { random: () => number; calls: () => number } {
+    let calls = 0;
+    return {
+      random: () => {
+        calls += 1;
+        return u;
+      },
+      calls: () => calls,
+    };
+  }
+
+  it("should answer randomSpatial(rng, 1) on the stream that exactly one caller draw seeds", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+    const source = counting(0.375);
+    const expected = randomSpatial(
+      createRngState(Math.floor(0.375 * 4_294_967_296)),
+      1,
+    ).position;
+
+    // Act
+    const v = view.randomSpatial(source.random);
+
+    // Assert
+    expect(v).toEqual(expected);
+    expect(source.calls()).toBe(1);
+  });
+
+  it("should answer another vector for another draw, and the same for the same draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    // Act
+    const first = view.randomSpatial(() => 0.25);
+    const again = view.randomSpatial(() => 0.25);
+    const other = view.randomSpatial(() => 0.75);
+
+    // Assert
+    expect(again).toEqual(first);
+    expect(other).not.toEqual(first);
+  });
+
+  it("should always answer a finite vector in the unit ball from exactly one draw", () => {
+    // Arrange
+    const view = viewOf(createWorld(1));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4_294_967_295 }), (k) => {
+        const source = counting(k / 4_294_967_296);
+
+        // Act
+        const v = view.randomSpatial(source.random);
+
+        // Assert
+        expect(Number.isFinite(v.x + v.y + v.z)).toBe(true);
+        expect(Math.hypot(v.x, v.y, v.z)).toBeLessThanOrEqual(1 + 1e-12);
+        expect(source.calls()).toBe(1);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
 describe("the plan 23-34 members over arbitrary worlds", () => {
   it("should always answer a documented value for every id and never throw", () => {
     fc.assert(
@@ -2677,7 +2873,7 @@ describe("the plan 23-38 members over arbitrary worlds", () => {
             entity.maxEnergy = mod.maxEnergy;
             entity.weaponTypes.fore = mod.fore;
             entity.weaponTypes.aft = mod.aft;
-            entity.injector = mod.injector ? { accumulator: 1 } : null;
+            entity.hasInjectors = mod.injector;
             entity.scanClass = mod.scanClass;
           });
           const view = createWorldView(

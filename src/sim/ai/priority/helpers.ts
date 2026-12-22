@@ -170,7 +170,7 @@ export function groupOf(ctx: ViewContext, id: EntityId): EntityId {
   return ctx.view.ship(id)?.groupId ?? NO_ENTITY;
 }
 
-/** `group.leader`: none for no group or a dead leader. */
+/** `group.leader`: none for no group, a dead leader or a live leader that has left the group (`WorldView.groupLeader`). */
 export function leaderOf(ctx: ViewContext, group: EntityId): EntityId {
   return group === NO_ENTITY ? NO_ENTITY : ctx.view.groupLeader(group);
 }
@@ -795,9 +795,13 @@ function findHomeStation(ctx: AiContext): EntityId {
   return ships.find(isHome) ?? NO_ENTITY;
 }
 
-/** Oolite's `isDerelict`: a wreck. */
+/**
+ * Oolite's `isDerelict`, which is `isHulk` (`OOJSShip.m:994`): an abandoned
+ * hulk (plan 32-10), or a wreck.
+ */
 export function isDerelict(ctx: ViewContext, id: EntityId): boolean {
-  return ctx.view.body(id)?.kind === "wreckage";
+  const body = ctx.view.body(id);
+  return body?.hulk === true || body?.kind === "wreckage";
 }
 
 /**

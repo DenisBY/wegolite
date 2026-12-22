@@ -314,6 +314,74 @@ describe("a pushed Krait drifts and comes to rest (D-02)", () => {
   });
 });
 
+describe("the player's abandoned ship in the drift pass (Phase 31, DEATH-02)", () => {
+  it("should never brake the ship the doppelganger id names, where the same ship without the id brakes", () => {
+    // Arrange: Oolite's `setThrust:0` (`PlayerEntity.m:5842`)
+    const world = createWorld(7);
+    const abandoned = spawnOk(world, shipInit({ velocity: vec(50, 0, 0) }));
+    const other = spawnOk(
+      world,
+      shipInit({ position: vec(2e7, 0, 0), velocity: vec(50, 0, 0) }),
+    );
+
+    // Act
+    stepShipDrift(world, DT, NPC, abandoned.id);
+
+    // Assert
+    expect(abandoned.velocity).toEqual(vec(50, 0, 0));
+    expect(abandoned.position.x - FAR.x).toBeCloseTo(50 * DT, 6);
+    expect(other.velocity.x).toBeCloseTo(50 - (5 * KRAIT_THRUST) / 120, 4);
+  });
+
+  it("should leave it unmoved in the pass of its spawn tick, and move it in every other pass", () => {
+    // Arrange: Oolite's frame takes its entity list before the player's
+    // update adds the doppelganger (`Universe.m:6432-6440`)
+    const world = createWorld(7);
+    const spawnTick = 41;
+    const abandoned = spawnOk(
+      world,
+      shipInit({ velocity: vec(50, 0, 0) }),
+      spawnTick,
+    );
+
+    // Act: the pass of the spawn tick
+    stepShipDrift(world, DT, NPC, abandoned.id, spawnTick);
+
+    // Assert
+    expect(abandoned.position).toEqual(FAR);
+    expect(abandoned.velocity).toEqual(vec(50, 0, 0));
+
+    // Act: the next tick's pass
+    stepShipDrift(world, DT, NPC, abandoned.id, spawnTick + 1);
+
+    // Assert
+    expect(abandoned.position.x - FAR.x).toBeCloseTo(50 * DT, 6);
+    expect(abandoned.velocity).toEqual(vec(50, 0, 0));
+  });
+
+  it("should hold no other ship on its spawn tick", () => {
+    // Arrange: two ships spawned on the same tick, one of them named
+    const world = createWorld(7);
+    const spawnTick = 41;
+    const abandoned = spawnOk(
+      world,
+      shipInit({ velocity: vec(50, 0, 0) }),
+      spawnTick,
+    );
+    const other = spawnOk(
+      world,
+      shipInit({ position: vec(2e7, 0, 0), velocity: vec(50, 0, 0) }),
+      spawnTick,
+    );
+
+    // Act
+    stepShipDrift(world, DT, NPC, abandoned.id, spawnTick);
+
+    // Assert
+    expect(other.position.x).toBeGreaterThan(2e7);
+  });
+});
+
 describe("a pushed buoy drifts and comes to rest (PD-02)", () => {
   it("brakes by 500/120 per tick and stops about 9.58 m out", () => {
     const world = createWorld(7);

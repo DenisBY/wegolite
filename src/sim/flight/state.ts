@@ -13,14 +13,26 @@
 import { canon, fnv1a32 } from "../hash.js";
 import { add, scale, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
+import { NO_ENTITY } from "../world/ids.js";
+import type { EntityId } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 
 /**
  * `"dead"` is set only by `killPlayer` (`../combat/death.ts`, DEATH-01), is
  * never stepped (`stepSim` and `stepFlight` return no events for it, D-01) and
  * is never saved (`snapshotForSave` refuses it, DEATH-06).
+ *
+ * `"escapePod"` is Oolite's `STATUS_ESCAPE_SEQUENCE` (FOUND-21, plan 27-04):
+ * the ride in the escape capsule after an ejection
+ * (`PlayerEntity.m:5806-5925`). Its one producer is `ejectEscapePod`
+ * (`../player/escape-pod.ts`, Phase 31), and it ends only through
+ * `enterDocked` with via `"escapePod"` (`../dock/enter.ts`). It must never be
+ * stepped as flight and is never saved (`snapshotForSave` refuses every mode
+ * but `"docked"`). `tests/guards/dead-mode-gates.test.ts` is the standing
+ * guard for a new negative comparison with it.
  */
-export type FlightMode = "docked" | "launching" | "inFlight" | "dead";
+export type FlightMode =
+  "docked" | "launching" | "inFlight" | "dead" | "escapePod";
 export type CompassMode = "auto" | "planet" | "station" | "witchpoint";
 export type CompassTarget = "planet" | "station" | "witchpoint";
 
@@ -90,6 +102,25 @@ export interface FlightState {
   repairCount: number;
   compassMode: CompassMode;
   compassTarget: CompassTarget;
+  /**
+   * The entity id of the ship the player abandoned in an ejection (FOUND-21,
+   * plan 27-04): Oolite's `setFoundTarget:doppelganger`
+   * (`PlayerEntity.m:5806-5925`). `NO_ENTITY` when there is none, which
+   * includes an ejection whose doppelganger could not spawn (pitfall 17).
+   *
+   * World-boundary rule: `FlightState` outlives the world across hyperspace,
+   * and an entity id is unique only within the world that issued it, so this
+   * id is `NO_ENTITY` after every world boundary, as `combat.identTarget` is
+   * (`../combat/ident.ts` at a jump, `dockReset` in `../combat/state.ts`,
+   * `killPlayer` in `../combat/death.ts`). The eject sets it
+   * (`ejectEscapePod`, `../player/escape-pod.ts`); the explosion on tick
+   * E+1200 (`stepSim`, `../sim.ts`), docking (`enterDocked`,
+   * `../dock/enter.ts`), the jump (`stepFlight`, `./step.ts`) and death
+   * (`killPlayer`) clear it. A reader never trusts the bare id: it asks
+   * `liveDoppelgangerId` (`../world/doppelganger.ts`), which checks the record
+   * and the owner of the ship it names.
+   */
+  doppelgangerId: EntityId;
 }
 
 /** The interpolatable part of the state, shared by the loop and the renderer. */
@@ -146,6 +177,7 @@ export function initFlightState(layout: SystemLayout): FlightState {
     repairCount: 0,
     compassMode: "auto",
     compassTarget: "planet",
+    doppelgangerId: NO_ENTITY,
   };
 }
 
@@ -209,6 +241,11 @@ export function serializeFlight(state: FlightState): string {
   const { drift } = state;
   if (drift.x !== 0 || drift.y !== 0 || drift.z !== 0) {
     lines.push(`drift=${canon(drift.x)},${canon(drift.y)},${canon(drift.z)}`);
+  }
+  // Pristine-omit (FOUND-21): no doppelganger writes no line, so every state
+  // that never ejected hashes exactly as before the field existed.
+  if (state.doppelgangerId !== NO_ENTITY) {
+    lines.push(`escape=${canon(state.doppelgangerId, 0)}`);
   }
   return lines.join("\n");
 }

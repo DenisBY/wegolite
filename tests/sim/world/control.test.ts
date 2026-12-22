@@ -122,6 +122,7 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   setLights: true,
   setPrimaryRole: true,
   dockEscorts: true,
+  startSelfDestruct: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2624,6 +2625,30 @@ describe("setLights (OOJSShip.m:1728-1734, oolite-priorityai.js:4835-4844)", () 
   });
 });
 
+describe("startSelfDestruct (oolite-priorityai.js:5579-5589; plan 32-09)", () => {
+  it("should set a hulk's moment 10 s after the tick", () => {
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    self.hulk = true;
+
+    createShipControl(world, self.id, 5_000).startSelfDestruct(self.id);
+
+    expect(self.selfDestructTick).toBe(5_000 + 1_200);
+  });
+
+  it("should hold the moment at the last tick of the clock rather than wrap it to one already past", () => {
+    // 256 ticks before the clock's end: the 1,200 ticks would run past it.
+    const world = createWorld(1);
+    const self = spawnOk(world);
+    self.hulk = true;
+    const tick = MAX_UINT32 - 255;
+
+    createShipControl(world, self.id, tick).startSelfDestruct(self.id);
+
+    expect(self.selfDestructTick).toBe(MAX_UINT32);
+  });
+});
+
 describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)", () => {
   /** A wingman in a group led by `leader`, with another member and an outsider. */
   function patrol() {
@@ -2672,6 +2697,15 @@ describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)",
       "police",
       "trader",
     ]);
+  });
+
+  it("should not recast a live leader that has left the actor's group", () => {
+    const { leader, self, ctl } = patrol();
+    leader.groupId = NO_ENTITY;
+
+    ctl.setPrimaryRole(self.id, leader.id, "wingman");
+
+    expect(leader.role).toBe("police");
   });
 
   it("should name no leader for a ship without a group", () => {

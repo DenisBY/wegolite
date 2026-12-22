@@ -209,12 +209,44 @@ describe("validateSettings", () => {
   });
 
   it("accepts each gauge hint ID on its own and fits them under the cap", () => {
-    for (const id of ["laserTemp", "shields", "energy", "cabinTemp", "fuel"]) {
+    for (const id of [
+      "laserTemp",
+      "shields",
+      "energy",
+      "cabinTemp",
+      "fuel",
+      "altitude",
+    ]) {
       const blob = validBlob();
       blob.hintsSeen = [id];
       expect(validateSettings(blob)?.hintsSeen).toEqual([id]);
     }
     expect(HINT_IDS.length).toBeLessThanOrEqual(MAX_HINTS_SEEN);
+  });
+
+  it("keeps a blob that holds the eleven hint IDs of before the ALT hint valid (Phase 30)", () => {
+    const blob = validBlob();
+    const eleven = HINT_IDS.filter(
+      (id) => id !== "altitude" && id !== "escapeCapsule",
+    );
+    blob.hintsSeen = [...eleven];
+
+    expect(eleven).toHaveLength(11);
+    expect(validateSettings(blob)?.hintsSeen).toEqual(eleven);
+  });
+
+  it("keeps a blob of the twelve hint IDs of before the capsule hint valid, and one with all thirteen whole (Phase 32)", () => {
+    const twelve = HINT_IDS.filter((id) => id !== "escapeCapsule");
+    const older = validBlob();
+    older.hintsSeen = [...twelve];
+    const all = validBlob();
+    all.hintsSeen = [...HINT_IDS];
+
+    expect(twelve).toHaveLength(12);
+    expect(validateSettings(older)?.hintsSeen).toEqual(twelve);
+    expect(HINT_IDS).toHaveLength(13);
+    expect(validateSettings(all)?.hintsSeen).toEqual([...HINT_IDS]);
+    expect(validateSettings(all)?.hintsSeen).toContain("escapeCapsule");
   });
 
   it("rejects more than sixteen hint IDs", () => {

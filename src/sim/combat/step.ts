@@ -9,7 +9,7 @@
  * - `stepPlayerCombat` runs right after `stepFlight`. It applies the dock and
  *   launch resets, the `setView` commands, the held fire key (gate, cost, heat
  *   and a queued `ShotRequest`) and the bookkeeping (weapon cooling, energy and
- *   shield recharge, cabin cooling). Order, as Oolite's `update`: controls
+ *   shield recharge, cabin heat). Order, as Oolite's `update`: controls
  *   first, then bookkeeping (`PlayerEntity.m:2404-2432`).
  * - `resolveShots` runs after `stepWorld`. It resolves every queued shot in
  *   ascending shooter id against the world as the world step left it, queues
@@ -55,7 +55,6 @@ import type { FlightState } from "../flight/state.js";
 import type { StepOptions } from "../flight/step.js";
 import { AI_REGISTRY } from "../ai/registry.js";
 import { halveOnArrival } from "../law/legal-status.js";
-import type { PlayerLaw } from "../law/legal-status.js";
 import { add, dot, length, scale, sub, vec } from "../math.js";
 import {
   adjustMissedShots,
@@ -66,10 +65,19 @@ import {
   npcOnTarget,
   npcWeaponTemperature,
 } from "../npc/fire.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../npc/stats.js";
-import type { NpcStepFacts } from "../npc/stats.js";
+import {
+  PLAYER_COLLISION_RADIUS_M,
+  massFor,
+  npcHasScoop,
+  shipKindFor,
+} from "../npc/stats.js";
+import type { AiShipKind, NpcStepFacts } from "../npc/stats.js";
 import { rangeToTargetIn } from "../npc/target.js";
 import { createRngState, rngNext } from "../rng.js";
+import { abandonShip, shouldAbandon } from "../world/abandon.js";
+import type { EjectionFacts } from "../world/abandon.js";
+import type { CapsuleModel } from "../world/capsule.js";
+import { liveDoppelgangerId } from "../world/doppelganger.js";
 import { canCollide } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
@@ -121,8 +129,17 @@ import type { NpcWeapon, NpcWeapons } from "./aim.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
+import {
+  playerInsulation,
+  stepPlayerHeat,
+  stepPlayerSkim,
+  stepShipHeat,
+} from "./heat.js";
+import type { NpcSkimFacts, ScoopedTenths } from "./heat.js";
+import type { SkimFacts } from "./heat.js";
 import { firstShipHit } from "./hit.js";
 import { stepIdent, updateIdentTarget } from "./ident.js";
+import type { PodTickFacts } from "./ident.js";
 import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
 import type { InternalDamageFacts } from "./internal-damage.js";
 import { advanceCargoDumpClock } from "./jettison.js";
@@ -137,7 +154,7 @@ import {
   isMountKey,
 } from "./mounts.js";
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
-import { coolCabin, rechargeEnergyAndShields } from "./shields.js";
+import { rechargeEnergyAndShields } from "./shields.js";
 import type { ScoopFitting } from "./scoop.js";
 import { dockReset, launchReset, sanitizeCombat } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
@@ -199,6 +216,33 @@ export interface CombatOptions {
    * pod it touches is rammed.
    */
   readonly scoop?: ScoopFitting;
+  /**
+   * The player's heat insulation (CBT-13, Phase 30, `heatInsulationFor`): 1
+   * bare, 2 with a working External Heat Shielding. Derived by the app from the
+   * live profile each step, never carried in a command, so a shield that one
+   * step damages insulates nothing in the next. Absent means
+   * `PLAYER_HEAT_INSULATION`; a value that is not finite or below 1 counts as 1
+   * (`playerInsulation`). Only heat reads it: shields, energy and damage
+   * amounts never depend on it.
+   */
+  readonly heatInsulation?: number;
+  /**
+   * What the sun skim reads (DEATH-05, Phase 30, `./heat.ts`): whether the Fuel
+   * Scoops work, the fuel and the size of the tank. Derived by the app from the
+   * live profile each step, never carried in a command, and present without a
+   * jump target, unlike the hyperspace facts. Absent means no skimming.
+   */
+  readonly skim?: SkimFacts;
+  /**
+   * What an NPC's abandonment reads (AI-10, Phase 32, `../world/abandon.ts`):
+   * the tables a crew character is made from. With it, a ship that survives a
+   * hit low on energy and carries an escape pod may launch its capsule and
+   * become a hulk (`postCombatReactions`); the capsule model comes from
+   * `debris`. Absent until the app switches it on (plan 32-14), and absent
+   * means no NPC abandons, with no draw and no event, which keeps the frozen
+   * acceptance harness and every existing test byte-identical.
+   */
+  readonly ejection?: EjectionFacts;
 }
 
 /** One shot queued for resolution after the world step. */
@@ -212,6 +256,8 @@ export interface ShotRequest {
 export interface PlayerCombatResult {
   readonly events: SimEvent[];
   readonly shots: ShotRequest[];
+  /** The damage of a cabin above 256 degrees, for `resolveShots` (DEATH-07). */
+  readonly heatRecords: readonly HitRecord[];
 }
 
 function hasEvent(
@@ -227,10 +273,14 @@ function hasEvent(
  * cleared, "until you're scanned by a copper!" (`:6980`). Both happen on the
  * tick of the jump, so before the app saves the arrival. Wegolite has no
  * misjump, which would leave the status alone (`:6883`).
+ *
+ * The air of the system left behind ends there too (`Universe.m:1219`); the
+ * cabin and the partial fuel unit stay (Phase 30, D-14).
  */
-function arriveInSystem(law: PlayerLaw): void {
-  law.standing.legalStatus = halveOnArrival(law.standing.legalStatus);
-  delete law.markedForFines;
+function arriveInSystem(combat: PlayerCombatState): void {
+  combat.standing.legalStatus = halveOnArrival(combat.standing.legalStatus);
+  delete combat.markedForFines;
+  combat.airResistanceFactor = 0;
 }
 
 /**
@@ -250,8 +300,15 @@ function arriveInSystem(law: PlayerLaw): void {
  * 5. The ident commands (R, U) and the jump clear of the ident target run
  *    (`./ident.ts`, `stepIdent`); the lock itself is acquired and dropped after
  *    the world step, at the end of `resolveShots` (`updateIdentTarget`).
- * 6. While launching or in flight, bookkeeping runs after the fire path, as in
- *    Oolite.
+ * 6. While launching or in flight, and in the escape pod but for the cabin's
+ *    heat step (Phase 31), bookkeeping runs after the fire path, as in
+ *    Oolite: the lasers cool, the banks and the shields recharge, the Fuel
+ *    Scoops skim the sun (one `fuelScooped` event for each whole tenth), then
+ *    the cabin takes its heat step in `layout` (`./heat.ts`). On the tick of a
+ *    jump nothing is skimmed, the cabin takes no step, neither heating nor
+ *    cooling, and the air factor stays 0 (Phase 30, D-14): the player still
+ *    stands in the system it has left. A cabin above 256 degrees after its
+ *    step gives a `"heat"` record in `heatRecords`; nothing is damaged here.
  * 7. On every path, the docked one included, the clock of the last shot on any
  *    facing advances one tick (`advanceLastShotClock`, review fix F1): Oolite's
  *    `last_shot_time` is an absolute universe time, which runs while docked.
@@ -265,19 +322,22 @@ export function stepPlayerCombat(
   flightEvents: readonly SimEvent[],
   options: StepOptions | undefined,
   dt: number,
+  layout: SystemLayout,
 ): PlayerCombatResult {
   const events: SimEvent[] = [];
   const shots: ShotRequest[] = [];
+  const heatRecords: HitRecord[] = [];
   sanitizeCombat(combat);
 
   if (hasEvent(flightEvents, "docked")) {
     dockReset(combat);
     advanceLastShotClock(combat);
     advanceCargoDumpClock(combat);
-    return { events, shots };
+    return { events, shots, heatRecords };
   }
   if (hasEvent(flightEvents, "launched")) launchReset(combat);
-  if (hasEvent(flightEvents, "hyperspaceJumped")) arriveInSystem(combat);
+  const jumped = hasEvent(flightEvents, "hyperspaceJumped");
+  if (jumped) arriveInSystem(combat);
 
   const inFlightAtStart = !hasEvent(flightEvents, "launchComplete");
   if (player.mode === "inFlight") {
@@ -312,14 +372,41 @@ export function stepPlayerCombat(
 
   stepIdent(combat, player, commands, flightEvents, inFlightAtStart, events);
 
-  if (player.mode === "launching" || player.mode === "inFlight") {
+  // The pod runs the same bookkeeping but for the cabin heat: Oolite's escape
+  // sequence runs `doBookkeeping:` (`PlayerEntity.m:2419-2425`, `:3222-3227`),
+  // whose cabin step is skipped in it (`:2658`) and whose skim block gains
+  // nothing at speed 0. The forward shot timer `coolWeapons` advances is the
+  // ride timer.
+  const flying = player.mode === "launching" || player.mode === "inFlight";
+  if (flying || player.mode === "escapePod") {
     coolWeapons(combat, dt);
     rechargeEnergyAndShields(combat, dt);
-    coolCabin(combat, dt);
+    if (!jumped) {
+      const scooped = stepPlayerSkim(
+        combat,
+        player,
+        layout.sun,
+        options?.combat?.skim,
+        dt,
+      );
+      for (let unit = 0; unit < scooped; unit += 1) {
+        events.push({ kind: "fuelScooped" });
+      }
+      if (flying) {
+        const burn = stepPlayerHeat(
+          combat,
+          player,
+          layout,
+          dt,
+          playerInsulation(options?.combat?.heatInsulation),
+        );
+        if (burn !== undefined) heatRecords.push(burn);
+      }
+    }
   }
   advanceLastShotClock(combat);
   advanceCargoDumpClock(combat);
-  return { events, shots };
+  return { events, shots, heatRecords };
 }
 
 /** Ascending shooter id, stable for equal ids. */
@@ -585,6 +672,55 @@ function coolShips(world: World, dt: number): void {
 }
 
 /**
+ * The player's abandoned ship on the tick the eject spawned it, or
+ * `NO_ENTITY`: its spawn tick is the tick the world step reads, the player's
+ * tick after the flight step (`ejectEscapePod`). Its first ship update comes
+ * on the next tick, as its drift's (`stepShipDrift`).
+ */
+function abandonedOnItsSpawnTick(world: World, player: FlightState): EntityId {
+  const id = liveDoppelgangerId(world, player.doppelgangerId);
+  return id !== NO_ENTITY && world.store.get(id)?.spawnTick === player.tick
+    ? id
+    : NO_ENTITY;
+}
+
+/**
+ * The skim facts of a ship from the NPC step facts (AI-16), asked as
+ * `scoop.ts` asks for a ship's scoop: its kind's scoop chance rolled for the
+ * ship (`npcHasScoop`) and its mass (`massFor`). A ship whose kind has no
+ * facts has none; without the step facts nobody skims.
+ */
+function skimFactsOf(
+  world: World,
+  npc: NpcStepFacts | undefined,
+): NpcSkimFacts | undefined {
+  if (npc === undefined) return undefined;
+  return (ship) => {
+    const kind = shipKindFor(npc.system?.shipKinds, ship.specKey);
+    if (kind === undefined) return undefined;
+    return {
+      hasScoop: npcHasScoop(world.worldSeed, ship.id, kind.hasScoop),
+      mass: massFor(npc, ship.specKey),
+    };
+  };
+}
+
+/**
+ * An NPC ship's mass by its id from the NPC step facts (`massFor`), for the
+ * heat of a laser hit (AI-16); 0, the light hull's factor, without them.
+ */
+function shipMassOf(
+  world: World,
+  npc: NpcStepFacts | undefined,
+): ((id: EntityId) => number) | undefined {
+  if (npc === undefined) return undefined;
+  return (id) => {
+    const ship = world.store.get(id);
+    return ship === undefined ? 0 : massFor(npc, ship.specKey);
+  };
+}
+
+/**
  * Resolve the tick's shots against the world as the world step left it. It
  * applies no damage; its one world write is a buoy's sticky routing flag
  * (below).
@@ -612,7 +748,10 @@ function coolShips(world: World, dt: number): void {
  * recharges its energy bank (N1), each live buoy its static health and its
  * attached subentity's energy (`rechargeStatics`), and every live ship then
  * cools its forward weapon; the cooling
- * runs on every stepped tick, ahead of the empty-shot return. A shot moves its
+ * runs on every stepped tick, ahead of the empty-shot return. Before the
+ * recharge, every live ship takes its heat step (`stepShipHeat`, `./heat.ts`,
+ * AI-16): its temperature is written there, and its `"heat"` records lead the
+ * returned list, ahead of every laser record, on a tick without a shot too. A shot moves its
  * NPC shooter's `missedShots` (-1 on a hit, a static target included; +1 on a
  * miss), and an NPC shot's `laserFired`
  * carries the shooter's `specKey` (the app maps it to a shot colour; the
@@ -661,14 +800,27 @@ function resolveShotHits(
     world === undefined
       ? []
       : drainFireQueue(world, worldStepped, player, layout, options, npc);
+  // The ships' heat records lead the queue, ahead of every laser (AI-16).
+  let heatRecords: HitRecord[] = [];
   if (world !== undefined && worldStepped) {
+    // First, as Oolite's ship update heats before it recharges (E-422).
+    const heat = stepShipHeat(
+      world,
+      layout,
+      dt,
+      skimFactsOf(world, npc),
+      abandonedOnItsSpawnTick(world, player),
+    );
+    heatRecords = heat.records;
+    postScoopedFuel(world, heat.scooped);
     rechargeShips(world, dt);
     rechargeStatics(world, dt);
     // Before the empty-shot return below, so a tick with no shot still cools.
     coolShips(world, dt);
   }
   const all = [...shots, ...npcShots];
-  if (all.length === 0) return { events, records: [], nearMisses };
+  // A tick with no shot still burns (RESEARCH pitfall 16).
+  if (all.length === 0) return { events, records: heatRecords, nearMisses };
 
   const hulls = options?.combat?.hulls;
   const targets: HitTarget[] = [];
@@ -733,7 +885,7 @@ function resolveShotHits(
     }
   }
 
-  const records: HitRecord[] = [];
+  const records: HitRecord[] = [...heatRecords];
   for (const shot of all.sort(byShooter)) {
     const candidates = targets.filter((target) => target.id !== shot.shooter);
     const hit = firstShipHit(shot.ray, candidates, hulls);
@@ -896,6 +1048,19 @@ function nearMissOf(
  *   (`:1150-1153`): the offence broadcast, then the station's
  *   `shipAttacked` delivered at once (`respondToAttackFrom:` runs its script
  *   event inside the hit), then `shipAttackedOther` to the attacker.
+ * - The abandonment (`:11569-11572`, `../world/abandon.ts`, Phase 32), only
+ *   with `ejection`: a ship that survived the hit may abandon
+ *   (`shouldAbandon`), whoever fired, its owner included, since Oolite's test
+ *   sits after the owner filter's branch. Oolite answered every earlier hit
+ *   of the tick inside that hit, and the ship has no AI once it is a hulk, so
+ *   first the events this call has queued for the ship are delivered at once,
+ *   in order, then this hit's `shipAttacked` (not for an owner's hit), then
+ *   `abandonShip` runs. `shouldAbandon` passes only with a capsule model and
+ *   the debris gate open, so a hit that fails it is answered through the
+ *   queue exactly as without `ejection`; a launch the spawn still refuses
+ *   after it passed (a full store, a spent id range, an eject point outside
+ *   the spawn domain) leaves the ship as it was, its events of the tick
+ *   already delivered inline.
  * - No forgiveness draw: the friendly-fire branch of `respondToAttackFrom`
  *   runs only `if (![self hasNewAI])` (`ShipEntity.m:2655`), and every
  *   Wegolite AI module answers as a JavaScript AI does.
@@ -919,7 +1084,19 @@ function postCombatReactions(
   context: ImmediateDelivery,
   hits: readonly HitReaction[],
   misses: readonly NearMiss[],
+  ejection?: EjectionFacts,
+  debris?: DebrisContent,
 ): void {
+  const abandonment: Abandonment | undefined =
+    ejection === undefined
+      ? undefined
+      : {
+          facts: ejection,
+          capsule: debris?.capsule,
+          kinds: context.npc?.system?.shipKinds,
+          queueStart: context.world.aiQueue.length,
+          hitsOf: new Map(),
+        };
   let next = 0;
   const postMissesBefore = (shooter: EntityId): void => {
     for (; next < misses.length; next += 1) {
@@ -930,9 +1107,61 @@ function postCombatReactions(
   };
   for (const hit of hits) {
     postMissesBefore(hit.aggressor);
-    postHitReaction(context, hit);
+    postHitReaction(context, hit, abandonment);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
+}
+
+/** What the abandonment test of one `postCombatReactions` call reads. */
+interface Abandonment {
+  readonly facts: EjectionFacts;
+  /** The capsule model (`DebrisContent.capsule`); absent, no ship abandons. */
+  readonly capsule: CapsuleModel | undefined;
+  /** The system's ship kinds, as `skimFactsOf` reads them. */
+  readonly kinds: readonly AiShipKind[] | undefined;
+  /** `world.aiQueue.length` when the call began. */
+  readonly queueStart: number;
+  /** The hits of the call seen so far, per victim: the next hit's ordinal. */
+  readonly hitsOf: Map<EntityId, number>;
+}
+
+/**
+ * Deliver now, in order, every event the queue holds for `to` from index
+ * `from` on, and leave the others queued in their order: the events this
+ * tick's reactions queued for a ship that is about to lose its AI, which
+ * Oolite ran inside each hit and the drain would drop (`deliverAiEvent`
+ * delivers only to an AI).
+ */
+function deliverQueuedTo(
+  context: ImmediateDelivery,
+  to: EntityId,
+  from: number,
+): void {
+  const { world } = context;
+  const mine = world.aiQueue.slice(from).filter((event) => event.to === to);
+  if (mine.length === 0) return;
+  const others = world.aiQueue.slice(from).filter((event) => event.to !== to);
+  world.aiQueue.length = from;
+  world.aiQueue.push(...others);
+  for (const event of mine) deliverAiEventNow(context, event);
+}
+
+/**
+ * One `shipScoopedFuel` for each tenth a ship with an AI skimmed this step
+ * (`ShipEntity.m:2246-2250`; AI-16, Phase 30, D-05), in store order. The
+ * fuel is already written (`stepShipHeat`), so the handler reads the tank
+ * with the tenth in it, as Oolite's does.
+ */
+function postScoopedFuel(
+  world: World,
+  scooped: readonly ScoopedTenths[],
+): void {
+  for (const { id, tenths } of scooped) {
+    if (!hasAi(world, id)) continue;
+    for (let i = 0; i < tenths; i += 1) {
+      postAiEvent(world, { to: id, name: "shipScoopedFuel" });
+    }
+  }
 }
 
 /** Whether `id` is a live ship of the store with an AI. */
@@ -942,7 +1171,11 @@ function hasAi(world: World, id: EntityId): boolean {
 }
 
 /** One hit's events; see `postCombatReactions`. */
-function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
+function postHitReaction(
+  context: ImmediateDelivery,
+  hit: HitReaction,
+  abandonment: Abandonment | undefined,
+): void {
   const { world } = context;
   const { victim, aggressor } = hit;
   if (victim === PLAYER_ID) {
@@ -962,12 +1195,59 @@ function postHitReaction(context: ImmediateDelivery, hit: HitReaction): void {
     return;
   }
   // The owner filter (ShipEntity.m:11454-11465).
-  const owner = world.store.get(victim)?.ownerId ?? NO_ENTITY;
-  if (owner !== NO_ENTITY && owner === aggressor) return;
+  const ship = world.store.get(victim);
+  const owner = ship?.ownerId ?? NO_ENTITY;
+  const byOwner = owner !== NO_ENTITY && owner === aggressor;
   // Firing on an innocent ship is an offence (ShipEntity.m:11477-11478).
-  broadcastOffenceNow(context, hit);
+  if (!byOwner) broadcastOffenceNow(context, hit);
   // respondToAttackFrom only while energy > 0 after the damage (11481-11483).
   if (!(hit.energyRemaining > 0)) return;
+  if (abandonment !== undefined && ship !== undefined) {
+    const { facts, capsule, kinds, queueStart, hitsOf } = abandonment;
+    const ordinal = hitsOf.get(victim) ?? 0;
+    hitsOf.set(victim, ordinal + 1);
+    // The abandonment test, after the owner filter's branch (11569-11572).
+    const stream = shouldAbandon(
+      world,
+      ship,
+      hit,
+      kinds,
+      capsule,
+      context.tick,
+      ordinal,
+    );
+    if (stream !== undefined && capsule !== undefined) {
+      deliverQueuedTo(context, victim, queueStart);
+      if (!byOwner) {
+        if (hasAi(world, victim)) {
+          deliverAiEventNow(context, {
+            to: victim,
+            name: "shipAttacked",
+            a: aggressor,
+          });
+        }
+        if (hasAi(world, aggressor)) {
+          postAiEvent(world, {
+            to: aggressor,
+            name: "shipAttackedOther",
+            a: victim,
+          });
+        }
+      }
+      abandonShip(
+        world,
+        ship,
+        context.tick,
+        facts,
+        capsule,
+        context,
+        stream,
+        kinds,
+      );
+      return;
+    }
+  }
+  if (byOwner) return;
   if (hasAi(world, victim)) {
     postAiEvent(world, { to: victim, name: "shipAttacked", a: aggressor });
   }
@@ -1127,7 +1407,8 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * Resolve the tick's shots, apply the damage, destroy what reached 0 energy and
  * update the ident lock, after `stepWorld`.
  *
- * 1. `resolveShotHits` draws the beams and queues the hits.
+ * 1. `resolveShotHits` draws the beams and queues the hits, after the heat
+ *    records of the NPC ships that burn (`stepShipHeat`, AI-16).
  * 1a. With `options.combat.collisions` (the app's opt-in), a stepped world
  *    and a hull table, the collision stage (`./collide.ts`,
  *    `resolveCollisions`, CBT-18) resolves every octree contact of the tick
@@ -1136,6 +1417,13 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *    laser records (A5). With the blast push of step 3 it is one of the two
  *    places the world side writes the player's `FlightState` (the stage its
  *    `drift` and `position`, the blast its `drift`).
+ * 1b. The tick's contacts with the planet or the sun (`stellarRecords`, DEATH-03)
+ *    join after the collision records. `stepSim` read them before this call, so
+ *    the pushes of step 1a cannot undo one (D-18).
+ * 1c. The docking slot's scrapes (`stationScrapes`) and then the player's heat
+ *    (`heatRecords`, DEATH-07) join last: Oolite handles the collisions before
+ *    the cabin (`PlayerEntity.m:2400-2432`), so a ship that touches a body or is
+ *    crushed while it burns dies of the contact.
  * 2. `applyLedger` (`./ledger.ts`) applies every record in queue order (ascending
  *    shooter id) and returns the ships brought to 0 energy; every record applies
  *    before lethality is decided.
@@ -1190,10 +1478,19 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *
  * `stationScrapes` are the docking slot's band records of the tick
  * (`dockScrapeRecords`, DOCK-09): they are appended after the collision
- * records, whether or not the world was stepped and whether or not collisions
- * are on, because a record on the player applies without a world (it is skipped
- * only without a combat state). A lethal one names the main station in the
- * death cause.
+ * records and the stellar ones, whether or not the world was stepped and
+ * whether or not collisions are on, because a record on the player applies
+ * without a world (it is skipped only without a combat state). A lethal one
+ * names the main station in the death cause.
+ *
+ * `stellarRecords` are the tick's `"stellar"` records (`stellarContacts`,
+ * `./stellar.ts`), outside every gate as `stationScrapes` are: the player's
+ * applies without a world, on a tick that did not step it and with collisions
+ * off. The ledger skips the record of any other target on such a tick.
+ *
+ * `heatRecords` are the player's `"heat"` records (`stepPlayerCombat`), outside
+ * every gate too. A shot of the same tick lands before them, where Oolite's NPCs
+ * fire after the player's update and so after its heat (FIDELITY E-413).
  *
  * `reactions`, when passed, receives the ledger's `HitReaction`s (one per
  * applied laser record, in ledger order, the lethal one included; Phase 21,
@@ -1204,6 +1501,10 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * (`npcStepFactsFor`, Phase 23 plan 23-04): the fire gate's view, the
  * collision stage's view and the immediate drain's view read the same system facts and ident lock as the
  * thinks. Absent, both views answer the facts' documented empty values.
+ *
+ * `pod` is the tick's `dt` and the pod's position at the start of the tick, as
+ * `stepSim` copied it before the eject (Phase 31); it goes to
+ * `updateIdentTarget`, which reads it only while the player rides the pod.
  */
 export function resolveShots(
   world: World | undefined,
@@ -1219,6 +1520,9 @@ export function resolveShots(
   stationScrapes: readonly HitRecord[] = [],
   npc?: NpcStepFacts,
   stationRandom?: () => number,
+  stellarRecords: readonly HitRecord[] = [],
+  heatRecords: readonly HitRecord[] = [],
+  pod?: PodTickFacts,
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
@@ -1247,10 +1551,14 @@ export function resolveShots(
         .records,
     );
   }
+  // The contacts with the planet or the sun (DEATH-03), read before this call.
+  records.push(...stellarRecords);
   // The docking slot's band records join after the collision records, as
   // Oolite's dock check runs inside the collision pass (CollisionRegion.m,
   // lines 314-321). A record on the player needs no world and no hull table.
   records.push(...stationScrapes);
+  // The player's burning cabin comes after every contact (`:2400-2432`).
+  records.push(...heatRecords);
   // Each buoy subentity's energy before this tick's records (D-03).
   const subentityBefore =
     world === undefined
@@ -1280,6 +1588,8 @@ export function resolveShots(
     outcome,
     hitReactions,
     layout,
+    playerInsulation(options?.combat?.heatInsulation),
+    world === undefined ? undefined : shipMassOf(world, npc),
   );
   if (world !== undefined && worldStepped) {
     // Hits before deaths, as in Oolite, where each hit answers at once.
@@ -1307,7 +1617,13 @@ export function resolveShots(
           stationLaunchPort(world, getView(), npc?.launch, player.tick),
         )),
     };
-    postCombatReactions(context, hitReactions.slice(firstReaction), nearMisses);
+    postCombatReactions(
+      context,
+      hitReactions.slice(firstReaction),
+      nearMisses,
+      options?.combat?.ejection,
+      options?.combat?.debris,
+    );
     const playerPush: BlastPush = { x: 0, y: 0, z: 0 };
     const debris = debrisContext(options, player, playerPush, layout);
     if (debris !== undefined && subentityBefore !== undefined) {
@@ -1364,7 +1680,7 @@ export function resolveShots(
     for (const id of commitWorld(world))
       events.push({ kind: "entityRemoved", id });
     if (combat !== undefined)
-      updateIdentTarget(combat, player, world, events, layout);
+      updateIdentTarget(combat, player, world, events, layout, pod);
     world.playerDibs.length = 0;
   }
   events.push(...rewards);

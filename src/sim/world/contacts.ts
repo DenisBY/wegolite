@@ -16,9 +16,10 @@
  * in ascending id order, so the order of the contacts is the order of spawning.
  * It allocates one small array per rendered frame, outside the fixed step.
  *
- * The kind is the scanner colour class: Oolite draws a police ship in
- * `police_color1` and every other ship in `neutral_color`
- * (`ShipEntity.m:5654-5687`). Beside it, `hostile` is Oolite's `isHostile` of
+ * The kind is the scanner colour class (`ShipEntity.m:5654-5687`): Oolite
+ * draws a `CLASS_CARGO` ship (an escape capsule, a hulk) in `cargo_color`
+ * before any other test, a police ship in `police_color1` and every other
+ * ship in `neutral_color` (plan 32-10). Beside it, `hostile` is Oolite's `isHostile` of
  * the scanner (`HeadUpDisplay.m:1212-1215`, plan 25-16): the ship's target is
  * the player and its behaviour is hostile (`hasHostileTarget` in
  * `../combat/alert.ts`, which reads the saved behaviour while the ship avoids
@@ -32,10 +33,11 @@
 import { hasHostileTarget } from "../combat/alert.js";
 import type { Quat, Vec3 } from "../math.js";
 import { PLAYER_ID } from "./ids.js";
+import type { ScanClass } from "./ids.js";
 import type { World } from "./world.js";
 
 /** The scanner colour class of a ship contact. */
-export type NpcContactKind = "neutral" | "police";
+export type NpcContactKind = "neutral" | "police" | "cargo";
 
 /** One NPC ship as the scanner sees it. Plain data, no entity id. */
 export interface NpcContact {
@@ -81,7 +83,7 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
       },
       radius: entity.radius,
       specKey: entity.specKey,
-      kind: entity.scanClass === "CLASS_POLICE" ? "police" : "neutral",
+      kind: shipContactKind(entity.scanClass),
       ...(entity.nav.targetId === PLAYER_ID && hasHostileTarget(entity)
         ? { hostile: true as const }
         : {}),
@@ -89,6 +91,15 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
     });
   }
   return contacts;
+}
+
+/**
+ * The colour class of a ship of `scanClass`: Oolite returns `cargo_color` for
+ * `CLASS_CARGO` before it reads hostility (`ShipEntity.m:5654-5657`).
+ */
+function shipContactKind(scanClass: ScanClass): NpcContactKind {
+  if (scanClass === "CLASS_CARGO") return "cargo";
+  return scanClass === "CLASS_POLICE" ? "police" : "neutral";
 }
 
 /**

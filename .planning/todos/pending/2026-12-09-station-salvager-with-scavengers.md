@@ -31,7 +31,7 @@ The entry itself is small, but it needs a ship type Wegolite does not have yet:
 
 - the scavenger role and its AI (WORLD-08b, deferred with shuttles at milestone v2.4 scoping, 2026-11-25);
 - the scavenger's return to the dock, which should go through the faithful station launch and dock queue
-  (WORLD-13, placed in v2.5 by the owner, 2026-12-05, ROADMAP D18); the docking stand-in's missing approach queue
+  (WORLD-13, placed in v2.5 by the owner, 2026-12-05, ROADMAP D18, and deferred again on 2026-12-13, S10); the docking stand-in's missing approach queue
   already causes station-mouth deaths (Phase 23.1 D-28), and another docking stream would add to them.
 
 ## Proposal

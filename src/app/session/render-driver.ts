@@ -28,13 +28,21 @@ import type { System } from "../../content/types.js";
 import type { FlightState } from "../../sim/flight/state.js";
 import { nearestSurfaceDistance, torusFactor } from "../../sim/flight/torus.js";
 import { countdownSecondsRemaining } from "../../sim/hyperspace/countdown.js";
-import { hostilesNearPlayer } from "../../sim/combat/alert.js";
+import {
+  hostilesNearPlayer,
+  planetAltitudeDial,
+} from "../../sim/combat/alert.js";
+import { isSkimming } from "../../sim/combat/heat.js";
+import { towedToPlayer } from "../../sim/combat/scoop.js";
 import { identTargetSnapshot } from "../../sim/combat/ident.js";
-import { add, dot, rotate, scale, sub, vec } from "../../sim/math.js";
+import { add, dot, length, rotate, scale, sub, vec } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
-import { PLAYER_COLLISION_RADIUS_M } from "../../sim/npc/stats.js";
+import { playerCollisionRadius } from "../../sim/npc/stats.js";
+import { holdPodsUsed } from "../../sim/economy/cargo.js";
+import { FUEL_CAPACITY } from "../../sim/player/outfitting.js";
 import type { DockBox } from "../../sim/dock/geometry.js";
 import { aegisStatus } from "../../sim/world/aegis.js";
+import { capsuleNearPlayer } from "../../sim/world/capsule.js";
 import {
   cargoContacts,
   debrisContacts,
@@ -42,6 +50,7 @@ import {
 } from "../../sim/world/contacts.js";
 import type { DebrisContact } from "../../sim/world/contacts.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
+import { createShipField } from "../../sim/world/ship-field.js";
 import {
   buoyPosition,
   isBuoyDestroyed,
@@ -60,6 +69,7 @@ import {
 } from "../../render/launch-camera.js";
 import type { CameraPose } from "../../render/launch-camera.js";
 import { drawFrame } from "../../render/frame-counters.js";
+import { starGlareAlpha } from "../../render/bodies/star-glare.js";
 import {
   PLAYER_SUN_GLARE_FILTER,
   sunGlareAlpha,
@@ -98,6 +108,7 @@ import {
 import { projectIdentFrame } from "../../render/hud/projection.js";
 import type { IdentFrame } from "../../render/hud/projection.js";
 import { buildHudModel, preRollHudState } from "../hud-model.js";
+import type { HudScoopFacts } from "../hud-model.js";
 import { hintGauges } from "../hints.js";
 import type { HintContext } from "../hints.js";
 import type { LaunchSequence } from "../launch-sequence.js";
@@ -105,6 +116,7 @@ import type { NpcModelLoader } from "../npc-models.js";
 import type { WegoliteProbe } from "../probe.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SessionState } from "./context.js";
+import { scoopFittingFor } from "./step-options.js";
 import type { TrafficContent } from "./traffic.js";
 
 /**
@@ -313,6 +325,12 @@ export function shipBoxSizes(
   );
 }
 
+/** Oolite's `fuel-scoop-active` (`descriptions.plist:545`). */
+const FUEL_SCOOP_ACTIVE_TEXT = "Fuel scoop active.";
+
+/** The line of the overheating warning (D-01, FIDELITY E-420). */
+const CABIN_OVERHEATING_TEXT = "Cabin overheating";
+
 /**
  * A debris contact drawn `seconds` after the death (D-01c): the position
  * advanced by the contact's velocity, every other field kept.
@@ -518,9 +536,15 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         viewPose.orientation,
         viewTime,
       );
-    } else if (currentState.mode === "inFlight") {
+    } else if (
+      currentState.mode === "inFlight" ||
+      currentState.mode === "escapePod"
+    ) {
       // CBT-04: the camera follows the sim's current view (also the weapon
-      // facing); a missing combat state is the fore view.
+      // facing); a missing combat state is the fore view. The escape pod's
+      // ride uses the same camera from the pod's pose: the eject sets the view
+      // fore, so the player watches the abandoned ship drift away ahead
+      // (Phase 31, D-04).
       camera = computeViewCamera(
         pose.position,
         pose.orientation,
@@ -602,6 +626,21 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
             stationBox,
           });
     currentScene.sun.setGlare(glare);
+    // Oolite's star glare (FIDELITY's "Star glare" row), set on every frame,
+    // drawn or not, as the glare above: from the camera's distance, never the
+    // ship's; 0 while docked, as behind Oolite's GUI screen; the pause keeps
+    // the frame drawn before it.
+    const starGlare =
+      camera === null
+        ? 0
+        : starGlareAlpha({
+            cameraDistance: length(
+              sub(cameraWorld, currentLayout.sun.position),
+            ),
+            sunRadius: currentLayout.sun.radius,
+            coronaFlare: currentScene.sun.coronaFlare,
+          });
+    currentScene.sun.setStarGlare(starGlare);
     // Plan 18-08: the buoys as the live world has them, read at this frame and
     // not kept (G-8). The one value feeds the scene and the scanner, so a
     // destroyed buoy leaves both on the same frame and a moved one is drawn,
@@ -628,10 +667,16 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // and while dead or paused the field keeps its last colour (the next live
     // frame recomputes it); behind the galactic chart the loop does not call
     // this function.
+    // The player's sphere is the capsule's in the pod: Oolite's shadow test
+    // reads `collision_radius` (`CollisionRegion.m:383`), which `setMesh:`
+    // sets at the eject.
     if (camera !== null && !dead && !ctx.runtime.paused) {
       const colours = dustColoursFor(ctx.core.system);
       const sunlit = playerSunlit(
-        { position: cameraWorld, radius: PLAYER_COLLISION_RADIUS_M },
+        {
+          position: cameraWorld,
+          radius: playerCollisionRadius(currentState.mode),
+        },
         currentLayout.sun,
         dustShadowOccluders({
           camera: cameraWorld,
@@ -675,9 +720,19 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // `hyperspeedFactor` is on every update (`PlayerEntity.m:2954-2973`),
     // engaged or not; the sim's `torus.factor` is not it, because
     // `disengageTorus` sets that to 1 while the speed is still above the
-    // maximum.
+    // maximum. It reads the live buoys of the world this frame draws, through
+    // the same field the sim's drive reads (WORLD-30, D-13); the drive reads
+    // the world its tick started with, so after a tick that destroys or moves
+    // a buoy the drive follows on the next tick and the dust at once, as every
+    // field query of the flight step lags the tick that changed the world.
     const hyperspeedFactor = torusFactor(
-      nearestSurfaceDistance(currentState.position, currentLayout),
+      nearestSurfaceDistance(
+        currentState.position,
+        currentLayout,
+        world === undefined
+          ? undefined
+          : createShipField(world, undefined, undefined),
+      ),
       currentConfig.scannerRange,
     );
     // `applyFrame` put the camera at the render origin for this frame; the
@@ -785,6 +840,17 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     const messageClock =
       currentState.flightTime + ctx.runtime.dockedMessageSeconds;
     messages.advance(messageClock);
+    // Whether fuel flows now (`isSkimming`, plan 30-04), asked once per frame
+    // of the live state. Only a ship in flight skims (D-14), and the question
+    // never reads the `fuelScooped` events (D-11), which come seconds apart at
+    // low speed.
+    const skimming =
+      currentState.mode === "inFlight" &&
+      isSkimming(currentState.position, currentState.speed, currentLayout.sun, {
+        working: scoopFittingFor(ctx.core.profile).working,
+        fuel: ctx.core.profile.fuel,
+        capacity: FUEL_CAPACITY,
+      });
     // D-09 (quick task 261118-cyn): Oolite writes the countdown into the
     // message queue from the player's update, not the draw, on every frame of
     // the countdown with a 1 s row time (`PlayerEntity.m:3443-3450`); the
@@ -802,6 +868,26 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
         `Witchspace to ${destination} in ${String(seconds)} s.`,
         1,
       );
+    }
+    // D-02 (FIDELITY E-419): "Fuel scoop active." stays on the screen for as
+    // long as fuel flows, where Oolite shows it for one second only
+    // (`PlayerEntity.m:2653`, `Universe.m:6258-6267`). It asks the same
+    // question as the scoop indicator and nothing else (D-11), so the text
+    // and the indicator start and stop on the same frame; the text then fades
+    // within a second.
+    if (skimming) messages.sustain(FUEL_SCOOP_ACTIVE_TEXT, 1);
+    // D-01 (FIDELITY E-420): "Cabin overheating" once per approach, when the
+    // sun or the air heats the cabin to half of the CT gauge. The sim driver
+    // asks once per fixed step (review WR-01) and leaves the answer pending;
+    // this frame posts it and clears it. One call is enough: the kept row
+    // lives four seconds by itself, and no countdown or skim text writes over
+    // it (plan 30-05). Only a ship in flight warns, so a line asked for by a
+    // step that a dock followed in the same frame is dropped.
+    if (ctx.core.heatWarningPending) {
+      ctx.core.heatWarningPending = false;
+      if (currentState.mode === "inFlight") {
+        messages.sustain(CABIN_OVERHEATING_TEXT, MESSAGE_DURATION_SECONDS);
+      }
     }
 
     // The flight HUD is drawn while launching and in the launch pre-roll, as
@@ -864,15 +950,52 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
             hudState.position,
             currentLayout,
           ),
+          scoop: scoopFacts(skimming),
         },
       );
-      currentHud.draw(model);
+      // D-04: during the escape pod's ride Oolite skips the HUD and still
+      // draws the message area (`Universe.m:4718-4736`). The model is still
+      // built and kept, so the HUD probe reads fresh rows and contacts.
+      if (currentState.mode === "escapePod") {
+        currentHud.drawMessages(model.messageRows);
+      } else {
+        currentHud.draw(model);
+      }
       ctx.core.lastModel = model;
     }
     // Hints read the live sim state on purpose, never the pre-roll copy
     // (quick 261118-spu, PD-3).
     showHint(currentState);
     updateProbe();
+  }
+
+  /**
+   * The scoop indicator's facts for this frame (D-03), read from the live
+   * profile, hold and world and kept nowhere. The pods are the ones Oolite
+   * counts (`PlayerEntity.m:4440`): the docked manifest's while the launch
+   * pre-roll still shows the docked ship (the cargo becomes pods at the launch
+   * step), the hold's in flight. A towed pod makes the scoop active as fuel
+   * does (`skimming`, asked once for the frame).
+   *
+   * The manifest's pods are counted with `holdPodsUsed`, which builds no pod:
+   * for a validated hold it equals the length of `holdPods`, the pods the
+   * launch makes (`cargo.ts`; the property test in `tests/sim/economy/
+   * cargo.test.ts`). The loaded commodities still gate it, as before.
+   */
+  function scoopFacts(skimming: boolean): HudScoopFacts {
+    const profile = ctx.core.profile;
+    const fitting = scoopFittingFor(profile);
+    const manifestPods =
+      ctx.core.state?.mode === "docked" && ctx.core.commodities !== undefined
+        ? holdPodsUsed(profile.cargo, ctx.core.commodityUnits)
+        : 0;
+    return {
+      working: fitting.working,
+      pods: manifestPods + (ctx.core.combat?.hold.length ?? 0),
+      capacity: fitting.capacityPods,
+      towing: towedToPlayer(ctx.core.worldLifecycle?.world),
+      skimming,
+    };
   }
 
   /**
@@ -926,8 +1049,20 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
       inDockingRange:
         currentLayout !== undefined &&
         aegisStatus(currentState.position, currentLayout) === "dockingRange",
+      // D-13: a live capsule inside the scanner's range, as a boolean.
+      capsuleNearby: capsuleNearPlayer(
+        ctx.core.worldLifecycle?.world,
+        currentState.position,
+      ),
       // The bars `buildHudModel` stored for this frame (quick task 261118-ioj).
-      gauges: hintGauges(ctx.core.lastModel?.bars),
+      // The ALT hint reads the planet's dial of the live state, never the bar
+      // (D-08).
+      gauges: hintGauges(
+        ctx.core.lastModel?.bars,
+        currentLayout === undefined
+          ? 1
+          : planetAltitudeDial(currentState.position, currentLayout),
+      ),
     };
     const hint = currentHints.maybeShow(context);
     if (hint === null) return;

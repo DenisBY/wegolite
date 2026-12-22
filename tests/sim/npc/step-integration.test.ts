@@ -288,7 +288,7 @@ describe("flightTableFrom and massFor", () => {
     expect(table[1]?.forwardWeapon).toBe("EQ_WEAPON_NONE");
   });
 
-  it("the real table has the 29 committed kinds (plan 21-08)", () => {
+  it("the real table has the 31 committed kinds (plans 21-08 and 27-08)", () => {
     const table = realNpcFlightTable();
     expect(table.map((row) => row.specKey)).toEqual([
       "adder",
@@ -301,9 +301,11 @@ describe("flightTableFrom and massFor", () => {
       "boa-pirate",
       "cobra3-alternate",
       "cobra3-pirate",
+      "cobra3-player",
       "cobra3-trader",
       "cobramk1",
       "cobramk1-alt",
+      "escape-capsule",
       "ferdelance",
       "gecko",
       "krait",

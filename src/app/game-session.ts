@@ -432,7 +432,6 @@ export function createGameSession(options: GameSessionOptions): GameSession {
     ensureSelection,
     updateProbe: probePublisher.updateProbe,
     syncSaveProbe: probePublisher.syncSaveProbe,
-    syncEconomyProbe: probePublisher.syncEconomyProbe,
     bindTestHook: probePublisher.bindTestHook,
   });
   const {
@@ -512,9 +511,10 @@ export function createGameSession(options: GameSessionOptions): GameSession {
       autosave,
       closeChart: chartController.closeChart,
       closeFlightStatus: flightStatusController.closeFlightStatus,
+      galaxy,
     }),
     damageFlow: createDamageFlow(ctx, { commitProfile, messages }),
-    hudMessages: createHudMessages({ messages }, ctx),
+    hudMessages: createHudMessages({ messages, galaxy }, ctx),
     dockFeedback: createDockFeedbackFlow(ctx, { messages }),
     hyperspaceFlow: createHyperspaceFlow(ctx, {
       messages,

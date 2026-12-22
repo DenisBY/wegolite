@@ -34,6 +34,7 @@ import {
   setWormholeTargetUntil,
   wormholeTargetUntil,
 } from "../ai/priority/state.js";
+import { TICKS_PER_SECOND } from "../ai/time.js";
 import type { AiComponent } from "../ai/types.js";
 import type { Facing } from "../combat/mounts.js";
 import {
@@ -106,6 +107,12 @@ function isBounded(n: number): boolean {
 function isNonNegativeBounded(n: number): boolean {
   return isBounded(n) && n >= 0;
 }
+
+/**
+ * The self-destruct delay of an abandoned police or defence hull, 10 s
+ * (`oolite-priorityai.js:5586`), in ticks (`ShipControl.startSelfDestruct`).
+ */
+const SELF_DESTRUCT_TICKS = 10 * TICKS_PER_SECOND;
 
 /** The status bits of each offence a script can mark (`ShipControl.markOffender`). */
 const OFFENCE_BITS: Readonly<Record<ScriptOffence, number>> = {
@@ -664,14 +671,32 @@ export function createShipControl(
       // An empty role is a ship's own (`spawnEntity` takes one): a refused
       // escort must get it back.
       if (self === undefined || (role !== "" && !isRole(role))) return;
+      // The leader as `group.leader` reads it (`WorldView.groupLeader`): a
+      // live ship that left the group is not its leader (`OOShipGroup.m:
+      // 277-278`), so a member cannot recast an abandoned hulk.
       const own = world.groups.find((group) => group.id === self.groupId);
-      if (target !== self.id && target !== own?.leader) return;
+      const leader =
+        own !== undefined && world.store.get(own.leader)?.groupId === own.id
+          ? own.leader
+          : NO_ENTITY;
+      if (target !== self.id && (leader === NO_ENTITY || target !== leader)) {
+        return;
+      }
       const ship = world.store.get(target);
       if (ship !== undefined) ship.role = role;
     },
     dockEscorts(id: EntityId): void {
       if (actor(id) === undefined) return;
       dockEscortsFor(world, id);
+    },
+    startSelfDestruct(id: EntityId): void {
+      const self = actor(id);
+      if (self === undefined || !self.hulk) return;
+      if (self.selfDestructTick !== undefined) return;
+      // Held at the clock's last tick, as the station's launch block is
+      // (`blockLaunches`, `./departure.ts`): a wrapped uint32 would be a
+      // moment already past.
+      self.selfDestructTick = Math.min(MAX_UINT32, tick + SELF_DESTRUCT_TICKS);
     },
   };
 }

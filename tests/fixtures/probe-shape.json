@@ -49,6 +49,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -224,6 +225,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -286,6 +288,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -323,6 +326,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -459,6 +463,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -521,6 +526,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -558,6 +564,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -694,6 +701,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -756,6 +764,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -793,6 +802,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -929,6 +939,7 @@
       "messageRows": {
         "[]": ["string"]
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -991,6 +1002,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -1028,6 +1040,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -1164,6 +1177,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -1226,6 +1240,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -1255,6 +1270,7 @@
       "showCalibrationCard": "function",
       "spawnTestAnarchy": "function",
       "spawnTestAttacker": "function",
+      "spawnTestCapsules": "function",
       "spawnTestFlyers": "function",
       "spawnTestPods": "function",
       "spawnTestShooter": "function",
@@ -1283,6 +1299,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {
@@ -1419,6 +1436,7 @@
       "messageRows": {
         "[]": []
       },
+      "scoop": "string",
       "shieldAft": "number",
       "shieldFwd": "number"
     },
@@ -1481,6 +1499,7 @@
     "sim": {
       "aiFaults": "number",
       "clock": "string",
+      "doppelganger": "boolean",
       "entities": "number",
       "epoch": "number",
       "tick": "number",
@@ -1510,6 +1529,7 @@
       "showCalibrationCard": "function",
       "spawnTestAnarchy": "function",
       "spawnTestAttacker": "function",
+      "spawnTestCapsules": "function",
       "spawnTestFlyers": "function",
       "spawnTestPods": "function",
       "spawnTestShooter": "function",
@@ -1538,6 +1558,7 @@
       "stationFlashers": "number",
       "npcFlashers": "number",
       "sunGlare": "number",
+      "starGlare": "number",
       "stationKind": "string",
       "stationModel": "string",
       "stationOrientation": {

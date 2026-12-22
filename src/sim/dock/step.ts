@@ -65,10 +65,10 @@ import { add, dot, rotate, scale, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import type { BounceAxis, BounceCause, SimEvent } from "../events.js";
 import { hasDrift } from "../flight/drift.js";
-import { clearHyperspaceAttempt, dockMouthPosition } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import type { SystemLayout } from "../world/layout.js";
 import { classifyCorridor, dockSnapshot, isFiniteBox } from "./corridor.js";
+import { enterDocked } from "./enter.js";
 import type { DockGeometry } from "./geometry.js";
 import { hullContact } from "./hull.js";
 
@@ -205,27 +205,7 @@ export function stepDocking(
 
   // Capture: dock and return, so no other branch can run.
   if (classification.outcome === "capture") {
-    state.mode = "docked";
-    state.speed = 0;
-    state.pitchRate = 0;
-    state.rollRate = 0;
-    state.impulse = vec(0, 0, 0);
-    // A docked ship carries no drift (D-02); Oolite's `leaveDock:` zeroes it
-    // again on the way out (PlayerEntity.m:6465).
-    state.drift = vec(0, 0, 0);
-    state.position = dockMouthPosition(layout);
-    state.orientation = layout.stationBaseQuat;
-    state.torus = {
-      engaged: false,
-      factor: 1,
-      massLocked: false,
-      lastFactor: 1,
-    };
-    state.dockArmed = false;
-    state.dockCount += 1;
-    // A dock ends the jump attempt; a relaunch must not resume the countdown.
-    clearHyperspaceAttempt(state);
-    return [{ kind: "docked", via: "manual", clockDelta: 0 }];
+    return enterDocked(state, layout, "manual", 0);
   }
 
   // Straddle: the opposite-edge failure (D-05). It resolves first and

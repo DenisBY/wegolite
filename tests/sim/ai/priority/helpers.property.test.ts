@@ -526,6 +526,10 @@ function viewOf(c: Case): WorldView {
     locationFromCode: () => {
       throw new Error("the helpers property view answers no locationFromCode");
     },
+    heatInsulation: () => 1,
+    randomSpatial: () => {
+      throw new Error("the helpers property view answers no randomSpatial");
+    },
     cargoSpace: (id) => {
       const used = byId(id)?.bounty ?? 0;
       return { capacity: 20, used, available: Math.max(0, 20 - used) };

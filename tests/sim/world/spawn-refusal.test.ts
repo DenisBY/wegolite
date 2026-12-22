@@ -16,6 +16,13 @@ import type { AiComponent } from "../../../src/sim/ai/types.js";
 import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
+import {
+  MAX_ESCAPE_PODS,
+  MAX_HEAT_INSULATION,
+  MAX_SHIP_TEMPERATURE,
+  MAX_UINT32,
+  MIN_HEAT_INSULATION,
+} from "../../../src/sim/world/limits.js";
 import { createEntityStore } from "../../../src/sim/world/store.js";
 import {
   SPAWN_REFUSALS,
@@ -325,6 +332,195 @@ describe("spawnEntity refuses malformed input (FOUND-16)", () => {
   });
 });
 
+describe("the v6 SpawnInit members (FOUND-21)", () => {
+  it.each([
+    ["a string", "61"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a temperature that is %s as malformed",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-1", -1],
+    ["above MAX_SHIP_TEMPERATURE", MAX_SHIP_TEMPERATURE * 2],
+  ] as const)(
+    "should refuse a temperature of %s as outOfDomain",
+    (_name, temperature) => {
+      expectRefusal(createWorld(1), init({ temperature }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 60 without a temperature and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const zero = spawnEntity(world, init({ temperature: 0 }), 0);
+    const top = spawnEntity(
+      world,
+      init({ temperature: MAX_SHIP_TEMPERATURE }),
+      0,
+    );
+    expect(none.ok && none.entity.temperature).toBe(60);
+    expect(zero.ok && zero.entity.temperature).toBe(0);
+    expect(top.ok && top.entity.temperature).toBe(MAX_SHIP_TEMPERATURE);
+  });
+});
+
+describe("the heatInsulation SpawnInit member (FOUND-21, D-14)", () => {
+  it.each([
+    ["a string", "6"],
+    ["null", null],
+    ["an object", {}],
+  ] as const)(
+    "should refuse a heat insulation that is %s as malformed",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["0.1, below MIN_HEAT_INSULATION", 0.1],
+    ["2e7, above MAX_HEAT_INSULATION", 2e7],
+  ] as const)(
+    "should refuse a heat insulation of %s as outOfDomain",
+    (_name, heatInsulation) => {
+      expectRefusal(createWorld(1), init({ heatInsulation }), 0, "outOfDomain");
+    },
+  );
+
+  it("should spawn at 1 without a heat insulation and store the bounds as given", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const low = spawnEntity(
+      world,
+      init({ heatInsulation: MIN_HEAT_INSULATION }),
+      0,
+    );
+    const high = spawnEntity(
+      world,
+      init({ heatInsulation: MAX_HEAT_INSULATION }),
+      0,
+    );
+    expect(none.ok && none.entity.heatInsulation).toBe(1);
+    expect(low.ok && low.entity.heatInsulation).toBe(0.125);
+    expect(high.ok && high.entity.heatInsulation).toBe(1e7);
+  });
+});
+
+describe("the abandoned-ship SpawnInit members (FOUND-21)", () => {
+  it.each([
+    ["hulk a number", { hulk: 1 }],
+    ["hulk null", { hulk: null }],
+    ["selfDestructTick a string", { hulk: true, selfDestructTick: "1200" }],
+    ["selfDestructTick null", { hulk: true, selfDestructTick: null }],
+    ["escapePodsLaunched a string", { escapePodsLaunched: "1" }],
+    ["escapePodsLaunched null", { escapePodsLaunched: null }],
+  ] as const)("should refuse %s as malformed", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "malformed");
+  });
+
+  it.each([
+    ["escapePodsLaunched -1", { escapePodsLaunched: -1 }],
+    ["escapePodsLaunched 0.5", { escapePodsLaunched: 0.5 }],
+    [
+      "escapePodsLaunched over MAX_ESCAPE_PODS",
+      { escapePodsLaunched: MAX_ESCAPE_PODS + 1 },
+    ],
+    ["selfDestructTick -1", { hulk: true, selfDestructTick: -1 }],
+    ["selfDestructTick 1.5", { hulk: true, selfDestructTick: 1.5 }],
+    [
+      "selfDestructTick over MAX_UINT32",
+      { hulk: true, selfDestructTick: MAX_UINT32 + 1 },
+    ],
+    ["selfDestructTick without a hulk", { selfDestructTick: 1200 }],
+    [
+      "selfDestructTick with hulk false",
+      { hulk: false, selfDestructTick: 1200 },
+    ],
+  ] as const)("should refuse %s as outOfDomain", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "outOfDomain");
+  });
+
+  it("should spawn pristine without the members and store the bounds as given", () => {
+    // Arrange
+    const world = createWorld(1);
+
+    // Act
+    const none = spawnEntity(world, init(), 0);
+    const abandoned = spawnEntity(
+      world,
+      init({
+        hulk: true,
+        selfDestructTick: MAX_UINT32,
+        escapePodsLaunched: MAX_ESCAPE_PODS,
+      }),
+      0,
+    );
+
+    // Assert
+    expect(none.ok && none.entity.hulk).toBe(false);
+    expect(none.ok && "selfDestructTick" in none.entity).toBe(false);
+    expect(none.ok && none.entity.escapePodsLaunched).toBe(0);
+    expect(abandoned.ok && abandoned.entity.hulk).toBe(true);
+    expect(abandoned.ok && abandoned.entity.selfDestructTick).toBe(MAX_UINT32);
+    expect(abandoned.ok && abandoned.entity.escapePodsLaunched).toBe(
+      MAX_ESCAPE_PODS,
+    );
+  });
+});
+
+describe("the crew SpawnInit member (FOUND-21)", () => {
+  const CREW = {
+    seed: [12, 200, 7, 0, 255, 99],
+    originSystem: 7,
+    legalStatus: 64,
+    insuranceCredits: 250,
+  };
+
+  it.each([
+    ["a string", "crew"],
+    ["a number", 7],
+    ["an array", [1, 2, 3]],
+    ["a seed that is not an array", { ...CREW, seed: "123456" }],
+    ["a seed byte that is a string", { ...CREW, seed: [1, 2, "3", 4, 5, 6] }],
+    ["a seed with a hole", { ...CREW, seed: seedWithHole() }],
+    ["a legal status that is a string", { ...CREW, legalStatus: "64" }],
+    ["a missing insurance", { ...CREW, insuranceCredits: undefined }],
+  ] as const)("should refuse a crew that is %s as malformed", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "malformed");
+  });
+
+  it.each([
+    ["five seed bytes", { ...CREW, seed: [1, 2, 3, 4, 5] }],
+    ["a seed byte of 256", { ...CREW, seed: [1, 2, 256, 4, 5, 6] }],
+    ["a seed byte of 1.5", { ...CREW, seed: [1, 2, 1.5, 4, 5, 6] }],
+    ["an origin system of 256", { ...CREW, originSystem: 256 }],
+    ["a legal status past its bound", { ...CREW, legalStatus: 65536 }],
+    ["a NaN insurance", { ...CREW, insuranceCredits: Number.NaN }],
+    ["an extra key", { ...CREW, name: "Ronald" }],
+  ] as const)("should refuse a crew with %s as outOfDomain", (_name, crew) => {
+    expectRefusal(createWorld(1), init({ crew }), 0, "outOfDomain");
+  });
+
+  it("should spawn without crew as null and store a copy of a valid crew", () => {
+    const world = createWorld(1);
+    const none = spawnEntity(world, init(), 0);
+    const explicit = spawnEntity(world, init({ crew: null }), 0);
+    const crewed = spawnEntity(world, init({ crew: CREW }), 0);
+    expect(none.ok && none.entity.crew).toBeNull();
+    expect(explicit.ok && explicit.entity.crew).toBeNull();
+    expect(crewed.ok && crewed.entity.crew).toEqual(CREW);
+    expect(crewed.ok && crewed.entity.crew?.seed).not.toBe(CREW.seed);
+  });
+});
+
 describe("the v5 SpawnInit members (FOUND-20)", () => {
   it.each(V5_SCALARS.map((field) => [field.key, field] as const))(
     "%s: wrong types are malformed, out-of-bound values outOfDomain, bounds spawn",
@@ -364,13 +560,10 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
   const ALL_NULL = { fore: null, aft: null, port: null, starboard: null };
 
   it.each([
-    ["injector a number", { injector: 5 }, "malformed"],
-    [
-      "injector accumulator a string",
-      { injector: { accumulator: "1" } },
-      "malformed",
-    ],
-    ["injector accumulator missing", { injector: {} }, "malformed"],
+    ["hasInjectors a number", { hasInjectors: 1 }, "malformed"],
+    ["hasInjectors null", { hasInjectors: null }, "malformed"],
+    ["fuelAccumulator a string", { fuelAccumulator: "1" }, "malformed"],
+    ["fuelAccumulator null", { fuelAccumulator: null }, "malformed"],
     ["weaponTypes a number", { weaponTypes: 5 }, "malformed"],
     ["weaponTypes null", { weaponTypes: null }, "malformed"],
     [
@@ -383,19 +576,16 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
       { weaponTypes: { ...ALL_NULL, aft: 7 } },
       "malformed",
     ],
+    ["fuelAccumulator 1.000001", { fuelAccumulator: 1.000001 }, "outOfDomain"],
     [
-      "injector accumulator 1.000001",
-      { injector: { accumulator: 1.000001 } },
+      "fuelAccumulator -0.000001",
+      { fuelAccumulator: -0.000001 },
       "outOfDomain",
     ],
+    ["fuelAccumulator NaN", { fuelAccumulator: Number.NaN }, "outOfDomain"],
     [
-      "injector accumulator -0.000001",
-      { injector: { accumulator: -0.000001 } },
-      "outOfDomain",
-    ],
-    [
-      "injector accumulator NaN",
-      { injector: { accumulator: Number.NaN } },
+      "fuelAccumulator Infinity",
+      { fuelAccumulator: Number.POSITIVE_INFINITY },
       "outOfDomain",
     ],
     [
@@ -422,24 +612,30 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
     expect(world.store.nextId).toBe(101);
   });
 
-  it("an injector, per-facing weapon types and a fine mark spawn and are stored by copy", () => {
+  it("injectors, a fuel accumulator, per-facing weapon types and a fine mark spawn and are stored by copy", () => {
     const world = createWorld(1);
-    const injector = { accumulator: 0.5 };
     const weaponTypes = { ...ALL_NULL, aft: "EQ_WEAPON_NONE" };
     const result = spawnEntity(
       world,
-      init({ injector, weaponTypes, markedForFines: true }),
+      init({
+        hasInjectors: true,
+        fuelAccumulator: 0.5,
+        weaponTypes,
+        markedForFines: true,
+      }),
       0,
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.entity.injector).toEqual({ accumulator: 0.5 });
-    expect(result.entity.injector).not.toBe(injector);
+    expect(result.entity.hasInjectors).toBe(true);
+    expect(result.entity.fuelAccumulator).toBe(0.5);
     expect(result.entity.weaponTypes).toEqual(weaponTypes);
     expect(result.entity.weaponTypes).not.toBe(weaponTypes);
     expect(result.entity.markedForFines).toBe(true);
     const plain = spawnEntity(world, init(), 0);
-    expect(plain.ok && plain.entity.injector).toBeNull();
+    // Oolite's 1.0 for every ship (`ShipEntity.m:557`), injectors or not (D-07).
+    expect(plain.ok && plain.entity.hasInjectors).toBe(false);
+    expect(plain.ok && plain.entity.fuelAccumulator).toBe(1);
     expect(plain.ok && plain.entity.weaponTypes).toEqual(ALL_NULL);
     expect(plain.ok && plain.entity.markedForFines).toBe(false);
     expect(plain.ok && plain.entity.weapon).toEqual({
@@ -453,3 +649,14 @@ describe("the v5 SpawnInit members (FOUND-20)", () => {
     });
   });
 });
+
+/** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
+function seedWithHole(): number[] {
+  const seed = new Array<number>(6);
+  seed[0] = 12;
+  seed[2] = 7;
+  seed[3] = 0;
+  seed[4] = 255;
+  seed[5] = 99;
+  return seed;
+}

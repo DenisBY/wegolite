@@ -30,10 +30,7 @@ import {
   sunLightFor,
   type Rgb,
 } from "../../src/render/lighting";
-import {
-  ATMOSPHERE_DEPTH,
-  atmosphereCosThreshold,
-} from "../../src/render/bodies/atmosphere";
+import { atmosphereCosThreshold } from "../../src/render/bodies/atmosphere";
 import { generateNebulaQuads } from "../../src/render/bodies/nebulae";
 import { srgbToLinear } from "../../src/render/color";
 import {
@@ -72,6 +69,7 @@ import {
   type TileDecode,
   type Vec3,
 } from "../../src/render/oolite-output";
+import { ATMOSPHERE_DEPTH } from "../../src/sim/world/atmosphere";
 
 /** Rule 1 (voted, plan 22.3-05 SUMMARY "The vote"): the per-channel tolerance floor and sd factor. */
 const TOLERANCE_FLOOR_LEVELS = 2.0;

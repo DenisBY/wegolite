@@ -144,7 +144,7 @@ test("each NPC role model is fetchable on demand and every texture it references
 
   const results = await page.evaluate(fetchGlbs, glbPaths);
 
-  // Plan 21-04: the model count follows the compiled records (29 today), so the
+  // Plan 21-04: the model count follows the compiled records (31 today), so the
   // roster plan grows the catalogue without editing this spec; the floor keeps
   // it from passing on an empty catalogue.
   expect(glbPaths.length, "NPC model count (vacuity guard)").toBeGreaterThan(0);

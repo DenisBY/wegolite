@@ -26,6 +26,10 @@
  *
  * `spawnTestPods` (plan 24-17, CBT-11) is the fifth: cargo pods at rest ahead of
  * the player's scoop, for the pod draw-call reading and the scoop journey.
+ *
+ * `spawnTestCapsules` (plan 32-04, AI-17) is the sixth: escape capsules at rest
+ * ahead of the player with fixed test crews and no AI, for the capsule's
+ * collapse and rescue specs.
  */
 
 import { PLAYER_SCOOP_POSITION } from "../combat/scoop.js";
@@ -47,11 +51,14 @@ import {
 import type { Quat, Vec3 } from "../math.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcFlightStats } from "../npc/stats.js";
+import { spawnCapsule } from "../world/capsule.js";
+import type { CapsuleModel } from "../world/capsule.js";
+import type { CrewRecord } from "../world/crew.js";
 import { DEBRIS_ENTITY_LIMIT, spawnCargoPiece } from "../world/debris.js";
 import type { DebrisModel, PodContents } from "../world/debris.js";
 import { CARGO_KINDS } from "../world/entity.js";
 import type { SpawnInit } from "../world/entity.js";
-import { MAX_ENTITIES, PLAYER_ID } from "../world/ids.js";
+import { MAX_ENTITIES, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { ScanClass } from "../world/ids.js";
 import { MAX_UINT32 } from "../world/limits.js";
 import { isScanClass } from "../world/populate.js";
@@ -377,8 +384,8 @@ export function spawnTestFlyers(
 
 /**
  * The radius of the anarchy ring, in metres, in the plane square to the player's
- * nose. At 1,200 m the 29 catalogue hulls (largest radius about 86 m) sit about
- * 260 m apart, so none touches another, and the ring stays well clear of the
+ * nose. At 1,200 m the 31 catalogue hulls (largest radius about 86 m) sit about
+ * 243 m apart, so none touches another, and the ring stays well clear of the
  * nose axis the cargo shooter and the player's lasers use.
  */
 export const ANARCHY_RING_RADIUS_M = 1_200;
@@ -535,6 +542,99 @@ export function spawnTestPods(
       TEST_POD_CONTENTS,
     );
     if (pod === undefined) return false;
+  }
+  return true;
+}
+
+/** Lave, system 7 of the first galaxy: the test crews' origin. */
+const TEST_CREW_ORIGIN = 7;
+
+/**
+ * The three fixed crews of the test capsules, in spawn order and then again:
+ * insured (legal status 0, insurance 125), legal (legal status 40, no
+ * insurance) and neither (0, 0), each with a fixed seed and origin Lave, so a
+ * spec that docks with them is deterministic (plan 32-12).
+ */
+export const TEST_CAPSULE_CREWS: readonly CrewRecord[] = Object.freeze([
+  Object.freeze({
+    seed: Object.freeze([0x11, 0x22, 0x33, 0x44, 0x55, 0x66] as const),
+    originSystem: TEST_CREW_ORIGIN,
+    legalStatus: 0,
+    insuranceCredits: 125,
+  }),
+  Object.freeze({
+    seed: Object.freeze([0x21, 0x43, 0x65, 0x87, 0xa9, 0xcb] as const),
+    originSystem: TEST_CREW_ORIGIN,
+    legalStatus: 40,
+    insuranceCredits: 0,
+  }),
+  Object.freeze({
+    seed: Object.freeze([0x9e, 0x37, 0x79, 0xb9, 0x7f, 0x4a] as const),
+    originSystem: TEST_CREW_ORIGIN,
+    legalStatus: 0,
+    insuranceCredits: 0,
+  }),
+]);
+
+/**
+ * Where `spawnTestCapsules` puts its capsules: `"scoop"` on the line through
+ * the player's scoop along the nose (to be scooped), `"nose"` on the line
+ * through the player's position along the nose (in the laser's line).
+ */
+export type TestCapsuleLine = "scoop" | "nose";
+
+/**
+ * Spawn `count` escape capsules at rest ahead of the player (plan 32-04,
+ * AI-17), on `line`: the first `TEST_POD_DISTANCE` metres ahead and each
+ * further one `TEST_POD_SPACING` metres on, with the player's orientation,
+ * the crews of `TEST_CAPSULE_CREWS` in turn, no owner, no AI, temperature 0
+ * and the idle behaviour, each through `spawnCapsule`.
+ *
+ * It returns false and leaves the world untouched when `count` is not an
+ * integer 1 to `MAX_TEST_PODS`, when `line` is neither line, when the debris
+ * gate would refuse any of the capsules, or when the first capsule is refused
+ * (a pose or a model outside the world's domain). A later capsule refused
+ * (its pose further along the nose outside the domain, or a spent id range:
+ * the debris gate above is the only check made for the whole batch) returns
+ * false too and keeps the capsules spawned before it; a spent id range can
+ * refuse any capsule of the batch: the first keeps none, a later one keeps the
+ * earlier ones. Reachable only from the `?test=1`
+ * hook, which taints the session first, and from tests.
+ */
+export function spawnTestCapsules(
+  world: World,
+  player: Pick<FlightState, "position" | "orientation">,
+  model: CapsuleModel,
+  tick: number,
+  count = 1,
+  line: TestCapsuleLine = "scoop",
+): boolean {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_TEST_PODS) {
+    return false;
+  }
+  if (line !== "scoop" && line !== "nose") return false;
+  if (liveEntityCount(world) + count - 1 >= DEBRIS_ENTITY_LIMIT) return false;
+  const { position, orientation } = player;
+  const start =
+    line === "scoop"
+      ? add(position, rotate(orientation, PLAYER_SCOOP_POSITION))
+      : position;
+  const nose = rotate(orientation, LOCAL_FORWARD);
+  for (let i = 0; i < count; i += 1) {
+    const crew = TEST_CAPSULE_CREWS[i % TEST_CAPSULE_CREWS.length];
+    if (crew === undefined) return false;
+    const ahead = TEST_POD_DISTANCE + i * TEST_POD_SPACING;
+    const id = spawnCapsule(world, model, {
+      position: add(start, scale(nose, ahead)),
+      orientation,
+      velocity: vec(0, 0, 0),
+      tick,
+      crew,
+      ownerId: NO_ENTITY,
+      temperature: 0,
+      ai: null,
+    });
+    if (id === NO_ENTITY) return false;
   }
   return true;
 }

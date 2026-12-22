@@ -30,6 +30,11 @@
   - Requirements: [.planning/milestones/v2.4-REQUIREMENTS.md](milestones/v2.4-REQUIREMENTS.md)
   - Audit: [.planning/milestones/v2.4-MILESTONE-AUDIT.md](milestones/v2.4-MILESTONE-AUDIT.md) (tech_debt: 37/37 requirements, 14/14 seams and 12/12 flows after Phase 26.1, no blockers)
   - Open at archive: no browser run of the production defaults; the arrival's station hull race; two manual checks deferred to the deployed HTTPS site (bfcache restore, two tabs); repopulation comparison differences with headless Oolite; wrecks never spawn above 127 live entities; all todos
+- ✅ **v2.5 Sun, Planet and Pod** — Phases 27-33 (shipped 2026-12-22; released as `v0.11.0`)
+  - Full phase details: [.planning/milestones/v2.5-ROADMAP.md](milestones/v2.5-ROADMAP.md)
+  - Requirements: [.planning/milestones/v2.5-REQUIREMENTS.md](milestones/v2.5-REQUIREMENTS.md)
+  - Audit: [.planning/milestones/v2.5-MILESTONE-AUDIT.md](milestones/v2.5-MILESTONE-AUDIT.md) (tech_debt: 19/19 requirements, 21/21 connections, 7/7 flows, no blockers)
+  - Open at archive: the companion ejection run exits 1 on one floor (confirmed by the owner); three missing tests and a thin test timeout; a capsule from straight behind the station is lost (kept until WORLD-13); capsules land faster than in Oolite; all todos
 
 ## Phases
 
@@ -112,15 +117,30 @@ Total: 206 of 206 plans complete. Requirements 37/37. Phase directories now live
 
 </details>
 
+<details>
+<summary>✅ v2.5 Sun, Planet and Pod (Phases 27-33) — SHIPPED 2026-12-22</summary>
+
+- [x] Phase 27: Snapshot v6 and Content (10/10 plans) — completed 2026-12-14
+- [x] Phase 28: Close-Range Sun (8/8 plans) — completed 2026-12-16
+- [x] Phase 29: Planet and Sun Contact (3/3 plans) — completed 2026-12-16
+- [x] Phase 30: Cabin Heat, Heat Shielding and Sun Skimming (11/11 plans) — completed 2026-12-18
+- [x] Phase 31: Player Escape Pod (8/8 plans) — completed 2026-12-19
+- [x] Phase 32: NPC Escape Capsules and Rescue (14/14 plans) — completed 2026-12-21
+- [x] Phase 33: Milestone Acceptance (10/10 plans) — completed 2026-12-22
+
+Total: 64 of 64 plans complete. Requirements 19/19. Phase directories now live in `.planning/milestones/v2.5-phases/`.
+
+</details>
+
 ## Later (unscheduled)
 
-The former plan's labels (Phases 15-23 of the v2.1 Combat & Traffic plan) are history only: v2.3 reused the numbers 15-20 and v2.4 uses 21-26 for their own phases. v2.4 takes the priority AI with traders, escorts, pirates, police and light hunters, the populator with repopulation, legal status, bounties, fines and the combat rating, and cargo scooping and jettison. The faithful station queue and NPC docking (WORLD-13) is placed in v2.5 (D18, 2026-12-05). Still unscheduled, in no particular order, and given fresh phase numbers when their milestone starts: hazards (sun, planet, heat and alert condition: DEATH-03, DEATH-05, DOCK-08) and docking-slot scrape damage (DOCK-09); the escape pod and insurance, NPC escape capsules and capsule rewards (AI-10, LAW-05); missiles, ECM and defensive equipment (CBT-09, CBT-10, AI-06); station defence ships and the full station AI (AI-14); scavengers, shuttles, medium and heavy hunters, assassins and trader opportunists (WORLD-08b); contraband penalties (LAW-07); dynamic player roles (LAW-09); the player's fuel injectors (CBT-21); asteroids and mining (the mining half of the former AI-12); audio and music; performance hardening with traffic and QUAL-01. The v2.4 deferrals are listed under Future Requirements in `.planning/REQUIREMENTS.md`; the older forms, with IDs and the former phase mapping, stay in `.planning/milestones/v2.0-REQUIREMENTS.md` and `.planning/milestones/v2.0-ROADMAP.md`.
+The former plan's labels (Phases 15-23 of the v2.1 Combat & Traffic plan) are history only: v2.3 reused the numbers 15-20 and v2.4 uses 21-26 for their own phases. v2.4 takes the priority AI with traders, escorts, pirates, police and light hunters, the populator with repopulation, legal status, bounties, fines and the combat rating, and cargo scooping and jettison. v2.5 takes the stellar hazards (planet and sun contact, cabin heat, Heat Shielding, sun skimming, the close-range sun) and the escape pod with NPC capsules (Phases 27-33). The faithful station queue and NPC docking (WORLD-13) was placed in v2.5 by D18 (2026-12-05) and deferred again by S10 (2026-12-13). Still unscheduled, in no particular order, and given fresh phase numbers when their milestone starts: the alert condition (DOCK-08); the faithful station queue (WORLD-13); missiles, ECM and defensive equipment (CBT-09, CBT-10, AI-06, and the energy unit and shield boosters, CBT-13b); station defence ships and the full station AI (AI-14); scavengers, shuttles, medium and heavy hunters, assassins and trader opportunists (WORLD-08b); contraband penalties (LAW-07); dynamic player roles (LAW-09); the player's fuel injectors (CBT-21); asteroids and mining (the mining half of the former AI-12); audio and music; performance hardening with traffic and QUAL-01. The deferrals still open after v2.5 are listed under Future Requirements in `.planning/milestones/v2.5-REQUIREMENTS.md`; the older forms, with IDs and the former phase mapping, stay in `.planning/milestones/v2.0-REQUIREMENTS.md` and `.planning/milestones/v2.0-ROADMAP.md`.
 
-Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick tasks or join a phase by owner decision; the ones v2.4's phases consume are named in each phase's Todos line. The docked F-key bugs (`2026-11-22-bug-docked-f-keys-unreliable.md`, `2026-11-22-bug-f6-toggles-back-to-previous-screen.md`, now in `.planning/todos/completed`) were fixed by debug session docked-f-keys and released in `v0.8.0`.
+Pending todos (67 in `.planning/todos/pending` on 2026-12-22) can run as quick tasks or join a phase by owner decision; each phase and milestone sorts them at its own triage (AGENTS.md). The docked F-key bugs (`2026-11-22-bug-docked-f-keys-unreliable.md`, `2026-11-22-bug-f6-toggles-back-to-previous-screen.md`, now in `.planning/todos/completed`) were fixed by debug session docked-f-keys and released in `v0.8.0`.
 
 ## Progress
 
-**Execution order:** the next milestone continues the numbering at Phase 27.
+No milestone is in progress. The next one starts with `/gsd-new-milestone`.
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -148,6 +168,13 @@ Pending todos (41 in `.planning/todos/pending` on 2026-11-25) can run as quick t
 | 25. Police, Legal Status, Bounty and Rating | v2.4 | 20/20 | Complete    | 2026-12-10 |
 | 26. Repopulation and Milestone Acceptance | v2.4 | 18/18 | Complete    | 2026-12-12 |
 | 26.1 Post-audit fixes | v2.4 | 16/16 | Complete    | 2026-12-13 |
+| 27. Snapshot v6 and Content | v2.5 | 10/10 | Complete    | 2026-12-14 |
+| 28. Close-Range Sun | v2.5 | 8/8 | Complete    | 2026-12-16 |
+| 29. Planet and Sun Contact | v2.5 | 3/3 | Complete    | 2026-12-16 |
+| 30. Cabin Heat, Heat Shielding and Sun Skimming | v2.5 | 11/11 | Complete    | 2026-12-18 |
+| 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
+| 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
+| 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 
 ## Backlog
 

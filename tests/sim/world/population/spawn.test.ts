@@ -260,7 +260,7 @@ describe("populateSystemWorld: Lave end to end (tracer)", () => {
         expect(entity.fuel).toBe(planned.fuel);
         expect(entity.homeSystem).toBe(planned.homeSystem);
         expect(entity.destinationSystem).toBe(planned.destinationSystem);
-        expect(entity.injector !== null).toBe(planned.injector);
+        expect(entity.hasInjectors).toBe(planned.injector);
         expect(entity.weaponTypes).toEqual(planned.weaponTypes);
         expect(entity.steer.accuracy).toBe(planned.accuracy);
         expect(entity.steer.accuracy).not.toBe(ACCURACY_UNRESOLVED);
@@ -591,7 +591,8 @@ function projectShips(entities: readonly Entity[]): readonly unknown[] {
     fuel: e.fuel,
     homeSystem: e.homeSystem,
     destinationSystem: e.destinationSystem,
-    injector: e.injector,
+    hasInjectors: e.hasInjectors,
+    fuelAccumulator: e.fuelAccumulator,
     weaponTypes: e.weaponTypes,
     accuracy: e.steer.accuracy,
     escortSlot: e.steer.escortSlot,
@@ -1096,6 +1097,7 @@ describe("populateSystemWorld totality (fast-check)", () => {
     weaponFacings: number,
     fuel: number,
     bounty: number,
+    maxFlightSpeed: number,
   });
   const arbitraryFacts = fc.record({
     government: number,

@@ -303,3 +303,207 @@ describe("message rows: pause, bad input and clear", () => {
     expect(queue.current(0)).toBe("second");
   });
 });
+
+describe("message rows: a text kept on the screen (sustain; Phase 30, D-02)", () => {
+  const SKIM = "Fuel scoop active.";
+  const FRAME = 1 / 60;
+
+  /** Frame `index` of a 60 Hz clock that starts at 100 s. */
+  const at = (index: number) => 100 + index * FRAME;
+
+  /** The rows of the bottom `count`, as the HUD reads them on the frame at `time`. */
+  function texts(queue: ReturnType<typeof createMessageQueue>, time: number) {
+    return queue.rows(time, 4).map((row) => row.text);
+  }
+
+  it("shows one row at full strength for the whole 20 s it is renewed on every frame, and drops it a second after the last call", () => {
+    const queue = createMessageQueue();
+    const frames = 20 * 60;
+    for (let index = 0; index < frames; index += 1) {
+      queue.advance(at(index));
+      queue.sustain(SKIM, 1);
+      expect(queue.rows(at(index), 1)).toEqual([{ text: SKIM, alpha: 1 }]);
+      expect(queue.size).toBe(1);
+    }
+    const last = at(frames - 1);
+    expect(queue.rows(last + 0.5, 1)[0]?.alpha).toBeCloseTo(0.5, 9);
+    expect(queue.rows(last + 1 - FRAME, 1)[0]?.text).toBe(SKIM);
+    expect(queue.rows(last + 1, 1)).toEqual([{ text: "", alpha: 0 }]);
+    expect(queue.size).toBe(0);
+  });
+
+  it("gives a second text a row of its own, and neither shortens the other", () => {
+    const queue = createMessageQueue();
+    const shown: string[][] = [];
+    // A is renewed for 3 s, B from 1 s to 2 s.
+    for (let index = 0; index < 240; index += 1) {
+      const time = at(index);
+      queue.advance(time);
+      if (index < 180) queue.sustain("A", 1);
+      if (index >= 60 && index < 120) queue.sustain("B", 1);
+      shown.push(queue.rows(time, 4).map((row) => row.text));
+    }
+    const has = (frame: number, text: string) =>
+      shown[frame]?.includes(text) === true;
+    // A stands from its first frame to a second after its last call (frame 179).
+    for (let index = 0; index < 239; index += 1) {
+      expect(has(index, "A"), `A on frame ${String(index)}`).toBe(true);
+    }
+    expect(has(239, "A")).toBe(false);
+    // B stands from its first frame to a second after its last call (frame 119),
+    // and never takes a row from A.
+    expect(has(59, "B")).toBe(false);
+    for (let index = 60; index < 179; index += 1) {
+      expect(has(index, "B"), `B on frame ${String(index)}`).toBe(true);
+    }
+    expect(has(180, "B")).toBe(false);
+    expect(shown[100]?.filter((text) => text !== "")).toEqual(["A", "B"]);
+  });
+
+  it("stands above a running countdown row, which goes on in the bottom row", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.displayCountdown("Witchspace in 15 s.", 1);
+    queue.sustain(SKIM, 1);
+
+    expect(queue.rows(100, 2)).toEqual([
+      { text: SKIM, alpha: 1 },
+      { text: "Witchspace in 15 s.", alpha: 1 },
+    ]);
+  });
+
+  it("keeps the text on every frame of a skim of 20 s with a countdown of 15 s started in the middle", () => {
+    const queue = createMessageQueue();
+    const frames = 20 * 60;
+    const countdownStart = 5 * 60;
+    for (let index = 0; index < frames; index += 1) {
+      const time = at(index);
+      queue.advance(time);
+      queue.sustain(SKIM, 1);
+      const seconds = (index - countdownStart) / 60;
+      const counting = index >= countdownStart && seconds < 15;
+      if (counting) {
+        queue.displayCountdown(
+          `Witchspace in ${String(15 - Math.floor(seconds))} s.`,
+          1,
+        );
+      }
+      const rows = queue.rows(time, 3);
+      expect(rows.some((row) => row.text === SKIM && row.alpha === 1)).toBe(
+        true,
+      );
+      if (counting) {
+        expect(
+          rows.some((row) => /^Witchspace in \d+ s\.$/.test(row.text)),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("scrolls a kept row at the bottom up when a countdown is written, instead of writing over it", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.sustain(SKIM, 1);
+    expect(queue.rows(100, 2)[1]?.text).toBe(SKIM);
+
+    queue.displayCountdown("Witchspace in 15 s.", 1);
+
+    expect(queue.rows(100, 2)).toEqual([
+      { text: SKIM, alpha: 1 },
+      { text: "Witchspace in 15 s.", alpha: 1 },
+    ]);
+    // The next count writes over the countdown row, not over the kept one.
+    queue.advance(101);
+    queue.sustain(SKIM, 1);
+    queue.displayCountdown("Witchspace in 14 s.", 1);
+    expect(queue.rows(101, 2).map((row) => row.text)).toEqual([
+      SKIM,
+      "Witchspace in 14 s.",
+    ]);
+  });
+
+  it("lets an ordinary message scroll the area, and renews the kept row where it then stands", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.sustain(SKIM, 1);
+    queue.enqueue("Docking computer on.", 4);
+    expect(texts(queue, 100).slice(-2)).toEqual([SKIM, "Docking computer on."]);
+
+    queue.advance(100.5);
+    queue.sustain(SKIM, 1);
+
+    expect(queue.size).toBe(2);
+    expect(texts(queue, 100.5).slice(-2)).toEqual([
+      SKIM,
+      "Docking computer on.",
+    ]);
+    expect(queue.rows(100.5, 2)[0]).toEqual({ text: SKIM, alpha: 1 });
+    // The renewal moved its end to 101.5.
+    expect(queue.rows(101.4, 2)[0]?.text).toBe(SKIM);
+    expect(queue.rows(101.5, 2)[0]?.text).toBe("");
+  });
+
+  it("does not change the last shown message or the repeat times, so it silences nothing", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.enqueue("Target lost.", 4);
+    queue.sustain(SKIM, 1);
+    // A repeat of the last shown message is still dropped within 6 s ...
+    queue.enqueue("Target lost.", 4);
+    expect(queue.size).toBe(2);
+    // ... and a message equal to the kept text is not taken for a repeat.
+    queue.enqueue(SKIM, 4);
+    expect(queue.size).toBe(3);
+    // The countdown's repeat rule compares with the last shown message only.
+    queue.displayCountdown("Witchspace in 15 s.", 1);
+    expect(queue.current(100)).toBe("Witchspace in 15 s.");
+  });
+
+  it("ignores empty text and a time that is not finite or not positive", () => {
+    const queue = createMessageQueue();
+    queue.sustain("", 1);
+    for (const seconds of [0, -1, Number.NaN, Infinity, -Infinity]) {
+      queue.sustain(SKIM, seconds);
+    }
+    expect(queue.size).toBe(0);
+    queue.sustain(SKIM, 1);
+    expect(queue.size).toBe(1);
+  });
+
+  it("forgets the mark when the row runs out, so a countdown then writes over the bottom row as before", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.sustain(SKIM, 1);
+    expect(queue.rows(100, 1)[0]?.text).toBe(SKIM);
+    queue.advance(101);
+    expect(queue.size).toBe(0);
+
+    queue.displayCountdown("Witchspace in 15 s.", 1);
+
+    expect(queue.rows(101, 2)).toEqual([
+      { text: "", alpha: 0 },
+      { text: "Witchspace in 15 s.", alpha: 1 },
+    ]);
+  });
+
+  it("clear removes kept rows and their marks", () => {
+    const queue = createMessageQueue();
+    queue.advance(100);
+    queue.sustain(SKIM, 1);
+
+    queue.clear();
+
+    expect(queue.size).toBe(0);
+    queue.advance(0);
+    queue.displayCountdown("Witchspace in 15 s.", 1);
+    expect(queue.rows(0, 2)).toEqual([
+      { text: "", alpha: 0 },
+      { text: "Witchspace in 15 s.", alpha: 1 },
+    ]);
+    queue.sustain(SKIM, 1);
+    expect(queue.rows(0, 2).map((row) => row.text)).toEqual([
+      SKIM,
+      "Witchspace in 15 s.",
+    ]);
+  });
+});

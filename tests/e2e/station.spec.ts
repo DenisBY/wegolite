@@ -533,7 +533,8 @@ test("F3 is a two-pane keyboard outfitting screen with a guarded two-state confi
   await expect(row("EQ_CARGO_BAY")).toHaveCSS("opacity", "0.6");
 
   // As in Oolite's equipmentAllowed, nothing above Lave's raw tech level 4 is
-  // listed: Cargo Bay, Missile, Remove Missile, Remove Laser, Pulse and Beam.
+  // listed: Cargo Bay, Missile, Remove Missile, Heat Shielding, Remove Laser,
+  // Pulse and Beam.
   for (const hidden of [
     "EQ_DOCK_COMP",
     "EQ_GAL_DRIVE",
@@ -547,8 +548,14 @@ test("F3 is a two-pane keyboard outfitting screen with a guarded two-state confi
   }
   await expect(
     page.locator("[data-outfitting-rows] [data-equipment-key]"),
-  ).toHaveCount(6);
+  ).toHaveCount(7);
   await expect(page.locator('[data-field="outfitting-empty"]')).toBeHidden();
+
+  // External Heat Shielding (Phase 30, CBT-13) is on sale at Lave, raw tech
+  // level 4, below the two removal rows and above Remove Laser.
+  await expect(row("EQ_HEAT_SHIELD")).toContainText("External Heat Shielding");
+  await expect(row("EQ_HEAT_SHIELD")).toContainText("Not enough credits");
+  await expect(row("EQ_HEAT_SHIELD")).toHaveClass(/dimmed/);
 
   // Three missiles on four pylons, as in Oolite: the fourth can be bought.
   await expect(row("EQ_MISSILE")).toContainText("Missile (3/4)");
@@ -618,13 +625,16 @@ test("F3 is a two-pane keyboard outfitting screen with a guarded two-state confi
   expect(probe.save?.committed).toBe(committedBefore + 1);
 
   // The removal hides its own row, so the cursor clamps by position onto the
-  // row now in its place, Remove Laser. Two ups reach the Large Cargo Bay
+  // row now in its place, External Heat Shielding. Two ups reach the Large Cargo Bay
   // (Missile (0/4) is affordable at 1700 dc; the 4000 dc Cargo Bay is not), so
   // a third Y is a no-op: no prompt, no credits, no save. The key is applied on
   // a later loop frame, so let two pass before reading: an immediate read would
   // see the footer as it was before the press. The row is disabled, so the
   // status line shows its reason and never a [Y/N] prompt.
-  await expect(row("EQ_WEAPON_NONE")).toHaveClass(/selected/);
+  await expect(row("EQ_HEAT_SHIELD")).toHaveClass(/selected/);
+  await expect(page.locator('[data-field="outfitting-price"]')).toHaveText(
+    "1500.0 ₢",
+  );
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
   await expect(row("EQ_CARGO_BAY")).toHaveClass(/selected/);
@@ -991,7 +1001,7 @@ test("the whole station computer is keyboard-only, and every accepted action wri
   expect(afterRemoval.economy?.credits).toBe(1662);
   expect(afterRemoval.economy?.missiles).toBe(0);
 
-  // The removal hides its row, so the cursor clamps onto Remove Laser. Two ups
+  // The removal hides its row, so the cursor clamps onto Heat Shielding. Two ups
   // reach the Large Cargo Bay, which 1662 dc cannot pay for (4000 dc).
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");

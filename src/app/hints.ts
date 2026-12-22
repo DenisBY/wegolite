@@ -39,22 +39,36 @@ export interface HintGauges {
   readonly energy: number;
   /** The FUEL gauge: the tank over its capacity. */
   readonly fuel: number;
+  /**
+   * The planet's altitude dial (`planetAltitudeDial`), never the ALT bar, which
+   * also reads the sun's surface (D-08).
+   */
+  readonly altitude: number;
 }
 
-/** A pristine ship: cold lasers, cool cabin, full shields, banks and tank. */
+/**
+ * A pristine ship: cold lasers, cool cabin, full shields, banks and tank, far
+ * from the planet.
+ */
 export const CALM_HINT_GAUGES: HintGauges = Object.freeze({
   laserTemp: 0,
   cabinTemp: 0,
   shields: 1,
   energy: 1,
   fuel: 1,
+  altitude: 1,
 });
 
 /**
  * The gauges a hint decision reads, from the bars the HUD drew (or the calm set
- * before the first frame has been built).
+ * before the first frame has been built) and the planet's altitude dial of the
+ * live state. The ALT bar itself is not read: it shows the nearer of the planet
+ * and the sun, and the hint explains the planet (D-08).
  */
-export function hintGauges(bars: HudBars | undefined): HintGauges {
+export function hintGauges(
+  bars: HudBars | undefined,
+  planetAltitude: number,
+): HintGauges {
   if (bars === undefined) return CALM_HINT_GAUGES;
   const [e1, e2, e3, e4] = bars.energyBanks;
   return {
@@ -63,6 +77,7 @@ export function hintGauges(bars: HudBars | undefined): HintGauges {
     shields: Math.min(bars.shieldFwd, bars.shieldAft),
     energy: (e1 + e2 + e3 + e4) / 4,
     fuel: bars.fuel,
+    altitude: planetAltitude,
   };
 }
 
@@ -83,10 +98,19 @@ export const ENERGY_HINT_LEVEL = 0.9;
 
 /**
  * The CT gauge level at which its hint appears. A new game's 60 floor reads
- * 0.234, so 0.3 is a real rise. Wegolite has no sun heat; energy damage past
- * the shields is the only heat input (quick task 261118-ioj, D-03, D-06).
+ * 0.234, so 0.3 is a real rise. The sun, fast flight in the air and energy
+ * damage past the shields all heat the cabin since Phase 30 (quick task
+ * 261118-ioj, D-03; Phase 30, D-07).
  */
 export const CABIN_TEMP_HINT_LEVEL = 0.3;
+
+/**
+ * The ALT gauge level below which its hint appears: the ALT bar's red level,
+ * 10 km of the 40 km dial (`altitudeBarColor`), compared with strictly below,
+ * so at exactly 10 km the bar is still yellow and no hint comes. The level is
+ * read from the planet's dial alone (Phase 30, D-07, D-08).
+ */
+export const ALTITUDE_HINT_LEVEL = 0.25;
 
 /** The state slice a hint decision may read. */
 export interface HintContext {
@@ -111,6 +135,12 @@ export interface HintContext {
    * 261118-cyn, D-07).
    */
   readonly inDockingRange: boolean;
+  /**
+   * Whether a live escape capsule, not in tow, is inside the scanner's range of
+   * the ship (`capsuleNearPlayer`, Phase 32, D-13). A boolean, so no entity id
+   * reaches the app.
+   */
+  readonly capsuleNearby: boolean;
   /**
    * The HUD's drawn bars of this frame, so a hint explains what the player
    * sees (quick task 261118-ioj).
@@ -163,10 +193,17 @@ export function hintText(id: HintId, bindings: BindingMap): string {
     case "energy":
       return "E1-E4: energy banks — they recharge over time";
     case "cabinTemp":
-      // No sun in Wegolite (D-06): damage past the shields is what heats it.
-      return "CT: cabin temperature — hits past the shields heat it";
+      // Phase 30, D-07: the sun and fast flight in air heat the cabin too.
+      return "CT: cabin temperature — the sun, fast flight in air and laser hits heat it";
     case "fuel":
-      return "FUEL: hyperspace fuel — refuel when docked";
+      return "FUEL: hyperspace fuel — refuel when docked, or near the sun with Fuel Scoops";
+    case "altitude":
+      // Phase 30, D-07: the planet's air heats a ship that flies fast low down.
+      return "ALT: altitude — fly slowly near a planet, or the ship overheats";
+    case "escapeCapsule":
+      // Phase 32, D-13: Oolite shows nothing; the capsule is a cargo blip
+      // until scooped (FIDELITY.md).
+      return "Escape capsule nearby: scoop it with Fuel Scoops for a reward at the station.";
   }
 }
 
@@ -186,6 +223,8 @@ const GAUGE_HINTS: readonly (readonly [
   // D-08: on a new game (a full tank) this is the first frame after the
   // first jump.
   ["fuel", (g) => g.fuel < 1],
+  // Phase 30, D-07: the planet's dial only (D-08), below the bar's red level.
+  ["altitude", (g) => g.altitude < ALTITUDE_HINT_LEVEL],
 ];
 
 export function createHintController(options: HintOptions): HintController {
@@ -265,6 +304,15 @@ export function createHintController(options: HintOptions): HintController {
         if (gaugeHint !== null) {
           markSeen(id);
           return gaugeHint;
+        }
+      }
+      // The capsule hint teaches a fact too: marked seen as soon as it is
+      // shown (Phase 32, D-13).
+      if (context.capsuleNearby) {
+        const capsule = take("escapeCapsule");
+        if (capsule !== null) {
+          markSeen("escapeCapsule");
+          return capsule;
         }
       }
       return null;

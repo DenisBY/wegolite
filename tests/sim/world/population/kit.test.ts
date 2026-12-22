@@ -277,7 +277,7 @@ describe("the facing gate at the recorded opportunist trader (edge-draws.json)",
 });
 
 describe("the reach of the aft gate over the compiled hulls", () => {
-  it("arms the 17 auto_weapons hulls with the aft bit at level 3 and refuses the 8 without", () => {
+  it("arms the 18 auto_weapons hulls with the aft bit at level 3 and refuses the 8 without", () => {
     const auto = RECORDS.filter((candidate) => candidate.autoWeapons > 0);
     const armed = (record: PopulationRecord): boolean => {
       const ship = mounts();
@@ -297,6 +297,7 @@ describe("the reach of the aft gate over the compiled hulls", () => {
         "boa-pirate",
         "cobra3-alternate",
         "cobra3-pirate",
+        "cobra3-player",
         "cobra3-trader",
         "cobramk1",
         "cobramk1-alt",
@@ -767,6 +768,7 @@ describe("buildGroup totality (fast-check)", () => {
     weaponFacings: number,
     fuel: number,
     bounty: number,
+    maxFlightSpeed: number,
   });
   const arbitraryDraws = fc
     .array(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), {

@@ -67,6 +67,11 @@
     },
     {
       "bytes": 119236,
+      "path": "public/models/cobra3-player.glb",
+      "sha256": "9aea56a322c83883e2561a0977cdb16ff3d7b9e29f2d08bfd85ffb5c0aafeefd"
+    },
+    {
+      "bytes": 119236,
       "path": "public/models/cobra3-trader.glb",
       "sha256": "40a52387476842ac8f51b40109a6a725cf3354ee79ebb75ef93036c2bec0a12c"
     },
@@ -94,6 +99,11 @@
       "bytes": 322616,
       "path": "public/models/dodecahedron.glb",
       "sha256": "62df1d03ef3c20a4e3acdf7ea8ce5bf13fcce8f96f47a27dc33b745eb4e4bde0"
+    },
+    {
+      "bytes": 87584,
+      "path": "public/models/escape-capsule.glb",
+      "sha256": "97b56214d0d54ce9948b3594fe3a29691f87f455b346d0ccc21e44db70ea3f6e"
     },
     {
       "bytes": 67936,
@@ -226,6 +236,11 @@
       "sha256": "13ace709dbe03813285340556bd8b526a15b88b35eb89b6ea3e9820b0363548f"
     },
     {
+      "bytes": 19914,
+      "path": "public/textures/oolite-particle-blur.png",
+      "sha256": "88b945f2e9a78b9463d908a1d329744e4fab311d9c9db555f80599c9f48299b0"
+    },
+    {
       "bytes": 21592,
       "path": "public/textures/oolite-particle-cloud2.png",
       "sha256": "bf218ba4712aef14ab44115d5b359533cba9806c9c28207aba96bb2543870222"
@@ -234,6 +249,16 @@
       "bytes": 15946,
       "path": "public/textures/oolite-particle-flash.png",
       "sha256": "a3bed39aefc9506503b348c611fe08b9f46e264edea0160bf64cd63f9b86d1eb"
+    },
+    {
+      "bytes": 29640,
+      "path": "public/textures/oolite-particle-fragments.png",
+      "sha256": "1822256ce3572cc29947588596e4ba10cdacad4cd3160c35847afd80b499cbf5"
+    },
+    {
+      "bytes": 28266,
+      "path": "public/textures/oolite-particle-fragments2.png",
+      "sha256": "0aa17e04c83588456ea20c7684344e66b6bad6a03f5faccfee3a66a6249b4cb6"
     },
     {
       "bytes": 232954,
@@ -626,6 +651,26 @@
       "sha256": "b72d61632e88dcf68aa6a97c77ab835744257ac83d7a2e38f34059621e0d29ee"
     },
     {
+      "bytes": 121416,
+      "path": "public/textures/oolite_escape_capsule_diffuse.webp",
+      "sha256": "e8612314594b85eb25f2578885f4ab48d0a68dab77ed63628d8214a3b00b8325"
+    },
+    {
+      "bytes": 68995,
+      "path": "public/textures/oolite_escape_capsule_diffuse_emissive.png",
+      "sha256": "976810f6a5a81226997a636873b74c1048febcbe6c4ec5b9181925e6c138b045"
+    },
+    {
+      "bytes": 125490,
+      "path": "public/textures/oolite_escape_capsule_normal.webp",
+      "sha256": "b9be2113af0ce5ee166ea101286ae5e15f9d1d0cea05f6a5764e3048d781ba73"
+    },
+    {
+      "bytes": 657874,
+      "path": "public/textures/oolite_escape_capsule_specular.webp",
+      "sha256": "072b3a9456ef6db10af3d344c74bcfffec4fa5db9808648a321553566f7b6b04"
+    },
+    {
       "bytes": 265476,
       "path": "public/textures/oolite_ferdelance_diffuse_atlas_5c817b2c11d0.webp",
       "sha256": "2758e329e8dc728c86121a49cd8c2583f1b9b4cdcecfcaa96f3b3e1f4decc2aa"
@@ -986,9 +1031,9 @@
       "sha256": "4d42a4a6db17d9673f418e7c928d170baae47a9bf2f0064f116119ddb614f19b"
     },
     {
-      "bytes": 4391,
+      "bytes": 8884,
       "path": "src/content/generated/comms.json",
-      "sha256": "95ea99c6b006463c34073b4abcb1444c78bf73d45abb03c58a1a01585268cad8"
+      "sha256": "3b075e9a92ea3c4bbc4d1b78cd3a252411e817c018550486a1fd9c78fd52ea8c"
     },
     {
       "bytes": 534,
@@ -1011,9 +1056,9 @@
       "sha256": "f5667e247839fce41db05c4bc1d8748edc6e79c71b0f6cd3dc123132bcec606a"
     },
     {
-      "bytes": 274,
+      "bytes": 1081,
       "path": "src/content/generated/explosions.json",
-      "sha256": "c656c63d773a200fdc7567cf2ba75b348b6b0834a42ff8d97c5ec796c6c7cd76"
+      "sha256": "1c992530ca2619e168ef5e59c4f7beb65590bccbbde6f53eb5b10d70adb721de"
     },
     {
       "bytes": 6370,
@@ -1026,24 +1071,24 @@
       "sha256": "2048f7b509ba8cc702c11b616c9bbd9e4b13d5c44ddb8514f2399cf89c6ed104"
     },
     {
-      "bytes": 39286,
+      "bytes": 41615,
       "path": "src/content/generated/ships-client.json",
-      "sha256": "856af36960bd5d904c8273d9970c04ad8a75c7e7f4905984523352b014c34961"
+      "sha256": "1c3d7e88940ae95718f92363411a60a18d48de2e6b12c2f4d0cc142cefbc8826"
     },
     {
-      "bytes": 1784,
+      "bytes": 2372,
       "path": "src/content/generated/ships-debris.json",
-      "sha256": "e20006a38fa71ba9cb557b82204813e15e8e39923f530f094a5b5a4b4d5fb0af"
+      "sha256": "de5de25ae66ea8f606c4cb4ae73157a62715985d6157794109804f03662447bb"
     },
     {
-      "bytes": 162546,
+      "bytes": 163254,
       "path": "src/content/generated/ships-hulls.json",
-      "sha256": "ea3ad9b5a13015299897d18458bf582cc22334b8531022f7a783100657b6520d"
+      "sha256": "91485282956f28c61e8fcda068ed2a016c1c821f4957623a9bb2a13e976c7930"
     },
     {
-      "bytes": 56404,
+      "bytes": 61700,
       "path": "src/content/generated/ships-npc.json",
-      "sha256": "c1b6df59c0d32c1b1d03dc1f83ef094d3293bedceafe3eae3fea36f6e01b4ebf"
+      "sha256": "aca370aef6e9b661362f9ee50f6b59fd85501979c023b1e193238d9298875362"
     },
     {
       "bytes": 107319,
@@ -1061,9 +1106,9 @@
       "sha256": "f1aee9810bfdf699f41e93515a230654242837c67a33b7ec60544776c6a1094a"
     },
     {
-      "bytes": 706505,
+      "bytes": 706503,
       "path": "src/content/generated/ships.json",
-      "sha256": "217b3e575cdaf310b4e428a261488f0508a1e71799b2fe26274fbc132d58295e"
+      "sha256": "e37c333449c9fc74cc64250c5ef25512d5d24cef9d9e098e893c790b0e0013a5"
     },
     {
       "bytes": 694240,
@@ -1106,9 +1151,9 @@
       "sha256": "40f906335a3a074acb0db3cae5cc034e9acb7554950a9f3cfd1b4aedff9af5b4"
     },
     {
-      "bytes": 66559,
+      "bytes": 68169,
       "path": "src/content/generated/texture-encodings.json",
-      "sha256": "783284ef2816bddc2c14d9e4d8ba5955c48b40906d468bddd553c9b5df561e45"
+      "sha256": "bf0c60f8b0eb9f39aa6485095e256388854beeb570f5bacb1b849c47821c0065"
     }
   ],
   "format": "wegolite-content-manifest",

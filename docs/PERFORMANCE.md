@@ -74,6 +74,8 @@ Fix (1) merged all 22 multi-primitive hulls; no hull was refused by a validity c
 
 The paced rows meet D-05's condition (fight p95 at most 16.7 ms), but they cannot discriminate: Chromium paces rAF at 60 Hz, so the fight and the baseline both read the frame interval (p95 16.70 ms, p99 16.80 ms, the same as the Chrome rows of "Results"). The unpaced rows (launched with `--disable-gpu-vsync --disable-frame-rate-limit`, an addition to the protocol for this reading only) show the headroom the paced rows hide: the fight's p95 is 3.4 ms against the baseline's 1.7 ms. The baseline's unpaced max is one 670 ms stall, outside p99. These readings inform D-05 only. They are **not QUAL-01 evidence** (D-06): QUAL-01's 60 fps evidence remains the reference-desktop protocol below, which is still deferred.
 
+**Catalogue growth (Phase 27, plan 27-08).** Measured on 2026-12-14 on the remote test machine at snapshot `be4e7623` (browser-test bundle, SwiftShader counts, read from the annotations and the `anarchy-counts` report of `anarchy.spec.ts`) after plan 27-08 compiled two more NPC records, the player's Cobra Mk III doppelganger (`cobra3-player`) and the escape capsule (`escape-capsule`), so the spike now draws 31 catalogue keys. The worst case (`anarchy-worst-case`) draws 42 calls and 94 551 triangles, after the kill (`anarchy-after-kill`) 44 calls and 95 195 triangles, and with the ten pods (`anarchy-with-pods`) 44 calls and 96 755 triangles. Against the latest recorded figures, the plan 22.3-13 gate table (40 and 92 687, 42 and 93 175) and the plan 24-17 pod reading (42 and 94 735), every reading adds 2 calls, one per new key (each hull is one merged primitive). The worst case adds 1 864 triangles, exactly the GLB triangles of `cobra3-player` (1 076) and `escape-capsule` (788); the after-kill and pod readings add 2 020, which is those 1 864 plus 156, the triangle count of one cargo pod; that extra was not investigated further. All three readings stay within `DRAW_CALL_BUDGET` 80 (the largest, 44, is 36 under it) and `TRIANGLE_BUDGET` 250 000 (the largest, 96 755, is 39 %). This paragraph copies plan 27-08's readings (`27-08-SUMMARY.md`); plan 27-09 did not re-measure them, because it does not change the NPC catalogue.
+
 ### Populated anarchy (Phase 22, QUAL-09)
 
 `tests/e2e/population-anarchy.spec.ts` (plan 22-15) measures the real populator instead of the synthetic anarchy above. It boots the largest galaxy-0 anarchy the initial-population census found (`specSystems` of `tests/golden/world/population-census.json`, plan 22-12) the way a player does: a docked save at the system (`dockedSaveAt`, written with `writeRaw`), Continue, launch, under `?test=1&traffic=1&clock=manual` (the hook is only the manual clock and the fight's shooter). The ships are those `createSystemPopulate` places (plan 22-14). The spec asserts the populated entity count and the world epoch equal the census golden's, waits until every realised hull key's GLB and NPC textures have downloaded and the counters hold still across consecutive rendered frames, reads `probe.calls` and `probe.triangles` through `withinBudget`, then kills the `?test=1` cargo shooter with the player's lasers and reads again 60 ticks after the kill with the explosion, pods and wrecks live. SwiftShader counts in the browser-test bundle on the remote test machine (snapshot `83cd6fea`).
@@ -152,7 +154,7 @@ The extra geometry, texture and program are the output pass's triangle, the scen
 
 ### Sun glare (Phase 22.3)
 
-Plan 22.3-16 ports Oolite's direct-vision sun glare (FIDELITY E-245) as one full-screen triangle in the scene (`src/render/bodies/sun-glare.ts`), drawn last into the HDR target before the output pass. A frame with glare (the sun inside the glare cone, the viewpoint not in the shadow of the planet or of the sunlit main station, not docked; behind the opaque galactic chart no frame is drawn at all) costs one draw call, one triangle and one full-screen blended pass over the HDR target; a frame without glare costs nothing, because the mesh is hidden at alpha 0. Both faces are drawn in one pass (`forceSinglePass`), so the overlay is never the two calls a transparent double-sided material would cost. The overlay's program and geometry appear in the probe's `memory` only after its first drawn frame.
+Plan 22.3-16 ports Oolite's direct-vision sun glare (FIDELITY E-245) as one full-screen triangle in the scene (`src/render/bodies/sun-glare.ts`), drawn into the HDR target after everything else but the star glare (plan 28-04, "Close-range sun (Phase 28)" below), before the output pass. A frame with glare (the sun inside the glare cone, the viewpoint not in the shadow of the planet or of the sunlit main station, not docked; behind the opaque galactic chart no frame is drawn at all) costs one draw call, one triangle and one full-screen blended pass over the HDR target; a frame without glare costs nothing, because the mesh is hidden at alpha 0. Both faces are drawn in one pass (`forceSinglePass`), so the overlay is never the two calls a transparent double-sided material would cost. The overlay's program and geometry appear in the probe's `memory` only after its first drawn frame.
 
 Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser-test bundle, SwiftShader counts) at `9571acc7`: `budget.spec.ts` and `stations.spec.ts` passed with the counts below, each equal to plan 22.3-15's "after" column, and `world.sunGlare` read 0 on every one of these scenes (a scratch copy of `budget.spec.ts`'s steps; the three docked station rows read in the docked state reached by a docked save at Lave, Biarge and Zaonce), so these are the last recorded counts.
 
@@ -167,7 +169,77 @@ Measured on 2026-11-30 on the remote test machine (`--project=chromium`, browser
 | Dodecahedron docked (`budget-stations-docked-dodecahedron`) | 13    | 42105     | 0                |
 | Icosahedron docked (`budget-stations-docked-icosahedron`)   | 13    | 43891     | 0                |
 
-The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). It does not count the two conditional calls, the station flasher batch's (while the station is in view) and the glare's (while the sun is in its cone), so the true ceiling is 48 of the 80-call budget.
+The census's analytic ceiling is now 46 calls, with `SCENE_CALLS` 11 (plan 22.3-15's output pass, which every scene draws). That is 11 for the scene, 25 for the most hull keys any census world has (`g6-s125`) and 10 for the fight layers. It does not count three conditional calls: the station flasher batch's (while the station is in view), the direct-vision glare's (while the sun is in its cone) and the star glare's (while the eye is inside its altitude, 0.456 sun radii over Lave's sun; measured in "Close-range sun (Phase 28)" below). With all three the ceiling is 46 + 3 = 49 of the 80-call budget.
+
+The 11 is one pose, Lave in flight after a launch, with the station behind the camera and the sun 93 degrees off the view axis, so three more things lie outside the 49: the sun's mesh (2 calls, "Close-range sun (Phase 28)"), the lit police lights (1 call, "Police lights (plan 25-17)") and the station itself (3 calls, estimated as the launching row's 15 less the in-flight row's 11 and the flasher batch). Adding all of them gives an estimated 55, 25 under the budget.
+
+### Close-range sun (Phase 28)
+
+Plan 28-03 replaces the sun's sphere and corona plane by Oolite's own geometry (FIDELITY E-230): one mesh of 2161 vertices with two draw groups, the opaque disc fan (360 triangles) and the additive corona bands (2880 triangles, drawn in one pass). The vertex arrays (60.5 kB) are rewritten and uploaded on every frame in which the shimmer's clock or the camera's distance from the sun changed, so on every unpaused frame.
+
+Measured on 2026-12-15 in the local e2e container with one scratch Playwright spec (`--project=chromium`, browser-test bundle, traffic off, 1280x720, SwiftShader), the probe's calls and triangles of a frame at Lave with the eye 3 sun radii from the sun's centre. These counts are bookkeeping on the CPU after the frustum test, so they do not depend on the GPU.
+
+| Pose at 3 sun radii         | Calls before (`d0ad716d`) | Calls after (`a7af1051`) | Triangles before | Triangles after | `world.sunGlare` |
+| --------------------------- | ------------------------- | ------------------------ | ---------------- | --------------- | ---------------- |
+| Sun on the view axis        | 7                         | 6                        | 3974             | 3242            | 2.550e-4         |
+| Sun 20 degrees off the axis | 7                         | 6                        | 3974             | 3242            | 1.858e-4         |
+| Sun out of view (120)       | 3                         | 3                        | 1                | 1               | 0                |
+
+Against the pose with the sun out of view, the sun costs three calls and 3241 triangles, the direct-vision glare's call and triangle included (both in-view poses lie inside its cone), so the sun body itself went from 3 calls and 3972 triangles to 2 calls and 3240.
+
+The fixed scenes did not move: on the remote test machine at `24ec9a80` (the port plus its tests), `budget.spec.ts`, `stations.spec.ts`, `scene.spec.ts` and `traffic.spec.ts` passed 17 of 17, the eight scenes of the "Sun glare (Phase 22.3)" table read the counts of that table, and the traffic-on scene read 10 calls and 39193 triangles with its models held, 23 and 63848 with them loaded, as at the Phase 22.3 gate. The census constants and the census's 46-call ceiling therefore stay.
+
+**The star glare's call (plan 28-08).** Plan 28-04 draws Oolite's star glare (FIDELITY E-407) as a second full-screen triangle after the direct-vision glare, hidden at alpha 0. Measured on 2026-12-15 on the remote test machine at `caeac935` by `tests/e2e/star-glare.spec.ts` (`--project=chromium`, browser-test bundle, traffic off, 1280x720, SwiftShader), at Lave with the eye on the line from the planet through the sun, beyond the sun, looking straight away from both; `world.sunGlare` is 0 at 1.4 and 1.5 sun radii:
+
+| Eye, in sun radii from the sun's centre | `world.starGlare` | Calls | Triangles |
+| --------------------------------------- | ----------------- | ----- | --------- |
+| 1.1                                     | 3.0492e-3         | 6     | 3242      |
+| 1.2                                     | 1.5783e-3         | 6     | 3242      |
+| 1.3                                     | 5.8739e-4         | 6     | 3242      |
+| 1.4                                     | 7.6469e-5         | 6     | 3242      |
+| 1.5                                     | 0                 | 5     | 3241      |
+| 3                                       | 0                 | 3     | 1         |
+
+Between 1.4 and 1.5 sun radii the frame loses exactly one call and one triangle, the star glare's. The spec first shows that no other body changes its culling between the two poses; the sun's mesh is drawn at both, because both eyes lie inside its bounding sphere, and is culled at 3, which takes away its 2 calls and 3240 triangles. Inside the glare altitude the overlay also costs one full-screen blended pass.
+
+### Close-range sun shimmer cost (Phase 28, D-03)
+
+Plan 28-06 compared two shimmers of the sun's corona, Oolite's and a candidate of a few slow waves, behind the test-only flag `shimmer`. The owner kept Oolite's shimmer on 2026-12-15 and plan 28-07 removed the candidate and the flag; the numbers below are the comparison that was made. Both wrote the same vertex arrays and drew through the same shader, so only the CPU work of a frame differed. Measured on 2026-12-15 on the remote test machine's NVIDIA GeForce RTX 4060 (`ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 4060), OpenGL 4.6)`), in Chromium 159.0.8154.6 headed under Xvfb, viewport 1920x1080 at `devicePixelRatio` 1, unpaced (`--disable-gpu-vsync --disable-frame-rate-limit`), with the sampler of "Scenarios and sampler" below, 30 s per row. The page was the browser-test bundle (`npm run build:e2e`) of `fe20300d`, traffic off, served from the development machine over the LAN; both variants came from the same build. The flight-start seam put the ship at the two poses. All four rows were read twice.
+
+| Reading | Scene                                  | Shimmer   | Count  | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | Share above 16.7 ms | Share above 33.3 ms | Calls | Triangles |
+| ------- | -------------------------------------- | --------- | ------ | -------- | -------- | -------- | -------- | ------------------- | ------------------- | ----- | --------- |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | Oolite's  | 19 272 | 1.40     | 4.80     | 8.70     | 23.00    | 0.12 %              | 0.00 %              | 6     | 3 242     |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | candidate | 19 242 | 1.40     | 5.10     | 8.70     | 22.10    | 0.08 %              | 0.00 %              | 6     | 3 242     |
+| 1       | Oresri, 1.5 sun radii, side-on         | Oolite's  | 19 398 | 1.40     | 4.50     | 8.50     | 22.00    | 0.12 %              | 0.00 %              | 7     | 3 243     |
+| 1       | Oresri, 1.5 sun radii, side-on         | candidate | 19 517 | 1.40     | 4.60     | 8.50     | 26.40    | 0.11 %              | 0.00 %              | 7     | 3 243     |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | Oolite's  | 19 499 | 1.40     | 4.70     | 8.50     | 20.60    | 0.11 %              | 0.00 %              | 6     | 3 242     |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | candidate | 19 372 | 1.40     | 4.60     | 8.70     | 22.30    | 0.12 %              | 0.00 %              | 6     | 3 242     |
+| 2       | Oresri, 1.5 sun radii, side-on         | Oolite's  | 19 730 | 1.40     | 4.40     | 8.30     | 21.50    | 0.11 %              | 0.00 %              | 7     | 3 243     |
+| 2       | Oresri, 1.5 sun radii, side-on         | candidate | 19 163 | 1.40     | 4.70     | 8.70     | 23.80    | 0.10 %              | 0.00 %              | 7     | 3 243     |
+
+**Equal cost: yes.** The criterion was fixed before measuring: the candidate's unpaced p95 lies within the larger of 0.2 ms and 10 % of the p95 with Oolite's shimmer, on the same row.
+
+| Reading | Scene                                  | Candidate minus Oolite's, p95 (ms) | Allowed (ms) | Equal in cost |
+| ------- | -------------------------------------- | ---------------------------------- | ------------ | ------------- |
+| 1       | Lave, 2 sun radii, 25 degrees off axis | +0.30                              | 0.48         | yes           |
+| 1       | Oresri, 1.5 sun radii, side-on         | +0.10                              | 0.45         | yes           |
+| 2       | Lave, 2 sun radii, 25 degrees off axis | -0.10                              | 0.47         | yes           |
+| 2       | Oresri, 1.5 sun radii, side-on         | +0.30                              | 0.44         | yes           |
+
+**Budgets: met by both.** Every row keeps p95 at most 16.7 ms (the condition of Phase 21's D-05), at most 80 draw calls and at most 250 000 triangles. The seventh call at Oresri is the star glare's.
+
+**CPU part alone.** One frame's `step` plus `writeCoronaArrays` in Node, in the test container on the same machine, 10 000 frames at 60 per second after 2 000 to warm up, two readings:
+
+| Scene                 | Shimmer   | p50 (µs)   | p95 (µs)   | Of it `step`, p50 (µs) |
+| --------------------- | --------- | ---------- | ---------- | ---------------------- |
+| Lave, 2 sun radii     | Oolite's  | 14.4, 14.5 | 17.0, 17.4 | 0.1, 0.1               |
+| Lave, 2 sun radii     | candidate | 16.9, 19.1 | 18.9, 21.3 | 3.0, 5.3               |
+| Oresri, 1.5 sun radii | Oolite's  | 15.2, 15.2 | 18.2, 17.9 | 0.1, 0.1               |
+| Oresri, 1.5 sun radii | candidate | 18.9, 19.1 | 20.9, 21.0 | 5.2, 5.2               |
+
+The candidate evaluates its waves on every frame, 2.5 to 4.6 µs more per frame at the median, which the frame times above cannot show.
+
+For context only: the unpaced baseline of "GPU frame time (D-06, one-off)" above (p50 1.40 ms, p95 1.70 ms) was read at `f8ea61cb`, before the sun's port, on the production preview served on the same machine and in another scene. It is not comparable with these rows.
 
 ### Phase gate (Phase 22.3)
 
@@ -271,7 +343,7 @@ The populated soak of plan 25-15, after the switch-on that gives every populated
 | Arazaes, epoch 5  | 432 000 | 163                | 2.048              | 3.098              | 29              | 19 (0)                           | `9b785a10` |
 
 - **D-05 entity cap and A5 cost.** Every peak is below the raise rule's 200 and every p99 well inside the 8.3 ms budget. The law adds about 0.4 ms to the mean step and 0.6 ms to the p99 against the control; the peak does not move (167, as at the end of Phase 24).
-- **Class 4.** Phase 23.1 had 4 station deaths with no fight, all inside the D-28 shape (docking stage 8 or 9). This reading has 8, the listener 6. One kill in each run is outside the shape, so the soak's frozen check `d28OutsideShape = 0` fails in all three runs: in the readings a sidewinder escort that the station's pre-queue `BACK_OFF` answer (stage -4) sends away from the dock point while it lies on the station's far side, so it flies through the hull (1 092 m to 613 m from the centre in 290 ticks; no police, hunter or launch nearby); in the listener a trader on stage 7. The control passes with 7 class-4 kills, all inside the shape: the new trees change who is where, not the docking stand-in that kills (WORLD-13, v2.5). The verdict on these kills is the consensus's (the header's rule for a class-4 kill outside the shape).
+- **Class 4.** Phase 23.1 had 4 station deaths with no fight, all inside the D-28 shape (docking stage 8 or 9). This reading has 8, the listener 6. One kill in each run is outside the shape, so the soak's frozen check `d28OutsideShape = 0` fails in all three runs: in the readings a sidewinder escort that the station's pre-queue `BACK_OFF` answer (stage -4) sends away from the dock point while it lies on the station's far side, so it flies through the hull (1 092 m to 613 m from the centre in 290 ticks; no police, hunter or launch nearby); in the listener a trader on stage 7. The control passes with 7 class-4 kills, all inside the shape: the new trees change who is where, not the docking stand-in that kills (WORLD-13, placed in v2.5 at the time and deferred again on 2026-12-13). The verdict on these kills is the consensus's (the header's rule for a class-4 kill outside the shape).
 - **Arazaes.** 19 class-4 kills, all inside the shape, 5 of them police Vipers the station launched and that docked again. The run fails the wake check: the defence ship 287, launched at tick 196815, holds the launch pause (`wakeTick` 0, `nextThinkTick` at `MAX_AI_TICK`, `launchEndTick` 197191) for 376 ticks, the Phase 23 launch rule, which the check predates. Its first think drops its target, light hunter 189, and asks to dock. The station had queued police against the hunter, which was attacking a trader with bounty 9 (over half the corporate state's threshold of 14), up to its launch cap of 8. Since quick task 261209-ode the soak's wake check exempts a ship in its launch pause and judges it by the ordinary rule from its launch end on (the third sanctioned header edit, consensus 3:0, PROJECT.md Key Decisions "Soak wake check and station launches (quick task 261209-ode)"). The rerun of this reading on 2026-12-09 at `7afc8ab6` had no ship asleep, with 8 defence Vipers exempted for 376 ticks each, all released with a pending wake on their launch-end step (ship 287: launched 196815, released 197191 with wake 197205), and passed with exit 0 and the same final hash `9b785a10` (mean `stepSim` 2.297 ms, p99 3.568 ms, measured right after the remote machine rebooted).
 - **Correctness otherwise.** No AI fault, no dropped AI event, no repair, no non-finite value and no departure without a kill or a retire reason in any run. Departures (docked, jumped, landed): readings 37, 4, 9; listener 39, 3, 7; control 36, 4, 6; Arazaes 55, 3, 6.
 - **D-09 comms.** The listener heard 1 message in the hour (the pirate demand), with at most 1 in any 4.5 s window. No flood. Measured again on 2026-12-10 at `68076186` after plan 25-19 (G-25-2: no comms held at the start of a world): the listener heard 1 message (the pirate demand at tick 2707), with at most 1 in any 4.5 s window, so still no flood; the run's final hash became `daf6ec0a` with 21 ships destroyed, and its only failure was again the frozen `d28OutsideShape` check (one trader on docking stage 7).
@@ -421,6 +493,20 @@ The scene counts do not move for a Coriolis system and stay far inside the budge
 | Zaonce (Icosahedron)  | 12           | 43890            | 10              | 42708               |
 
 Lave reads the recorded figures of the container table above exactly (13 and 41418 docked, 10 and 41012 in flight), so the manual read measures what the specs measure. The new stations draw one call fewer docked than the Coriolis and the same 10 calls in flight; they draw 1.7 % and 6.0 % more triangles docked and 1.3 % and 4.1 % more in flight, against the 80-call and 250 000-triangle budgets.
+
+Phase 27 (plan 27-09, 2026-12-14, remote run at snapshot `e6169313`, browser-test bundle, `budget.spec.ts` and `traffic.spec.ts`, 8 of 8 passed) adds the escape capsule to the client catalogue (`ships-client.json`, 39 286 to 41 615 bytes on disk) after plan 27-08 compiled the capsule and the player's Cobra Mk III doppelganger (`cobra3-player`) as NPC records (31 records). The capsule's model and textures stay off the first-load path (Phase 27 D-05): the traffic-off cold start requests no capsule asset, the 30 settled in-flight frames included, which `budget.spec.ts` asserts as a named case of its NPC-asset check; with traffic on they join the background prefetch like every catalogue hull.
+
+| Measure (browser-test bundle, remote run, plan 27-09)                  | Value                                                       |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Lave cold start to the first in-flight frame, traffic off              | 9 000 260 bytes (8.58 MiB), 436 924 bytes below the ceiling |
+| Lave cold start to the first in-flight frame, traffic on, no prefetch  | 9 032 818 bytes (8.61 MiB), 404 366 bytes below the ceiling |
+| Explosion catalogue chunk `explosions-*.js` (traffic on only)          | 634 bytes (352 on 2026-11-17)                               |
+| Prefetch, GLBs (31) and texture responses (136), measured on the wire  | 38 313 745 bytes (36.5 MiB)                                 |
+| Prefetch, the two new GLBs (`escape-capsule.glb`, `cobra3-player.glb`) | 206 820 bytes (87 584 and 119 236)                          |
+| Prefetch, the four capsule textures (`oolite_escape_capsule_*`)        | 973 775 bytes                                               |
+| Prefetch duration, first NPC request to last NPC response              | 24.3 s at concurrency 2, 10.1 % of the 240 s wait bound     |
+
+Against plan 27-08's run at `be4e7623` (8 999 915 and 9 032 191 bytes, the same prefetch of 38 313 745 bytes), plan 27-09 adds 345 bytes with traffic off, the capsule's client entry as served, and 627 bytes with traffic on, that entry plus the 282-byte growth of the explosion catalogue chunk, which now also holds `oolite-wreckage-explosion` (compiled for Phase 29, drawn by nothing yet) and loads with traffic on only. Against the latest figures recorded here, plan 22.1-13 (8 914 450 and 8 945 824 bytes), the cold start grew by 85 810 bytes with traffic off and 86 994 with traffic on; that interval covers Phases 22.3 to 27 and the growth is not split between them, beyond the plan 27-08 and 27-09 parts above. The prefetch grew by 2 559 313 bytes over the last recorded total (35 754 432 bytes, 29 GLBs and 127 texture replies, the TOOLS-WR-01 gutter run); the two new GLBs and the capsule textures account for 1 180 595 bytes of it, and the rest, with five more texture responses, falls in the same unsplit interval. Both ceilings hold, the prefetch drained in 24.3 s against its 240 s bound, and the cobra3-player textures add nothing, because its GLB shares `cobra3-trader`'s atlas.
 
 The ceiling is the measured transfer rounded up to the next MiB, so it is a regression ceiling and not a load budget. The entry chunk was measured inside the container with `node:zlib` `gzipSync`.
 

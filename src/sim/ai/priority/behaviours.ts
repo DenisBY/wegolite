@@ -868,13 +868,12 @@ export function behaviourRepelCurrentTarget(ctx: AiContext): void {
 }
 
 // ---------------------------------------------------------------------------
-// Cuts (plan 23-25's cut rows)
+// Sun-skimming (Phase 30, D-05)
 
 /**
- * `behaviourSunskim` (`:3705-3712`), a recorded cut: Wegolite has no NPC
- * sun-skimming, so `conditionSunskimPossible` and `conditionReadyToSunskim`
- * are false (plan 23-14) and no tree selects it. Registered as Oolite has it
- * (the standard and scooping sets, then fly to range) for the reach.
+ * `behaviourSunskim` (`:3705-3712`): the standard and scooping sets, then fly
+ * to range of the course across the sun that
+ * `configurationSetDestinationToSunskimEnd` set.
  */
 export function behaviourSunskim(ctx: AiContext): void {
   applyHandlers(ctx, "sunskim");

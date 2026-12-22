@@ -2,21 +2,34 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The drawn ship explosion (WORLD-17, success criterion 3; D16-08, D16-22).
+ * The drawn explosions (WORLD-17, success criterion 3; D16-08, D16-22; QUAL-14,
+ * Phase 29).
  *
- * Every `shipDestroyed` event adds one explosion at the event's position:
- * Oolite's default ship explosion cloud (`oolite-default-ship-explosion`,
+ * Two events add an explosion at their position. Every `shipDestroyed` event
+ * adds Oolite's default ship explosion cloud (`oolite-default-ship-explosion`,
  * `OOExplosionCloudEntity.m:30-245` over `OOParticleSystem.m:40-150`) and its
- * white flash (`OOFlashEffectEntity.m:30-115`), the pair `ShipEntity.m:7957-
- * 7964` adds for a ship with no `explosion_type`. The whole layer is two
+ * white flash (`OOFlashEffectEntity.m:30-115`), the pair
+ * `ShipEntity.m:7957-7964` adds for a ship with no `explosion_type`. Every
+ * `wreckExploded` event, the burn-out of a wreck, adds the clouds its wreck
+ * model lists in Oolite (`shipdata.plist:4232, 4564-4583`; Phase 32, D-08):
+ * the wreckage cloud (`oolite-wreckage-explosion`: 10 particles over 4.5
+ * seconds), the fragments (`oolite-fragment-explosion`) or the fragments b
+ * (`oolite-fragment-explosion-b`), each with `flash: false`, as Oolite's
+ * wreckage explosions have no flash (Phase 29, D-05). The layer is a set of
  * `THREE.InstancedMesh` objects sharing one unit quad, over a fixed pool of
- * `EXPLOSION_POOL` explosions: the cloud with `EXPLOSION_MAX_PARTICLES`
- * instances per explosion, the flash with one. That is two draw calls while
- * any explosion is live (one once every flash has expired), none otherwise,
- * however many ships die, and nothing is allocated by `add` or `update`. A
- * seventeenth simultaneous explosion overwrites the oldest. The pool of 16
- * holds the player's eight bursts beside the ordinary explosions of the same
- * moments (Phase 20, D-09).
+ * `EXPLOSION_POOL` explosions: one cloud mesh per particle texture (D-07),
+ * each with `EXPLOSION_MAX_PARTICLES` instances per explosion, and the flash
+ * with one. A cloud mesh is made on the first add whose setting names its
+ * texture and stays hidden, with count 0, while none of its explosions draws.
+ * The compiled settings name three textures (the cloud, the fragments and the
+ * fragments b), so with every texture live at once the layer draws five calls
+ * with the capsule's collapse, typically one to three, none with nothing live,
+ * however many ships die; and no per-particle or per-frame allocation in `add`
+ * or `update` (a texture's buffers are allocated once, with its mesh). An add
+ * takes a slot that no longer draws; only when all 16 still draw does it
+ * replace the explosion that started first. The pool of 16 holds the player's
+ * eight bursts beside the ordinary explosions of the same moments (Phase 20,
+ * D-09).
  *
  * **Per-add options** (`ExplosionAddOptions`, Phase 20): a seed `variant`, so
  * several explosions at one position and radius draw different particles, a
@@ -61,16 +74,23 @@
  * by `2 * size`. Every quad takes the camera's orientation (Oolite's shared
  * billboard, `OOParticleSystem.m:176-193`). Blending is additive with source
  * alpha, Oolite's `glBlendFunc(GL_SRC_ALPHA, GL_ONE)` (`:148`), into Oolite's
- * HDR frame, which its final pass tone-maps once. The particle texture is a
- * coverage mask (`kOOTextureAlphaMask`, `OOExplosionCloudEntity.m:90-94`)
+ * HDR frame, which its final pass tone-maps once. The greyscale cloud texture
+ * is a coverage mask (`kOOTextureAlphaMask`, `OOExplosionCloudEntity.m:90-94`)
  * that Oolite multiplies into the alpha, so the light added is colour x alpha
- * x mask. Here that product reaches the tone map in RGB (rule P,
- * `exposure.ts`): the instance colour carries Oolite's raw `c * alpha`, the
- * mask is the material's `map` (greyscale, no alpha channel, so the output
- * alpha stays 1), and the materials are tone-mapped. The colour keeps
- * Oolite's values above 1, which its `brightness` multiplier leaves unclamped
- * (`OOExplosionCloudEntity.m:151-153`); a non-finite or negative component
- * becomes 0.
+ * x mask. The fragment sprites are colour sprites, RGB (the fragments) and
+ * RGBA (the fragments b), on which the mask option has no effect
+ * (`OOTexture.h:60`): Oolite adds colour x alpha x texel RGB, times the texel
+ * alpha for the RGBA one. Here that product reaches the tone map in RGB (rule
+ * P, `exposure.ts`): the instance colour carries Oolite's raw `c * alpha`, the
+ * sprite is the material's `map` (sampled as raw texel values,
+ * `NoColorSpace`), which multiplies the RGB and supplies the alpha the
+ * additive blend multiplies by (1 for the greyscale cloud and the RGB
+ * fragments, which have no alpha channel), and the materials are tone-mapped.
+ * The colour keeps Oolite's values above 1, which its `brightness` multiplier
+ * leaves unclamped (`OOExplosionCloudEntity.m:151-153`); a non-finite or
+ * negative component becomes 0. The product is exact for fully opaque mask
+ * texels; a partly transparent texel attenuates the colour in linear light,
+ * where Oolite attenuates it in display space.
  *
  * Camera-relative like every body (`sync.ts`, `npc-ships.ts`): the explosion's
  * world origin is kept in float64 and the camera is subtracted in float64
@@ -80,7 +100,8 @@
  * with `fnv1a32` of the event's position and radius, never from a sim stream,
  * so the world hash cannot depend on this layer. The layer stores positions,
  * times and colours only: no entity id, no killer. The system scene owns and
- * disposes it, so a jump or a Load clears it. Oolite's explosions drift with
+ * disposes it, so a jump or a Load clears it; docking keeps the scene, so the
+ * app empties the layer then (`clear`). Oolite's explosions drift with
  * the dead ship's velocity (D-02): the cloud at the whole velocity, cut to
  * 1000 m/s (`OOExplosionCloudEntity.m:62, 102-105`), a small burst at 1x
  * (`OOParticleSystem.m:274`) and a big burst at 0.85x (`:324`), each moving
@@ -91,17 +112,25 @@
  * either), so it moves at 1x. The velocity is a copy in the event; an add
  * without one stays where the ship died.
  *
- * **Textures.** The cloud texture and `oolite-particle-flash.png` (Oolite's
- * flash texture, `OOFlashEffectEntity.m:125`) are requested on the first
- * `add` only, never on a cold start, and the cloud's only after its name
- * matches `oolite-particle-<name>.png`. One cloud texture per layer: the
- * compiled catalogue holds the one default setting, so a later setting naming
- * another file still draws with the first. `dispose` frees the shared quad,
- * both materials and every texture it loaded.
+ * **Textures.** A setting's particle texture is requested on the first `add`
+ * that names it, and `oolite-particle-flash.png` (Oolite's flash texture,
+ * `OOFlashEffectEntity.m:125`) on the first `add` of all, never on a cold
+ * start, and a setting's only after its name matches
+ * `oolite-particle-<name>.png`. Each texture draws in its own cloud mesh
+ * (D-07), so a setting naming another file draws with that file. `dispose`
+ * frees the shared quad, every mesh and material and every texture it loaded.
+ *
+ * **The escape capsule's collapse** (Phase 32, D-06 amended, D-06b): the layer
+ * owns one collapse layer (`./collapse.ts`), whose one instanced sprite mesh
+ * sits under `root` beside the cloud and the flash; `addCollapse` adds one,
+ * and `update`, `clear` and `dispose` drive it with the rest. Its two
+ * textures come through this layer's loader, shared by URL, so the flash
+ * texture is requested once for both and freed here.
  */
 
 import * as THREE from "three";
 import { fnv1a32 } from "../../sim/hash.js";
+import { createCollapseLayer } from "./collapse.js";
 import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 
@@ -280,7 +309,11 @@ export interface ExplosionAddOptions {
 
 /** The explosion layer of one system scene. */
 export interface ExplosionLayer {
-  /** The group holding the layer's instanced draw objects. */
+  /**
+   * The group holding the layer's instanced draw objects: the flash, the
+   * capsule's collapse and one cloud mesh per particle texture added so far,
+   * named `explosionCloud:<texture file>`.
+   */
   readonly root: THREE.Group;
   /**
    * Add an explosion at `position` (world space) for a ship of collision
@@ -297,6 +330,16 @@ export interface ExplosionLayer {
     options?: ExplosionAddOptions,
   ): void;
   /**
+   * Add the escape capsule's collapse at `position` (world space), starting at
+   * `flightTime` and drifting at `options.velocity` (D-06, `./collapse.ts`).
+   * Non-finite input is skipped.
+   */
+  addCollapse(
+    position: Vec3,
+    flightTime: number,
+    options?: { readonly velocity?: Vec3 },
+  ): void;
+  /**
    * Rewrite the live particles camera-relative, facing the camera, and retire
    * the expired explosions. `flightTime` is the clock they were added with.
    */
@@ -306,8 +349,13 @@ export interface ExplosionLayer {
     flightTime: number,
   ): void;
   /**
-   * Free both instanced meshes' instance buffers, the shared quad, both
-   * materials and every loaded texture.
+   * Drop every explosion and hide the layer at once. The buffers, materials
+   * and textures stay for the next `add`.
+   */
+  clear(): void;
+  /**
+   * Free every instanced mesh's instance buffers, the shared quad, every
+   * material, the collapse layer and every loaded texture.
    */
   dispose(): void;
 }
@@ -328,6 +376,19 @@ const CHANNEL_ORDER: Readonly<
 const DEFAULT_ORDER: readonly [number, number, number] = [0, 1, 2];
 
 const CLOUD_CAPACITY = EXPLOSION_POOL * EXPLOSION_MAX_PARTICLES;
+
+/**
+ * One particle texture's cloud mesh (D-07): its instances are the particles of
+ * the slots whose setting names that texture.
+ */
+interface CloudMesh {
+  readonly mesh: THREE.InstancedMesh;
+  readonly material: THREE.MeshBasicMaterial;
+  /** The mesh's instance colours, allocated once with it. */
+  readonly colours: Float32Array;
+  /** The instances written so far in the current `update`. */
+  live: number;
+}
 
 function finiteVec(v: Vec3): boolean {
   return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
@@ -429,6 +490,9 @@ export function createExplosionLayer(
   const white = new Uint8Array(EXPLOSION_POOL);
   // Primary, secondary, tertiary channel per slot.
   const order = new Uint8Array(EXPLOSION_POOL * 3);
+  // The index in `clouds` of the slot's texture mesh. A catalogue holds at
+  // most 16 settings (`MAX_EXPLOSION_RECORDS`), so at most 16 textures.
+  const slotCloud = new Uint8Array(EXPLOSION_POOL);
   // Per particle: unit direction, speed and initial colour.
   const direction = new Float64Array(CLOUD_CAPACITY * 3);
   const speed = new Float64Array(CLOUD_CAPACITY);
@@ -436,39 +500,19 @@ export function createExplosionLayer(
   // cloud; Oolite's start size for a burst kind).
   const startSize = new Float64Array(CLOUD_CAPACITY);
   const color = new Float64Array(CLOUD_CAPACITY * 3);
+  // Where the next add starts to look for a slot: after the last one taken.
   let head = 0;
   let disposed = false;
 
   // The one unit quad every instance of both meshes scales.
   const geometry = new THREE.PlaneGeometry(1, 1);
   const textures: THREE.Texture[] = [];
-  let cloudTexture: THREE.Texture | undefined;
-
-  const cloudMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    opacity: 1,
-    depthWrite: false,
-    toneMapped: true,
-    fog: false,
-  });
-  const cloud = new THREE.InstancedMesh(
-    geometry,
-    cloudMaterial,
-    CLOUD_CAPACITY,
-  );
-  cloud.name = "explosionCloud";
-  cloud.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  cloud.instanceColor = new THREE.InstancedBufferAttribute(
-    new Float32Array(CLOUD_CAPACITY * 3),
-    3,
-  );
-  cloud.instanceColor.setUsage(THREE.DynamicDrawUsage);
-  // An InstancedMesh culls by its one source geometry's bounds: never cull.
-  cloud.frustumCulled = false;
-  cloud.count = 0;
-  cloud.visible = false;
+  // Every texture loaded, by URL: the collapse shares the flash texture.
+  const loaded = new Map<string, THREE.Texture>();
+  // The cloud meshes in the order they were made, and each one's index by
+  // its texture file.
+  const clouds: CloudMesh[] = [];
+  const cloudByTexture = new Map<string, number>();
 
   const flashMaterial = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -495,9 +539,11 @@ export function createExplosionLayer(
   flash.count = 0;
   flash.visible = false;
 
+  const collapse = createCollapseLayer(loadUrl, baseUrl);
+
   const root = new THREE.Group();
   root.name = "explosions";
-  root.add(cloud, flash);
+  root.add(flash, collapse.mesh);
 
   // Reused for every instance: no allocation per particle.
   const place = new THREE.Vector3();
@@ -505,19 +551,93 @@ export function createExplosionLayer(
   const scale = new THREE.Vector3();
   const matrix = new THREE.Matrix4();
 
-  function loadOnce(file: string): THREE.Texture {
-    const texture = loadTexture(`${baseUrl}textures/${file}`);
+  function loadUrl(url: string): THREE.Texture {
+    const known = loaded.get(url);
+    if (known !== undefined) return known;
+    const texture = loadTexture(url);
     // A coverage mask: the raw stored value, no colour-space decode.
     texture.colorSpace = THREE.NoColorSpace;
     textures.push(texture);
+    loaded.set(url, texture);
     return texture;
   }
 
+  function loadOnce(file: string): THREE.Texture {
+    return loadUrl(`${baseUrl}textures/${file}`);
+  }
+
+  /**
+   * The index in `clouds` of the mesh for particle texture `file`, made on
+   * the first call that names it (D-07): its texture loaded once, its
+   * material the cloud material with that map, its instance buffers sized
+   * for the whole pool, hidden until `update` gives it a particle.
+   */
+  function cloudFor(file: string): number {
+    const known = cloudByTexture.get(file);
+    if (known !== undefined) return known;
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: loadOnce(file),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      opacity: 1,
+      depthWrite: false,
+      toneMapped: true,
+      fog: false,
+    });
+    const mesh = new THREE.InstancedMesh(geometry, material, CLOUD_CAPACITY);
+    mesh.name = `explosionCloud:${file}`;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const colours = new Float32Array(CLOUD_CAPACITY * 3);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(colours, 3);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    // An InstancedMesh culls by its one source geometry's bounds: never cull.
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    mesh.visible = false;
+    root.add(mesh);
+    clouds.push({ mesh, material, colours, live: 0 });
+    const index = clouds.length - 1;
+    cloudByTexture.set(file, index);
+    return index;
+  }
+
   function hide(): void {
-    cloud.count = 0;
-    cloud.visible = false;
+    for (let c = 0; c < clouds.length; c += 1) {
+      const entry = clouds[c];
+      if (entry === undefined) continue;
+      entry.mesh.count = 0;
+      entry.mesh.visible = false;
+    }
     flash.count = 0;
     flash.visible = false;
+  }
+
+  /** Whether the slot's cloud draws `t` seconds after its start. */
+  function cloudDraws(slot: number, t: number): boolean {
+    return t >= 0 && t < (duration[slot] ?? 0);
+  }
+
+  /** Whether the slot's flash draws `t` seconds after its start. */
+  function flashDraws(slot: number, t: number): boolean {
+    return t >= 0 && t <= FLASH_DURATION && flashEnabled[slot] === 1;
+  }
+
+  /**
+   * The first slot from `head` on that draws nothing at `flightTime` (empty,
+   * expired or started in the future); with none, the slot with the earliest
+   * start, of equal starts the first from `head` on.
+   */
+  function takeSlot(flightTime: number): number {
+    let earliest = head;
+    for (let i = 0; i < EXPLOSION_POOL; i += 1) {
+      const slot = (head + i) % EXPLOSION_POOL;
+      const start = startTime[slot] ?? Number.NaN;
+      const t = flightTime - start;
+      if (!cloudDraws(slot, t) && !flashDraws(slot, t)) return slot;
+      if (start < (startTime[earliest] ?? Number.NaN)) earliest = slot;
+    }
+    return earliest;
   }
 
   return {
@@ -540,17 +660,17 @@ export function createExplosionLayer(
       }
       // T-16-23: the name becomes a URL only when it is a particle file.
       if (!PARTICLE_TEXTURE.test(settings.texture)) return;
-      if (cloudTexture === undefined) {
-        // The first explosion: both textures, once each.
-        cloudTexture = loadOnce(settings.texture);
-        cloudMaterial.map = cloudTexture;
-        cloudMaterial.needsUpdate = true;
+      // The setting's texture mesh, made on the first add that names it.
+      const cloudIndex = cloudFor(settings.texture);
+      if (flashMaterial.map === null) {
+        // The first explosion: the flash texture, once.
         flashMaterial.map = loadOnce(FLASH_TEXTURE);
         flashMaterial.needsUpdate = true;
       }
 
-      const slot = head;
-      head = (head + 1) % EXPLOSION_POOL;
+      const slot = takeSlot(flightTime);
+      head = (slot + 1) % EXPLOSION_POOL;
+      slotCloud[slot] = cloudIndex;
       const count = Math.min(
         Math.max(Math.trunc(settings.count), 0),
         EXPLOSION_MAX_PARTICLES,
@@ -667,28 +787,33 @@ export function createExplosionLayer(
         }
       }
     },
+    addCollapse(position, flightTime, options): void {
+      if (disposed) return;
+      collapse.add(position, flightTime, options?.velocity);
+    },
     update(cameraWorld, cameraQuaternion, flightTime): void {
       if (disposed) return;
+      collapse.update(cameraWorld, cameraQuaternion, flightTime);
       if (!finiteVec(cameraWorld) || !Number.isFinite(flightTime)) {
         hide();
         return;
       }
-      const colours = (cloud.instanceColor as THREE.InstancedBufferAttribute)
-        .array as Float32Array;
       const flashColours = (
         flash.instanceColor as THREE.InstancedBufferAttribute
       ).array as Float32Array;
       const fadeIn = FLASH_FADE_IN * FLASH_DURATION;
-      let live = 0;
+      for (let c = 0; c < clouds.length; c += 1) {
+        const entry = clouds[c];
+        if (entry !== undefined) entry.live = 0;
+      }
       let flashLive = 0;
       for (let slot = 0; slot < EXPLOSION_POOL; slot += 1) {
         const start = startTime[slot] ?? Number.NaN;
         if (Number.isNaN(start)) continue;
         const t = flightTime - start;
         const life = duration[slot] ?? 0;
-        const cloudOn = t >= 0 && t < life;
-        const flashOn =
-          t >= 0 && t <= FLASH_DURATION && flashEnabled[slot] === 1;
+        const cloudOn = cloudDraws(slot, t);
+        const flashOn = flashDraws(slot, t);
         // Expired, or started in the future (a Load rewound the clock): the
         // slot is freed and never comes back.
         if (!cloudOn && !flashOn) {
@@ -724,6 +849,10 @@ export function createExplosionLayer(
           flashLive += 1;
         }
         if (!cloudOn) continue;
+        // The slot's particles go to its own texture's mesh.
+        const cloud = clouds[slotCloud[slot] ?? 0];
+        if (cloud === undefined) continue;
+        const colours = cloud.colours;
 
         const alpha = (cloudAlpha[slot] ?? 0) * (1 - t / life);
         const growth = growthRate[slot] ?? 0;
@@ -750,7 +879,7 @@ export function createExplosionLayer(
           const edge = 2 * ((startSize[p] ?? 0) + growth * t);
           scale.set(edge, edge, edge);
           matrix.compose(place, cameraQuaternion, scale);
-          cloud.setMatrixAt(live, matrix);
+          cloud.mesh.setMatrixAt(cloud.live, matrix);
 
           rgb[0] = color[p * 3] ?? 0;
           rgb[1] = color[p * 3 + 1] ?? 0;
@@ -758,18 +887,25 @@ export function createExplosionLayer(
           if (white[slot] !== 1) {
             sequentialFade(rgb, primary, secondary, tertiary, rate, t);
           }
-          colours[live * 3] = nonNegative(rgb[0] ?? 0) * alpha;
-          colours[live * 3 + 1] = nonNegative(rgb[1] ?? 0) * alpha;
-          colours[live * 3 + 2] = nonNegative(rgb[2] ?? 0) * alpha;
-          live += 1;
+          const at = cloud.live * 3;
+          colours[at] = nonNegative(rgb[0] ?? 0) * alpha;
+          colours[at + 1] = nonNegative(rgb[1] ?? 0) * alpha;
+          colours[at + 2] = nonNegative(rgb[2] ?? 0) * alpha;
+          cloud.live += 1;
         }
       }
-      cloud.count = live;
-      cloud.visible = live > 0;
-      if (live > 0) {
-        cloud.instanceMatrix.needsUpdate = true;
-        (cloud.instanceColor as THREE.InstancedBufferAttribute).needsUpdate =
-          true;
+      for (let c = 0; c < clouds.length; c += 1) {
+        const entry = clouds[c];
+        if (entry === undefined) continue;
+        const live = entry.live;
+        entry.mesh.count = live;
+        entry.mesh.visible = live > 0;
+        if (live > 0) {
+          entry.mesh.instanceMatrix.needsUpdate = true;
+          (
+            entry.mesh.instanceColor as THREE.InstancedBufferAttribute
+          ).needsUpdate = true;
+        }
       }
       flash.count = flashLive;
       flash.visible = flashLive > 0;
@@ -779,19 +915,30 @@ export function createExplosionLayer(
           true;
       }
     },
+    clear(): void {
+      startTime.fill(Number.NaN);
+      hide();
+      collapse.clear();
+    },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       hide();
       // The instance matrix and colour buffers belong to the meshes, not the
       // geometry: only the mesh's own dispose frees them.
-      cloud.dispose();
+      for (const entry of clouds) {
+        entry.mesh.dispose();
+        entry.material.dispose();
+      }
+      clouds.length = 0;
+      cloudByTexture.clear();
       flash.dispose();
       geometry.dispose();
-      cloudMaterial.dispose();
       flashMaterial.dispose();
+      collapse.dispose();
       for (const texture of textures) texture.dispose();
       textures.length = 0;
+      loaded.clear();
       root.clear();
     },
   };

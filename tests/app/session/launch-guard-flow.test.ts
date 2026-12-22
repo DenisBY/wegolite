@@ -440,7 +440,6 @@ function session(options: SessionOptions) {
     ensureSelection: none,
     updateProbe: none,
     syncSaveProbe: none,
-    syncEconomyProbe: none,
     bindTestHook: none,
   });
   const launchSequence = realTime

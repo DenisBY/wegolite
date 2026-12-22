@@ -20,10 +20,12 @@ import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
 import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState, forkSeed } from "../rng.js";
 import type { RngState } from "../rng.js";
+import { copyCrew, isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type {
   BuoyState,
@@ -60,11 +62,16 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
-  MAX_INJECTOR_ACCUMULATOR,
+  DEFAULT_HEAT_INSULATION,
+  MAX_FUEL_ACCUMULATOR,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_SYSTEM_INDEX,
@@ -73,6 +80,7 @@ import {
   NO_SYSTEM_INDEX,
   NPC_DEFAULT_ENERGY_RECHARGE_RATE,
   NPC_DEFAULT_MAX_ENERGY,
+  NPC_START_FUEL_ACCUMULATOR,
   QUAT_UNIT_TOLERANCE,
   ROLE_PATTERN,
   WEAPON_TYPE_PATTERN,
@@ -368,7 +376,10 @@ export interface StationPatrolLaunch {
  *   `_addGroup` pack in order.
  * - `group`: absent until the group's founder has launched; then the
  *   founder's entity id (written by plan 26-09), from `FIRST_DYNAMIC_ID` up
- *   and below the store's `nextId`.
+ *   and below the store's `nextId`; `NO_ENTITY` once the founder, the
+ *   ship's mother, abandoned her ship (`releaseQueuedEscorts`,
+ *   `./abandon.ts`; Phase 32, a value widened inside snapshot version 6, no
+ *   new field): the ship then launches with no group and no owner.
  */
 export interface StationTrafficLaunch {
   kind: "traffic";
@@ -807,6 +818,42 @@ const V5_NUMBER_INIT_KEYS = [
 /** The string-typed v5 `SpawnInit` members (FOUND-20). */
 const V5_STRING_INIT_KEYS = ["role", "podCommodity"] as const;
 
+/** The number-typed v6 `SpawnInit` members (FOUND-21, D-07). */
+const V6_NUMBER_INIT_KEYS = [
+  "temperature",
+  "heatInsulation",
+  "fuelAccumulator",
+  "selfDestructTick",
+  "escapePodsLaunched",
+] as const;
+
+/** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
+const CREW_NUMBER_KEYS = [
+  "originSystem",
+  "legalStatus",
+  "insuranceCredits",
+] as const;
+
+/**
+ * True when a `SpawnInit.crew` has the wrong JS shape: neither absent nor null,
+ * and not an object whose seed is an array of numbers with no hole and whose
+ * three scalar members are numbers. A right-shaped crew out of its bounds,
+ * with a seed of the wrong length or with an extra key is `outOfDomain`
+ * instead.
+ */
+function isMalformedCrew(crew: unknown): boolean {
+  if (crew === undefined || crew === null) return false;
+  if (!isRecord(crew)) return true;
+  const seed = crew["seed"];
+  if (!Array.isArray(seed)) return true;
+  // An indexed loop, not `every`, so a hole in a sparse seed is malformed.
+  const bytes: readonly unknown[] = seed;
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (!Object.hasOwn(bytes, i) || typeof bytes[i] !== "number") return true;
+  }
+  return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
+}
+
 /** The four weapon facings of `WeaponTypes`. */
 const WEAPON_FACINGS = ["fore", "aft", "port", "starboard"] as const;
 
@@ -848,14 +895,17 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
     const value = init[key];
     if (value !== undefined && typeof value !== "string") return true;
   }
-  const injector = init["injector"];
-  if (
-    injector !== undefined &&
-    injector !== null &&
-    !hasNumberFields(injector, ["accumulator"])
-  ) {
+  for (const key of V6_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
+  }
+  if (isMalformedCrew(init["crew"])) return true;
+  const hasInjectors = init["hasInjectors"];
+  if (hasInjectors !== undefined && typeof hasInjectors !== "boolean") {
     return true;
   }
+  const hulk = init["hulk"];
+  if (hulk !== undefined && typeof hulk !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -985,12 +1035,11 @@ function domainRefusal(
     return "outOfDomain";
   }
   if (
-    init.injector !== undefined &&
-    init.injector !== null &&
+    init.fuelAccumulator !== undefined &&
     !(
-      Number.isFinite(init.injector.accumulator) &&
-      init.injector.accumulator >= 0 &&
-      init.injector.accumulator <= MAX_INJECTOR_ACCUMULATOR
+      Number.isFinite(init.fuelAccumulator) &&
+      init.fuelAccumulator >= 0 &&
+      init.fuelAccumulator <= MAX_FUEL_ACCUMULATOR
     )
   ) {
     return "outOfDomain";
@@ -1000,6 +1049,47 @@ function domainRefusal(
       const type = init.weaponTypes[facing];
       if (type !== null && !isLegalWeaponType(type)) return "outOfDomain";
     }
+  }
+  if (
+    init.temperature !== undefined &&
+    !(
+      Number.isFinite(init.temperature) &&
+      init.temperature >= 0 &&
+      init.temperature <= MAX_SHIP_TEMPERATURE
+    )
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.heatInsulation !== undefined &&
+    !(
+      Number.isFinite(init.heatInsulation) &&
+      init.heatInsulation >= MIN_HEAT_INSULATION &&
+      init.heatInsulation <= MAX_HEAT_INSULATION
+    )
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.crew !== undefined &&
+    init.crew !== null &&
+    !isCrewRecord(init.crew)
+  ) {
+    return "outOfDomain";
+  }
+  if (
+    init.escapePodsLaunched !== undefined &&
+    !isIntegerIn(init.escapePodsLaunched, 0, MAX_ESCAPE_PODS)
+  ) {
+    return "outOfDomain";
+  }
+  // A self-destruct tick only on a hulk: Oolite starts the timer after the main
+  // pod launched, which set the hulk (`ShipEntity.m:10838`).
+  if (
+    init.selfDestructTick !== undefined &&
+    (!isUint32(init.selfDestructTick) || init.hulk !== true)
+  ) {
+    return "outOfDomain";
   }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
@@ -1151,10 +1241,9 @@ export function spawnEntity(
       fuel: init.fuel ?? 0,
       homeSystem: init.homeSystem ?? NO_SYSTEM_INDEX,
       destinationSystem: init.destinationSystem ?? NO_SYSTEM_INDEX,
-      injector:
-        init.injector === undefined || init.injector === null
-          ? null
-          : { accumulator: init.injector.accumulator },
+      hasInjectors: init.hasInjectors ?? false,
+      // Oolite's 1.0 for every ship, injectors or not (`ShipEntity.m:557`).
+      fuelAccumulator: init.fuelAccumulator ?? NPC_START_FUEL_ACCUMULATOR,
       weaponTypes:
         init.weaponTypes === undefined
           ? { fore: null, aft: null, port: null, starboard: null }
@@ -1171,6 +1260,17 @@ export function spawnEntity(
       holdScooped: [],
       holdDumped: 0,
       dumpDue: [],
+      temperature: init.temperature ?? SHIP_MIN_CABIN_TEMP,
+      heatInsulation: init.heatInsulation ?? DEFAULT_HEAT_INSULATION,
+      crew:
+        init.crew === undefined || init.crew === null
+          ? null
+          : copyCrew(init.crew),
+      hulk: init.hulk ?? false,
+      ...(init.selfDestructTick === undefined
+        ? {}
+        : { selfDestructTick: init.selfDestructTick }),
+      escapePodsLaunched: init.escapePodsLaunched ?? 0,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

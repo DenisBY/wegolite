@@ -24,9 +24,11 @@
  * todo `2026-11-17-skip-shiphit-for-a-doomed-target.md`). Two hits in one tick
  * on a ship that the first kills give one `shipHit` and one `shipDestroyed`.
  *
- * The player is a target too: a hit on the player goes through `routeDamage`
- * (the facing shield first, then energy, heating the cabin), a collision's
- * scrape through `routeScrapeDamage` (the same shield rule, no heat, CBT-18).
+ * The player is a target too: a laser hit on the player goes through
+ * `routeDamage` (the facing shield first, then energy, heating the cabin), a
+ * collision's scrape through `routeScrapeDamage` (the same shield rule, no heat,
+ * CBT-18), a burning cabin through `routeHeatDamage` (both shields alike, then
+ * energy, DEATH-07), and a contact with a body through none (below).
  * The lethal decision is taken here, at the damage point and before the floor
  * (D-04): a record is lethal when the player is in flight, the damage past the
  * shield is above 0 and the bank before the record minus that damage is at or
@@ -35,6 +37,22 @@
  * is skipped, as is any record once the player is dead (`PlayerEntity.m:5607`,
  * `:5707`); `resolveShots` then calls `killPlayer` once. A shield that absorbs
  * the whole hit never kills. The bank still floors at 0 for display (D-13).
+ *
+ * Contact with the planet or the sun (kind `"stellar"`, DEATH-03, Phase 29,
+ * `./stellar.ts`) is no damage: Oolite destroys the ship at once
+ * (`getDestroyedBy:damageType:`, `ShipEntity.m:11003-11010`). Its record takes
+ * neither route and its amount is not read: it empties the bank of a player in
+ * flight, or the energy of a ship, pod or plate, and is lethal. It drains no
+ * shield, posts no `shipHit`, makes no reaction, rolls no internal damage and
+ * credits nobody.
+ *
+ * A burning cabin (kind `"heat"`, Phase 30, D-10, `./heat.ts`) is damage like
+ * the others and lethal by the same test, but no hit: it posts no `shipHit`,
+ * makes no reaction and rolls no internal damage (`takeHeatDamage:`,
+ * `PlayerEntity.m:5755-5783`, has no such loop). On an NPC ship (AI-16,
+ * `ShipEntity.m:11678-11705`) it lowers the energy alone and, at 0 or below,
+ * collects the ship credited to `NO_ENTITY`, whatever the record's source; a
+ * pod, plate or wreck takes none.
  *
  * A hit that gets past the shield also rolls the player's internal damage
  * (CBT-08, Phase 19, `./internal-damage.ts`) when the app supplies the facts
@@ -84,13 +102,14 @@
  * dead silently (no `shipDestroyed`, no debris). Oolite draws a small
  * explosion for it; Wegolite draws none (a FIDELITY divergence).
  *
- * Total (D-15): a record with a non-finite or non-positive amount, a target
- * that is missing, dead or neither a ship nor cargo, a record on a non-player target
- * applied to a world that was not stepped, and a record on a target doomed
- * earlier in the call are skipped, never thrown on.
+ * Total (D-15): a record with a non-finite or non-positive amount (but for a
+ * `"stellar"` one, whose amount is not read), a target that is missing, dead or
+ * neither a ship nor cargo, a record on a non-player target applied to a world
+ * that was not stepped, and a record on a target doomed earlier in the call are
+ * skipped, never thrown on.
  */
 
-import type { PlayerDeathCause, SimEvent } from "../events.js";
+import type { DamageKind, PlayerDeathCause, SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { rotate, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
@@ -105,7 +124,9 @@ import {
   staticTargetById,
 } from "../world/statics.js";
 import type { World } from "../world/world.js";
+import { PLAYER_HEAT_INSULATION } from "./constants.js";
 import { playerDeathCause } from "./death.js";
+import { npcHitHeat } from "./heat.js";
 import {
   internalDamageSeed,
   internalDamageWork,
@@ -115,7 +136,7 @@ import type {
   InternalDamageFacts,
   InternalDamageWork,
 } from "./internal-damage.js";
-import { routeDamage, routeScrapeDamage } from "./shields.js";
+import { routeDamage, routeHeatDamage, routeScrapeDamage } from "./shields.js";
 import type { PlayerCombatState } from "./state.js";
 
 /**
@@ -124,14 +145,22 @@ import type { PlayerCombatState } from "./state.js";
  * `kind` says which half of Oolite's damage it is: `"laser"` is
  * `takeEnergyDamage` (`PlayerEntity.m:5599-5700`), `"scrape"` a collision's
  * `takeScrapeDamage` (`PlayerEntity.m:5701-5753`, `ShipEntity.m:11636-11676`,
- * queued by the collision stage, `./collide.ts`). Only the player tells them
- * apart (a scrape does not heat the cabin); every other target takes either
- * kind the same way, and only the settlement of its kill (`byOwner`) differs.
+ * queued by the collision stage, `./collide.ts`). Only the player tells these
+ * two apart (a scrape does not heat the cabin); every other target takes both
+ * the same way, and only the settlement of its kill (`byOwner`) differs.
+ * `"stellar"` is contact with the planet or the sun (`./stellar.ts`, Phase 29),
+ * its `source` the body's id: it destroys its target whatever the `amount`,
+ * which is 0. `"heat"` is the damage of a cabin above 256 degrees
+ * (`takeHeatDamage:`, `PlayerEntity.m:5755-5783`, `./heat.ts`, Phase 30), its
+ * `source` the planet, the sun or `NO_ENTITY`: the place the ship burns in,
+ * which only the death cause reads. An NPC ship's comes from the sun
+ * (`stepShipHeat`, AI-16) and credits nobody.
  */
 export interface HitRecord {
-  readonly kind: "laser" | "scrape";
+  readonly kind: DamageKind;
   readonly target: EntityId;
   readonly source: EntityId;
+  /** The damage; not read for a `"stellar"` record, which carries 0. */
   readonly amount: number;
   /**
    * Where the source was when the record was queued (a copy, never a live
@@ -197,16 +226,47 @@ export interface HitReaction {
    * the ledger never lowers.
    */
   readonly energyRemaining: number;
+  /**
+   * The record's damage (`HitRecord.amount`), Oolite's `amount` of
+   * `takeEnergyDamage:` (`ShipEntity.m:11418`): what the hit asked for, before
+   * any shield. An NPC has no shields, so for it this is the damage applied.
+   * The abandonment rule reads it (`../world/abandon.ts`, `:11569`).
+   */
+  readonly amount: number;
 }
 
 /** Local forward (-Z) in ship space, the player's nose. */
 const LOCAL_FORWARD = vec(0, 0, -1);
 
 /**
+ * Whether `applied`, the damage past the shields, empties the bank of a player
+ * in flight (Oolite's `energy <= 0.0`, D-04), from the bank before the record.
+ */
+function isLethal(
+  player: FlightState,
+  energyBefore: number,
+  applied: number,
+): boolean {
+  return (
+    player.mode === "inFlight" &&
+    applied > 0 &&
+    Number.isFinite(energyBefore) &&
+    energyBefore - applied <= 0
+  );
+}
+
+/**
  * Apply `records` in order and return the victims that reached 0 energy, sorted
  * by victim id (an explicit numeric comparator).
  *
- * - A record whose amount is not finite or not above 0 is skipped.
+ * - A `"stellar"` record is handled first, whatever its amount. On the player
+ *   it is skipped without a combat state, once `outcome.playerDeath` is set and
+ *   unless the player is in flight; otherwise it sets the bank to 0 and
+ *   `outcome.playerDeath`. On any other target the gates below apply (a stepped
+ *   world, not doomed, a live ship, pod or plate); it sets the energy to 0 and
+ *   collects the victim once, credited to `NO_ENTITY`, as a body is no ship.
+ *   It posts no event and adds no reaction.
+ * - Any other record whose amount is not finite or not above 0 is skipped.
  * - A record on `PLAYER_ID` is applied exactly as in Phase 13 (skipped without a
  *   combat state, for a dead player and once `outcome.playerDeath` is set;
  *   `routeDamage` with the offset from the player to the shooter and the
@@ -217,7 +277,14 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  *   player record then rolls internal damage on `DamageResult.applied` (a laser
  *   record only while the energy is still above 0, a scrape always); its
  *   `equipmentDamaged` / `cargoDestroyed` events follow its own `shipHit`.
+ * - A `"heat"` record on the player passes the same skips and the same lethal
+ *   test, through `routeHeatDamage`, and does nothing else: no event, no
+ *   reaction, no internal damage (D-10).
  * - Any other target is skipped when the world is missing or was not stepped.
+ * - A `"heat"` record on any other target applies to a live ship only (not
+ *   doomed): it lowers the energy, floored at 0, posts no event, adds no
+ *   reaction, and at 0 or below collects the ship once, credited to
+ *   `NO_ENTITY` (AI-16).
  * - A buoy subentity (`buoySubentityTargetById`) is skipped when its buoy is
  *   destroyed or its energy is not above 0. Otherwise it writes
  *   `Math.max(0, before - amount)`, clears the buoy's routing flag when that
@@ -247,6 +314,19 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  * `layout`, when passed, lets a lethal record from the main station name the
  * station's kind in the death cause (`playerDeathCause`, D-04); without it the
  * station is left unnamed. It changes no damage, event order or state.
+ *
+ * `heatInsulation` (CBT-13, Phase 30) is the player's insulation for this call,
+ * the default being `PLAYER_HEAT_INSULATION`. A laser hit heats the cabin by its
+ * overflow divided by it (`routeDamage`); no shield, energy or damage amount
+ * depends on it. The caller passes one number for the whole call, so a second
+ * hit of the same step uses the insulation the step started with.
+ *
+ * `massOf` (AI-16, Phase 30) answers an NPC ship's mass by its id, for the heat
+ * that a laser hit adds to it (`npcHitHeat`, `ShipEntity.m:11432-11440`): after
+ * its energy loss the ship warms by the damage times the factor of its mass
+ * over its own insulation, rounded once, and never past 256. Without it, or for
+ * a mass of 0, the factor is the light hull's 0.5. A pod, a plate or a scrape
+ * warms nothing.
  */
 export function applyLedger(
   world: World | undefined,
@@ -259,6 +339,8 @@ export function applyLedger(
   outcome?: { playerDeath?: PlayerDeathCause },
   reactions?: HitReaction[],
   layout?: SystemLayout,
+  heatInsulation: number = PLAYER_HEAT_INSULATION,
+  massOf?: (id: EntityId) => number,
 ): LethalHit[] {
   const lethal = new Map<EntityId, LethalHit>();
   // Victims already flagged lethal in a reaction: the flag is once per victim.
@@ -277,6 +359,7 @@ export function applyLedger(
       kind: "laser",
       lethal: first,
       energyRemaining,
+      amount: record.amount,
     });
   };
   // One work copy and one stream for the whole call, created at the first
@@ -284,26 +367,67 @@ export function applyLedger(
   let damageWork: InternalDamageWork | undefined;
   let damageRng: RngState | undefined;
   for (const record of records) {
+    // Contact with the planet or the sun destroys (`ShipEntity.m:11003-11010`):
+    // before the amount check, because the amount carries no meaning here.
+    if (record.kind === "stellar") {
+      if (record.target === PLAYER_ID) {
+        if (combat === undefined || outcome?.playerDeath !== undefined) {
+          continue;
+        }
+        if (player.mode === "inFlight") {
+          combat.energy = 0;
+          if (outcome !== undefined) {
+            outcome.playerDeath = playerDeathCause(world, record, layout);
+          }
+        }
+        continue;
+      }
+      if (world === undefined || !worldStepped) continue;
+      if (lethal.has(record.target)) continue;
+      const touching = world.store.get(record.target);
+      // This kind gate is the ledger's own, not the pass's filter: a later kind
+      // that can touch a body (a missile) must be added here too.
+      if (touching?.kind !== "ship" && touching?.kind !== "cargo") continue;
+      touching.energy = 0;
+      lethal.set(record.target, {
+        victim: record.target,
+        killer: creditedKiller(world, record),
+      });
+      continue;
+    }
     if (!Number.isFinite(record.amount) || !(record.amount > 0)) continue;
     if (record.target === PLAYER_ID) {
       if (combat === undefined) continue;
       // Oolite's dead early returns (`PlayerEntity.m:5607`, `:5707`): a dead
       // player, or one already killed by an earlier record of this call, takes
-      // no further record.
-      if (player.mode === "dead" || outcome?.playerDeath !== undefined) {
+      // no further record. Nor does a player in the escape pod (Phase 31,
+      // D-05): Oolite's pod cannot collide (`PlayerEntity.m:2249`), so nothing
+      // hits it, and its cabin is not heated (`:2658`).
+      if (
+        player.mode === "dead" ||
+        player.mode === "escapePod" ||
+        outcome?.playerDeath !== undefined
+      ) {
+        continue;
+      }
+      if (record.kind === "heat") {
+        const energyBefore = combat.energy;
+        const { applied } = routeHeatDamage(combat, record.amount);
+        if (outcome !== undefined && isLethal(player, energyBefore, applied)) {
+          outcome.playerDeath = playerDeathCause(world, record, layout);
+        }
         continue;
       }
       // A laser heats the cabin (`takeEnergyDamage`); a collision's scrape
       // does not (`takeScrapeDamage`, CBT-18). Both drain the shield on the
       // source's side first and floor the energy at 0.
-      const route = record.kind === "scrape" ? routeScrapeDamage : routeDamage;
       const energyBefore = combat.energy;
-      const result = route(
-        combat,
-        record.amount,
-        sub(record.sourcePosition, player.position),
-        rotate(player.orientation, LOCAL_FORWARD),
-      );
+      const offset = sub(record.sourcePosition, player.position);
+      const forward = rotate(player.orientation, LOCAL_FORWARD);
+      const result =
+        record.kind === "scrape"
+          ? routeScrapeDamage(combat, record.amount, offset, forward)
+          : routeDamage(combat, record.amount, offset, forward, heatInsulation);
       events.push({
         kind: "shipHit",
         target: PLAYER_ID,
@@ -311,11 +435,7 @@ export function applyLedger(
         amount: record.amount,
         shield: result.shieldAbsorbed,
       });
-      const lethalToPlayer =
-        player.mode === "inFlight" &&
-        result.applied > 0 &&
-        Number.isFinite(energyBefore) &&
-        energyBefore - result.applied <= 0;
+      const lethalToPlayer = isLethal(player, energyBefore, result.applied);
       if (outcome !== undefined && lethalToPlayer) {
         outcome.playerDeath = playerDeathCause(world, record, layout);
       }
@@ -347,6 +467,20 @@ export function applyLedger(
     if (world === undefined || !worldStepped) continue;
     // Doomed earlier in this call: Oolite's dead early return (11420-11421).
     if (lethal.has(record.target)) continue;
+    if (record.kind === "heat") {
+      // A burning ship (`takeHeatDamage:`, `ShipEntity.m:11678-11705`): its
+      // energy alone, no shield, no hit, no reaction, and nobody credited
+      // (`getDestroyedBy:nil`), whoever shot at it (AI-16, T-30-17).
+      const burning = world.store.get(record.target);
+      if (burning?.kind !== "ship") continue;
+      const before = Number.isFinite(burning.energy) ? burning.energy : 0;
+      const after = before - record.amount;
+      burning.energy = Math.max(0, after);
+      if (after <= 0) {
+        lethal.set(record.target, { victim: record.target, killer: NO_ENTITY });
+      }
+      continue;
+    }
     const subentity = buoySubentityTargetById(record.target);
     if (subentity !== undefined) {
       // A buoy's frangible subentity (PD-01): never lethal.
@@ -411,6 +545,15 @@ export function applyLedger(
     const before = Number.isFinite(entity.energy) ? entity.energy : 0;
     const after = before - record.amount;
     entity.energy = Math.max(0, after);
+    if (record.kind === "laser" && entity.kind === "ship") {
+      // The hit warms the ship after its energy loss (`:11431-11440`).
+      const warmed = npcHitHeat(entity.temperature, {
+        amount: record.amount,
+        mass: massOf?.(record.target) ?? 0,
+        insulation: entity.heatInsulation,
+      });
+      if (warmed !== entity.temperature) entity.temperature = warmed;
+    }
     events.push({
       kind: "shipHit",
       target: record.target,

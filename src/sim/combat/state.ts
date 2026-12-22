@@ -25,21 +25,24 @@ import {
   BASELINE_SHIELD_LEVEL,
   COBRA_MAX_ENERGY,
   PLAYER_MAX_WEAPON_TEMP,
-  SHIP_MAX_CABIN_TEMP,
   SHIP_MIN_CABIN_TEMP,
   SHOT_TIMER_SATURATION_TICKS,
 } from "./constants.js";
 import { BASE_CAPACITY_PODS, CARGO_BAY_PODS } from "../economy/cargo.js";
 import type { HoldPod } from "../economy/cargo.js";
 import { canon } from "../hash.js";
+import { crewHashText, isCrewRecord } from "../world/crew.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import {
   COMMODITY_KEY_PATTERN,
+  MAX_AIR_RESISTANCE_FACTOR,
   MAX_BOUNTY,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_FUEL_ACCUMULATOR,
   MAX_KILL_TALLY,
   MAX_POD_AMOUNT,
+  MAX_SHIP_TEMPERATURE,
 } from "../world/limits.js";
 
 /** One value per weapon facing. */
@@ -80,7 +83,11 @@ export interface PlayerCombatState {
   aftShield: number;
   /** Energy banks, `0..COBRA_MAX_ENERGY`. */
   energy: number;
-  /** Cabin temperature, `0..SHIP_MAX_CABIN_TEMP`. */
+  /**
+   * Cabin temperature, `0..MAX_SHIP_TEMPERATURE`. Above `SHIP_MAX_CABIN_TEMP`
+   * (256) the ship burns (`./heat.ts`); Oolite has no upper bound, and this one
+   * only keeps a corrupt value out of the hash.
+   */
   cabinTemp: number;
   /** Laser temperature per facing, `0..PLAYER_MAX_WEAPON_TEMP`. */
   laserTemp: PerFacing;
@@ -151,6 +158,36 @@ export interface PlayerCombatState {
    * docking merge).
    */
   hold: HoldPod[];
+  /**
+   * The player's fuel accumulator (D-07, FOUND-21; plan 27-04): Oolite's player
+   * `fuel_accumulator`, 0.0 at start (`PlayerEntity.m:1885`), the part of a
+   * tenth of a light year that is not in the tank yet. One value that the sun
+   * skim (Phase 30) and the later player injectors (CBT-21) share, as
+   * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
+   * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
+   * only while no player burn exists: Oolite's player loop can leave
+   * `fuel_accumulator` below 0 when the fuel reaches 0
+   * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so CBT-21 must revisit it
+   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump keeps it and
+   * `dockReset` sets it to 0, so it needs no save field: a docked state, the only
+   * one that is saved, always has it at 0 (Phase 30).
+   */
+  fuelAccumulator: number;
+  /**
+   * The air resistance factor the player's cabin heat reads (FOUND-21; plan
+   * 27-04): Oolite's Universe-level `airResistanceFactor`. The planet's update
+   * writes it from the ship's altitude inside the mesosphere
+   * (`OOPlanetEntity.m:568`, clamped to 0..1) and sets it to 0 outside
+   * (`:586`); the player's next update reads it as `air_friction = 0.5 x
+   * factor`, zeroed below 0.005 (`PlayerEntity.m:2471-2477`). Oolite carries it
+   * between updates, so Wegolite carries it as state: each heat step reads it and
+   * then writes it as a float32 (`stepPlayerHeat`, `./heat.ts`), and it is 0
+   * after a jump (`./step.ts`). The sun's contribution to the cabin is
+   * different: Oolite computes it inside each update from the geometry, as a
+   * local, so it is not a field. Held to `0..MAX_AIR_RESISTANCE_FACTOR` by `sanitizeCombat`. 0 is
+   * pristine. `dockReset` sets it to 0, so it needs no save field, as above.
+   */
+  airResistanceFactor: number;
 }
 
 function perFacing(value: number): PerFacing {
@@ -179,6 +216,8 @@ export function createPlayerCombatState(): PlayerCombatState {
     cargoDumpedSinceShot: false,
     cargoDumpTicks: SHOT_TIMER_SATURATION_TICKS,
     hold: [],
+    fuelAccumulator: 0,
+    airResistanceFactor: 0,
   };
 }
 
@@ -205,7 +244,9 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.cargoDumpedSinceShot ||
     state.cargoDumpTicks !== SHOT_TIMER_SATURATION_TICKS ||
     state.markedForFines !== undefined ||
-    state.hold.length !== 0
+    state.hold.length !== 0 ||
+    state.fuelAccumulator !== 0 ||
+    state.airResistanceFactor !== 0
   ) {
     return false;
   }
@@ -233,6 +274,12 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * (`PlayerEntity.m:6980`), so a paid fine leaves it too. The fleeing status is
  * NONE, which the docked alert condition gives in Oolite
  * (`PlayerEntity.m:3082`; plan 23.1-06).
+ *
+ * The two values carried between heat steps end here (Phase 30), so a session
+ * that goes on after docking is the same state as its reload: the air factor,
+ * which Oolite has at 0 outside the air too (`OOPlanetEntity.m:586`), and the
+ * partial fuel unit, which Oolite keeps within a session and does not save. No
+ * step writes either while docked.
  */
 export function dockReset(state: PlayerCombatState): void {
   state.fwdShield = BASELINE_SHIELD_LEVEL;
@@ -244,6 +291,8 @@ export function dockReset(state: PlayerCombatState): void {
   state.identEngaged = false;
   state.identTarget = NO_ENTITY;
   state.fleeing = PLAYER_FLEEING_NONE;
+  state.fuelAccumulator = 0;
+  state.airResistanceFactor = 0;
 }
 
 /**
@@ -293,7 +342,9 @@ function repaired(
  * key of at most `MAX_COMMODITY_KEY_LENGTH` or whose amount is not an integer
  * `1..MAX_POD_AMOUNT` is dropped (one repair each), and a hold longer than
  * `MAX_HELD_PODS` keeps its first `MAX_HELD_PODS` pods (one repair); the kept
- * pods keep their order (T-24-04).
+ * pods keep their order (T-24-04). A non-finite fuel accumulator or air
+ * resistance factor (FOUND-21) is 0 and a finite one clamps to
+ * `0..MAX_FUEL_ACCUMULATOR` or `0..MAX_AIR_RESISTANCE_FACTOR` (T-27-09).
  *
  * @returns the number of repaired fields; 0 for a valid state. Idempotent.
  */
@@ -333,7 +384,7 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   const cabin = repaired(
     state.cabinTemp,
     0,
-    SHIP_MAX_CABIN_TEMP,
+    MAX_SHIP_TEMPERATURE,
     SHIP_MIN_CABIN_TEMP,
   );
   if (cabin !== null) {
@@ -399,6 +450,26 @@ export function sanitizeCombat(state: PlayerCombatState): number {
     delete state.markedForFines;
     count += 1;
   }
+  const accumulator = repaired(
+    state.fuelAccumulator,
+    0,
+    MAX_FUEL_ACCUMULATOR,
+    0,
+  );
+  if (accumulator !== null) {
+    state.fuelAccumulator = accumulator;
+    count += 1;
+  }
+  const air = repaired(
+    state.airResistanceFactor,
+    0,
+    MAX_AIR_RESISTANCE_FACTOR,
+    0,
+  );
+  if (air !== null) {
+    state.airResistanceFactor = air;
+    count += 1;
+  }
 
   count += repairHold(state);
   return count;
@@ -406,7 +477,8 @@ export function sanitizeCombat(state: PlayerCombatState): number {
 
 /**
  * Whether a value is a valid held pod (see `sanitizeCombat`); the same rule
- * holds for a pod an NPC scooped (`../world/sanitize.ts`).
+ * holds for a pod an NPC scooped (`../world/sanitize.ts`). A pod's crew
+ * (FOUND-21) is absent (or undefined) or a valid `CrewRecord`.
  */
 export function isHeldPod(pod: unknown): pod is HoldPod {
   if (
@@ -418,7 +490,9 @@ export function isHeldPod(pod: unknown): pod is HoldPod {
     return false;
   }
   const { commodity, amount } = pod;
+  const crew: unknown = "crew" in pod ? pod.crew : undefined;
   return (
+    (crew === undefined || isCrewRecord(crew)) &&
     typeof commodity === "string" &&
     commodity.length > 0 &&
     commodity.length <= MAX_COMMODITY_KEY_LENGTH &&
@@ -430,6 +504,20 @@ export function isHeldPod(pod: unknown): pod is HoldPod {
   );
 }
 
+/**
+ * Strip an invalid crew (FOUND-21) from a pod in place, before the pod check,
+ * so the pod itself survives; true when a crew was stripped (one repair). A
+ * pod whose crew is absent, undefined or valid is left alone.
+ */
+export function stripInvalidPodCrew(pod: unknown): boolean {
+  if (typeof pod !== "object" || pod === null || !("crew" in pod)) {
+    return false;
+  }
+  if (pod.crew === undefined || isCrewRecord(pod.crew)) return false;
+  delete pod.crew;
+  return true;
+}
+
 /** The hold part of `sanitizeCombat`; returns the number of repairs. */
 function repairHold(state: PlayerCombatState): number {
   const hold: unknown = state.hold;
@@ -437,8 +525,12 @@ function repairHold(state: PlayerCombatState): number {
     state.hold = [];
     return 1;
   }
+  let stripped = 0;
+  for (const pod of state.hold) {
+    if (stripInvalidPodCrew(pod)) stripped += 1;
+  }
   const valid = state.hold.filter((pod) => isHeldPod(pod));
-  let count = state.hold.length - valid.length;
+  let count = stripped + state.hold.length - valid.length;
   if (valid.length > MAX_HELD_PODS) {
     valid.length = MAX_HELD_PODS;
     count += 1;
@@ -499,10 +591,13 @@ function repairStandingLeaf(
  * `|dsl:true`, printed only while it is set, and the time since the last dump
  * the part after it, `|dump:<ticks>`, printed only while it is not saturated.
  * The fines mark (Phase 25) is the optional part `|fine:true`, printed only
- * while it is set.
+ * while it is set. The player's fuel accumulator and air resistance factor
+ * (FOUND-21, plan 27-04) are the optional parts after it, `|facc:<value>` and
+ * then `|air:<value>`, each printed only while it is not 0.
  * The held pods (D-02) are the optional last part,
  * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
- * is not empty; a commodity key cannot hold `,`, `;` or `|`
+ * is not empty; a pod with a crew (FOUND-21) adds `+<crew>` (`crewHashText`)
+ * after its amount. A commodity key cannot hold `,`, `;`, `|` or `+`
  * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous. A state that never set
  * any of them prints the text it printed before (pristine-omit, D-08).
  */
@@ -533,9 +628,16 @@ export function serializeCombat(state: PlayerCombatState): string {
     parts.push(`dump:${canon(state.cargoDumpTicks, 0)}`);
   }
   if (state.markedForFines === true) parts.push("fine:true");
+  if (state.fuelAccumulator !== 0) {
+    parts.push(`facc:${canon(state.fuelAccumulator)}`);
+  }
+  if (state.airResistanceFactor !== 0) {
+    parts.push(`air:${canon(state.airResistanceFactor)}`);
+  }
   if (state.hold.length > 0) {
     const pods = state.hold.map(
-      (pod) => `${pod.commodity},${canon(pod.amount, 0)}`,
+      (pod) =>
+        `${pod.commodity},${canon(pod.amount, 0)}${pod.crew === undefined ? "" : `+${crewHashText(pod.crew)}`}`,
     );
     parts.push(`hold:${pods.join(";")}`);
   }

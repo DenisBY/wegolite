@@ -5,7 +5,7 @@ source: Phase 23.1 plan 23.1-03 (D-28; owner decision keep-divergence 2026-12-05
 area: sim/world
 severity: minor
 resolves_phase: null
-resolves_milestone: v2.5
+resolves_milestone: null
 files:
   - src/sim/world/departure.ts (`dockingInstructionsFor`, the D-01 docking stand-in)
   - tests/guards/station-approach-queue-tripwire.test.ts (the tripwire)
@@ -32,7 +32,8 @@ stage 8 or 9, 28 docked and 3 died at the station mouth, 515.8-583.7 m from the 
 is the missing queue (hypothesis H2 in `23.1-03-SUMMARY.md`); it is not a Wegolite bug.
 
 The owner kept the divergence on 2026-12-05 and placed the faithful station launch/dock queue and
-NPC docking (WORLD-13) in milestone v2.5. Plan 23.1-18 writes FIDELITY E-343 and its Key Decisions
+NPC docking (WORLD-13) in milestone v2.5; on 2026-12-13 the owner deferred it again (S10), with no
+milestone set. Plan 23.1-18 writes FIDELITY E-343 and its Key Decisions
 row, and the soak counts these deaths as class 4, explained by keep-divergence.
 
 ## Update 2026-12-09: escort release at docking (quick task 261209-mow)

@@ -46,18 +46,31 @@
  * becomes `0` without one. Pristine is 0 for `bounty`, `groupId`, `cargoKind`,
  * `podAmount`, `fuel` and the three per-facing temperatures, "" for `role` and
  * `podCommodity`, -1 for `homeSystem` and `destinationSystem`, null for a bad
- * weapon type (that facing only) and for an `injector` that is not an object,
- * false for `markedForFines` and `"fore"` for a `weapon.loadedFacing` that is
- * not one of the four facings (plan 23.1-04); a non-finite or negative
+ * weapon type (that facing only), false for a `hasInjectors` that is not a
+ * boolean and for `markedForFines`, and `"fore"` for a `weapon.loadedFacing`
+ * that is not one of the four facings (plan 23.1-04); a non-finite or negative
  * `odometer` becomes 0 (plan 23.1-08). Of the hold deltas (plan 24-06),
  * `holdDumped` is held to `0..cargo` (not an integer becomes 0), and
  * `holdScooped` loses every pod with a bad key or amount, and its oldest pods
  * past `MAX_ENTITY_CARGO` held in all (no array becomes empty). Of the dump
  * schedule (plan 24-12), `dumpDue` becomes empty unless it is an ascending array
  * of at most `MAX_NPC_DUMP_QUEUE` uint32 ticks, and a `lastDumpTick` that is no
- * uint32 is unset. A `lightsActive` that is no boolean is unset (plan 25-07). A bad `injector.accumulator` becomes 1, the
- * value Oolite starts it at (`ShipEntity.m:557`), so a repair never erases the
- * equipment. A non-object `weaponTypes` becomes all null.
+ * uint32 is unset. A `lightsActive` that is no boolean is unset (plan 25-07).
+ * A bad `fuelAccumulator` becomes 1 (D-07), the value Oolite starts every ship
+ * at (`ShipEntity.m:557`), so a repair never erases the equipment. A non-object
+ * `weaponTypes` becomes all null.
+ *
+ * The v6 fields (Phase 27, FOUND-21) follow in `cleanV6Fields`, leaf by leaf
+ * in the same way: a `temperature` that is not finite in
+ * `0..MAX_SHIP_TEMPERATURE` becomes `SHIP_MIN_CABIN_TEMP` (60), a repair; a
+ * `heatInsulation` that is not finite in
+ * `MIN_HEAT_INSULATION..MAX_HEAT_INSULATION` becomes `DEFAULT_HEAT_INSULATION`
+ * (1), a repair; a `crew` that is not null and not a valid `CrewRecord`
+ * (`./crew.ts`) becomes null, a repair. A scooped pod whose crew is invalid
+ * loses the crew and keeps the pod (`cleanHoldDeltas`), a repair. A `hulk`
+ * that is not a boolean becomes false; a `selfDestructTick` that is no uint32,
+ * or that sits on a ship that is not a hulk, is unset; an `escapePodsLaunched`
+ * that is not an integer in `0..MAX_ESCAPE_PODS` becomes 0; each a repair.
  *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
@@ -85,12 +98,14 @@
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
 import { AI_KEYS } from "../ai/types.js";
+import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
-import { isHeldPod } from "../combat/state.js";
+import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
 import { identity, normalize, quat, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { ACCURACY_UNRESOLVED, createSteerComponent } from "../npc/state.js";
 import type { SavedCondition, SteerComponent } from "../npc/state.js";
+import { isCrewRecord } from "./crew.js";
 import { CARGO_KINDS } from "./entity.js";
 import type { BuoyStates, Entity } from "./entity.js";
 import { isStrictlyAscending, orderOverMembers } from "./group-members.js";
@@ -117,13 +132,18 @@ import {
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
   MAX_ENTITY_VELOCITY,
+  MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
   MAX_FRUSTRATION,
-  MAX_INJECTOR_ACCUMULATOR,
+  MAX_FUEL_ACCUMULATOR,
   MAX_NPC_DUMP_QUEUE,
   MAX_POD_AMOUNT,
   MAX_ROLE_LENGTH,
   MAX_SHIP_FUEL,
+  MAX_SHIP_TEMPERATURE,
+  DEFAULT_HEAT_INSULATION,
+  MAX_HEAT_INSULATION,
+  MIN_HEAT_INSULATION,
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
   MAX_STEER_RATE,
@@ -141,6 +161,7 @@ import {
   NO_SYSTEM_INDEX,
   NPC_DEFAULT_ENERGY_RECHARGE_RATE,
   NPC_DEFAULT_MAX_ENERGY,
+  NPC_START_FUEL_ACCUMULATOR,
   QUAT_UNIT_TOLERANCE,
   ROLE_PATTERN,
   STATION_ALERT_GREEN,
@@ -826,24 +847,19 @@ function cleanV5Fields(entity: Entity): boolean {
     repaired = true;
   }
 
-  // The injector: a non-object (not null) becomes null, a bad accumulator the
-  // value Oolite starts at (`ShipEntity.m:557`).
-  const injector: unknown = entity.injector;
-  if (injector !== null) {
-    if (!isObject(injector)) {
-      entity.injector = null;
-      repaired = true;
-    } else {
-      const state = entity.injector as NonNullable<Entity["injector"]>;
-      const accumulator = cleanRange(
-        state.accumulator,
-        MAX_INJECTOR_ACCUMULATOR,
-        MAX_INJECTOR_ACCUMULATOR,
-      );
-      state.accumulator = accumulator.value;
-      mark(accumulator.repaired);
-    }
-  }
+  // The injectors (D-07): a flag that is not a boolean becomes false; a bad
+  // fuel accumulator the value Oolite starts every ship at (`ShipEntity.m:557`),
+  // so a repair never erases the equipment.
+  const injectors = cleanFlag(entity.hasInjectors);
+  entity.hasInjectors = injectors.value;
+  mark(injectors.repaired);
+  const accumulator = cleanRange(
+    entity.fuelAccumulator,
+    MAX_FUEL_ACCUMULATOR,
+    NPC_START_FUEL_ACCUMULATOR,
+  );
+  entity.fuelAccumulator = accumulator.value;
+  mark(accumulator.repaired);
 
   // The per-facing weapon types: a non-object becomes all-null, a bad facing null.
   const types: unknown = entity.weaponTypes;
@@ -881,6 +897,78 @@ function cleanV5Fields(entity: Entity): boolean {
 }
 
 /**
+ * Repair the v6 fields (FOUND-21, snapshot v6) in place, after the v5 fields;
+ * true when a repair counted. As in `cleanV5Fields`, each leaf is repaired on
+ * its own: a value outside its bound in `./limits.ts` (or of the wrong type)
+ * becomes the field's pristine value, each a repair, and `-0` becomes 0
+ * without one.
+ */
+function cleanV6Fields(entity: Entity): boolean {
+  let repaired = false;
+  const mark = (flag: boolean): void => {
+    if (flag) repaired = true;
+  };
+
+  // The cabin temperature: finite in `0..MAX_SHIP_TEMPERATURE`, else the value
+  // Oolite starts it at (`ShipEntity.m:209`).
+  const temperature = cleanRange(
+    entity.temperature,
+    MAX_SHIP_TEMPERATURE,
+    SHIP_MIN_CABIN_TEMP,
+  );
+  entity.temperature = temperature.value;
+  mark(temperature.repaired);
+
+  // The heat insulation (D-14): finite in its bounds, else Oolite's default 1
+  // (`ShipEntity.m:697`). The lower bound keeps a divisor of 0 out (T-27-29).
+  const insulation: unknown = entity.heatInsulation;
+  if (
+    typeof insulation !== "number" ||
+    !Number.isFinite(insulation) ||
+    insulation < MIN_HEAT_INSULATION ||
+    insulation > MAX_HEAT_INSULATION
+  ) {
+    entity.heatInsulation = DEFAULT_HEAT_INSULATION;
+    repaired = true;
+  }
+
+  // The crew: null or a valid record, else null (no crew).
+  const crew: unknown = entity.crew;
+  if (crew !== null && !isCrewRecord(crew)) {
+    entity.crew = null;
+    repaired = true;
+  }
+
+  // The abandoned-ship state (plan 27-03): the hulk flag first, so a tick is
+  // checked against the repaired flag. A tick that is no uint32, or that sits
+  // on a ship that is not a hulk, is unset (Oolite starts the timer only after
+  // the main pod set the hulk, `ShipEntity.m:10838`).
+  const hulk = cleanFlag(entity.hulk);
+  entity.hulk = hulk.value;
+  mark(hulk.repaired);
+  const tick = entity.selfDestructTick;
+  if (tick !== undefined && (!isUint32(tick) || !entity.hulk)) {
+    delete entity.selfDestructTick;
+    repaired = true;
+  } else if (tick !== undefined) {
+    entity.selfDestructTick = noNegativeZero(tick);
+  }
+  const pods: unknown = entity.escapePodsLaunched;
+  if (
+    typeof pods !== "number" ||
+    !Number.isSafeInteger(pods) ||
+    pods < 0 ||
+    pods > MAX_ESCAPE_PODS
+  ) {
+    entity.escapePodsLaunched = 0;
+    repaired = true;
+  } else {
+    entity.escapePodsLaunched = noNegativeZero(pods);
+  }
+  return repaired;
+}
+
+/**
  * Repair the hold deltas (plan 24-06) in place, after `cargo` (`cleanV4Fields`),
  * which bounds both; true when a repair counted.
  */
@@ -901,6 +989,10 @@ function cleanHoldDeltas(entity: Entity): boolean {
   if (!Array.isArray(scooped)) {
     entity.holdScooped = [];
     return true;
+  }
+  // An invalid crew (FOUND-21) is stripped first, so its pod survives.
+  for (const pod of scooped as readonly unknown[]) {
+    if (stripInvalidPodCrew(pod)) repaired = true;
   }
   const room = MAX_ENTITY_CARGO - (entity.cargo - entity.holdDumped);
   const valid = scooped.filter((pod) => isHeldPod(pod)).slice(0, room);
@@ -1040,6 +1132,7 @@ export function sanitizeEntity(entity: Entity): boolean {
   mark(cleanSteer(entity));
   mark(cleanV4Fields(entity));
   mark(cleanV5Fields(entity));
+  mark(cleanV6Fields(entity));
 
   let base = entity.repairs;
   if (!isUint32(base)) {
@@ -1433,7 +1526,8 @@ function isStationDistress(value: unknown): boolean {
  * known role and a target id from the player's up), a patrol launch (a known
  * role, no target) or a traffic launch (plan 26-07: a uint32 roll, a gate
  * index below `REPOP_GATE_COUNT`, a member 0 to `MAX_ESCORTS` and, when
- * present, a group id from `FIRST_DYNAMIC_ID` up).
+ * present, a group id from `FIRST_DYNAMIC_ID` up, or `NO_ENTITY` for a
+ * released escort).
  */
 function isStationPendingEntry(entry: unknown): entry is StationPending {
   if (!isObject(entry)) return false;
@@ -1460,6 +1554,7 @@ function isStationPendingEntry(entry: unknown): entry is StationPending {
         isIntegerIn(entry["gate"], 0, REPOP_GATE_COUNT - 1) &&
         isIntegerIn(entry["member"], 0, MAX_ESCORTS) &&
         (!Object.hasOwn(entry, "group") ||
+          entry["group"] === NO_ENTITY ||
           isIdAtLeast(entry["group"], FIRST_DYNAMIC_ID))
       );
     default:

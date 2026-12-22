@@ -1822,6 +1822,11 @@ export function createAiHost(input: AiHostInput): AiHost {
           f.distanceTravelled,
           "ship.distanceTravelled (no fact)",
         );
+      // `ShipEntity heatInsulation`, read by `conditionSunskimPossible`
+      // (`oolite-priorityai.js:1998-2006`); absent, the pristine 1 that every
+      // ship starts with (Phase 30, D-05).
+      case "heatInsulation":
+        return f.heatInsulation ?? 1;
       // Read only by `entityCommsParams` (`oolite-priorityai.js:795-836`),
       // whose result feeds the stub `expandDescription` alone.
       case "shipClassName":
@@ -2675,6 +2680,23 @@ export function createAiHost(input: AiHostInput): AiHost {
   class AiVector3D extends StubVector3D {
     public static randomDirection(): undefined {
       return miss("Vector3D.randomDirection");
+    }
+
+    /**
+     * `VectorStaticRandom` (`OOJSVector.m:1183-1195`): the engine draws a
+     * point in the ball of radius `maxLength`, 1 by default
+     * (`OOHPVectorRandomSpatial`, `randf()`), read by
+     * `configurationSetDestinationToSunskimEnd` (`oolite-priorityai.js:4652`).
+     * The stub answers with the scenario's recorded vector
+     * (`facts.system.randomVector`), as `locationFromCode` answers its point;
+     * a length argument is not modelled.
+     */
+    public static random(...args: unknown[]): StubVector3D | undefined {
+      const at = facts.system.randomVector;
+      if (args.length > 0) return miss("Vector3D.random(maxLength)");
+      return at === undefined
+        ? miss("Vector3D.random() (no randomVector fact)")
+        : vec(at);
     }
   }
 

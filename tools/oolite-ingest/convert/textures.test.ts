@@ -86,12 +86,24 @@ function caught(body: () => void): { message: string; code?: string } {
 }
 
 describe("texture reference closure", () => {
-  it("resolves exactly the 126 allowlisted names, in both directions", () => {
+  it("resolves exactly the 129 allowlisted names, in both directions", () => {
     const references = resolveReferencedTextures(catalogue());
 
     expect(nameList(references)).toEqual([...VENDORED_TEXTURES].sort());
     expect([...VENDORED_TEXTURES].sort()).toEqual(nameList(references));
-    expect(references.size).toBe(126);
+    // Plan 27-08: the escape capsule's diffuse, normal and specular maps.
+    expect(references.size).toBe(129);
+  });
+
+  it("records each reference once, though cobra3-player owns two GLB rows (plan 27-08)", () => {
+    const references = resolveReferencedTextures(catalogue());
+    for (const [name, referencing] of references) {
+      const keys = referencing.map(
+        (reference) =>
+          `${reference.shipKey}|${reference.materialKey}|${reference.mapKind}`,
+      );
+      expect(new Set(keys).size, name).toBe(keys.length);
+    }
   });
 
   it("holds the Dodecahedron and Icosahedron closure in both directions (Phase 22.1)", () => {
@@ -302,10 +314,13 @@ describe("the emitted texture tree", () => {
     expect(entries.length).toBeGreaterThan(SKY_TEXTURES.length);
   });
 
-  it("ships the particle textures byte-identical to the vendored files (D16-08)", async () => {
+  it("ships the five particle textures byte-identical to the vendored files (D16-08, plan 32-01 D-07)", async () => {
     expect(PARTICLE_TEXTURES).toEqual([
+      "oolite-particle-blur.png",
       "oolite-particle-cloud2.png",
       "oolite-particle-flash.png",
+      "oolite-particle-fragments.png",
+      "oolite-particle-fragments2.png",
     ]);
     const outRoot = await mkdtemp(join(tmpdir(), "wegolite-particles-"));
     try {

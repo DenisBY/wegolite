@@ -13,8 +13,10 @@
  * mass and collision radius computed at build time from the vendored `.dat` (`ship-mass.ts` and
  * `ship-radius.ts`, handed in), and the tumble rates `max_flight_roll` and
  * `max_flight_pitch` as float32 with Oolite's defaults 2.0 and 1.0
- * (ShipEntity.m:265-266). Nothing else: the sim's debris record needs no other
- * authored field.
+ * (ShipEntity.m:265-266), and the resolved `explosion_type` (ShipEntity.m:491,
+ * null when absent), which the render reads for a wreck's fragments (plan
+ * 32-01, D-08). Nothing else: the sim's debris record needs no other authored
+ * field.
  */
 
 import { canonicalJson } from "../canonical/json.js";
@@ -77,6 +79,28 @@ function floatExtra(
 }
 
 /**
+ * `explosion_type` as a copy of the authored array of strings, or null when the
+ * key is absent (Oolite's nil, ShipEntity.m:491). Anything else fails the build.
+ */
+function explosionTypeExtra(
+  key: string,
+  extras: Record<string, unknown>,
+): string[] | null {
+  const value = extras["explosion_type"];
+  if (value === undefined) return null;
+  if (
+    !Array.isArray(value) ||
+    !value.every((item) => typeof item === "string")
+  ) {
+    return fail(
+      key,
+      `explosion_type is not an array of strings: ${JSON.stringify(value)}`,
+    );
+  }
+  return [...value];
+}
+
+/**
  * Compile the debris records from the resolved catalogue, in `DEBRIS_ENTRIES`
  * order.
  *
@@ -136,6 +160,7 @@ export function compileDebris(
         "max_flight_pitch",
         DEFAULT_MAX_FLIGHT_PITCH,
       ),
+      explosionType: explosionTypeExtra(key, entry.extras),
     };
 
     const parsed = DebrisRecordSchema.safeParse(candidate);

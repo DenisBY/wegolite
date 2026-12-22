@@ -14,6 +14,12 @@
 
 import { describe, expect, it } from "vitest";
 
+import { AI_REGISTRY } from "../../../../src/sim/ai/registry.js";
+import type {
+  HitReaction,
+  HitRecord,
+} from "../../../../src/sim/combat/ledger.js";
+import { resolveShots } from "../../../../src/sim/combat/step.js";
 import { marketSeedForSystem } from "../../../../src/sim/economy/market.js";
 import type { SimEvent } from "../../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../../src/sim/flight/controller.js";
@@ -28,6 +34,7 @@ import type { RepopulationFacts } from "../../../../src/sim/npc/stats.js";
 import { worldSeedFor } from "../../../../src/sim/rng.js";
 import { npcStepFactsFor, stepSim } from "../../../../src/sim/sim.js";
 import { DT } from "../../../../src/sim/time.js";
+import { shouldAbandon } from "../../../../src/sim/world/abandon.js";
 import { dockingPortOf } from "../../../../src/sim/world/departure.js";
 import type { DockingPort } from "../../../../src/sim/world/departure.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
@@ -395,7 +402,9 @@ describe("the groups of the station's launches", () => {
     expect(twin.world.groups).toEqual([
       { id: founder, leader: founder, addedAsGroup: true },
     ]);
-  });
+    // Three minutes of play (QUEUE_TICKS): 2 to 4 s alone, past the 15 s
+    // default when the whole suite shares the machine (Phase 32 waves 4 to 6).
+  }, 60_000);
 
   it("should take a freighter the dock refuses out of the queue with her escorts and nothing else", () => {
     // Arrange
@@ -523,6 +532,61 @@ describe("the groups of the station's launches", () => {
     expect(second?.ownerId).toBe(NO_ENTITY);
     expect(twin.world.groups).toEqual([{ id: first.id, leader: first.id }]);
   });
+
+  it("should launch the escorts still queued when their freighter abandoned her ship with no group and no owner", () => {
+    // Arrange: the freighter left the dock, then abandoned her ship. In Oolite
+    // her queued escorts were in her escort group with her as owner
+    // (`setUpOneEscort:`, `ShipEntity.m:1748-1749`), and `abandonShip` took
+    // each out of it and made it its own owner (`:11609-11624`).
+    const twin = releaseTwin();
+    queueOnly(twin, escortedRoll(twin), FREIGHTER_GATE);
+    const mother = releaseNext(twin);
+    abandon(twin, mother);
+
+    // Act
+    const first = releaseNext(twin);
+    const second = releaseNext(twin);
+
+    // Assert
+    if (first === undefined || second === undefined) {
+      throw new Error("no two escorts left");
+    }
+    for (const escort of [first, second]) {
+      expect(escort).toMatchObject({ groupId: NO_ENTITY, ownerId: NO_ENTITY });
+    }
+    expect(twin.world.groups).toEqual([]);
+  });
+
+  it(
+    "should still launch them with no group and no owner when the hulk is destroyed before they leave, across a snapshot",
+    () => {
+      // Arrange: Oolite released them at the abandonment (`:11609-11624`),
+      // so the hulk's later death changes nothing for them.
+      const { twin, ships } = queuedFreighter();
+      const [launch] = launchesOf(sessionOf(twin), QUEUE_TICKS, 1);
+      const mother = twin.world.store.get(launch?.id ?? NO_ENTITY);
+      clearCorridor(twin);
+      abandon(twin, mother);
+      destroy(twin, mother);
+      const restored = restoredCopy(twin);
+
+      // Act
+      const escorts = launchesOf(restored, QUEUE_TICKS, ships.length - 1);
+
+      // Assert
+      expect(escorts.map(({ role }) => role)).toEqual(
+        ships.slice(1).map(() => "escort"),
+      );
+      for (const escort of escorts) {
+        expect(escort).toMatchObject({
+          groupId: NO_ENTITY,
+          ownerId: NO_ENTITY,
+        });
+      }
+      expect(restored.world.groups).toEqual([]);
+    },
+    SNAPSHOT_TIMEOUT_MS,
+  );
 
   it("should launch a ship without a group when the world has no room for its record", () => {
     // Arrange
@@ -812,9 +876,7 @@ function releaseNext(
   port: DockingPort = portOf(twin),
 ): Entity | undefined {
   const { world } = twin;
-  for (const [i, ship] of world.store.live.entries()) {
-    ship.position = vec(i * 1000, 1e6, 0);
-  }
+  clearCorridor(twin);
   const before = new Set(world.store.live.map(({ id }) => id));
   const tick = Math.max(twin.state.tick, world.station.launchBlockedUntil ?? 0);
   const { stationLaunch, repopulation } = twin.options;
@@ -822,11 +884,84 @@ function releaseNext(
   return world.store.live.find(({ id }) => !before.has(id));
 }
 
+/** Move every ship of the twin's world far from the station, clear of the launch corridor. */
+function clearCorridor({ world }: AiWorldTwin): void {
+  for (const [i, ship] of world.store.live.entries()) {
+    ship.position = vec(i * 1000, 1e6, 0);
+  }
+}
+
 /** Destroy `ship`, as a step's commit leaves the world. */
 function destroy(twin: AiWorldTwin, ship: Entity | undefined): void {
   if (ship === undefined) throw new Error("no ship left");
   killEntity(twin.world, ship.id);
   commitWorld(twin.world);
+}
+
+/**
+ * Make `ship` abandon her ship through a laser hit of the player that leaves
+ * her 2 energy (`resolveShots`, `abandonShip`), on the first step from the
+ * twin's clock whose abandonment roll passes, with her kind fitted with an
+ * escape pod for certain; then one step delivers what the hit queued.
+ */
+function abandon(twin: AiWorldTwin, ship: Entity | undefined): void {
+  if (ship === undefined) throw new Error("no ship left");
+  const facts = npcStepFactsFor(twin.options, twin.combat);
+  const system = facts.system;
+  const capsule = twin.options.combat?.debris?.capsule;
+  if (system === undefined || capsule === undefined) {
+    throw new Error("the twin has no ship kinds or capsule model");
+  }
+  const kinds = system.shipKinds.map((kind) =>
+    kind.specKey === ship.specKey ? { ...kind, hasEscapePod: 1 } : kind,
+  );
+  const npc = { ...facts, system: { ...system, shipKinds: kinds } };
+  const reaction: HitReaction = {
+    victim: ship.id,
+    aggressor: PLAYER_ID,
+    kind: "laser",
+    lethal: false,
+    energyRemaining: 2,
+    amount: 8,
+  };
+  const rolls = (): boolean =>
+    shouldAbandon(
+      twin.world,
+      ship,
+      reaction,
+      kinds,
+      capsule,
+      twin.state.tick,
+      0,
+    ) !== undefined;
+  for (let tries = 0; !rolls(); tries += 1) {
+    if (tries >= 5_000) throw new Error("shouldAbandon never succeeded");
+    twin.step();
+  }
+  ship.energy = 10;
+  const hit: HitRecord = {
+    kind: "laser",
+    source: PLAYER_ID,
+    target: ship.id,
+    amount: 8,
+    sourcePosition: twin.state.position,
+  };
+  resolveShots(
+    twin.world,
+    true,
+    twin.state,
+    twin.combat,
+    [],
+    twin.options,
+    DT,
+    twin.layout,
+    AI_REGISTRY,
+    undefined,
+    [hit],
+    npc,
+  );
+  if (!ship.hulk) throw new Error("the ship did not abandon");
+  twin.step();
 }
 
 /** The freighter groups of the first `count` rolls. */

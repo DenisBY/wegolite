@@ -82,7 +82,12 @@ export type InputContext =
   // The game-over view (D-07): no action lists this context, so every binding
   // is inert and the browser-reserved F1 to F8 are swallowed (handled, nothing
   // fires, F5 included). Space and the click belong to the overlay itself.
-  | "gameOver";
+  | "gameOver"
+  // The escape pod's ride and its explosion tail (Phase 31, D-03): only pause
+  // resolves. Oolite polls no control in `STATUS_ESCAPE_SEQUENCE`; the pause
+  // is a Wegolite divergence (FIDELITY row of plan 31-08). Named after
+  // Oolite's status, not the flight mode.
+  | "escapeSequence";
 
 /**
  * The contexts whose Escape is a screen Back action rather than pause
@@ -415,6 +420,7 @@ export const ACTION_CONTEXTS: Readonly<
     "chart",
     "saveScreen",
     "flightStatus",
+    "escapeSequence",
   ),
   launch: contexts("dockHome"),
   dockingComputer: contexts("flight"),

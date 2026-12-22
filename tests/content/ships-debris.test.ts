@@ -8,7 +8,9 @@
  * and validates it with the strict schema. The golden
  * `tests/golden/content/ships-debris.json` was written from the generated file
  * after each mass and radius was checked against the research container
- * measurements (16-RESEARCH, tolerance 0.01), which this file also pins.
+ * measurements (16-RESEARCH, tolerance 0.01), which this file also pins; it
+ * was copied again from the generated file when plan 32-01 added each
+ * record's `explosionType` (a content regeneration).
  * Nothing outside `src/content` imports the loader until plan 16-06.
  */
 
@@ -113,6 +115,9 @@ describe("the generated debris catalogue", () => {
       radius: expect.any(Number) as number,
       maxFlightRoll: 0.5,
       maxFlightPitch: 0.5,
+      // shipdata.plist:609, the barrel template the cargopod takes through
+      // like_ship (plan 32-01, D-08).
+      explosionType: ["oolite-builtin-slowcloud", "oolite-builtin-fastspark"],
     });
   });
 

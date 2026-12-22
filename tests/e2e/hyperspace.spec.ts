@@ -207,7 +207,9 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
   // rule. The file-level 600 s budget stays for the other tests.
   // The old 1,140 s non-launch budget plus the first-launch wait (quick
   // 261121-bjl; CI run 44812771006 timed out at the 60 s launch wait).
-  test.setTimeout(1_140_000 + FIRST_LAUNCH_WAIT_MS);
+  // 1,740 s since Phase 33: about 940 s on the slowest CI runner measured
+  // (run 50980185513), 71 % of the former 1,320 s.
+  test.setTimeout(1_740_000 + FIRST_LAUNCH_WAIT_MS);
   const errors = collectErrors(page);
   await page.goto("/");
   await waitForReady(page);

@@ -1,5 +1,9 @@
 [
   {
+    "explosionType": [
+      "oolite-builtin-slowcloud",
+      "oolite-builtin-fastspark"
+    ],
     "glb": "models/barrel.glb",
     "key": "barrel",
     "mass": 993.3700561523438,
@@ -10,6 +14,10 @@
     "role": "pod"
   },
   {
+    "explosionType": [
+      "oolite-builtin-slowcloud",
+      "oolite-builtin-fastspark"
+    ],
     "glb": "models/alloy.glb",
     "key": "alloy",
     "mass": 273.4375,
@@ -20,6 +28,10 @@
     "role": "plate"
   },
   {
+    "explosionType": [
+      "oolite-wreckage-explosion",
+      "oolite-fragment-explosion"
+    ],
     "glb": "models/wreck1.glb",
     "key": "wreckage-component",
     "mass": 3979.17236328125,
@@ -30,6 +42,10 @@
     "role": "wreck"
   },
   {
+    "explosionType": [
+      "oolite-wreckage-explosion",
+      "oolite-fragment-explosion-b"
+    ],
     "glb": "models/wreck2.glb",
     "key": "more-wreckage2",
     "mass": 5793.83251953125,
@@ -40,6 +56,9 @@
     "role": "wreck"
   },
   {
+    "explosionType": [
+      "oolite-wreckage-explosion"
+    ],
     "glb": "models/wreck3.glb",
     "key": "more-wreckage3",
     "mass": 2678.518310546875,
@@ -50,6 +69,9 @@
     "role": "wreck"
   },
   {
+    "explosionType": [
+      "oolite-fragment-explosion"
+    ],
     "glb": "models/wreck4.glb",
     "key": "more-wreckage4",
     "mass": 4352.720703125,
@@ -60,6 +82,9 @@
     "role": "wreck"
   },
   {
+    "explosionType": [
+      "oolite-fragment-explosion-b"
+    ],
     "glb": "models/wreck5.glb",
     "key": "more-wreckage5",
     "mass": 6317.5546875,

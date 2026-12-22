@@ -21,10 +21,10 @@
  * primary role, bounty, cargo kind, fore and aft weapons, accuracy (float32),
  * fuel (tenths of a light year), home and destination system, fuel injector,
  * group links and escort slot. A builder that writes a path the port cuts
- * (missiles, the opportunist's AI switch, equipment other than the injector,
- * heat insulation: {@link POPULATOR_CUTS}) writes nothing for it and takes none
- * of its draws; `PopulationRecord` has no missile member, so no builder can
- * read a missile count (T-22-12).
+ * (missiles, the opportunist's AI switch, equipment other than the injector:
+ * {@link POPULATOR_CUTS}) writes nothing for it and takes none of its draws;
+ * `PopulationRecord` has no missile member, so no builder can read a missile
+ * count (T-22-12).
  *
  * The record pick (`pickPopulationRecord`, in `kit.ts`) reads the role tokens
  * with `parseRoleToken` of the frozen inert module `populate.ts`, which is
@@ -100,6 +100,11 @@ export interface PopulationRecord {
   readonly weaponFacings: number;
   readonly fuel: number;
   readonly bounty: number;
+  /**
+   * The hull's top speed in m/s (`max_flight_speed`), the divisor of a
+   * sun-skimmer's heat insulation (`makeSunSkimmer`, `Universe.m:8068`).
+   */
+  readonly maxFlightSpeed: number;
 }
 
 /**
@@ -113,7 +118,10 @@ export interface PopulationRecord {
  * station's group (`staticGroup`, plan 25-12).
  */
 export interface PlannedPopShip extends Readonly<
-  Pick<ShipDraft, "maxEscortCount" | "switchedAi" | "staticGroup">
+  Pick<
+    ShipDraft,
+    "maxEscortCount" | "switchedAi" | "staticGroup" | "heatInsulation"
+  >
 > {
   readonly recordKey: string;
   /** The role the ship was added with (`addShips`'s role, or the escort role). */
@@ -213,6 +221,16 @@ export interface ShipDraft {
    * (`ensureStationGroup`).
    */
   staticGroup?: typeof STATION_GROUP_ID;
+  /**
+   * The ship's heat insulation (Phase 30, D-05): the courier's 6, which the
+   * script assigns to the mother ship alone (`oolite-populator.js:1467`; its
+   * loop over the escorts never runs), or the value `makeSunSkimmer` raises a
+   * trader the station launches with a sunskim hull to (`Universe.m:8062-8071`,
+   * `sunSkimmerInsulation` in `kit.ts`). Set by `addCourier` and `launchTradeShip`;
+   * an arriving sun-skimmer is decided by the spawn, where the position is
+   * known. Absent means the entity's pristine 1, so no other draft changes.
+   */
+  heatInsulation?: number;
 }
 
 /** The AI files the ported `switchAI` writes give (`oolite-populator.js:1758`, `:1777`, `:1870`; `Universe.m:8065`). */

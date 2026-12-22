@@ -1,5 +1,26 @@
 # Project Milestones: Wegolite
 
+## v2.5 Sun, Planet and Pod (Shipped: 2026-12-22)
+
+**Phases completed:** 7 phases (27-33), 64 plans, 138 tasks
+**Delivered:** flying near the planet and the sun is dangerous as in Oolite, and an escape pod lets the player, and the crews of other ships, survive the loss of the ship.
+**Git range:** `5b7ee184` (docs: start milestone v2.5) to the v2.5 archive commit; about 740 commits since `v0.10.0`, 142 files changed under `src/` (+11,789 / -1,302)
+**Release:** `v0.11.0`
+**Audit:** [v2.5-MILESTONE-AUDIT.md](milestones/v2.5-MILESTONE-AUDIT.md), tech_debt: 19/19 requirements, 21/21 connections, 7/7 flows, no blockers
+
+**Key accomplishments:**
+- Every new hashed field of the milestone arrived in one snapshot v6 bump that moved no golden, pin or acceptance result, with the escape capsule's model and the `has_escape_pod` and `heat_insulation` data beside it (Phase 27).
+- Close to the sun the game draws Oolite's own geometry, corona shimmer and star glare, checked against captures of headless Oolite (Phase 28).
+- The planet and the sun are solid for the player, other ships, pods and plates; ships that land still land; burnt-out wrecks explode as in Oolite (Phase 29).
+- The cabin heats at the sun and in fast, low flight by Oolite's float32 rule; Heat Shielding halves the heat; Fuel Scoops skim fuel; other ships heat, burn and fly to the sun for fuel (Phase 30).
+- The player buys an Escape Pod, ejects with a double Escape and is rescued at the main station after Oolite's clock advance, without the hold's cargo and with a clean record (Phase 31).
+- Ships that lose a fight may abandon ship; their capsules fly Oolite's shuttle AI to the station or the planet, and scooped crews pay insurance or a bounty at the next docking (Phase 32).
+- Determinism holds with every new hazard, the five stories pass in the browser, and abandonment and capsules agree with headless Oolite in every judged scenario (Phase 33).
+
+**Closeout:** override_closeout. Phases 27-32 verification reads `stale` (later phases changed files their reports cover); every VERIFICATION.md is `passed`, and the release gate ran after the last code change. The companion ejection run, which is in no gate, exits 1 on one coverage floor that rests on one capsule's chance end; the rule was not changed, a vote of four models accepted the miss, and the owner confirmed it on 2026-12-22. Known verification overrides: 23 newly acknowledged (20 todos, 3 Phase 32 deferred items, two of them already resolved in their file), 70 carried forward from a prior close (see STATE.md Deferred Items).
+
+---
+
 ## v2.4 Pirates and Police (Shipped: 2026-12-13)
 
 **Phases completed:** 11 phases (21-26.1, four inserted), 206 plans, 377 tasks

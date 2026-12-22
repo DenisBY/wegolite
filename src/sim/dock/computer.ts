@@ -22,14 +22,14 @@
  * `StepOptions.equipment`; a stray command is a no-op the sim can explain.
  */
 
-import { lengthSquared, sub, vec } from "../math.js";
+import { lengthSquared, sub } from "../math.js";
 import type { SimEvent } from "../events.js";
-import { clearHyperspaceAttempt, dockMouthPosition } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import { dockComputerVerdict } from "../law/dock-check.js";
 import type { DockLawFacts } from "../law/dock-check.js";
 import { aegisStatus } from "../world/aegis.js";
 import type { SystemLayout } from "../world/layout.js";
+import { enterDocked } from "./enter.js";
 
 /** The catalogue key that grants the computer (equipment.json). */
 export const DOCK_COMPUTER_KEY = "EQ_DOCK_COMP";
@@ -77,35 +77,5 @@ export function dockWithComputer(
     return [{ kind: "dockDenied", reason: verdict }];
   }
 
-  state.mode = "docked";
-  state.speed = 0;
-  state.pitchRate = 0;
-  state.rollRate = 0;
-  state.impulse = vec(0, 0, 0);
-  // The drift (D-02): the docking computer zeroes the velocity when it engages
-  // (PlayerEntity.m:3295), and a docked ship carries none.
-  state.drift = vec(0, 0, 0);
-  state.position = dockMouthPosition(layout);
-  state.orientation = layout.stationBaseQuat;
-  // A docked ship never carries an engaged drive or residual mass-lock state.
-  state.torus = {
-    engaged: false,
-    factor: 1,
-    massLocked: false,
-    lastFactor: 1,
-  };
-  state.dockArmed = false;
-  state.clockSeconds += DOCK_COMPUTER_CLOCK_DELTA;
-  state.dockCount += 1;
-  // A computer dock ends the jump attempt too (gap G-2). Refused docks return
-  // above this point and leave the attempt untouched.
-  clearHyperspaceAttempt(state);
-
-  return [
-    {
-      kind: "docked",
-      via: "computer",
-      clockDelta: DOCK_COMPUTER_CLOCK_DELTA,
-    },
-  ];
+  return enterDocked(state, layout, "computer", DOCK_COMPUTER_CLOCK_DELTA);
 }

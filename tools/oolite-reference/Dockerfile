@@ -40,7 +40,7 @@ ARG APPIMAGE_SHA256
 # libGL and the llvmpipe software rasteriser.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        xvfb x11-utils xdotool imagemagick \
+        xvfb x11-utils xdotool imagemagick ffmpeg \
         libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 mesa-utils procps \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix

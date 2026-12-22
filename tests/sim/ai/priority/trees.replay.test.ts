@@ -116,6 +116,8 @@ const ELSEWHERE: Readonly<Record<string, string>> = {
     "plan 23-33: escort.replay.test.ts (the escort tree and the escort replays) and d16.replay.test.ts (the D-16, D-21 and D-22 replays)",
   group:
     "plan 23-33: escort.replay.test.ts (the group and startup-pair replays) and d16.replay.test.ts",
+  shuttle:
+    "plan 32-06: shuttle.replay.test.ts (the shuttle tree of the escape capsule and its replays)",
   station:
     "plan 25-13: the main station is a record with a responder, not a priority AI, and tests/sim/world/station-responder.test.ts replays the family (recorded by plan 25-06)",
 };
@@ -476,6 +478,7 @@ describe("every fixture of the replayed families replays whole", () => {
     ["trader/calm-dock", "trader"],
     ["trader/smuggler-calm-dock", "trader-smuggler"],
     ["trader/courier-transit", "trader-courier"],
+    ["trader/sun-skim", "trader-courier"],
   ])("should run %s under the %s tree its role selects", (id, tree) => {
     // Arrange
     const fixture = loadAiFixture(id);
@@ -489,6 +492,23 @@ describe("every fixture of the replayed families replays whole", () => {
     expect(result.divergence).toBeNull();
     expect(traderTreeFor(role ?? "")).toBe(tree);
     expect(ai === undefined ? null : readSlot(ai.params, "tree")).toBe(tree);
+  });
+
+  it("should replay trader/sun-skim's point across the sun in Wegolite's mirrored frame too (plan 30-10)", () => {
+    // Arrange: the cross product of configurationSetDestinationToSunskimEnd
+    // (:4648-4659) turns its sign in the mirror, so the frame's answer to
+    // Vector3D.random() is minus the mirrored vector.
+    const fixture = loadAiFixture("trader/sun-skim");
+
+    // Act
+    const result = replayTimeline(fixture, {
+      ...optionsOf(fixture),
+      frame: "wegolite",
+    });
+
+    // Assert
+    expect(divergenceLine(result)).toBe("none");
+    expect(result.compared.length).toBe(oracleThinks(fixture).length);
   });
 
   it.each(IDS)(
@@ -526,10 +546,12 @@ describe("the families replayed elsewhere", () => {
     expect(Object.keys(ELSEWHERE).sort()).toEqual([
       "escort",
       "group",
+      "shuttle",
       "station",
     ]);
     expect(ELSEWHERE["escort"]).toMatch(/23-33/);
     expect(ELSEWHERE["group"]).toMatch(/23-33/);
+    expect(ELSEWHERE["shuttle"]).toMatch(/32-06/);
     expect(ELSEWHERE["station"]).toMatch(/25-13/);
   });
 });
@@ -1087,6 +1109,9 @@ interface Case {
   readonly damage: number;
   readonly travelled: number;
   readonly location: readonly [number, number, number];
+  /** The sun-skim reach's reads (Phase 30, D-05): the insulation and a `Vector3D.random()`. */
+  readonly insulation: number;
+  readonly spatial: readonly [number, number, number];
 }
 
 const idArb = fc.constantFrom<EntityId>(0, 1, 2, 100, 999);
@@ -1136,6 +1161,12 @@ const caseArb: fc.Arbitrary<Case> = fc.record({
     fc.double({ min: -1e6, max: 1e6, noNaN: true }),
     fc.double({ min: -1e6, max: 1e6, noNaN: true }),
   ),
+  insulation: fc.double({ min: 1, max: 12, noNaN: true }),
+  spatial: fc.tuple(
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+    fc.double({ min: -0.5, max: 0.5, noNaN: true }),
+  ),
 });
 
 const LOSING = loadAiFixture("trader/losing-flees");
@@ -1164,6 +1195,11 @@ function viewOf(c: Case): WorldView {
     distanceTravelled: () => c.travelled,
     locationFromCode: () => {
       const [x, y, z] = c.location;
+      return { x, y, z };
+    },
+    heatInsulation: () => c.insulation,
+    randomSpatial: () => {
+      const [x, y, z] = c.spatial;
       return { x, y, z };
     },
   };

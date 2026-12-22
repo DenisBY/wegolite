@@ -45,8 +45,11 @@ import {
 import {
   MAIN_STATION_ID,
   MAX_ENTITIES,
+  NO_ENTITY,
   STATION_NAV_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
+import { spawnDoppelganger } from "../../../src/sim/world/doppelganger.js";
+import { killShip } from "../../../src/sim/world/kill.js";
 import type { Hud } from "../../../src/render/hud/hud.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
@@ -242,6 +245,72 @@ describe("probe.sim.aiFaults (quick 261212-dnv)", () => {
   });
 });
 
+describe("probe.sim.doppelganger (Phase 31, DEATH-02)", () => {
+  /** A session with a world; `riding` names a live abandoned ship in it. */
+  function session() {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = { ...initFlightState(layout), mode: "inFlight" };
+    const lifecycle = createWorldLifecycle({ traffic: false });
+    lifecycle.begin(12_345);
+    ctx.core.worldLifecycle = lifecycle;
+    const world = lifecycle.world;
+    if (world === undefined) throw new Error("no world");
+    return { ctx, probe, publisher, world };
+  }
+
+  it("should publish false with no world", () => {
+    // Arrange
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    // Act
+    publisher.updateProbe();
+
+    // Assert
+    expect(probe.sim?.doppelganger).toBe(false);
+  });
+
+  it("should publish false in flight, where no abandoned ship is named", () => {
+    // Arrange
+    const { probe, publisher } = session();
+
+    // Act
+    publisher.updateProbe();
+
+    // Assert
+    expect(probe.sim?.doppelganger).toBe(false);
+  });
+
+  it("should publish true while the named abandoned ship lives, and false once it is destroyed", () => {
+    // Arrange
+    const { ctx, probe, publisher, world } = session();
+    const state = ctx.core.state;
+    if (state === undefined) throw new Error("no state");
+    const id = spawnDoppelganger(
+      world,
+      { position: vec(0, 0, 20_000), orientation: identity() },
+      vec(0, 0, -200),
+      createPlayerCombatState().cabinTemp,
+      state.tick,
+    );
+    expect(id).not.toBe(NO_ENTITY);
+    state.mode = "escapePod";
+    state.doppelgangerId = id;
+
+    // Act
+    publisher.updateProbe();
+    const alive = probe.sim?.doppelganger;
+    killShip(world, id, NO_ENTITY, []);
+    publisher.updateProbe();
+
+    // Assert
+    expect(alive).toBe(true);
+    expect(probe.sim?.doppelganger).toBe(false);
+  });
+});
+
 /**
  * A scene as far as the world probe reads it: names, the station body's
  * attached model and a root whose traverse visits one object at the origin.
@@ -250,6 +319,7 @@ function sceneWithStationModel(
   modelKind: "coriolis" | "dodecahedron" | "icosahedron" | undefined,
   glareAlpha = 0,
   npcLights = 0,
+  starGlareAlpha = 0,
 ): SessionState["core"]["scene"] {
   const named = (name: string): { name: string; visible: boolean } => ({
     name,
@@ -264,8 +334,9 @@ function sceneWithStationModel(
       },
     },
     planet: { mesh: named("planet") },
-    // The overlay's current alpha (plan 22.3-16), read back by the probe.
-    sun: { sun: named("sun"), glareAlpha },
+    // The two overlays' current alphas (plans 22.3-16 and 28-08), read back by
+    // the probe.
+    sun: { sun: named("sun"), glareAlpha, starGlareAlpha },
     starfield: named("starfield"),
     // The police lights the last frame drew (plan 25-17).
     npcFlashers: { count: npcLights },
@@ -312,6 +383,21 @@ describe("probe.world station facts (plan 22.1-12)", () => {
     ctx.core.scene = sceneWithStationModel("coriolis", 0);
     publisher.updateProbe();
     expect(probe.world?.sunGlare).toBe(0);
+  });
+
+  it("publishes the scene sun body's star-glare alpha as world.starGlare, apart from world.sunGlare (plan 28-08)", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.core.layout = layout;
+    ctx.core.state = initFlightState(layout);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 2.55e-4, 0, 3.05e-3);
+    publisher.updateProbe();
+    expect(probe.world?.starGlare).toBe(3.05e-3);
+    expect(probe.world?.sunGlare).toBe(2.55e-4);
+
+    ctx.core.scene = sceneWithStationModel("coriolis", 2.55e-4, 0, 0);
+    publisher.updateProbe();
+    expect(probe.world?.starGlare).toBe(0);
   });
 
   it("publishes the number of police lights the last frame drew as world.npcFlashers, 0 with none lit (plan 25-17)", () => {
@@ -1425,7 +1511,7 @@ describe("the spawnTestAnarchy hook (plan 21-16, QUAL-09 staged, T-21-30)", () =
 
     expect(ctx.runtime.testTainted).toBe(true);
     expect(hook.tainted).toBe(true);
-    expect(ANARCHY_CATALOGUE).toHaveLength(29);
+    expect(ANARCHY_CATALOGUE).toHaveLength(31);
     expect(world.store.live.map((entity) => entity.specKey)).toEqual(
       ANARCHY_CATALOGUE.map((ship) => ship.key),
     );
@@ -1746,6 +1832,23 @@ describe("the HUD gauge values (G-17-4)", () => {
     expect(probe.hud.shieldFwd).toBe(0);
     expect(probe.hud.shieldAft).toBe(0);
     expect(probe.hud.energyBanks).toEqual([0, 0, 0, 0]);
+  });
+
+  it("publishes the scoop indicator's state: none before a HUD frame, then the drawn model's", () => {
+    const { ctx, probe, publisher } = harness();
+    ctx.runtime.hud = stubHud;
+
+    publisher.updateProbe();
+    expect(probe.hud.scoop).toBe("none");
+
+    for (const status of ["ready", "active", "full", "none"] as const) {
+      ctx.core.lastModel = {
+        ...buildHudModel(initFlightState(layout), layout, config, "", 70),
+        scoop: { status, time: 0 },
+      };
+      publisher.updateProbe();
+      expect(probe.hud.scoop).toBe(status);
+    }
   });
 });
 

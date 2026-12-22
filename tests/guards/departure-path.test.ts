@@ -14,8 +14,10 @@
  * The scan is comment-stripped `src/**`:
  *
  * - a `killShip(` call may appear only at its definition (`src/sim/world/kill.ts`)
- *   and at its two production callers: `src/sim/world/step.ts` (energy at 0) and
- *   `src/sim/combat/step.ts` (the kill loop), and
+ *   and at its three production callers: `src/sim/world/step.ts` (energy at 0),
+ *   `src/sim/combat/step.ts` (the kill loop) and `src/sim/world/doppelganger.ts`
+ *   (Phase 31: the player's abandoned ship explodes, with no killer and no
+ *   debris; it never departs), and
  * - a `retireShip(` call may appear only at its definition
  *   (`src/sim/world/retire.ts`) and in Phase 23's departure stand-in
  *   (`src/sim/world/departure.ts`, plan 23-17: the docking capture), which
@@ -36,11 +38,13 @@ import { lineOf, listSrcFiles, withoutComments } from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
 
-/** The files that may contain a `killShip(` token: the definition and the two callers. */
+/** The files that may contain a `killShip(` token: the definition and the three callers. */
 const KILL_SHIP_FILES: readonly string[] = [
   "src/sim/world/kill.ts",
   "src/sim/world/step.ts",
   "src/sim/combat/step.ts",
+  // The abandoned ship of the escape sequence explodes; it never departs.
+  "src/sim/world/doppelganger.ts",
 ];
 
 /** The files that may contain a `retireShip(` token: the definition and the departure stand-in. */

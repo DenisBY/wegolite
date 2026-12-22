@@ -4,7 +4,7 @@
 #
 # In-container session runner for the headless Oolite reference image.
 # Reads /session/steps.txt, starts Xvfb and Oolite, runs the steps, writes
-# screenshots, Latest.log and session.txt under /out.
+# screenshots, videos, Latest.log and session.txt under /out.
 #
 # Exit codes:
 #   0   ok, including when a last `sleep` is cut short by the deadline;
@@ -27,6 +27,7 @@ XVFB_PID=""
 OOLITE_PID=""
 WIN_ID=""
 SHOT_SEQ=0
+RECORD_SEQ=0
 LOG_LINE=0 # Latest.log lines consumed by earlier successful waitlog steps.
 STEP_REPORT=""
 declare -a VERBS ARGS
@@ -68,6 +69,10 @@ while IFS= read -r line || [ -n "$line" ]; do
     shot)
       [[ "$rest" =~ ^[A-Za-z0-9_-]+$ ]] || die_usage "line $lineno: shot NAME must match [A-Za-z0-9_-]+"
       ;;
+    record)
+      [[ "$rest" =~ ^[A-Za-z0-9_-]+[[:space:]]+([1-9][0-9]{0,2})$ ]] && [ "${BASH_REMATCH[1]}" -le 120 ] ||
+        die_usage "line $lineno: record takes a NAME matching [A-Za-z0-9_-]+ and a number of seconds from 1 to 120"
+      ;;
     key)
       [ -n "$rest" ] || die_usage "line $lineno: key needs at least one keysym"
       for ks in $rest; do
@@ -89,7 +94,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   ARGS+=("$rest")
 done <"$STEPS"
 
-mkdir -p "$OUT/logs" "$OUT/screenshots" "$OUT/snapshots" "$HOME/oolite-saves" "$HOME/.local/share" || die_usage "cannot create output directories"
+mkdir -p "$OUT/logs" "$OUT/screenshots" "$OUT/videos" "$OUT/snapshots" "$HOME/oolite-saves" "$HOME/.local/share" || die_usage "cannot create output directories"
 
 # ---------------------------------------------------------------------------
 # Shutdown and report, on every path.
@@ -270,11 +275,47 @@ while [ "$idx" -lt "$total" ]; do
       SHOT_SEQ=$((SHOT_SEQ + 1))
       file=$(printf '%s/screenshots/%02d-%s.png' "$OUT" "$SHOT_SEQ" "$arg")
       target="${WIN_ID:-root}"
+      # The capture time, UTC, on the clock Oolite's log uses: stamped just
+      # before the grab, so every shot carries the same offset of one grab.
+      shot_at=$(date -u +%H:%M:%S.%3N)
       if import -display :99 -window "$target" "$file" 2>"$OUT/import.log"; then
-        STEP_REPORT+="step $idx: shot $arg ok $(stat -c %s "$file") bytes"$'\n'
+        STEP_REPORT+="step $idx: shot $arg ok $(stat -c %s "$file") bytes at=$shot_at"$'\n'
       else
         STEP_REPORT+="step $idx: shot $arg FAILED"$'\n'
         fail 1 "screenshot $arg failed (see import.log)"
+      fi
+      ;;
+    record)
+      name="${arg%%[[:space:]]*}"
+      seconds="${arg##*[[:space:]]}"
+      RECORD_SEQ=$((RECORD_SEQ + 1))
+      file=$(printf '%s/videos/%02d-%s.mp4' "$OUT" "$RECORD_SEQ" "$name")
+      # A cut recording would look like a whole one, so a short deadline fails.
+      [ "$seconds" -le "$left" ] || fail 1 "record $arg does not fit the ${left}s left of the overall deadline"
+      geometry=""
+      [ -n "$WIN_ID" ] && geometry=$(xdotool getwindowgeometry --shell "$WIN_ID" 2>"$OUT/ffmpeg.log")
+      if [[ "$geometry" =~ X=([0-9]+)[[:space:]]+Y=([0-9]+)[[:space:]]+WIDTH=([0-9]+)[[:space:]]+HEIGHT=([0-9]+) ]]; then
+        # yuv420p needs even sides, so an odd last row or column is left out.
+        origin="${BASH_REMATCH[1]},${BASH_REMATCH[2]}"
+        size="$((BASH_REMATCH[3] / 2 * 2))x$((BASH_REMATCH[4] / 2 * 2))"
+      else
+        STEP_REPORT+="step $idx: record $name FAILED"$'\n'
+        fail 1 "record $name found no window geometry (a window step must come first)"
+      fi
+      # The start time on the clock of `shot`, just before ffmpeg starts.
+      record_at=$(date -u +%H:%M:%S.%3N)
+      if ffmpeg -nostdin -hide_banner -loglevel warning -y \
+        -f x11grab -draw_mouse 0 -framerate 30 -video_size "$size" -i ":99+$origin" -t "$seconds" \
+        -c:v libx264 -preset ultrafast -crf 16 -pix_fmt yuv420p "$file" 2>"$OUT/ffmpeg.log" && [ -s "$file" ]; then
+        # ffmpeg films the display, so it goes on over an empty one.
+        if ! kill -0 "$OOLITE_PID" 2>/dev/null; then
+          STEP_REPORT+="step $idx: record $name FAILED"$'\n'
+          fail 1 "Oolite exited while recording $name"
+        fi
+        STEP_REPORT+="step $idx: record $name ok $(stat -c %s "$file") bytes ${seconds}s $size at=$record_at"$'\n'
+      else
+        STEP_REPORT+="step $idx: record $name FAILED"$'\n'
+        fail 1 "recording $name failed (see ffmpeg.log)"
       fi
       ;;
   esac

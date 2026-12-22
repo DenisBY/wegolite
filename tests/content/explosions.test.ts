@@ -7,9 +7,12 @@
  * The loader reads `generated/explosions.json` as a non-eager `?raw` chunk and
  * validates it with the strict schema. The golden
  * `tests/golden/content/explosions.json` was written by hand from the vendored
- * `explosions.plist` entry and the `OOExplosionCloudEntity.m` defaults (alpha
- * as Oolite's float32 0.85f, spread and brightness 1 because the entry omits
- * them). Nothing outside `src/content` imports the loader until plan 16-06.
+ * `explosions.plist` entries and the `OOExplosionCloudEntity.m` defaults (alpha
+ * as Oolite's float32 0.85f, spread and brightness 1 because the entries omit
+ * them; the wreckage cloud's growth rate as float32 0.6f, added by plan 27-09
+ * for Phase 29; the two fragment settings of `explosions.plist:24-43`, spread
+ * as float32 0.3f and 1 where the entry omits it, added by plan 32-01).
+ * Nothing outside `src/content` imports the loader until plan 16-06.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -83,7 +86,7 @@ describe("the generated explosion settings", () => {
     expect(generated).toEqual(JSON.parse(readText(GOLDEN)));
   });
 
-  it("holds the one default ship explosion", () => {
+  it("holds the default ship explosion, the wreckage cloud and the two fragment settings", () => {
     expect(generated).toEqual([
       {
         key: DEFAULT_EXPLOSION_KEY,
@@ -96,6 +99,44 @@ describe("the generated explosion settings", () => {
         spread: 1,
         brightness: 1,
         texture: "oolite-particle-cloud2.png",
+      },
+      {
+        key: "oolite-wreckage-explosion",
+        alpha: Math.fround(0.85),
+        colorOrder: "rgb",
+        count: 10,
+        duration: 4.5,
+        growthRate: Math.fround(0.6),
+        size: 2.5,
+        spread: 1,
+        brightness: 1,
+        texture: "oolite-particle-cloud2.png",
+      },
+      // explosions.plist lines 24-33; brightness is absent.
+      {
+        key: "oolite-fragment-explosion",
+        alpha: Math.fround(0.25),
+        colorOrder: "rgb",
+        count: 5,
+        duration: 1.85,
+        growthRate: 7,
+        size: 1,
+        spread: Math.fround(0.3),
+        brightness: 1,
+        texture: "oolite-particle-fragments.png",
+      },
+      // explosions.plist lines 35-43; spread and brightness are absent.
+      {
+        key: "oolite-fragment-explosion-b",
+        alpha: Math.fround(0.25),
+        colorOrder: "rgb",
+        count: 5,
+        duration: 1.75,
+        growthRate: 5,
+        size: 1,
+        spread: 1,
+        brightness: 1,
+        texture: "oolite-particle-fragments2.png",
       },
     ]);
   });

@@ -154,7 +154,7 @@ services:
   # chain as `verify-full`, minus its single `npm run test:e2e` stage, so it
   # still runs the WR-04 seam spec and ends in the production-bundle smoke, both
   # of which start Chromium, hence ipc: host.
-  # CI runs it as the checks job next to four `--shard=N/4` Chromium jobs (owner
+  # CI runs it as the checks job next to nine `--shard=N/9` Chromium jobs (owner
   # rule in the CI timeout-margins todo, 2026-11-16). The `verify-full` service
   # stays the local and remote release gate, unchanged; a contract test derives
   # this chain from it, so the two cannot drift.

@@ -6,12 +6,13 @@
  *
  * The expected values live in `tests/golden/content/ships-npc.json`, which was
  * written by hand from `shipdata.plist` and is never generated. The compiled
- * records (forty-five fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
+ * records (forty-seven fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
  * `radius`, the five Phase 13 combat fields, the four Phase 14 flight fields,
  * the ten Phase 15 DATA-14 fields, the Phase 16 `boundingBox`, the quick
  * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields, the
  * plan 22-05 `hyperspaceMotor`, the plan 23-37 `weaponFacings` and
- * `turretCount` and the plan 24-12 `aftEjectPosition`)
+ * `turretCount`, the plan 24-12 `aftEjectPosition` and the plan 27-07 DATA-10
+ * `hasEscapePod` and `heatInsulation`)
  * are compared with it, with the resolved template parents, and with the committed generated
  * file, so a drift in any one of the four fails.
  */
@@ -48,8 +49,10 @@ import {
   DEFAULT_ESCORTS,
   DEFAULT_ESCORT_ROLES,
   DEFAULT_FUEL,
+  DEFAULT_HAS_ESCAPE_POD,
   DEFAULT_HAS_FUEL_INJECTION,
   DEFAULT_HAS_SCOOP,
+  DEFAULT_HEAT_INSULATION,
   DEFAULT_HYPERSPACE_MOTOR,
   DEFAULT_MISSILES,
   DEFAULT_EXPLOSION_TYPE,
@@ -156,6 +159,8 @@ interface Golden {
     readonly escorts: number;
     readonly escortRoles: null;
     readonly missiles: number;
+    readonly hasEscapePod: number;
+    readonly heatInsulation: number;
   };
   readonly examples: NpcShip[];
   readonly sources: string[];
@@ -250,7 +255,7 @@ describe("NPC ship records", () => {
     expect(records).toHaveLength(golden.keys.length);
   });
 
-  it("holds the 28 records the in-scope roles resolve to over the like_ship-resolved catalogue, plus shuttle (DATA-17)", () => {
+  it("holds the 28 records the in-scope roles resolve to over the like_ship-resolved catalogue, plus shuttle, cobra3-player and escape-capsule (DATA-17, D-09, D-08)", () => {
     const resolved = (
       JSON.parse(readText("src/content/generated/ships.json")) as {
         key: string;
@@ -268,21 +273,30 @@ describe("NPC ship records", () => {
     expect(resolved.map((entry) => entry.key)).toHaveLength(28);
     // 18 distinct models carry the 28 records.
     expect(new Set(resolved.map((entry) => entry.model)).size).toBe(18);
-    const expected = [...resolved.map((entry) => entry.key), "shuttle"].sort(
-      (a, b) => (a < b ? -1 : a > b ? 1 : 0),
-    );
+    const expected = [
+      ...resolved.map((entry) => entry.key),
+      "shuttle",
+      "cobra3-player",
+      "escape-capsule",
+    ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     expect([...NPC_SHIP_KEYS]).toEqual(expected);
-    expect(NPC_SHIP_KEYS).toHaveLength(29);
-    // shuttle stays for INERT_POPULATION and the ?test=1 flyer hook (RESEARCH A1):
-    // its only role is outside the in-scope set.
+    expect(NPC_SHIP_KEYS).toHaveLength(31);
+    // Each extra's only role is outside the in-scope set, so the populator
+    // never draws it. shuttle stays for INERT_POPULATION and the ?test=1 flyer
+    // hook (RESEARCH A1); cobra3-player is the doppelganger record of Phase 31
+    // (D-09); escape-capsule is the capsule of Phases 31 and 32 (D-08).
     expect(requireRecord("shuttle").roles).toEqual(["shuttle"]);
-    expect(resolved.map((entry) => entry.key)).not.toContain("shuttle");
+    expect(requireRecord("cobra3-player").roles).toEqual(["player"]);
+    expect(requireRecord("escape-capsule").roles).toEqual(["escape-capsule"]);
+    for (const extra of ["shuttle", "cobra3-player", "escape-capsule"]) {
+      expect(resolved.map((entry) => entry.key)).not.toContain(extra);
+    }
   });
 
-  it("carries exactly the golden's forty-five fields and passes the strict schema", () => {
+  it("carries exactly the golden's forty-seven fields and passes the strict schema", () => {
     for (const record of records) {
       expect(Object.keys(record).sort()).toEqual(golden.fields);
-      expect(golden.fields).toHaveLength(45);
+      expect(golden.fields).toHaveLength(47);
       expect(NpcShipSchema.safeParse(record).success).toBe(true);
     }
   });
@@ -321,6 +335,8 @@ describe("NPC ship records", () => {
     expect(DEFAULT_ESCORTS).toBe(golden.defaults.escorts);
     expect(DEFAULT_ESCORT_ROLES).toBe(golden.defaults.escortRoles);
     expect(DEFAULT_MISSILES).toBe(golden.defaults.missiles);
+    expect(DEFAULT_HAS_ESCAPE_POD).toBe(golden.defaults.hasEscapePod);
+    expect(DEFAULT_HEAT_INSULATION).toBe(golden.defaults.heatInsulation);
   });
 
   it.each(golden.examples.map((example) => [example.key, example] as const))(
@@ -355,15 +371,20 @@ describe("NPC ship records", () => {
     }
   });
 
-  it("authors the three Viper variants' scan class and defaults the other 26", () => {
+  it("authors the three Viper variants' and the capsule's scan class and defaults the other 27", () => {
     for (const key of VIPER_VARIANTS) {
       expect(requireEntry(`oolite_template_${key}`).extras["scan_class"]).toBe(
         "CLASS_POLICE",
       );
       expect(requireRecord(key).scanClass).toBe("CLASS_POLICE");
     }
+    // The capsule is a cargo-class ship (D-08, shipdata.plist:2126).
+    expect(
+      requireEntry("oolite_template_escape-capsule").extras["scan_class"],
+    ).toBe("CLASS_CARGO");
+    expect(requireRecord("escape-capsule").scanClass).toBe("CLASS_CARGO");
     for (const key of NPC_SHIP_KEYS) {
-      if (VIPER_VARIANTS.includes(key)) continue;
+      if (VIPER_VARIANTS.includes(key) || key === "escape-capsule") continue;
       expect(requireEntry(`oolite_template_${key}`).extras).not.toHaveProperty(
         "scan_class",
       );
@@ -398,13 +419,16 @@ describe("NPC ship records", () => {
   });
 
   it("compiles no cargo, rock, wreckage or missile role and ships no audio", () => {
+    // D-12: `escape-capsule` left this set by recorded decision (ROADMAP
+    // "Recorded decisions this milestone changes", Phase 27): plans 27-07 and
+    // 27-08 compile the capsule as an NPC record, a ship of role
+    // escape-capsule (D-08). The capsule record is the only one with the role.
     const forbidden = new Set([
       "1t-cargopod",
       "alloy",
       "asteroid",
       "boulder",
       "cargopod",
-      "escape-capsule",
       "missile",
       "oolite-template-cargopod",
       "oolite-wreckage-chunk",
@@ -420,6 +444,13 @@ describe("NPC ship records", () => {
         expect(forbidden.has(role.split("(")[0] ?? "")).toBe(false);
       }
     }
+    expect(
+      records
+        .filter((record) =>
+          record.roles.some((role) => role.split("(")[0] === "escape-capsule"),
+        )
+        .map((record) => record.key),
+    ).toEqual(["escape-capsule"]);
 
     const audio = /\.(ogg|wav|mp3|flac|oga|m4a)$/i;
     for (const root of ["public/", "third_party/oolite/"]) {
@@ -662,9 +693,11 @@ describe("NPC combat fields (CBT-07, minimum of DATA-15)", () => {
     "boa-pirate": ["Boa", 450, 3, "EQ_WEAPON_BEAM_LASER"],
     "cobra3-alternate": ["Cobra Mark III", 256, 4, "EQ_WEAPON_BEAM_LASER"],
     "cobra3-pirate": ["Cobra Mark III", 256, 4, "EQ_WEAPON_PULSE_LASER"],
+    "cobra3-player": ["Cobra Mark III", 256, 4, "EQ_WEAPON_PULSE_LASER"],
     "cobra3-trader": ["Cobra Mark III", 256, 4, "EQ_WEAPON_BEAM_LASER"],
     cobramk1: ["Cobra Mark I", 150, 2.5, "EQ_WEAPON_PULSE_LASER"],
     "cobramk1-alt": ["Cobra Mark I", 200, 3.75, "EQ_WEAPON_BEAM_LASER"],
+    "escape-capsule": ["Escape capsule", 25, 2, "EQ_WEAPON_NONE"],
     ferdelance: ["Fer-de-Lance", 150, 4.5, "EQ_WEAPON_BEAM_LASER"],
     gecko: ["Gecko", 250, 4, "EQ_WEAPON_BEAM_LASER"],
     krait: ["Krait", 250, 2.5, "EQ_WEAPON_BEAM_LASER"],
@@ -839,9 +872,11 @@ describe("NPC flight fields (AI-01, minimum of DATA-15)", () => {
     "boa-pirate": [240, 2.8, 1, 36],
     "cobra3-alternate": [300, 2, 1, 32],
     "cobra3-pirate": [300, 2, 1, 32],
+    "cobra3-player": [350, 2, 1, 32],
     "cobra3-trader": [300, 2, 1, 30],
     cobramk1: [260, 2, 1.2, 25],
     "cobramk1-alt": [260, 2, 1.2, 30],
+    "escape-capsule": [50, 0.5, 0.5, 5],
     ferdelance: [300, 3.6, 1, 36],
     gecko: [300, 3, 1.5, 45],
     krait: [300, 2.75, 1.5, 35],
@@ -952,9 +987,11 @@ describe("NPC cargo fields (DATA-14, D-06)", () => {
     "boa-pirate": [100, 125],
     "cobra3-alternate": [15, 35],
     "cobra3-pirate": [15, 20],
+    "cobra3-player": [15, 20],
     "cobra3-trader": [15, 20],
     cobramk1: [10, 10],
     "cobramk1-alt": [10, 10],
+    "escape-capsule": [0, 0],
     ferdelance: [8, 12],
     gecko: [3, 3],
     krait: [2, 2],
@@ -1063,9 +1100,11 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
     ],
     "cobra3-alternate": ["0.0 0.0 -33.5", "-47.4 -2.3 0.0", "47.4 -2.3 0.0"],
     "cobra3-pirate": ["0.0 0.0 -33.5", "-47.4 -2.3 0.0", "47.4 -2.3 0.0"],
+    "cobra3-player": ["0.0 0.0 -33.5", "-47.4 -2.3 0.0", "47.4 -2.3 0.0"],
     "cobra3-trader": ["0.0 0.0 -33.5", "-47.4 -2.3 0.0", "47.4 -2.3 0.0"],
     cobramk1: ["0.0 0.0 -27.5", "-35.0 -1.0 0.5", "35.0 -1.0 0.5"],
     "cobramk1-alt": ["0.0 0.0 -27.5", "-35.0 -1.0 0.5", "35.0 -1.0 0.5"],
+    "escape-capsule": ["0.0 0.0 -1.67", "-1.31 0.76 0.34", "1.31 0.76 0.34"],
     ferdelance: ["0.0 0.0 -42.5", "-16.875 -4.0 3.5", "16.875 -4.0 3.5"],
     gecko: [
       "0.0 5.54957 -12.1558",
@@ -1102,9 +1141,13 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
     "boa-pirate": 15,
     "cobra3-alternate": 15,
     "cobra3-pirate": 15,
+    "cobra3-player": 15,
     "cobra3-trader": 15,
     cobramk1: 3,
     "cobramk1-alt": 3,
+    // The capsule authors no weapon_facings: Oolite's default,
+    // VALID_WEAPON_FACINGS (15), applies.
+    "escape-capsule": DEFAULT_WEAPON_FACINGS,
     ferdelance: 15,
     gecko: 1,
     krait: 1,
@@ -1122,6 +1165,8 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
     "viper-interceptor": 1,
     "viper-pursuit": 1,
   };
+  /** The records whose entry authors no weapon_facings (MASKS holds the default). */
+  const MASK_ABSENT: readonly string[] = ["escape-capsule"];
   const float32 = (text: string): number[] =>
     text.split(/\s+/).map((part) => {
       const single = Math.fround(Number(part));
@@ -1149,7 +1194,9 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
   it("reads each position and mask from the resolved plist entry", () => {
     for (const key of NPC_SHIP_KEYS) {
       const extras = requireEntry(key).extras;
-      expect(extras["weapon_facings"]).toBe(MASKS[key]);
+      expect(extras["weapon_facings"]).toBe(
+        MASK_ABSENT.includes(key) ? undefined : MASKS[key],
+      );
       for (const [field, text] of [
         ["weapon_position_aft", POSITIONS[key]?.[0]],
         ["weapon_position_port", POSITIONS[key]?.[1]],
@@ -1182,9 +1229,11 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
       "boa-pirate": "EQ_WEAPON_BEAM_LASER",
       "cobra3-alternate": "EQ_WEAPON_BEAM_LASER",
       "cobra3-pirate": "EQ_WEAPON_PULSE_LASER",
+      "cobra3-player": "EQ_WEAPON_PULSE_LASER",
       "cobra3-trader": "EQ_WEAPON_BEAM_LASER",
       cobramk1: "EQ_WEAPON_PULSE_LASER",
       "cobramk1-alt": "EQ_WEAPON_BEAM_LASER",
+      "escape-capsule": "EQ_WEAPON_NONE",
       ferdelance: "EQ_WEAPON_BEAM_LASER",
       gecko: "EQ_WEAPON_BEAM_LASER",
       krait: "EQ_WEAPON_BEAM_LASER",
@@ -1216,7 +1265,10 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
     expect(shuttle.starboardWeapon).toBe("EQ_WEAPON_NONE");
     for (const key of NPC_SHIP_KEYS) {
       if (key === "shuttle") continue;
-      expect(Number(requireEntry(key).extras["weapon_facings"]) & 1).toBe(1);
+      // An absent mask (the capsule) is the default 15, which has bit 1.
+      const mask =
+        requireEntry(key).extras["weapon_facings"] ?? DEFAULT_WEAPON_FACINGS;
+      expect(Number(mask) & 1).toBe(1);
     }
   });
 
@@ -1361,8 +1413,23 @@ describe("NPC weapon facings, fragment chance and explosion type (DATA-14)", () 
   });
 
   it("takes explosion_type as null when absent, the array when authored, and refuses anything else", () => {
+    // The capsule is the one record that authors explosion_type
+    // (shipdata.plist:2096); nothing draws it yet (todo
+    // 2026-12-13-capsule-explosion-type, Phase 32).
+    const CAPSULE_EXPLOSION = [
+      "oolite-builtin-slowcloud",
+      "oolite-builtin-fastspark",
+      "oolite-builtin-flash",
+    ];
+    expect(requireRecord("escape-capsule").explosionType).toEqual(
+      CAPSULE_EXPLOSION,
+    );
+    expect(requireEntry("escape-capsule").extras["explosion_type"]).toEqual(
+      CAPSULE_EXPLOSION,
+    );
     for (const record of records) {
-      expect(record.explosionType).toBeNull();
+      if (record.key === "escape-capsule") continue;
+      expect(record.explosionType, record.key).toBeNull();
       expect(requireEntry(record.key).extras).not.toHaveProperty(
         "explosion_type",
       );
@@ -1486,7 +1553,7 @@ describe("NPC steering assumptions (AI-01, T-14-06)", () => {
     expect(requireRecord("boa").aftWeapon).toBe("EQ_WEAPON_BEAM_LASER");
   });
 
-  it("authors no port, starboard, accuracy, reaction_time or scanner_range on any of the 29", () => {
+  it("authors no port, starboard, accuracy, reaction_time or scanner_range on any of the 31", () => {
     for (const key of NPC_SHIP_KEYS) {
       for (const field of [
         "port_weapon_type",
@@ -1721,11 +1788,13 @@ describe("NPC role fields (DATA-17, plan 21-05)", () => {
     );
   });
 
-  it("compiles hyperspace_motor through like_ship: the nine no-motor hulls false, the rest the default true (plan 22-05)", () => {
-    // `hyperspace_motor = no` is authored on the gecko, krait, mamba, shuttle,
-    // sidewinder and viper templates (shipdata.plist 2287, 2525, 2599, 3512,
-    // 3569, 3846); the escort and pursuit hulls reach it through like_ship.
+  it("compiles hyperspace_motor through like_ship: the ten no-motor hulls false, the rest the default true (plan 22-05)", () => {
+    // `hyperspace_motor = no` is authored on the escape capsule, gecko, krait,
+    // mamba, shuttle, sidewinder and viper templates (shipdata.plist 2098,
+    // 2287, 2525, 2599, 3512, 3569, 3846); the escort and pursuit hulls reach
+    // it through like_ship.
     const NO_MOTOR = [
+      "escape-capsule",
       "gecko",
       "krait",
       "mamba",
@@ -1878,10 +1947,136 @@ describe("NPC role fields (DATA-17, plan 21-05)", () => {
   });
 
   it("rejects an unknown extra key in the strict schema", () => {
+    // Revised by plan 27-07 (D-12): `hasEscapePod` is now a compiled field, so
+    // the unknown key is `scannerRange`, whose Oolite key `scanner_range` stays
+    // refused by STEERING_ASSUMED_ABSENT_KEYS.
     expect(
-      NpcShipSchema.safeParse({ ...requireRecord("viper"), hasEscapePod: 1 })
-        .success,
+      NpcShipSchema.safeParse({
+        ...requireRecord("viper"),
+        scannerRange: 25600,
+      }).success,
     ).toBe(false);
+  });
+});
+
+describe("escape pod and heat insulation as data (DATA-10, plan 27-07)", () => {
+  const edited = (
+    field: string,
+    value: unknown,
+    key = "viper",
+  ): ShipCatalogue =>
+    withExtras(key, (extras) => ({ ...extras, [field]: value }));
+
+  /**
+   * has_escape_pod per record, read by hand from shipdata.plist through
+   * like_ship: anaconda 0.95 (line 296), boa 0.75 (721), boa-mk2 yes (882),
+   * cobra3 0.95 (1306, which cobra3-player inherits through
+   * oolite_template_cobra3-player), cobra3-pirate 0.85 (1404), ferdelance
+   * 0.25 (2208),
+   * python 0.75 (3018), python-trader yes (3191), viper yes (3845) and
+   * viper-interceptor yes (3985); the children and pirate variants inherit
+   * their template's value, and every other record authors none (0).
+   */
+  const AUTHORED_POD: Readonly<Record<string, number>> = {
+    anaconda: Math.fround(0.95),
+    "anaconda-pirate": Math.fround(0.95),
+    boa: 0.75,
+    "boa-mk2": 1,
+    "boa-mk2-pirate": 1,
+    "boa-pirate": 0.75,
+    "cobra3-alternate": Math.fround(0.95),
+    "cobra3-pirate": Math.fround(0.85),
+    "cobra3-player": Math.fround(0.95),
+    "cobra3-trader": Math.fround(0.95),
+    ferdelance: 0.25,
+    python: 0.75,
+    "python-blackdog": 0.75,
+    "python-trader": 1,
+    viper: 1,
+    "viper-interceptor": 1,
+    "viper-pursuit": 1,
+  };
+
+  it("compiles each record's authored has_escape_pod and the default 1 heat insulation", () => {
+    for (const record of records) {
+      expect(record.hasEscapePod, record.key).toBe(
+        AUTHORED_POD[record.key] ?? 0,
+      );
+      // No roster template authors heat_insulation (only the alloy, asteroid,
+      // barrel, boulder and cinder templates do), so every record is 1.
+      expect(record.heatInsulation, record.key).toBe(1);
+    }
+  });
+
+  it("keeps both of Oolite's pod readings: the count is 0 or 1, so no passengers (ShipEntity.m:10821-10825)", () => {
+    for (const record of records) {
+      // `oo_unsignedIntForKey` truncates the probability to a pod count;
+      // a count above 1 would make room for count - 1 passengers.
+      const pods = Math.min(Math.trunc(record.hasEscapePod), 65);
+      expect([0, 1], record.key).toContain(pods);
+      expect(Math.max(pods - 1, 0), record.key).toBe(0);
+    }
+  });
+
+  it("compiles an entry that authors neither key to hasEscapePod 0 and heatInsulation 1", () => {
+    const bare = withExtras("viper", (extras) => {
+      const rest = { ...extras };
+      delete rest["has_escape_pod"];
+      delete rest["heat_insulation"];
+      return rest;
+    });
+    expect(compiled(bare, "viper")).toMatchObject({
+      hasEscapePod: 0,
+      heatInsulation: 1,
+    });
+  });
+
+  it("stores a boolean pod as 1 or 0 and a probability as float32", () => {
+    expect(compiled(edited("has_escape_pod", true), "viper").hasEscapePod).toBe(
+      1,
+    );
+    expect(
+      compiled(edited("has_escape_pod", false), "viper").hasEscapePod,
+    ).toBe(0);
+    expect(compiled(edited("has_escape_pod", 0.1), "viper").hasEscapePod).toBe(
+      Math.fround(0.1),
+    );
+  });
+
+  it("fails the build naming has_escape_pod on a value outside 0..1 or of another type", () => {
+    for (const value of [1.5, -0.1, "maybe", Number.NaN]) {
+      const error = capture(() =>
+        compileNpcShips(edited("has_escape_pod", value), masses, radii, meshes),
+      );
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("has_escape_pod");
+    }
+  });
+
+  it("compiles heat_insulation as float32 inside 0.125..1e7, bounds included", () => {
+    const insulation = (value: number): number =>
+      compiled(edited("heat_insulation", value), "viper").heatInsulation;
+    expect(insulation(2.5)).toBe(2.5);
+    expect(insulation(0.2)).toBe(Math.fround(0.2));
+    expect(insulation(0.125)).toBe(0.125);
+    expect(insulation(1e7)).toBe(1e7);
+  });
+
+  it("fails the build naming heat_insulation below 0.125, above 1e7, non-finite or not a number", () => {
+    for (const value of [0, -1, 0.1, 2e7, Number.POSITIVE_INFINITY, "x"]) {
+      const error = capture(() =>
+        compileNpcShips(
+          edited("heat_insulation", value),
+          masses,
+          radii,
+          meshes,
+        ),
+      );
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("heat_insulation");
+    }
   });
 });
 

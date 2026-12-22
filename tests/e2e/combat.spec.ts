@@ -53,6 +53,12 @@ import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
 const SLOW = 30_000;
+/**
+ * The wall-clock bound of one rendered frame. CI's software renderer needed more
+ * than 30 s for the 30 frames after a kill (run 50973063191, a runner four times
+ * slower than the remote machine), so a wait for many frames scales with them.
+ */
+const FRAME_WAIT_MS = 4_000;
 /** The URL this spec boots: traffic on, manual clock (opt-in by URL only). */
 const COMBAT_URL = "/?test=1&traffic=1&clock=manual";
 /** The launch handover is 240 ticks (two seconds); this is comfortably past it. */
@@ -137,7 +143,13 @@ const TWIN_ENERGY_AFTER_SHOOTING = 222.18333333333135;
 // Follows the Node twin's re-pin in plan 26.1-04, from "e37407d7": the world is
 // born on the launch step's tick 1 (D-09), so the 28 populated ships' `spawn:1`
 // is the only difference.
-const TWIN_HASH_60_AFTER_KILL = "9c90e249";
+// Follows the Node twin's re-pin in plan 30-01, from "9c90e249": the player's
+// cabin is a float32 and cools toward the sun's outside temperature (D-09), so
+// its `cabin:` value is the only difference.
+// Follows the Node twin's re-pin in plan 30-08, from "e7cbdb18": the two
+// courier mother ships carry Oolite's insulation 6 (D-05), so their
+// `;ins:6.000000` is the only difference.
+const TWIN_HASH_60_AFTER_KILL = "de08d4f8";
 /** Ticks after the kill at which the hash is read (the twin's 60). */
 const AFTER_KILL_TICKS = 60;
 /**
@@ -173,7 +185,11 @@ const TWIN_DAMAGE_ENTITIES_AT_KILL = 29;
 // launch block as `TWIN_HASH_60_AFTER_KILL`.
 // Follows the Node twin's re-pin in plan 26.1-04, from "ee442d26": the same
 // `spawn:1` of the 28 populated ships as `TWIN_HASH_60_AFTER_KILL`.
-const TWIN_DAMAGE_HASH_60_AFTER_KILL = "62b24238";
+// Follows the Node twin's re-pin in plan 30-01, from "62b24238": the same
+// `cabin:` value of the player as `TWIN_HASH_60_AFTER_KILL`.
+// Follows the Node twin's re-pin in plan 30-08, from "5574ee2d": the same
+// `;ins:6.000000` of the two courier mother ships as `TWIN_HASH_60_AFTER_KILL`.
+const TWIN_DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
 /** The four F3 items the CBT-08 fight grants through the hook while docked. */
 const DAMAGE_ITEMS = [
   "EQ_DOCK_COMP",
@@ -267,7 +283,9 @@ const KILL_ASSETS = new Set([
   ...PARTICLE_TEXTURES,
 ]);
 
-test.setTimeout(240_000);
+// CI run 50973063191 took 132 s, 55 % of the former 240 s, and the longer frame
+// wait above needs room of its own.
+test.setTimeout(480_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -284,7 +302,7 @@ async function waitForFrames(page: Page, count: number): Promise<void> {
   await page.waitForFunction(
     (target) => (window.__wegolite?.frames ?? 0) >= target,
     start + count,
-    { timeout: SLOW },
+    { timeout: Math.max(SLOW, count * FRAME_WAIT_MS) },
   );
 }
 

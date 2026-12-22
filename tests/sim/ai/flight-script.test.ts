@@ -94,6 +94,8 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     setLights: (...args) => void calls.push(["setLights", ...args]),
     setPrimaryRole: (...args) => void calls.push(["setPrimaryRole", ...args]),
     dockEscorts: (...args) => void calls.push(["dockEscorts", ...args]),
+    startSelfDestruct: (...args) =>
+      void calls.push(["startSelfDestruct", ...args]),
   };
   return { ctl, calls };
 }
@@ -191,6 +193,10 @@ function view(options: {
       throw new Error(
         "the flight-script test view answers no locationFromCode",
       );
+    },
+    heatInsulation: () => 1,
+    randomSpatial: () => {
+      throw new Error("the flight-script test view answers no randomSpatial");
     },
     cargoSpace: () => ({ capacity: 0, used: 0, available: 0 }),
     holdComposition: () => [],

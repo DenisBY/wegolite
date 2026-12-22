@@ -220,7 +220,6 @@ export const POPULATOR_CUTS: readonly PopulatorCut[] = Object.freeze([
     "todo 2026-11-25-missiles-and-ecm: the ECM award is not modelled",
   ),
   cutRecord("write", "EQ_SHIELD_BOOSTER", "no equipment model for it"),
-  cutRecord("write", "heatInsulation", "no entity field"),
   cutRecord(
     "not-an-initial-entry",
     "scavengers",

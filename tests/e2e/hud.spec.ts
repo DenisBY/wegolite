@@ -127,7 +127,7 @@ test("the scanner and compass draw and the probe reports the station contact", a
   expect(errors).toEqual([]);
 });
 
-test("the HUD set is the eleven v1 elements and letterboxes on ultrawide", async ({
+test("the HUD set is the eleven v1 elements and the scoop indicator, and letterboxes on ultrawide", async ({
   page,
 }) => {
   // The old 60 s non-launch budget plus the first-launch wait (quick 261120-ryc).
@@ -145,6 +145,7 @@ test("the HUD set is the eleven v1 elements and letterboxes on ultrawide", async
     "scanner",
     "compass",
     "aegis",
+    "scoop",
     "speed",
     "roll",
     "pitch",

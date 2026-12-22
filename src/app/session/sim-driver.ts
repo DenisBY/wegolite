@@ -35,11 +35,17 @@
  * input frame.
  */
 
+import type { CommsStrings } from "../../content/schemas/comms.js";
 import type { Commodity, System } from "../../content/types.js";
 import { DEFAULT_BINDINGS } from "../../input/actions.js";
 import { labelFor } from "../../input/bindings.js";
 import type { KeyboardInputSource } from "../../input/keyboard.js";
 import type { MessageQueue } from "../../render/hud/messages.js";
+import {
+  airFriction,
+  isCabinHeating,
+  outsideTemperature,
+} from "../../sim/combat/heat.js";
 import type { InternalDamageFacts } from "../../sim/combat/internal-damage.js";
 import { isHoldLocked, isPlayerPodEjected } from "../../sim/combat/jettison.js";
 import type { Command } from "../../sim/commands.js";
@@ -54,8 +60,13 @@ import type { InputFrame } from "../../sim/state.js";
 import type { SystemLayout } from "../../sim/world/layout.js";
 import { formatLegalStatus } from "../../ui/station-model.js";
 import { manifestPenalty, restrictedGoods } from "../../sim/law/contraband.js";
+import {
+  escapePodStatusFor,
+  heatInsulationFor,
+} from "../../sim/player/outfitting.js";
 import { stepSim } from "../../sim/sim.js";
 import { DT } from "../../sim/time.js";
+import { stepHeatWarning } from "../heat-warning.js";
 import { mapHyperspaceBeginEdges } from "../hyperspace-commands.js";
 import {
   JETTISON_PROMPT_SECONDS,
@@ -65,6 +76,7 @@ import {
 import { stepLaunchGuard } from "../launch-guard.js";
 import type { LaunchSequence } from "../launch-sequence.js";
 import type { SessionState } from "./context.js";
+import { crewContentOf } from "./crew-content.js";
 import { commodityName } from "./event-router.js";
 import type { EventRouter } from "./event-router.js";
 import {
@@ -179,6 +191,8 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
         readonly ai: TrafficAi;
         readonly commodities: readonly Commodity[];
         readonly chartSystem: System | undefined;
+        readonly comms: CommsStrings | undefined;
+        readonly galaxy: readonly System[] | undefined;
         readonly content: AiStepContent;
       }
     | undefined;
@@ -188,6 +202,9 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
    * (D-19) and the AI tables and commodities loaded; undefined otherwise, so
    * the step carries no `aiSystem` and AI-off play is unchanged. One object per
    * loaded content, so `buildStepOptions` derives each system's facts once.
+   * It carries the crew tables (`crewContentOf`, Phase 32) when the comms are
+   * loaded and the galaxy holds 256 systems; a new comms object or galaxy list
+   * rebuilds it.
    */
   function aiStepContent(): AiStepContent | undefined {
     const ai = ctx.core.npcTraffic?.ai;
@@ -200,24 +217,34 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       return undefined;
     }
     const chartSystem = deps.galaxy === undefined ? ctx.core.system : undefined;
+    const { comms } = ctx.core;
+    const { galaxy } = deps;
     if (
       aiContentCache === undefined ||
       aiContentCache.ai !== ai ||
       aiContentCache.commodities !== commodities ||
-      aiContentCache.chartSystem !== chartSystem
+      aiContentCache.chartSystem !== chartSystem ||
+      aiContentCache.comms !== comms ||
+      aiContentCache.galaxy !== galaxy
     ) {
+      // The crew tables of the NPC abandonment (Phase 32, AI-10): only with
+      // the comms loaded and a 256-system galaxy, else no NPC abandons.
+      const crew = crewContentOf(comms, galaxy);
       aiContentCache = {
         ai,
         commodities,
         chartSystem,
+        comms,
+        galaxy,
         content: Object.freeze({
-          galaxy: deps.galaxy ?? [ctx.core.system],
+          galaxy: galaxy ?? [ctx.core.system],
           commodities,
           roleCategories: ai.roleCategories,
           shipKinds: ai.shipKinds,
           // The main station's launch records (plan 25-14): with the AI
           // content only, so traffic or the AI off launch nothing.
           launchRecords: ai.launchRecords,
+          ...(crew === undefined ? {} : { crew }),
         }),
       };
     }
@@ -375,6 +402,18 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       // The player's cargo scoop (CBT-11), read live: a scoop damaged by one
       // step is gone in the next.
       scoop: scoopFittingFor(ctx.core.profile),
+      // The player's heat insulation (CBT-13), read live the same way: a shield
+      // damaged by one step insulates nothing in the next.
+      heatInsulation: heatInsulationFor(
+        ctx.core.profile.equipment,
+        ctx.core.profile.damagedEquipment,
+      ),
+      // The escape pod (DEATH-09), read live the same way: a pod damaged by one
+      // step cannot eject in the next.
+      escapePod: escapePodStatusFor(
+        ctx.core.profile.equipment,
+        ctx.core.profile.damagedEquipment,
+      ),
       // The priority AI's system facts (plan 23-24), only with the AI flag on.
       ...(aiContent === undefined ? {} : { ai: aiContent }),
       // The repopulator's content (WORLD-19), only when the session asks for
@@ -403,6 +442,7 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       );
     }
     for (const event of events) router.dispatch(event);
+    askHeatWarning();
     // The view timeline advances on the same fixed steps as the simulation,
     // and only after the step that entered `launching` (which does not move
     // the ship either).
@@ -410,6 +450,41 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       launchSequence.advance(DT, liveState.mode === "inFlight");
     }
     ctx.core.currentPose = poseOf(liveState);
+  }
+
+  /**
+   * D-01 (FIDELITY E-420): whether this step brought the cabin to half of the
+   * CT gauge while the sun or the air heats it, asked once per fixed step on
+   * the state the step left, after its events (a death has reset the warning
+   * and left no ship in flight). Asked once per rendered frame it depended on
+   * the frame rate: a crossing that lasts fewer steps than a frame holds was
+   * missed at 30 Hz and seen at 60 (review WR-01). The question is whether the
+   * next cabin step ends hotter, with the live insulation, so the heat of
+   * laser hits alone never warns. The answer waits in
+   * `ctx.core.heatWarningPending` for the render driver, which posts the line.
+   */
+  function askHeatWarning(): void {
+    const { state, layout, combat, profile } = ctx.core;
+    // Only a ship in flight warns. The gate is a positive comparison, so a
+    // mode added later stays out (tests/guards/dead-mode-gates.test.ts).
+    if (
+      state?.mode === "inFlight" &&
+      layout !== undefined &&
+      combat !== undefined
+    ) {
+      const heating = isCabinHeating(combat.cabinTemp, {
+        outside: outsideTemperature(state.position, layout.sun),
+        friction: airFriction(combat.airResistanceFactor),
+        speed: state.speed,
+        insulation: heatInsulationFor(
+          profile.equipment,
+          profile.damagedEquipment,
+        ),
+      });
+      if (stepHeatWarning(ctx.core.heatWarning, combat.cabinTemp, heating)) {
+        ctx.core.heatWarningPending = true;
+      }
+    }
   }
 
   /**

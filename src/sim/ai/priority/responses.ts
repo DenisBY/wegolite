@@ -708,8 +708,13 @@ function standardOffenceCommittedNearby(ctx: AiContext, args: Args): void {
  * `responseComponent_standard_approachingPlanetSurface()` (`:4981-4995`):
  * a ship allowed to land slows to a quarter of its top speed, lands, drops
  * its pending wake and its handlers and says so; any other ship
- * reconsiders. No Phase 23 tree allows landing (a cut flag, `CUT_FLAGS`:
- * the native landing arrives with plan 23-19).
+ * reconsiders. Only the shuttle tree allows landing (`TREE_CONSTANTS`, plan
+ * 32-06).
+ *
+ * Nothing posts its event (plan 32-06), as in Oolite, whose engine sends
+ * `shipApproachingPlanetSurface` (`ShipEntity.m:6685`) while the handler is
+ * registered as `approachingPlanetSurface` (`:4890`): the handler and its
+ * table entry stay as the script has them, and never run.
  */
 function standardApproachingPlanetSurface(ctx: AiContext): void {
   if (!treeFlag(ctx, "allowPlanetaryLanding")) {
@@ -740,13 +745,22 @@ function standardCargoDumpedNearby(ctx: AiContext): void {
 }
 
 /**
- * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`):
- * `oolite_eject` at priority 1. The self-destruct timer of an abandoned ship
- * (`oolite_flag_selfDestructAbandonedShip`) is cut although the police trees
- * set the flag (`SET_BUT_CUT_FLAGS`): no NPC launches an escape capsule.
+ * `responseComponent_standard_shipLaunchedEscapePod()` (`:5579-5589`, plan
+ * 32-09, D-01): `oolite_eject` at priority 1, which no comms role has a
+ * template for, so nothing is said; then, under the tree's
+ * `oolite_flag_selfDestructAbandonedShip` (the police tree and the defence
+ * ship's, `oolite-policeAI.js:37`, `oolite-defenseShipAI.js:38`), the 10 s
+ * self-destruct timer of the abandoned hull, written once
+ * (`ShipControl.startSelfDestruct`, the `__oolite_self_destruct` guard).
+ * A ship that abandons while it is still launching gets no timer: its paused
+ * AI has no handler set, as Oolite's JS AI has not started then
+ * (`ShipEntity.m:2355-2362`).
  */
 function standardShipLaunchedEscapePod(ctx: AiContext): void {
   communicate(ctx, "oolite_eject", {}, 1);
+  if (treeFlag(ctx, "selfDestructAbandonedShip")) {
+    ctx.ctl.startSelfDestruct(ctx.self);
+  }
 }
 
 /**
@@ -976,6 +990,28 @@ function dockingShipAchievedDesiredRange(ctx: AiContext): void {
 }
 
 /**
+ * `responseComponent_scooping_shipAchievedDesiredRange()` (`:6166-6169`;
+ * Phase 30, D-05): reconsider at once, at the end of the course across the
+ * sun.
+ */
+function scoopingShipAchievedDesiredRange(ctx: AiContext): void {
+  reconsiderNow(ctx);
+}
+
+/** `this.ship.fuel == 7` (`:6174`): a full tank, in tenths. */
+const FULL_TANK_TENTHS = 70;
+
+/**
+ * `responseComponent_scooping_shipScoopedFuel()` (`:6172-6178`; Phase 30,
+ * D-05): reconsider at once when the tenth just scooped filled the tank. The
+ * combat step writes the tenth before it posts the event, as Oolite does
+ * (`ShipEntity.m:2247-2249`), so the tank read here is the full one.
+ */
+function scoopingShipScoopedFuel(ctx: AiContext): void {
+  if (ctx.view.fuel(ctx.self) === FULL_TANK_TENTHS) reconsiderNow(ctx);
+}
+
+/**
  * `responseComponent_docking_shipAIFrustrated()` (`:6061-6071`): abort the
  * docking, say so, forget the station and reconsider. The stand-in keeps no
  * clearance or queue to abort (plan 23-17), so `abortDockingForShip` has
@@ -1068,10 +1104,6 @@ function cut(): void {
  * them as cut rows).
  */
 export const RESPONSE_CUTS = Object.freeze({
-  scooping_shipAchievedDesiredRange:
-    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6166-6169)",
-  scooping_shipScoopedFuel:
-    "sun-skimming is out of reach: conditionReadyToSunskim and conditionSunskimPossible are false (plan 23-14), so no ship applies the scooping set (:6172-6178)",
   trackPlayer_playerWillEnterWitchspace:
     "the world is replaced at the player's jump, so no NPC follows the player into witchspace and nothing posts playerWillEnterWitchspace (:6181-6193)",
   standard_playerWillEnterWitchspace:
@@ -1082,20 +1114,19 @@ export const RESPONSE_CUTS = Object.freeze({
 
 /**
  * The tree flags whose response branches are cut or unverified, and that no
- * tree sets (the native landing is plan 23-19's). The first tree that sets one
- * fails `tests/sim/ai/priority/responses.property.test.ts`.
+ * tree sets. The first tree that sets one fails
+ * `tests/sim/ai/priority/responses.property.test.ts`. None since Phase 32:
+ * the shuttle tree sets `allowPlanetaryLanding` (plan 32-06), the last entry.
  */
-export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([
-  "allowPlanetaryLanding",
-]);
+export const CUT_FLAGS: readonly TreeFlag[] = Object.freeze([]);
 
 /**
  * The tree flags that a tree sets although their response branch is cut, with
- * the FIDELITY row that records the cut (`oolite-policeAI.js:37`, `:43`,
- * `oolite-defenseShipAI.js:38`): the timed explosion of an abandoned ship, and the patrol's report to its station.
+ * the FIDELITY row that records the cut (`oolite-policeAI.js:43`): the
+ * patrol's report to its station. The timed explosion of an abandoned ship
+ * (`selfDestructAbandonedShip`, E-320) is ported since plan 32-09.
  */
 export const SET_BUT_CUT_FLAGS = Object.freeze({
-  selfDestructAbandonedShip: "E-320",
   patrolStation: "E-328",
 } satisfies Readonly<Partial<Record<TreeFlag, string>>>);
 
@@ -1142,7 +1173,7 @@ export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
     docking_shipAIFrustrated: dockingShipAIFrustrated,
     escort_helpRequestReceived: escortHelpRequestReceived,
     escort_escortDock: escortEscortDock,
-    scooping_shipAchievedDesiredRange: cut,
-    scooping_shipScoopedFuel: cut,
+    scooping_shipAchievedDesiredRange: scoopingShipAchievedDesiredRange,
+    scooping_shipScoopedFuel: scoopingShipScoopedFuel,
     expectWitchspace_shipTargetLost: cut,
   });

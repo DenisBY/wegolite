@@ -81,12 +81,10 @@ describe("RESPONSES", () => {
 });
 
 describe("RESPONSE_CUTS", () => {
-  it("should cut exactly the scooping, player-tracking and pursuit responses, each with its reason", () => {
+  it("should cut exactly the player-tracking and pursuit responses, each with its reason", () => {
     // Assert
     expect(Object.keys(RESPONSE_CUTS).sort()).toEqual([
       "expectWitchspace_shipTargetLost",
-      "scooping_shipAchievedDesiredRange",
-      "scooping_shipScoopedFuel",
       "standard_playerWillEnterWitchspace",
       "trackPlayer_playerWillEnterWitchspace",
     ]);
@@ -124,7 +122,8 @@ describe("the cut flags", () => {
 
   it("should be set by no tree", () => {
     expect(CUT_FLAGS.filter((flag) => flagsSet.has(flag))).toEqual([]);
-    expect(CUT_FLAGS).toEqual(["allowPlanetaryLanding"]);
+    // Plan 32-06: the shuttle tree sets `allowPlanetaryLanding`, so no flag is cut.
+    expect(CUT_FLAGS).toEqual([]);
   });
 
   it("should name an existing FIDELITY row for each flag a tree sets although its branch is cut", () => {
@@ -138,8 +137,8 @@ describe("the cut flags", () => {
     );
 
     // Act / Assert
+    // Plan 32-09 ports the self-destruct of an abandoned hull (E-320 closed).
     expect(SET_BUT_CUT_FLAGS).toEqual({
-      selfDestructAbandonedShip: "E-320",
       patrolStation: "E-328",
     });
     expect(Object.isFrozen(SET_BUT_CUT_FLAGS)).toBe(true);
