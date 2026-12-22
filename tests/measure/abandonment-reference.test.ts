@@ -14,7 +14,22 @@ import {
   REFERENCE_VARIABLE,
   stagedSessions,
 } from "./abandonment-reference.js";
-import { FLIGHT_SAMPLE_SECONDS } from "./abandonment-thresholds.js";
+import {
+  CHOICES_PER_POINT,
+  CHOICES_STATION_ONLY,
+  FLIGHT_SAMPLE_SECONDS,
+  HIT_CASES,
+  HULK_PER_KIND,
+  JOURNEY_PLANET_CAPSULES,
+  JOURNEY_STATION_CAPSULES,
+  LAUNCHES_PER_HULL,
+  POD_FIT_PER_HULL,
+  TYPE_A_SESSIONS,
+  TYPE_B_SESSIONS,
+} from "./abandonment-thresholds.js";
+
+/** The Oolite numbers that the judged run reads; pinned by the frozen-harness guard. */
+const FIXTURE = "tests/fixtures/oolite-reference/abandonment.json";
 
 describe("parseAbandonmentReference", () => {
   it("should return the counts of a valid session and the reason of a void one", () => {
@@ -209,6 +224,76 @@ describe("stagedSessions", () => {
 
     // Act and assert
     expect(stagedSessions(parsed).map(({ id }) => id)).toEqual(["smoke-1"]);
+  });
+});
+
+describe("the committed fixture", () => {
+  it("should hold the judged sessions, and no other kind", () => {
+    // Act
+    const fixture = readAbandonmentReference(FIXTURE);
+    const journeys = journeySessions(fixture);
+
+    // Assert
+    expect(fixture.kind).toBe("judged");
+    expect(stagedSessions(fixture)).toHaveLength(TYPE_A_SESSIONS);
+    // Fewer journeys only when the allowance for lost capsules was used up.
+    if (journeys !== "not measured") {
+      expect(journeys).toHaveLength(TYPE_B_SESSIONS);
+    }
+  });
+
+  it("should hold the judged number of trials in every case of type A", () => {
+    // Act
+    const sessions = stagedSessions(readAbandonmentReference(FIXTURE));
+
+    // Assert
+    for (const {
+      id,
+      fits,
+      hits,
+      launches,
+      flights,
+      choices,
+      hulks,
+    } of sessions) {
+      const trials = {
+        fits: Object.values(fits).map(({ ships }) => ships),
+        hits: HIT_CASES.map((hitCase) => hits[hitCase.id].rolls),
+        launches: Object.values(launches).map((hull) => hull.launches),
+        flights: Object.values(flights).flatMap(({ firstChoice, samples }) => [
+          firstChoice.capsules,
+          ...samples.map(({ capsules }) => capsules),
+        ]),
+        choices: [choices.N, choices.W0, choices.P].map(
+          ({ station, planet, none }) => station + planet + none,
+        ),
+        hulks: Object.values(hulks).map(({ ships }) => ships),
+      };
+      expect(trials, id).toEqual({
+        fits: Array(6).fill(POD_FIT_PER_HULL),
+        hits: HIT_CASES.map(({ rollsPerSession }) => rollsPerSession),
+        launches: Array(3).fill(LAUNCHES_PER_HULL),
+        flights: Array(3 * (1 + FLIGHT_SAMPLE_SECONDS.length)).fill(
+          LAUNCHES_PER_HULL,
+        ),
+        choices: [CHOICES_PER_POINT, CHOICES_PER_POINT, CHOICES_STATION_ONLY],
+        hulks: Array(2).fill(HULK_PER_KIND),
+      });
+    }
+  });
+
+  it("should hold the capsules of every journey session", () => {
+    // Act
+    const journeys = journeySessions(readAbandonmentReference(FIXTURE));
+
+    // Assert
+    const sessions = journeys === "not measured" ? [] : journeys;
+    for (const session of sessions) {
+      const bound = (body: string): number =>
+        session.journeys.filter((journey) => journey.body === body).length;
+      expect(bound("station"), session.id).toBe(JOURNEY_STATION_CAPSULES);
+      expect(bound("planet"), session.id).toBe(JOURNEY_PLANET_CAPSULES);
+    }
   });
 });
 

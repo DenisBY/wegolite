@@ -209,6 +209,13 @@ const PHASE_33_PINS: readonly Pin[] = Object.freeze([
     target: { kind: "file", path: "tests/measure/abandonment-thresholds.ts" },
     sha256: "779a92500e964f065cfb1df0409ee5ca5a415ec65694af552c48b34990f4596e",
   },
+  {
+    target: {
+      kind: "file",
+      path: "tests/fixtures/oolite-reference/abandonment.json",
+    },
+    sha256: "9f2735e015cfff8bb1924f5eb192a49b130ab62fb915846a7a8ab49afa3abf46",
+  },
 ]);
 
 /** Every pin, labelled for the test names. */
