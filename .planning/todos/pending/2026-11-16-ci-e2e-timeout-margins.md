@@ -236,3 +236,10 @@ Shares on run 50989898808, tests at 40 % or more of the timeout they had then:
 
 - **The watch continues.** The next ones to look at, scaled to 4.4: game-over-guard 59 %, the blocked jump of
   hyperspace, anarchy and docking-traffic 57 %, flight 56 %, jettison 54 %.
+
+**2026-12-22, after the release of 0.11.0.** CI run 51086484186 on `main` failed twice in `save-load.spec.ts`, "F2 is
+inert while paused and in flight": the docked screen did not come within the default 5 s after New game. The start is
+slow there and does not hang: on the remote test machine, held to two cores, the same shard passed, and this start took
+4.0 s, the longest of nine (the others 2.0 to 3.3 s). It runs beside the first scene of `scene.spec.ts`. The wait after New
+game and Continue is now `START_WAIT_MS`, 30 s, at 12 places in ten specs (pull request 12). Other `toBeVisible` waits
+on `#docked`, after a reload or a docking, keep the 5 s.
