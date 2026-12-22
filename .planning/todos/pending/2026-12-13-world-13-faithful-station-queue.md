@@ -21,3 +21,13 @@ E-343), and the NPC escape capsules of v2.5 dock through the same stand-in.
 
 At the next milestone triage. Closing it also closes `2026-12-05-station-queue-congestion-deaths.md` and unblocks
 `2026-12-09-station-salvager-with-scavengers.md`; check the capsule docking of v2.5 against the faithful queue then.
+
+Two more things to check when the queue is ported (Phase 33):
+
+- The comparison with headless Oolite, scenario C5
+  (`.planning/phases/33-milestone-acceptance/33-COMPARISON.md`, "The docking time"): every station capsule docks in both
+  games (10 of 10 each), but in 102 s on average in Wegolite against 276 s in Oolite, which sends each ship to a holding
+  lane first. No rule judged the times. With the queue they should come together.
+- D-01: a capsule that starts straight behind the station is destroyed by it on its way to the dock (FIDELITY E-458). The
+  holding lanes should end that; `2026-12-21-stand-in-dock-approach-from-behind.md` has the measured starts and closes
+  with this todo.

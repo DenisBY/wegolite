@@ -20,8 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the game-over screen says which one you hit. Other ships, cargo pods and
   alloy plates are destroyed there too, and nobody is paid or blamed for it.
   Ships landing on the planet still land.
-- A wreck that burns out now shows an explosion: one slow cloud, with no flash,
-  where the wreck was.
+- A wreck that burns out now explodes where it was, as in Oolite: depending on
+  the wreck you see a slow cloud, a burst of metal fragments or both, with no
+  flash.
 - Heat Shielding can be bought at F3 from tech level 5. It halves the heat from
   the sun, from fast flight in the air and from laser hits, until it is
   damaged, and again after it is repaired.
@@ -63,18 +64,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fitted.", and with a damaged one "Escape pod damaged."; the ship flies on.
 - During the escape pod's ride the flight HUD is hidden except for the message
   lines, and the view looks ahead from the pod: you watch the abandoned ship
-  drifting away and exploding before the rescue. The ride can be paused, as
-  flight can.
+  drifting away and exploding before the rescue. The ride can be paused, and
+  the browser asks before you close the page during it, as in flight.
 - Other ships that are losing a fight may abandon ship, as in Oolite: the crew
   leaves in an escape capsule and the ship stays behind as a drifting hulk.
   Only ships fitted with an escape pod do this. An abandoned police ship
-  destroys itself after 10 seconds.
+  destroys itself after 10 seconds. Destroying a hulk still pays the ship's
+  full bounty and counts as a kill; destroying the capsule does neither.
 - An escape capsule flies to the station and docks, or to the planet and
   lands.
-- Fuel Scoops pick an escape capsule up like a cargo pod. When you dock, the
-  Docking Report says what each crew brought you: the insurance for a rescued
-  crew, or the bounty for a captured offender. A crew with neither insurance
-  nor a bounty adds one tonne of Slaves to your hold.
+- Fuel Scoops pick an escape capsule up like a cargo pod, and a message names
+  the crew you rescued or captured. When you dock, the Docking Report says what
+  each crew brought you: the insurance for a rescued crew, or the bounty for a
+  captured offender. A crew with neither insurance nor a bounty adds one tonne
+  of Slaves to your hold.
 - A first-use hint explains escape capsules the first time one comes within
   scanner range.
 - An escape capsule that is destroyed has an explosion of its own: its glow
@@ -98,9 +101,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Close to the sun the corona now shimmers as Oolite's does, and the outer
   corona of a coloured sun carries Oolite's small shift of hue, a different one
   for each sun.
-- Burning wrecks now break up into Oolite's metal fragments when they explode,
-  as each wreck model does in Oolite: some show the slow cloud and the
-  fragments, some only one of them.
 - The station's "GalCop Fine" card is now the "Docking Report" card: besides a
   fine it lists the escape-capsule crews you rescued or captured and what each
   one paid. It is red and shows the legal-status tag only when you were fined;
@@ -114,8 +114,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   into.
 - The torus drive no longer slows for a destroyed navigation buoy, and a buoy
   that was pushed counts where it is now, not where it started.
-- A laser shot fired just before docking no longer reappears at the next
-  launch.
+- An explosion or a laser shot from just before docking no longer reappears at
+  the next launch.
 - Destroyed ships leave burning wrecks in busy systems too; before, a system
   with many ships never showed any.
 

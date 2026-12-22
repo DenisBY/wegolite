@@ -19,6 +19,10 @@ fly that AI, and plan 33-07 gave them Oolite's value.
 Measured in headless Oolite at the pin: a shuttle launched by the main station still reads destination 0,0,0 after it
 has chosen its body, as a capsule does (`runs-33/diag-trace-1`, lines `SHUTTLE`, outside the repository).
 
+A capsule relaunched from a hold is a new entity in Wegolite, so it starts with the witchpoint too, while Oolite's is the
+scooped entity and keeps the point its tow wrote last (`ShipEntity.m:3734`). That is recorded in FIDELITY.md E-455, read
+from both sources and not measured.
+
 The other trees set a destination before they fly as far as is known; they were not checked one by one.
 
 ## Solution
