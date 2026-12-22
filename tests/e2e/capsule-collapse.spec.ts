@@ -105,10 +105,10 @@ const BLUR_TEXTURE = urlPath("textures/oolite-particle-blur.png");
 // apply (R6-6). The spec took 3.3 min on the remote beside one other spec, and
 // it ran past 240 s inside verify-full's parallel suite (snapshot 663077b8),
 // so its bound was 10 min. It now takes 258 s on the remote, which is about
-// 650 s at CI's median ratio to the remote (2.5 times) and 1,066 s at its 90th
-// percentile (4.1 times). The bound is 30 min (59 % used at the latter), a
-// correctness bound and not a time assertion.
-test.setTimeout(1_800_000);
+// 650 s at CI's median ratio to the remote (2.5 times). CI run 50980185513 took
+// 1,146 s on a runner 4.4 times slower, 64 % of the former 30 min, so the bound
+// is 40 min, a correctness bound and not a time assertion.
+test.setTimeout(2_400_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

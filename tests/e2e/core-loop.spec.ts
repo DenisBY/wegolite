@@ -108,8 +108,10 @@ function scaled(milliseconds: number): number {
 const UI_WAIT = scaled(30_000);
 
 // The 1,140 s non-launch budget plus 180 s for the widened arrival wait (quick
-// 261121-bjl), plus the first-launch wait (quick 261120-ryc).
-test.setTimeout(scaled(1_320_000 + FIRST_LAUNCH_WAIT_MS));
+// 261121-bjl), plus the first-launch wait (quick 261120-ryc). 400 s more
+// since Phase 33: about 940 s on the slowest CI runner measured (run
+// 50980185513), 63 % of the former 1,500 s.
+test.setTimeout(scaled(1_720_000 + FIRST_LAUNCH_WAIT_MS));
 
 async function waitReady(page: Page): Promise<void> {
   await page.waitForFunction(

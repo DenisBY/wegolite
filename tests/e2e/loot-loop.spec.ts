@@ -92,8 +92,9 @@ const FLIGHT_ON_FRAMES = 200;
 const FLIGHT_ON_WAIT_MS = 120_000;
 
 // The traffic dock of docking-traffic.spec.ts, which is most of this journey,
-// has the same budget for the CI runners.
-test.setTimeout(480_000);
+// has the same budget for the CI runners. 780 s since Phase 33: about 375 s on
+// the slowest CI runner measured (run 50980185513), 78 % of the former 480 s.
+test.setTimeout(780_000);
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

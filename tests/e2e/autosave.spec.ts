@@ -478,7 +478,9 @@ test("the autosave trigger matrix writes exactly one revision per trigger and no
   // the owner's 60 % rule. The file-level 600 s budget stays for the other tests.
   // The old 1,140 s non-launch budget plus the first-launch wait (quick
   // 261121-bjl).
-  test.setTimeout(1_140_000 + FIRST_LAUNCH_WAIT_MS);
+  // 1,680 s since Phase 33: 918 s on CI run 50980185513, 70 % of the former
+  // 1,320 s.
+  test.setTimeout(1_680_000 + FIRST_LAUNCH_WAIT_MS);
   const errors = collectErrors(page);
   await boot(page);
   await startNewGame(page);
