@@ -299,6 +299,32 @@ describe("the shuttle AI's start", () => {
 });
 
 describe("a capsule with the shuttle AI near the main station", () => {
+  it("should head for the witchpoint for the second between its choice and its next think, then for the station", () => {
+    // The entry that chooses sets no destination and asks to think again in a
+    // second (`oolite-shuttleAI.js`, last entry, `reconsider: 1`), so the ship
+    // flies to the one it has, and Oolite's new capsule has the zero vector
+    // (`ShipEntity.h:192`; `launchPodWithCrew:`, `ShipEntity.m:2047-2072`).
+    // Arrange
+    const twin = emptyTwin(STATION_EPOCH);
+    const capsule = spawnShuttleCapsule(
+      twin,
+      dockSidePoint(twin, START_DISTANCE),
+    );
+
+    // Act: half a second after the choice, then well past the next think.
+    runTwin(twin, SELECT_BOUND_TICKS, () => hasSelected(capsule));
+    const selected = hasSelected(capsule);
+    runTwin(twin, TICKS_PER_SECOND / 2, () => false);
+    const beforeNextThink = structuredClone(capsule.nav);
+    runTwin(twin, 2 * TICKS_PER_SECOND, () => false);
+
+    // Assert
+    expect(selected).toBe(true);
+    expect(beforeNextThink.behaviour).toBe("FLY_TO_DESTINATION");
+    expect(beforeNextThink.destination).toEqual(vec(0, 0, 0));
+    expect(capsule.nav.destination).toEqual(twin.layout.station.position);
+  });
+
   it(
     "should select the station, approach it and dock, leaving without a kill, a hit or debris",
     () => {

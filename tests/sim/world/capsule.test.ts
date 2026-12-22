@@ -136,6 +136,14 @@ describe("spawnCapsule", () => {
     expect(capsule.crew).not.toBe(CREW);
   });
 
+  it("starts with the witchpoint as its destination, not the point it was launched at", () => {
+    // Oolite sets no `_destination` for a launched capsule (`ShipEntity.h:192`;
+    // `launchPodWithCrew:`, `ShipEntity.m:2047-2072`), so it is the zero vector.
+    const world = createWorld(WORLD_SEED);
+    const capsule = entityOf(world, spawnCapsule(world, MODEL, init()));
+    expect(capsule.nav.destination).toEqual(vec(0, 0, 0));
+  });
+
   it("refuses at the debris gate and leaves the world unchanged", () => {
     const world = createWorld(WORLD_SEED);
     fill(world, Math.ceil(DEBRIS_ENTITY_LIMIT));
