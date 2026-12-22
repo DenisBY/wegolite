@@ -13,3 +13,6 @@ skills-lock.json
 
 # Local skill-evaluator output.
 reports/
+
+# The address of the test machine for tools/oolite-reference/run-remote.sh.
+tools/oolite-reference/.host

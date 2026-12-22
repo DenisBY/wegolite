@@ -36,7 +36,7 @@ next_action: return ROOT CAUSE FOUND to the caller (diagnose-only).
 expected: The explosion reads as an explosion (eight bursts, ~1.5 s, one flash). The aft view and the 5 s fade to grey look right. Wreckage from earlier kills keeps drifting and tumbling with no time limit (Phase 20 D-01c/D-01d: the dead scene keeps rendering drift/tumble of debris while the sim is frozen).
 actual: Owner (translated): "Shot down all 3 flyers (window.__wegolite.test.spawnTestFlyers()), not one of them dropped a plate. On my death everything froze, even the space dust turned into streaks instead of dots." Screenshot: game-over lines over a starfield with many short static line segments (dust drawn as streaks), nothing moving. Earlier in the same session a spawnTestShooter Viper kill DID drop one plate. Explosion/flash accepted.
 errors: None (console clean apart from an unrelated, already-fixed Vite deps cache issue).
-reproduction: UAT test 1. Dev server http://192.168.178.5:5173/?test=1&traffic=1 (Firefox). New game, launch, spawnTestShooter() and kill it from the side (drops a plate) or spawnTestFlyers() and kill all three (no plate), then spawnTestAttacker() and let it kill you.
+reproduction: UAT test 1. Dev server http://dev-host:5173/?test=1&traffic=1 (Firefox). New game, launch, spawnTestShooter() and kill it from the side (drops a plate) or spawnTestFlyers() and kill all three (no plate), then spawnTestAttacker() and let it kill you.
 started: Discovered during Phase 20 UAT on 2026-11-23, after Phase 20 execution.
 
 ## Eliminated

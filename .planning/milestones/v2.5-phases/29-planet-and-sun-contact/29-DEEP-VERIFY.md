@@ -9,7 +9,7 @@ failed: 0
 
 # Phase 29: Live browser check
 
-**Build:** the dev server on main at `f415586f`, `http://192.168.178.5:5173/?test=1&traffic=1` (NPC traffic on).
+**Build:** the dev server on main at `f415586f`, `http://dev-host:5173/?test=1&traffic=1` (NPC traffic on).
 **Browser:** Chromium on the remote test machine, hardware GPU (ANGLE D3D12, GeForce RTX 4060), 1280x720.
 **Method:** the orchestrator drove the page through Playwright at Lave. New game and the launch button, then the ship was placed with the `?test=1` hooks. The orchestrator looked at the pictures; no picture is kept as evidence. The owner has not looked.
 

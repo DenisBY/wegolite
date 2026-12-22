@@ -158,7 +158,7 @@ reasoning_checkpoint:
 
 - timestamp: 2026-11-24
   checked: live repro by the coordinator in the real dev app (remote GPU Chromium via Playwright MCP,
-    http://192.168.178.5:5173/, docked at Lave)
+    http://dev-host:5173/, docked at Lave)
   found: from Home/Market/Outfitting/Interfaces/Status, F2, F3, F4, F5, F6 and F8 each open their screen
     on the first press, also after a mouse click on a tab-strip button (activeElement=SECTION#station-screen,
     keydown preventDefaulted). Held F4 produces only 1 keydown, so autorepeat is not a factor.

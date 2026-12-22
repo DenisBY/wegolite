@@ -440,7 +440,7 @@ Each is phrased in plain behaviour terms with a recommendation. Every "diverge" 
 | Docker | all tests/builds | ✓ | 29.9.3 | — |
 | Docker Compose | all services | ✓ | 5.7.1 | — |
 | Oolite checkout | behaviour reference, `test:oolite-src` | ✓ | pin 7437f22 at `/home/opencode/git/oolite` | — |
-| Remote test machine | full suite, verify-full, acceptance runs | not probed (per memory: opencode@192.168.178.51 via wrapper) | — | none; executors use the wrapper |
+| Remote test machine | full suite, verify-full, acceptance runs | not probed (per memory: user@test-machine via wrapper) | — | none; executors use the wrapper |
 | Playwright MCP (remote browser) | optional manual browser check | ✗ (connection refused this session) | — | Playwright specs in Docker |
 
 ## Validation Architecture

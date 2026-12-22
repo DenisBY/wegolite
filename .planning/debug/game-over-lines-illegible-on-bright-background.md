@@ -28,7 +28,7 @@ and_gate: "no: the two symptoms are independent; legibility needs only the missi
 expected: All four lines (Game Over, cause, Score, Press Space) stay legible, in particular the cause line and the Press Space prompt. 20-UI-REVIEW.md scored 16/24 and suggested a dark translucent backing or text shadow, keeping the fade.
 actual: Owner reported "Here it is against the sun" with a screenshot: all four lines in light grey over the white sun disc are barely readable, especially Score and Press Space. Over a black starfield the lines read fine. Over the grey (faded) station hull they read but with low contrast. In all screenshots the credits glyph after "100.0" (U+20A2) looks clipped at its right edge, e.g. "Score: Harmless (0), 100.0 <cr>" shows the last glyph cut.
 errors: None reported.
-reproduction: UAT Test 2. Die with the sun or a lit station behind the text (dev server http://192.168.178.5:5173/?test=1&traffic=1, Firefox).
+reproduction: UAT Test 2. Die with the sun or a lit station behind the text (dev server http://dev-host:5173/?test=1&traffic=1, Firefox).
 started: Discovered during UAT on 2026-11-23.
 
 ## Eliminated

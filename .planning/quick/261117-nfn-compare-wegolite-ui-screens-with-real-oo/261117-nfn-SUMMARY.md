@@ -157,7 +157,7 @@ exit=0
 ```
 git_sha=5a4e4cd
 tool_tree=clean
-host=opencode@192.168.178.51
+host=user@test-machine
 image=wegolite-oolite-reference:1.93.1-255
 image_id=sha256:f59a379015e8f9f48294756b04a0d92bf06cd70d8252dec06434034ab48fd69c
 steps=tracer.steps
@@ -219,7 +219,7 @@ exit=0
 ```
 git_sha=5a4e4cd
 tool_tree=clean
-host=opencode@192.168.178.51
+host=user@test-machine
 image=wegolite-oolite-reference:1.93.1-255
 image_id=sha256:f59a379015e8f9f48294756b04a0d92bf06cd70d8252dec06434034ab48fd69c
 steps=ui.steps

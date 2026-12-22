@@ -56,7 +56,7 @@ OD-1..OD-7 implemented: bounded deadlines, a named container under an outer `tim
 
 ## Evidence runs
 
-All run from the repo root; evidence is under `/tmp/ooref-mng/` (outside the repo). Remote: opencode@192.168.178.51.
+All run from the repo root; evidence is under `/tmp/ooref-mng/` (outside the repo). Remote: user@test-machine.
 
 Image IDs: before `sha256:dc38033d6928c84b49ab8bbd16302e4d66a82b97442465ec691c88f7057ab68a`; after Task 1 build `sha256:b934b39ec1d97c2ff091c4f4195464521ede14fa16e70149edab9ec919d97b85`; after Task 2 build (final) `sha256:f59a379015e8f9f48294756b04a0d92bf06cd70d8252dec06434034ab48fd69c`. The two superseded IDs were removed with `docker rmi <exact id>`.
 
@@ -69,7 +69,7 @@ Image IDs: before `sha256:dc38033d6928c84b49ab8bbd16302e4d66a82b97442465ec691c88
 | window0 | `--no-build --steps window0.steps` (`window 0`) | 2 | `line 1: window takes an optional timeout, an integer from 1 to 99999`; `exit=2 container_exit=2`; no oolite-stdout.log |
 | sleep0 | `--no-build --steps sleep0.steps` (`window 120`, `sleep 0`) | 2 | `line 2: sleep takes an integer number of seconds from 1 to 99999`; no oolite-stdout.log |
 | envtimeout | `docker run --rm --network none -e OOREF_TIMEOUT=08 <image>` | 2 | `OOREF_TIMEOUT must be an integer from 1 to 99999` |
-| fetchro | `--no-build --out ro-out (chmod 555) --steps short.steps` | 70 | tar `Permission denied` errors; `fetch failed; remote outputs kept at opencode@192.168.178.51:/home/opencode/oolite-reference-runs/20261117T153539Z-mqpHri`; `exit=70 container_exit=0`. Remote session.txt showed `exit=0` (saved as fetchro.remote-session.txt); path removed with `rm -rf --` |
+| fetchro | `--no-build --out ro-out (chmod 555) --steps short.steps` | 70 | tar `Permission denied` errors; `fetch failed; remote outputs kept at user@test-machine:/home/opencode/oolite-reference-runs/20261117T153539Z-mqpHri`; `exit=70 container_exit=0`. Remote session.txt showed `exit=0` (saved as fetchro.remote-session.txt); path removed with `rm -rf --` |
 | fetchmk | `--no-build --out ro-out/sub (ro-out chmod 555)` | 70 | `mkdir: cannot create directory ... Permission denied`; kept path `.../20261117T153609Z-hD4Xhj`; wrapper.txt write failure reported on stderr (`warning: could not write .../wrapper.txt`); `exit=70 container_exit=0`. Remote session.txt `exit=0`; path removed |
 | runs-after | `ssh ... ls -A ~/oolite-reference-runs` | 0 | equals runs-before.txt (every successful fetch deleted its session; both kept sessions removed by hand) |
 | docked (rebuild) | `run-remote.sh --out $W/docked --steps steps/docked.steps --addons /tmp/oolite-ref-smoke/addons` | 0 | `exit=0 container_exit=0 elapsed=37s`; two `key Return ok`; screenshots 377101, 305184 and 303535 bytes; 03-docked.png read and shows Commander Jameson, Present System Lave, Condition Docked; smoke OXP startUp line in Latest.log |

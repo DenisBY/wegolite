@@ -109,7 +109,7 @@ Repo facts verified by the planner (HEAD fff59c9):
 <task type="tracer">
   <name>Task 1: Tracer: one OXP run that logs the Coriolis station and the player Cobra Mk III</name>
   <files>/tmp/ooref-mass/addons/wegolite-mass.oxp/Config/script.js, /tmp/ooref-mass/mass.steps (both outside the repository; no repo file changes)</files>
-  <precondition>`ssh opencode@192.168.178.51 true` succeeds without a password and Docker runs there; otherwise run-remote.sh exits 70, so stop and report.</precondition>
+  <precondition>`ssh user@test-machine true` succeeds without a password and Docker runs there; otherwise run-remote.sh exits 70, so stop and report.</precondition>
   <action>
 Prove the whole path on two ships first: OXP, then the remote session, then the fetched Latest.log, then parsed numbers (MS-1).
 

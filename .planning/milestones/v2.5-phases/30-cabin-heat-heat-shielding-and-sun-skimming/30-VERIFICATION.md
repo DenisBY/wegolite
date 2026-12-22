@@ -144,7 +144,7 @@ None declared by the plans for this phase (no `probe-*.sh` named in the PLANs or
 
 ### D-16 looks in the real browser (orchestrator, `/tmp/wegolite-30/close/looks.md`)
 
-Remote GPU Chromium, dev server at 192.168.178.5:5173, HEAD 6cff2645.
+Remote GPU Chromium, dev server at dev-host:5173, HEAD 6cff2645.
 
 1. Planet below 5 km, day side straight down at 40, 10, 5, 2, 1 and 0.3 km, terminator level at 1 km (default graphics only; Standard against High not compared): 40 km shows the textured surface; from 5 km down the view is a uniform lit haze with no holes, no triangle edges, no flicker in stills and no hard jump at the 500 m shell. The white dots are one-pixel dust, not stars. The ALT hint showed on the first descent below 10 km.
 2. Scoop indicator with Fuel Scoops at 1.10 and 1.02 sun radii and 30 m/s: probe "active", green symbol left of the scanner; at 3 radii: "ready", two green chevrons. "Full" was not looked at by eye (covered by the HUD unit tests and the full-state draw test).

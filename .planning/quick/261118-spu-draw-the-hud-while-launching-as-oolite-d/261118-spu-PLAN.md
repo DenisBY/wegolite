@@ -102,7 +102,7 @@ Reviewer and subagent brief (AGENTS.md, quoted; include it in every subagent pro
 Owner policy for this task: `test`, `lint` and `typecheck` run in local Docker. Every browser run (the launch spec, the
 probe-shape write check, the frame capture) and `verify-full` run only on the remote, through
 `/home/opencode/.claude/scripts/wegolite-remote-run.sh <docker compose args>`, which syncs the COMMITTED HEAD (commit
-first) to `opencode@192.168.178.51`. One remote run at a time; run `verify-full` in the background and wait for it.
+first) to `user@test-machine`. One remote run at a time; run `verify-full` in the background and wait for it.
 Oolite behaviour is read from the local checkout `/home/opencode/git/oolite` (its HEAD is 21978c37b, not the pinned
 7437f22, so quote and cite lines from `git -C /home/opencode/git/oolite show 7437f22:<path>`); never fetch Oolite over
 the network. Use the codebase-memory index (project `wegolite`) before grepping; prefer `rg` over `grep`.
@@ -284,10 +284,10 @@ Run the targeted suite, typecheck and lint in local Docker, then commit Task 1 a
      did) to capture: the pre-roll at `launch.preRollElapsed` >= 0.5, the launch at `launch.elapsed` >= 1.0, and the
      first in-flight frame after handover; if timing allows, also the last pre-roll frame and the first launch frame as
      a boundary pair. Record each frame's probe (`launch.*`, `mode`, `hud.compass`, `hud.aegis`, `hud.lift`) to
-     `/scratch/out/capture.json`. `scp -r /tmp/spu-capture opencode@192.168.178.51:/tmp/`, run
+     `/scratch/out/capture.json`. `scp -r /tmp/spu-capture user@test-machine:/tmp/`, run
      `/home/opencode/.claude/scripts/wegolite-remote-run.sh run --rm -v /tmp/spu-capture:/scratch e2e sh -lc "cp /scratch/spu-capture.spec.ts tests/e2e/ && npm run build:e2e && npx playwright test tests/e2e/spu-capture.spec.ts --workers=1 --project=chromium"`,
      fetch `out/` into `/tmp/spu-capture/run1/`, and clean the remote copy with
-     `ssh opencode@192.168.178.51 "docker run --rm -v /tmp/spu-capture:/w busybox:1.36 sh -c 'rm -rf /w/*'; rm -rf /tmp/spu-capture"`.
+     `ssh user@test-machine "docker run --rm -v /tmp/spu-capture:/w busybox:1.36 sh -c 'rm -rf /w/*'; rm -rf /tmp/spu-capture"`.
      Open every PNG with the Read tool and check: the HUD is drawn and laid out on the disclaimer as at handover; the
      compass ring has no blip in the pre-roll and launch frames and has one after handover; the roll bar is centred;
      the speed bar is at half; the aegis "S" and the yellow condition light show; the overlay version and system lines

@@ -157,7 +157,7 @@ Repo facts verified by the planner at HEAD 42c4394:
 <task type="tracer">
   <name>Task 1: Tracer: launch, stop at P0, and measure the krait's mass lock and blockage end to end</name>
   <files>/tmp/ooref-masslock/addons/wegolite-masslock.oxp/Config/script.js, /tmp/ooref-masslock/masslock.steps (both outside the repository; no repo file changes)</files>
-  <precondition>`ssh opencode@192.168.178.51 docker image inspect wegolite-oolite-reference:1.93.1-255` succeeds without a password prompt; otherwise stop and report (run-remote.sh would exit 70).</precondition>
+  <precondition>`ssh user@test-machine docker image inspect wegolite-oolite-reference:1.93.1-255` succeeds without a password prompt; otherwise stop and report (run-remote.sh would exit 70).</precondition>
   <action>
 <!-- planner-discipline-allow: ERROR -->
 Prove the whole path on one NPC first: OXP, remote session, fetched Latest.log, parsed trial lines. Both observables must work (MB-1, MB-2).

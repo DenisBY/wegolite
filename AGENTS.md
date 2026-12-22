@@ -143,6 +143,7 @@ If Compose is not yet present (early scaffolding), creating it is part of the fi
 - Rendering, input, and UI are downstream of the simulation through commands and events.
 - Content data is compiled from Oolite configs at build time; do not hand-edit generated data.
 - Record significant decisions in `.planning/PROJECT.md` under Key Decisions.
+- The repository is public: write `test-machine` and `dev-host` instead of a home network address or a login (`tests/guards/private-addresses.test.ts` checks it).
 - Keep changes surgical: every changed line traces to the task. Do not reformat, rewrite or "improve" code, comments or text outside your change (what the formatter or lint requires for your own lines is fine); report unrelated dead code or a defect you notice instead of fixing it in passing.
 - All project documentation is written in English, whatever language the conversation with the user uses: `docs/`, `.planning/`, `README.md`, planning artifacts, SUMMARY/UAT/debug notes, commit messages and PR text. The game UI is exempt, because it may be localised later.
 

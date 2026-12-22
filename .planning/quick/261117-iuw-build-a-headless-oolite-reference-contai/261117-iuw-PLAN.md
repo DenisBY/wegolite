@@ -24,7 +24,7 @@ estimate:
 
 must_haves:
   truths:
-    - "Running `tools/oolite-reference/run-remote.sh` from the local checkout syncs the tool to opencode@192.168.178.51, builds the image there, runs one headless Oolite 1.93.1-255 session under Xvfb with Mesa llvmpipe, and fetches the screenshots and Latest.log into a local directory outside the repository (OD-1, OD-4, OD-7)."
+    - "Running `tools/oolite-reference/run-remote.sh` from the local checkout syncs the tool to user@test-machine, builds the image there, runs one headless Oolite 1.93.1-255 session under Xvfb with Mesa llvmpipe, and fetches the screenshots and Latest.log into a local directory outside the repository (OD-1, OD-4, OD-7)."
     - "The image is built from the pinned AppImage URL and SHA256 `4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8`. A byte mismatch fails the build. The AppImage is extracted at build time, so it runs without FUSE (OD-3)."
     - "A steps file drives the session. It can wait for the Oolite window, sleep, send keys through xdotool, wait for a fixed log line, and take named screenshots. A bad steps file is refused before Oolite starts, and a failed wait still fetches the outputs."
     - "An AddOns directory passed with `--addons` is mounted read-only and loaded by Oolite. In the smoke check, a throwaway OXP kept under /tmp writes a hello line that appears in the fetched Latest.log (OD-2)."
@@ -81,7 +81,7 @@ Owner decisions (OD), cited where they are implemented:
 - OD-1: the Dockerfile lives in the repo at `tools/oolite-reference/`. It is outside the project `compose.yaml` and is part of no gate (`verify`, `verify-full`, CI).
 - OD-2: never commit the Oolite binary, its assets, screenshots or logs. The throwaway smoke OXP lives outside the repo, under `/tmp`.
 - OD-3: pin Oolite 1.93.1-255. That matches the local checkout's tag. Use the AppImage at `https://github.com/OoliteProject/oolite/releases/download/1.93.1-255/Oolite-1.93.1-255-deployment-x86_64.AppImage` (278,534,648 bytes, pre-release). Pin its SHA256. Extract it at build time; FUSE is not needed. GitHub's release API publishes the asset digest as `sha256:4ec9ab5fc6743538c95b97b590674f5d386dd07c16565aa1389dc40f15bd66a8` (the planner queried it on 2026-11-17). The `sha256sum -c` in the image build is the proof that the bytes match.
-- OD-4: all Docker work runs on the remote machine (opencode@192.168.178.51) over ssh. Nothing is installed on the remote host or on the local host. If anything on the remote host would need installing, STOP and report it, because the owner asked to be told.
+- OD-4: all Docker work runs on the remote machine (user@test-machine) over ssh. Nothing is installed on the remote host or on the local host. If anything on the remote host would need installing, STOP and report it, because the owner asked to be told.
 - OD-5: run no gates (`verify`, `verify-full`, `e2e`). No app code changes. The only repo checks are the targeted ones in Task 3, and they guard CI against the new files.
 - OD-6: the fallback order is fixed. If the AppImage fails under Xvfb/llvmpipe, investigate first: the OpenGL version, missing libraries, SDL driver selection. Building Oolite from source is a STOP-and-report point. Do not do it silently.
 - OD-7: the default output goes under `$CLAUDE_JOB_DIR/tmp`, or `/tmp` when that is unset. It never goes inside the repo.
@@ -141,7 +141,7 @@ Repo facts verified by the planner (HEAD cb5262f):
 <task type="tracer">
   <name>Task 1: Tracer: build the image on the remote, launch Oolite under Xvfb, fetch a title-screen screenshot and Latest.log (OD-1, OD-3, OD-4, OD-6, OD-7)</name>
   <files>tools/oolite-reference/Dockerfile, tools/oolite-reference/entrypoint.sh, tools/oolite-reference/run-remote.sh, tools/oolite-reference/steps/title.steps</files>
-  <precondition>`ssh -o BatchMode=yes opencode@192.168.178.51 docker version --format '{{.Server.Version}}'` prints a server version; if ssh or Docker is unavailable, halt and report.</precondition>
+  <precondition>`ssh -o BatchMode=yes user@test-machine docker version --format '{{.Server.Version}}'` prints a server version; if ssh or Docker is unavailable, halt and report.</precondition>
   <read_first>
     - /home/opencode/.claude/scripts/wegolite-remote-run.sh (all 19 lines: the ssh host, the atomic `.tmp` then `mv` sync, the `printf %q` quoting and the exit/elapsed line to mirror)
     - Dockerfile lines 1-7 and 53-66 (base pinning by index digest; the existing xvfb install pattern)
@@ -173,7 +173,7 @@ entrypoint.sh (bash, SPDX header):
 - Write `/out/session.txt` with the Oolite version, the AppImage SHA256, the start and end times in UTC, each step with its status, and the exit code.
 
 run-remote.sh (bash, SPDX header, mirroring wegolite-remote-run.sh style):
-- Options: `--out DIR`, `--steps FILE` (default `tools/oolite-reference/steps/title.steps`, resolved relative to the script directory), `--timeout SECONDS` (integer, default 300) and `--no-build`. Task 2 adds `--addons DIR`. Host from `OOREF_HOST`, default `opencode@192.168.178.51`.
+- Options: `--out DIR`, `--steps FILE` (default `tools/oolite-reference/steps/title.steps`, resolved relative to the script directory), `--timeout SECONDS` (integer, default 300) and `--no-build`. Task 2 adds `--addons DIR`. Host from `OOREF_HOST`, default `user@test-machine`.
 - Output guard (OD-7), checked before any ssh. Resolve the out dir with `realpath -m`. Refuse with exit 64 if it is inside `git -C <script dir> rev-parse --show-toplevel`, or if it exists and is not empty. The default is `${CLAUDE_JOB_DIR:+$CLAUDE_JOB_DIR/tmp}`, falling back to `/tmp`, followed by `/oolite-reference/<UTC yyyymmddThhmmssZ>`.
 - Sync: tar only `Dockerfile`, `entrypoint.sh` and `steps/` from the script directory over ssh into `~/oolite-reference.tmp`, then swap it into `~/oolite-reference` (the same atomic pattern). Exit 70 with "sync failed" on error. Never touch `~/wegolite-remote`.
 - Build, unless `--no-build`: read the remote `id -u` and `id -g`, then run `docker build --build-arg OOREF_UID=... --build-arg OOREF_GID=... -t wegolite-oolite-reference:1.93.1-255 ~/oolite-reference` on the remote. Exit 70 on failure.

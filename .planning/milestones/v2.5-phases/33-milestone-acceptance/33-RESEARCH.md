@@ -85,7 +85,7 @@ No combined journey is needed: every story runs in the browser-test bundle on it
 
 ### Reference state, checked today
 
-- The remote (`192.168.178.51`) is reachable and idle and has the image `wegolite-oolite-reference:1.93.1-255`, ID `6429198e1979`. It is **not** the image Phase 26 hashed (`f59a379015e8`).
+- The remote (`test-machine`) is reachable and idle and has the image `wegolite-oolite-reference:1.93.1-255`, ID `6429198e1979`. It is **not** the image Phase 26 hashed (`f59a379015e8`).
 - I hashed the new image against the checkout: 56 of 57 files are equal, including `oolite-populator.js`, `oolite-priorityai.js`, all files in `AIs/`, `shipdata.plist` and `equipment.plist`. Only `Config/descriptions.plist` differs (display texts) `[VERIFIED: sha256sum in the image and in /home/opencode/git/oolite]`. The phase must still repeat and record this check with its runs.
 - The container draws about 6 frames per second, a frame's time step is capped at `MINIMUM_GAME_TICK 0.25` `[VERIFIED: GameController.h:36]`, and there is no time acceleration, so game time costs real time `[CITED: README.md:1553]`.
 

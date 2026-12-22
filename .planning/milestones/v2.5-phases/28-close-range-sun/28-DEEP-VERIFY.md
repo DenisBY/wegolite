@@ -9,7 +9,7 @@ failed: 0
 
 # Phase 28: Live browser check
 
-**Build:** the dev server on main at `409e0648` (source tree of `f8c45b51`), `http://192.168.178.5:5173/?test=1`, traffic off, real clock.
+**Build:** the dev server on main at `409e0648` (source tree of `f8c45b51`), `http://dev-host:5173/?test=1`, traffic off, real clock.
 **Browser:** Chromium on the remote test machine, hardware GPU (ANGLE D3D12, GeForce RTX 4060), 1280x720.
 **Method:** the orchestrator drove the page through Playwright. A New game was launched by the button; the ship was then placed with the `?test=1` hooks at measured distances from the sun's centre (R = sun radius), and the pixels of the page's screenshots were read. The approach was not flown by hand.
 

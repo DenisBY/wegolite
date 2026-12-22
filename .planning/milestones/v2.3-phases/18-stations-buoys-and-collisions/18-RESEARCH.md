@@ -492,7 +492,7 @@ World lifecycle: a destroyed buoy returns at full energy on every new world (lau
 | `assets` container (tsx, Node) | measurement, content build, drift gate | yes (ran this session) | image `wegolite-ci` | none |
 | Oolite checkout | rule derivation | yes | `/home/opencode/git/oolite` | none |
 | Vendored models for all eight hulls | DATA-15 | yes: `oolite_coriolis`, `_faceplate`, `_tris`, `_dock`, `oolite_buoy`, `_buoy_subents`, `oolite_barrel`, `oolite_alloy` `.dat` under `third_party/oolite/Models/` [VERIFIED: ls] | pin in `third_party/oolite/pin.json` | none; no new vendoring, `CHECKSUMS.sha256` unchanged |
-| Remote test machine (`opencode@192.168.178.51`) | `verify`, `verify-full`, browser specs, `npm run test:acceptance` | not probed (owner-run) | — | owner runs it; record results in SUMMARY |
+| Remote test machine (`user@test-machine`) | `verify`, `verify-full`, browser specs, `npm run test:acceptance` | not probed (owner-run) | — | owner runs it; record results in SUMMARY |
 | Real Oolite reference container | optional measurements (Open Question 5) | not probed | 1.93.1-255 AppImage | derive fixtures from the C |
 
 **Missing dependencies with no fallback:** none.

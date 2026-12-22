@@ -85,7 +85,7 @@ Reviewer and subagent brief (AGENTS.md, quoted; include it in any subagent promp
 Working rules for this plan:
 - Use the codebase-memory MCP index (project `wegolite`) before grepping; fall back to `rg` (never `grep`) for literals and non-code files.
 - Read Oolite behaviour from `/home/opencode/git/oolite` (local checkout); never fetch Oolite files over the network.
-- Browser runs happen ONLY on the remote machine `opencode@192.168.178.51`, through `/home/opencode/.claude/scripts/wegolite-remote-run.sh <docker compose args>`. It syncs the COMMITTED HEAD to `~/wegolite-remote` (wiped on every run) and runs `docker compose` there.
+- Browser runs happen ONLY on the remote machine `user@test-machine`, through `/home/opencode/.claude/scripts/wegolite-remote-run.sh <docker compose args>`. It syncs the COMMITTED HEAD to `~/wegolite-remote` (wiped on every run) and runs `docker compose` there.
 - One Oolite reference session at a time and one wrapper run at a time. Run them one after the other, never concurrently.
 - Patterns to copy, not re-derive:
   - Oolite OXP structure, launch, `maxSpeed = 0` stop and the entity freeze: `/tmp/ooref-masslock/addons/wegolite-masslock.oxp/Config/script.js` (outside the repository, from 261117-lka).
@@ -103,17 +103,17 @@ Working rules for this plan:
 <task type="tracer">
   <name>Task 1: End-to-end status-screen pair (Oolite F5 and Wegolite F5 into compare.html)</name>
   <files>/tmp/ooref-ui/tracer.steps, /tmp/ooref-ui/wego-src/tracer.spec.ts, /tmp/ooref-ui/compare.html</files>
-  <precondition>The remote image exists (`ssh opencode@192.168.178.51 docker image inspect wegolite-oolite-reference:1.93.1-255` exits 0), and no other Oolite reference session or wrapper run is active.</precondition>
+  <precondition>The remote image exists (`ssh user@test-machine docker image inspect wegolite-oolite-reference:1.93.1-255` exits 0), and no other Oolite reference session or wrapper run is active.</precondition>
   <action>
 Prove the whole pipeline on one pair before building the full set (UI-1, UI-2, UI-4). Every file stays under `/tmp/ooref-ui/`.
 
 1. Oolite. Write `/tmp/ooref-ui/tracer.steps` from `tools/oolite-reference/steps/docked.steps`, without its title and scenario shots: `window 120`, `sleep 10`, `key Return`, `sleep 3`, `key Return`, `sleep 10`, `key F5`, `sleep 3`, `shot status`. Run `tools/oolite-reference/run-remote.sh --no-build --steps /tmp/ooref-ui/tracer.steps --out /tmp/ooref-ui/oolite-tracer --timeout 300`. The run needs no OXP. Expect `exit=0` and `/tmp/ooref-ui/oolite-tracer/screenshots/01-status.png`.
 2. Wegolite. Write `/tmp/ooref-ui/wego-src/tracer.spec.ts` as one Playwright test with `test.setTimeout(300_000)`. It goes to `/?test=1`, calls `waitForReady` and `startNewGame` (import them from `./helpers/probe.js` and `./helpers/title.js`, because the file runs from `tests/e2e/` in the container) and waits for probe mode `docked`. It presses F5, waits for `#station-screen[data-screen="status"]`, waits 1 s and saves `page.screenshot` to `/scratch/out-tracer/status.png`.
    Run it:
-   - Prepare the remote directory: `ssh opencode@192.168.178.51 "mkdir -p /tmp/ooref-ui-wego/out-tracer"`.
-   - Copy the spec: `scp /tmp/ooref-ui/wego-src/tracer.spec.ts opencode@192.168.178.51:/tmp/ooref-ui-wego/`.
+   - Prepare the remote directory: `ssh user@test-machine "mkdir -p /tmp/ooref-ui-wego/out-tracer"`.
+   - Copy the spec: `scp /tmp/ooref-ui/wego-src/tracer.spec.ts user@test-machine:/tmp/ooref-ui-wego/`.
    - Start the run: `/home/opencode/.claude/scripts/wegolite-remote-run.sh run --rm -v /tmp/ooref-ui-wego:/scratch e2e sh -lc "npm run build:e2e && cp /scratch/tracer.spec.ts tests/e2e/zz-ui-tracer.spec.ts && npx playwright test tests/e2e/zz-ui-tracer.spec.ts --project=chromium"`. Run it in the background with output to `/tmp/ooref-ui/wegolite-tracer-run.log`, and wait for it to finish.
-   - Fetch the result: `mkdir -p /tmp/ooref-ui/wegolite-tracer && scp 'opencode@192.168.178.51:/tmp/ooref-ui-wego/out-tracer/*' /tmp/ooref-ui/wegolite-tracer/`.
+   - Fetch the result: `mkdir -p /tmp/ooref-ui/wegolite-tracer && scp 'user@test-machine:/tmp/ooref-ui-wego/out-tracer/*' /tmp/ooref-ui/wegolite-tracer/`.
    If the compose `-v` mount or the copy into `tests/e2e/` fails, find the least invasive working alternative that still keeps the spec out of the local repository: for example `--config` with a scratch config placed in the remote tree, or a direct `ssh ... docker compose run` in `~/wegolite-remote` after a wrapper sync. Record it as a Rule 3 deviation and reuse it in Task 2.
 3. Look at both PNGs with the Read tool. Write `/tmp/ooref-ui/compare.html`: a minimal static page with one `section data-pair="status"`, the two images side by side through relative paths (`oolite-tracer/screenshots/01-status.png`, `wegolite-tracer/status.png`) at their native 1280 px width inside a horizontally scrolling row, and a short notes list. No external resources and no scripts.
 4. Confirm that `git status --porcelain` in the repository shows no scratch artefact.
@@ -155,7 +155,7 @@ Expand from the proven slice to every screen (UI-1 to UI-5). Do the Oolite run f
    - Recreate `/tmp/ooref-ui-wego/out` on the remote.
    - Copy `ui-capture.spec.ts` there, and inside the container to `tests/e2e/zz-ui-capture.spec.ts`.
    - Log to `/tmp/ooref-ui/wegolite-run.log`, and fetch into `/tmp/ooref-ui/wegolite/`.
-   - Afterwards remove the remote scratch directory through a throwaway container, because its files are root-owned: `ssh opencode@192.168.178.51 "docker run --rm -v /tmp/ooref-ui-wego:/w busybox:1.36 sh -c 'rm -rf /w/* /w/.[!.]* 2>/dev/null; true'; rm -rf /tmp/ooref-ui-wego"`.
+   - Afterwards remove the remote scratch directory through a throwaway container, because its files are root-owned: `ssh user@test-machine "docker run --rm -v /tmp/ooref-ui-wego:/w busybox:1.36 sh -c 'rm -rf /w/* /w/.[!.]* 2>/dev/null; true'; rm -rf /tmp/ooref-ui-wego"`.
    A failed "npc" test alone does not block; drop the pair under UI-3.
 4. Compare. Look at every PNG of both sets with the Read tool, and check the Wegolite readings in capture.json. Pair them:
    - status with status, market with market, sysdata with sysdata (the Lave hover card standing in for F7, per commit c1c9897).

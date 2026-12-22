@@ -168,7 +168,7 @@ the owner gets only plain-language behaviour or fidelity questions. Research set
 
 ## Project Constraints (from CLAUDE.md / AGENTS.md)
 
-- Everything runs in Docker. Tests pass only in the container (`docker compose run --rm test`, `typecheck`, `lint`, `verify`, `verify-full`). A host run is not evidence. Full suites and browser specs run on the remote machine (192.168.178.51) through the wrapper. Run only targeted tests, lint and typecheck locally.
+- Everything runs in Docker. Tests pass only in the container (`docker compose run --rm test`, `typecheck`, `lint`, `verify`, `verify-full`). A host run is not evidence. Full suites and browser specs run on the remote machine (test-machine) through the wrapper. Run only targeted tests, lint and typecheck locally.
 - No database. Saves stay in IndexedDB. No OXP support (a probe OXP is a throwaway kept outside the repo).
 - Licensing: GPL-2.0-or-later code. Oolite-derived art and config are CC BY-NC-SA 3.0. Oolite output (logs, screenshots) is never committed. A new asset needs `NOTICE`/`ASSETS.md` provenance.
 - `src/sim/` imports no Three.js or DOM. It is pure, fixed-step and deterministic. Bounds live in `src/sim/world/limits.ts` only. Every new sim function is total on malformed input and covered by a fast-check property.
@@ -860,7 +860,7 @@ for (let i = ships.length - 1; i >= 0; i -= 1) {
 | Docker (local) | All tests | ✓ | 29.9.3 | — |
 | `test` compose service with `tsx` | Scratch and recorder | ✓ (ran a scratch script this session) | tsx 4.23.15 | — |
 | Oolite checkout `/home/opencode/git/oolite` | Recorder, excerpts | ✓ | 7437f22 (2026-11-01) | — |
-| Remote test machine 192.168.178.51 | verify-full, acceptance runs, soak, Oolite reference | not probed this session | — | none; the runs wait for it |
+| Remote test machine test-machine | verify-full, acceptance runs, soak, Oolite reference | not probed this session | — | none; the runs wait for it |
 | Oolite reference image | Comparison | not probed | 1.93.1-255 | `--no-build` after the first build |
 | Remote GPU Playwright MCP | Optional UAT | not probed | — | the e2e spec in the container |
 

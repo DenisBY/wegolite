@@ -164,7 +164,7 @@ Local Docker during the work: the targeted Vitest files for Tasks 1 and 2, typec
 - **Fix:** the scratch spec hid the overlay and forced a resize before the screenshot.
 - **Consequence:** in normal play the title Cobra can't be seen at all, so the CHANGELOG clause "looks about 1.45 times larger at 16:9" describes the camera, not anything a player sees today. I did not touch it. This is a candidate R-item for the UI todos.
 
-**Remote cleanup not done:** a Claude Code safety check blocked the busybox removal of the remote scratch directory `/tmp/o8q-fov-wego` on `opencode@192.168.178.51`. It is still there, holding root-owned outputs and the scratch spec. Remove it by hand with `docker run --rm -v /tmp/o8q-fov-wego:/w busybox:1.36 sh -c 'rm -rf /w/*'; rm -rf /tmp/o8q-fov-wego`.
+**Remote cleanup not done:** a Claude Code safety check blocked the busybox removal of the remote scratch directory `/tmp/o8q-fov-wego` on `user@test-machine`. It is still there, holding root-owned outputs and the scratch spec. Remove it by hand with `docker run --rm -v /tmp/o8q-fov-wego:/w busybox:1.36 sh -c 'rm -rf /w/*'; rm -rf /tmp/o8q-fov-wego`.
 
 ## Known Stubs
 

@@ -502,7 +502,7 @@ Every question below is settled by the phase plans (plan numbers as of plan-chec
 | Docker | every test and build | yes (dev machine) | 29.8.2, Compose 5.6.0 | none (AGENTS.md) |
 | Node in the image | spike, tests | yes (image `node:24-bookworm-slim` per PROJECT.md); host Node v26.10.0 is not authoritative | 24.x in image | none |
 | Oolite checkout `/home/opencode/git/oolite` | reading source, spike inputs (`Resources/Scripts/oolite-priorityai.js`, `Resources/AIs/*.js`) | yes on the dev machine; NO on the remote test machine | commit `4bb1f53` HEAD, the diffed source files identical to `7437f22` | `OOLITE_SRC`-gated skip; recorded transcript in the report |
-| Remote test machine `opencode@192.168.178.51` | `verify`, `verify-full`, browser specs | yes (owner memory) | Docker 29.9.3 | none; local Docker stays authoritative |
+| Remote test machine `user@test-machine` | `verify`, `verify-full`, browser specs | yes (owner memory) | Docker 29.9.3 | none; local Docker stays authoritative |
 | Vendored `Scripts/*.js` | CI-runnable spike | NO (`third_party/oolite/` holds Config, Models, Textures only) | - | vendoring bump by the owner (A4) |
 
 **Missing dependencies with no fallback:** none for the sim work.

@@ -516,7 +516,7 @@ All nine are resolved in the plans (decisions D16-01 to D16-26; owner confirmati
 | `cwebp` | texture re-encode when a new texture appears | yes (in the `ci` image, `Dockerfile` apt `webp`) | image-pinned | none needed |
 | `git` inside the container | a `git show`-based vendor check | no (`sh: 1: git: not found`) | - | run the pinned-hash list on the host, mount the checkout read-only, compare hashes in node |
 | Oolite checkout | vendor script (local mode), FIDELITY verbatim excerpts | yes at `/home/opencode/git/oolite` (HEAD `21978c37b`, the four cited files identical to 7437f22) | - | set `OOLITE_SRC` for the verbatim FIDELITY check |
-| Remote test machine | `verify`, `verify-full`, browser specs, the 20-seed acceptance run | per project memory (opencode@192.168.178.51 and a wrapper script); not probed this session | - | slow local container |
+| Remote test machine | `verify`, `verify-full`, browser specs, the 20-seed acceptance run | per project memory (user@test-machine and a wrapper script); not probed this session | - | slow local container |
 
 **Missing dependencies with no fallback:** none.
 **Missing dependencies with fallback:** `git` in the container (see above).

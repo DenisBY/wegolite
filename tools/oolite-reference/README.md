@@ -33,9 +33,10 @@ measurement probe kept outside the repository.
 
 ## Requirements
 
-Passwordless ssh to the test machine (`opencode@192.168.178.51`, override with
-`OOREF_HOST`) and Docker there. Nothing is installed on either host: every tool
-is inside the image.
+Passwordless ssh to the test machine and Docker there. Name the machine as
+`user@host` in `OOREF_HOST` or in the untracked file
+`tools/oolite-reference/.host`; `user@test-machine` below stands for it.
+Nothing is installed on either host: every tool is inside the image.
 
 ## Usage
 
@@ -1421,7 +1422,7 @@ files equal `git show 7437f22:<path>`). All 25 pairs are equal, so the
 comparison measures the scripts Wegolite ported:
 
 ```sh
-ssh opencode@192.168.178.51 'docker run --rm --entrypoint sh wegolite-oolite-reference:1.93.1-255 -c \
+ssh user@test-machine 'docker run --rm --entrypoint sh wegolite-oolite-reference:1.93.1-255 -c \
   "cd /opt/oolite/share/oolite/Resources && sha256sum Scripts/oolite-populator.js Scripts/oolite-priorityai.js AIs/*.js"'
 # against: cd /home/opencode/git/oolite/Resources && sha256sum Scripts/oolite-populator.js Scripts/oolite-priorityai.js AIs/*.js
 ```
@@ -1881,4 +1882,4 @@ time:
 
 Both are separate from `~/wegolite-remote`, which the gate wrapper wipes on
 every run. To remove the image:
-`ssh opencode@192.168.178.51 docker rmi wegolite-oolite-reference:1.93.1-255`.
+`ssh user@test-machine docker rmi wegolite-oolite-reference:1.93.1-255`.

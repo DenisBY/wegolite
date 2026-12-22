@@ -119,7 +119,7 @@ step 7: shot final ok 492414 bytes
 exit=0
 git_sha=42c4394
 tool_tree=clean
-host=opencode@192.168.178.51
+host=user@test-machine
 image=wegolite-oolite-reference:1.93.1-255
 image_id=sha256:dc38033d6928c84b49ab8bbd16302e4d66a82b97442465ec691c88f7057ab68a
 steps=masslock.steps
@@ -146,7 +146,7 @@ step 7: shot final ok 407711 bytes
 exit=0
 git_sha=42c4394
 tool_tree=clean
-host=opencode@192.168.178.51
+host=user@test-machine
 image=wegolite-oolite-reference:1.93.1-255
 image_id=sha256:dc38033d6928c84b49ab8bbd16302e4d66a82b97442465ec691c88f7057ab68a
 steps=masslock.steps

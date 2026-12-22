@@ -65,7 +65,7 @@
 
 `./CLAUDE.md` does not exist in the repository; the project rules are in `AGENTS.md` and the user's global memory. Directives that bind this phase (treated with the authority of locked decisions):
 
-- **Everything runs in Docker; tests pass only in the container.** Commands: `docker compose run --rm test` (targeted: `... test npx vitest run <file>`), `lint`, `typecheck`, `verify` (fast gate), `verify-full`, `e2e sh -lc "npm run build:e2e && npx playwright test <spec>"`. Per the owner's slow-machine policy (memory), `verify`, `verify-full` and browser tests run on the remote machine `opencode@192.168.178.51` through `/home/opencode/.claude/scripts/wegolite-remote-run.sh`, from COMMITTED HEAD only. Gate by change type: pure `src/sim/` plans need `test`, `lint`, `typecheck`; browser-facing code (`src/app/`, `index.html`) needs `verify`.
+- **Everything runs in Docker; tests pass only in the container.** Commands: `docker compose run --rm test` (targeted: `... test npx vitest run <file>`), `lint`, `typecheck`, `verify` (fast gate), `verify-full`, `e2e sh -lc "npm run build:e2e && npx playwright test <spec>"`. Per the owner's slow-machine policy (memory), `verify`, `verify-full` and browser tests run on the remote machine `user@test-machine` through `/home/opencode/.claude/scripts/wegolite-remote-run.sh`, from COMMITTED HEAD only. Gate by change type: pure `src/sim/` plans need `test`, `lint`, `typecheck`; browser-facing code (`src/app/`, `index.html`) needs `verify`.
 - **No database, GPL-2.0-or-later, no OXP.** No new asset is added in this phase, so `NOTICE`/`ASSETS.md` are untouched.
 - **Simulation core purity:** `src/sim/` imports no Three.js and touches no DOM; fixed timestep, deterministic, no frame time anywhere in the gate.
 - **Content is compiled, never hand-edited** (`ships-npc.json` is generated; this phase should not need to change it).
@@ -527,7 +527,7 @@ All five were settled on 2026-11-18 without the owner (owner away; advisor consu
 | Dependency | Required By | Available | Version | Fallback |
 |------------|------------|-----------|---------|----------|
 | Docker (local) | `test`, `lint`, `typecheck` | yes | 29.8.2 | none needed |
-| Docker (remote test machine, `opencode@192.168.178.51`) | `verify`, `e2e`, `test:acceptance`, reference container | yes (reachable this session, SSH key, 16 CPUs) | 29.9.3 | none; owner policy forbids running these locally |
+| Docker (remote test machine, `user@test-machine`) | `verify`, `e2e`, `test:acceptance`, reference container | yes (reachable this session, SSH key, 16 CPUs) | 29.9.3 | none; owner policy forbids running these locally |
 | Oolite source checkout `/home/opencode/git/oolite` | citations, oracle author | yes | pinned commit `7437f22` per FIDELITY.md | none |
 | Headless real Oolite (`tools/oolite-reference/run-remote.sh`) | optional measurement of the shot period | yes (needs the remote machine) | 1.93.1-255 | source arithmetic |
 | Host Node | scratch arithmetic only (not evidence) | yes, v26.10.0 | | |

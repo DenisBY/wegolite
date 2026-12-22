@@ -25,7 +25,10 @@
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-H="${OOREF_HOST:-opencode@192.168.178.51}"
+# The test machine, as ssh takes it (user@host): OOREF_HOST, else the one line of
+# the untracked file .host beside this script. No address belongs in the repository.
+H="${OOREF_HOST:-$(head -n 1 "$SCRIPT_DIR/.host" 2>/dev/null)}"
+[ -n "$H" ] || { echo "no test machine: set OOREF_HOST=user@host or write it to $SCRIPT_DIR/.host" >&2; exit 64; }
 # The tag follows the Dockerfile's one OOLITE_VERSION, so a version bump retags.
 VERSION=$(sed -n 's/^ARG OOLITE_VERSION=//p' "$SCRIPT_DIR/Dockerfile" | head -n 1)
 [ -n "$VERSION" ] || { echo "no ARG OOLITE_VERSION=... in $SCRIPT_DIR/Dockerfile" >&2; exit 64; }
