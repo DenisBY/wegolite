@@ -75,3 +75,4 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 
 | Push | Scanned range | Scan | Run | Start (UTC) | Result | Jobs |
 |---|---|---|---|---|---|---|
+| 1 | `6814a20d..aa3e6868`: 692 commits, 2,377 blobs, 1,015 paths | no hit | 50973063191 | 2026-12-22 04:33 | red: `combat.spec.ts:640`, a 30 s wait for 30 rendered frames; the other 238 tests passed | checks 40.4 min; shards 1 to 6: 29.1, 27.3, 30.1, 10.1, 16.6, 11.5 min |
