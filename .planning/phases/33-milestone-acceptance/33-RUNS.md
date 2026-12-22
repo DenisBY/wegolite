@@ -80,6 +80,7 @@ Each push sends one scanned commit by its id to `ci/v2.5-draft`. "Scan" is the r
 | 2 | `aa3e6868..87e1b3b0`: 2 commits, 3 blobs, 8 paths | no hit | 50980185513 | 2026-12-22 05:21 | green, 239 tests passed; shard 1 over the 35 min limit, `autosave.spec.ts:472` (70 %) and `capsule-collapse.spec.ts` (64 %) over 60 % of their timeouts | checks 43.2 min; shards 1 to 6: 37.2, 16.4, 23.2, 9.3, 13.6, 12.9 min |
 | 3 | `87e1b3b0..090a658c`: 8 commits, 37 blobs, 42 paths | no hit | 50989898808 | 2026-12-22 06:24 | green, 239 tests passed; no share over 56 %, longest shard 20.9 min | checks 42.3 min; shards 1 to 9: 14.4, 20.9, 15.5, 12.4, 15.7, 4.5, 12.7, 8.8, 9.0 min |
 | 4 | `090a658c..5fef093d`: 5 commits, 18 blobs, 32 paths | no hit | 50997784875 | 2026-12-22 07:12 | red: `loot-loop.spec.ts:348`, a 120 s wait for 200 rendered frames; the other 238 tests passed, no share over 60 % | checks 30.6 min; shards 1 to 9: 12.5, 21.4, 18.1, 18.2, 19.9, 5.4, 11.6, 7.5, 9.3 min |
+| 5 | `5fef093d..11668ea3`: 8 commits, 12 blobs, 13 paths | no hit | 51008084970 | 2026-12-22 08:13 | green, 239 tests passed; no share over 49 %, longest shard 23.7 min | checks 35.9 min; shards 1 to 9: 20.6, 20.9, 23.7, 19.0, 11.8, 5.2, 14.2, 9.5, 13.1 min |
 
 ## Final runs
 
@@ -96,7 +97,12 @@ Frozen commit: 11668ea3
 | traffic run | `11668ea3` | 2026-12-22 08:55 | 0 | 2170 s | Tests 21 passed (21) |
 | `verify-full` | `11668ea3` | 2026-12-22 09:32 | 0 | 3125 s | Tests 19703 passed , 184 skipped (19887);Tests 348 passed (348);235 passed (37.6m);2 passed (48.7s);2 passed (5.6s) |
 | companion ejection run | `11668ea3` | 2026-12-22 10:24 | 1 | 535 s | Tests 1 failed , 6 passed , 4 skipped (11) |
-<!-- next final row -->
+
+This commit was frozen after its CI run 5 was green. Six of the seven final runs passed; the companion run missed one floor.
+
+**The companion run** gave what the section below expected before it started: exit 1, the floor `placedDocked` (needed 1, got 0) missed and nothing else, final hashes `869269d6` (Dizaoner) and `68b4c193` (Lave), equal in both runs of each world, no fault and no breach. The cause is explained below. It was not repeated, and no rule of it was changed.
+
+**The traffic run:** 0 violations in 20 seeds. `readings.shipsPerTree.shuttle` is 1 in `g0-s18` epochs 4, 8 and 9 and 0 in the other 17 seeds, as in Phase 32.
 
 ### Earlier frozen commit 5fef093d (its CI run was red, and the companion run missed a floor)
 
