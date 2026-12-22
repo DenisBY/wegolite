@@ -1,6 +1,6 @@
 ---
 created: 2026-12-21
-title: A ship that starts behind the main station flies through it on its way to the dock
+title: An escape capsule that starts straight behind the main station flies into it on its way to the dock
 area: simulation
 origin: Phase 32 plan 32-06 (deferred-items.md item 2; pre-existing, found while porting the shuttle tree)
 files:
@@ -17,23 +17,41 @@ on-axis point of stage 4. Its straight course there crosses the station: on the 
 destroyed by the collision at tick 74,928, 629 m from the station's centre (`shipHit` of 19,189 from the station). From
 the dock's side and from the three sides across the axis the same capsule docks (87,000 to 99,000 ticks).
 
-Cause: the stand-in dock keeps no holding lanes around the station, so nothing routes an approach from behind around
-the hull. Measured for the capsule only; a trader approaching from behind was not measured.
+Measured again on 2026-12-21 on the Node twin (no traffic, player parked, start at rest 30 km from the station's centre,
+HEAD `929b6617`, a scratch run). The angle is from the axis straight behind the dock:
 
-Today the case is rare: capsules launch where a fight was, and the traffic run saw three natural capsules in 20 seeds
-(Phase 32 plan 32-14). It becomes common once ships start from the planet side, which is what the populator's shuttles
-would do (todo `2026-12-19-population-shuttles-shuttle-tree.md`: a planet launches its shuttles toward the station).
+| Ship | System | Start | Result |
+|---|---|---|---|
+| capsule | Lave (g0-s7) | 0, 5, 10, 15 degrees | destroyed by the station after about 73,000 ticks, 519 to 629 m from its centre |
+| capsule | Lave | 20 degrees | docked after 97,629 ticks, with one hit on the way |
+| capsule | Lave | 30, 45 degrees | docked, no hit |
+| trader (`cobra3-trader`, tree `trader`) | Lave | 0, 20, 45 degrees | docked after about 28,000 ticks, no hit |
+| capsule | g0-s7, 12, 25, 31, 33, 120 | on the line to the witchpoint | docked in 6 of 6, no hit |
+
+One run per case: these are readings, not rates. In g0-s33 the last start is 10 degrees from straight behind and the
+capsule still docked, so the width of the cone at Lave does not carry over to every system.
+
+Cause: the capsule's slow approach along the stand-in's points, which keep no holding lanes around the station. It is not
+the stand-in alone, since a trader docks from the same starts.
+
+The case is rare: capsules launch where a fight was, and the traffic run saw three natural capsules in 20 seeds (Phase 32
+plan 32-14). A ship from the planet does not meet it: the dock faces the planet (`src/sim/dock/port-frame.ts`), so such a
+ship arrives on the dock's side.
+
+**Decision (owner, 2026-12-21, Phase 33 D-01):** not fixed now. It goes with the faithful docking queue
+(`2026-12-13-world-13-faithful-station-queue.md`, WORLD-13). Recorded in FIDELITY.md E-458 and PROJECT.md, "A capsule
+from straight behind the station is lost in the stand-in dock (Phase 33, D-01)".
 
 ## Solution
 
-1. Measure a trader from the same start (Lave twin, 30 km behind the dock). If it also dies, the defect is the stand-in
-   dock's, not the shuttle tree's.
+1. Done (2026-12-21): a trader from the same start docks, see the table. So the cause is the capsule's slow approach along
+   the stand-in's points, not the stand-in alone.
 2. Give the stand-in an approach that goes round the station (a waypoint off the hull before the on-axis point), or
-   port Oolite's holding lanes; record either in FIDELITY.md.
+   port Oolite's holding lanes; record either in FIDELITY.md (E-458).
 3. Add a docking-journey case that starts behind the dock, next to the existing one on the dock's side.
 
 ## Tripwire
 
 The case "the populator's shuttles" in `tests/sim/ai/priority/shuttle.test.ts` pins that the populator launches no
 shuttle flying the shuttle tree. The plan that changes that expectation (the populator-shuttles todo) must take this
-todo in: its shuttles start on the planet side and would cross the station.
+todo in: a new source of ships that fly the shuttle tree needs its docking journeys measured from its own starts.
