@@ -1,0 +1,32 @@
+---
+created: 2026-12-22
+title: A new ship's destination is its own position; Oolite's is the witchpoint
+area: simulation
+origin: Phase 33 plan 33-07 (the cause of the C3 miss, fixed there for escape capsules only)
+files:
+  - src/sim/world/world.ts (`spawnEntity`, `nav.destination`)
+  - src/sim/world/capsule.ts (`spawnCapsule`, the capsule's own value)
+---
+
+## Problem
+
+`spawnEntity` sets `nav.destination` to the spawn position. Oolite never sets a new ship's `_destination`
+(`ShipEntity.h:192`; `initWithKey:definition:`, `ShipEntity.m:190`, assigns nothing), so it is the zero vector, the
+witchpoint. It matters only for a ship that flies to its destination before its AI has set one. The shuttle AI does so
+for one second after its choice (`oolite-shuttleAI.js`, last entry, `reconsider: 1`). In Wegolite only escape capsules
+fly that AI, and plan 33-07 gave them Oolite's value.
+
+Measured in headless Oolite at the pin: a shuttle launched by the main station still reads destination 0,0,0 after it
+has chosen its body, as a capsule does (`runs-33/diag-trace-1`, lines `SHUTTLE`, outside the repository).
+
+The other trees set a destination before they fly as far as is known; they were not checked one by one.
+
+## Solution
+
+Give `spawnEntity` the zero vector as the default, or give it to every ship that starts to fly the shuttle tree. The
+first moves the hash of every world, so it needs new twin hashes and goldens.
+
+## When to act
+
+With `2026-12-19-population-shuttles-shuttle-tree.md`: the populator's shuttles would be the next ships to fly the
+shuttle tree.
