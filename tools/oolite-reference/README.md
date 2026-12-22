@@ -186,6 +186,9 @@ Shipped files:
 - `steps/sun-close-video-lave.steps`, `steps/sun-close-video-oresri.steps`: the
   Phase 28 footage of the corona's shimmer (see "Close-range sun footage (Phase
   28)" below). They need a probe OXP that is not in the repository.
+- `steps/abandonment-staged.steps`, `steps/capsule-journey.steps`: the Phase 33
+  abandonment and capsule measurement (see "Abandonment and capsules (Phase
+  33)" below). They need a probe OXP that is not in the repository.
 
 ## Writing a measurement OXP
 
@@ -1724,6 +1727,113 @@ are measured: the first name is expanded first, the `+` operands are drawn left
 to right, and `capitalizedString` keeps the letter after `’` lower case
 (`Bea’re`, not `Bea’Re`). The port already had all three: no code changed. The
 descriptions ("a human colonial from Bibe") and species match on every record.
+
+## Abandonment and capsules (Phase 33)
+
+**What and why.** Does Wegolite abandon ships, launch escape capsules and fly
+them home as Oolite does? The rules came first:
+`tests/measure/abandonment-thresholds.ts` (commit `e65857f9`, pinned by
+`tests/guards/frozen-harness.test.ts`) states the staging of each case on both
+sides, the sample sizes and the verdict rules, and was committed before any
+probe ran. This section holds Oolite's numbers only. The verdicts are in
+`.planning/phases/33-milestone-acceptance/33-COMPARISON.md`.
+
+### The hash check
+
+The container runs 1.93.1-255, 14 commits past the pin 7437f22. Before the
+first session 73 files were hashed in the image and in the checkout: 3 scripts,
+8 configuration tables and the 62 files of `AIs/`. All 73 pairs are equal. For
+the populator, the priority AI and `AIs/` the values are those of the table in
+"Repopulation comparison (Phase 26)"; the others are:
+
+| File                                    | SHA-256, image = checkout                                          |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| `Scripts/oolite-default-ship-script.js` | `3bf7dc179542ac7abd1e4a487f639a117e3e7c049ed6ae617f16494a261826bd` |
+| `Config/shipdata.plist`                 | `f4910d79b88cc803f7bd785fd2fa7d34597c0c891925659c23748313052ac166` |
+| `Config/shipdata-overrides.plist`       | `8d0baba2360ebe1e47deae4b751ad4aadab58e4451cfca8130e69cafe7b84673` |
+| `Config/autoAImap.plist`                | `b03109ab761b8ad59733999bd6da17eefc33fe75954c72a5a740b2b8c78d598b` |
+| `Config/role-categories.plist`          | `3e128fd355a601d30e99c3c508637028ef9b5789d81b789cbe4fc0dde92c83fb` |
+| `Config/pirate-victim-roles.plist`      | `c7bc47bf389ed518b06e85423988fffd66e8c8a3c4075c48082037152d87cb1a` |
+| `Config/equipment.plist`                | `486a3776a8c37ed95801d3dd17db49f3781f7935587d1f71e474947c8207d67a` |
+| `Config/shipyard.plist`                 | `944d7ab51943eda3d403b81430fbb3f8ef4f107db8ade61561e6b2bbf0b1643d` |
+| `Config/planetinfo.plist`               | `f525367d0f0f164a9dd5607c686ea3965b52018afd5c7087f230d80c4320bdf6` |
+
+### The route
+
+Both probes run at Lave with the player docked. A frame callback works through
+the cases and logs one line per trial on the channel `wegolite-abandonment`. The
+probe switches the system's repopulation off and removes every ship that is not
+its own, the station's traffic and the debris of explosions included; the main
+station and the two buoys stay.
+
+- **Type A** stages who carries a pod (C0), when a hit makes a ship abandon
+  (C1), the launch and the first 30 seconds of a capsule (C2, C3), its first
+  choice of a destination (C4) and the state of the hulk (C6).
+- **Type B** launches capsules, takes one bound for the station and three bound
+  for the planet, moves them near their destination and watches them for up to
+  1,200 s (C5).
+
+| Place | Where                                                | Why there                                                                   |
+| ----- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| F     | 40,000 m beyond the station, seen from the planet    | far from every body, for C0 to C3 and C6                                    |
+| N     | 25,000 m from the station toward the planet          | both bodies count as near                                                   |
+| W0    | 20,000 m beyond the witchpoint, seen from the planet | both bodies count as far                                                    |
+| P     | 160,000 m beyond the station, seen from the planet   | only the station is near                                                    |
+| J     | 40,000 m beside the station                          | both bodies can be chosen, and no capsule is near enough to ask for docking |
+
+The station capsule of C5 starts on the dock's side of the station. The probes
+are not in the repository; the contract in the thresholds file is enough to
+write them again.
+
+```sh
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+  --steps tools/oolite-reference/steps/abandonment-staged.steps \
+  --addons <directory of the type A probe> --out <new directory> --timeout 1200
+flock /tmp/wegolite-remote-run.lock tools/oolite-reference/run-remote.sh --no-build \
+  --steps tools/oolite-reference/steps/capsule-journey.steps \
+  --addons <directory of the type B probe> --out <new directory> --timeout 1800
+```
+
+### The sessions (2026-12-22)
+
+| Sessions       | Type | Valid    | Length of one |
+| -------------- | ---- | -------- | ------------- |
+| `a1` to `a3`   | A    | 3 of 3   | 349 to 350 s  |
+| `b01` to `b10` | B    | 10 of 10 | 325 to 409 s  |
+
+Each is a new start of Oolite; none was replaced. The ledger with the start,
+the tool commit and the largest frame step of each is
+`.planning/phases/33-milestone-acceptance/33-RUNS.md`. The game ran at about
+six frames a second (0.18 s a frame on average while the capsules of C3 flew).
+
+### Result (Oolite 1.93.1-255)
+
+Pooled over the sessions; the counts and means of each session are in
+`tests/fixtures/oolite-reference/abandonment.json`.
+
+| Case                                         | Oolite                                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| C0, ships with a pod of 300                  | `cobra3-trader` 288, `cobra3-pirate` 266, `python` 216, `ferdelance` 71, `viper` 300, `adder` 0 |
+| C1a, abandoned below an eighth of the energy | 368 of 1,440                                                                                    |
+| C1b, abandoned below 64 and twice the hit    | 114 of 480                                                                                      |
+| C1c, the three controls                      | 0 of 300 each                                                                                   |
+| C2, launches outside the source's bounds     | 0 of 60 for each of three hulls                                                                 |
+| C4 at N, station and planet                  | 53 and 49                                                                                       |
+| C4 at W0, station and planet                 | 48 and 54                                                                                       |
+| C4 at P, station and planet                  | 30 and 0                                                                                        |
+| C5, station capsules                         | 10 of 10 docked, after 259 to 333 s                                                             |
+| C5, planet capsules                          | 30 of 30 landed, after 184 to 193 s                                                             |
+| C6, `viper` hulks                            | 21 of 21 as expected, exploded 10.09 to 10.14 s after the hand-off                              |
+| C6, `cobra3-trader` hulks                    | 21 of 21 as expected, all alive after 60 s                                                      |
+
+C3, means over 60 capsules per hull; every capsule flew at 50.0 m/s at each
+time:
+
+| Hull            | First choice | Distance to the hulk at 5, 10, 20 and 30 s |
+| --------------- | ------------ | ------------------------------------------ |
+| `viper`         | 0.77 s       | 345.5, 527.6, 942.3 and 1,417.1 m          |
+| `cobra3-trader` | 0.71 s       | 352.3, 471.2, 830.0 and 1,290.4 m          |
+| `python`        | 0.82 s       | 387.4, 542.1, 896.2 and 1,349.7 m          |
 
 ## Headless notes and troubleshooting
 
