@@ -289,11 +289,11 @@ export const WEAPON_TYPE_PATTERN = /^EQ_WEAPON_[A-Z0-9_]+$/;
  * starts at 1.0 for a ship (`ShipEntity.m:557`) and at 0.0 for the player
  * (`PlayerEntity.m:1885`), and wraps from below 0 by adding 1.0 while the
  * afterburner runs (`ShipEntity.m:5845-5852`), so an NPC's stays in 0 to 1.
- * 0 is the lower bound for the player too: the burn adds 1 to the accumulator
- * before each unit of fuel it takes and runs only with fuel above 0
- * (`PlayerEntity.m:2775-2780`, `PlayerEntityControls.m:1112-1124`), and the
- * leak loop also adds 1 and needs fuel above 0 (`PlayerEntity.m:2802-2812`),
- * so the player's accumulator never rests below 0.
+ * 0 is the lower bound here for the player too: the burn and the leak add 1 for
+ * each unit of fuel they take while the value is below 0 and fuel is left
+ * (`PlayerEntity.m:2775-2780`, `:2802-2812`). Oolite's own value can rest below
+ * 0 in one case, when an update takes more than the tank still holds (a leak of
+ * more than one unit, say) and the tank runs dry; the bound cuts that to 0.
  */
 export const MAX_FUEL_ACCUMULATOR = 1;
 
