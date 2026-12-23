@@ -38,8 +38,11 @@ import type { CountDraws } from "./plan.js";
  * the fixtures do not compare, and `sunskim` (plan 26-09) decides a
  * sun-skimmer: a station launch's hull, which no initial population makes,
  * and, at the spawn, an arriving trader's insulation (plan 30-08), which the
- * fixtures do not record. The entry's `count` draws are not a group tag: they
- * come from {@link countDraws}.
+ * fixtures do not record. `missiles` (the populator's `_setMissiles`,
+ * `oolite-populator.js:2301-2319`) and `ecm` (the populator's own E.C.M.
+ * award, `:1832`, `:1974`, `:2007`) are reserved for Phase 38 by plan 34-06
+ * and nothing draws from them yet. The entry's `count` draws are not a group tag: they come from
+ * {@link countDraws}.
  */
 export const POPULATION_TAG_CODES = Object.freeze({
   body: 1,
@@ -55,6 +58,8 @@ export const POPULATION_TAG_CODES = Object.freeze({
   orient: 11,
   cargo: 12,
   sunskim: 13,
+  missiles: 14,
+  ecm: 15,
 } as const);
 
 export type PopulationTag = keyof typeof POPULATION_TAG_CODES;

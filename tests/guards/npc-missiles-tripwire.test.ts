@@ -34,7 +34,9 @@
  *   population draft or the traffic bridge handing an NPC a missile). A
  *   filled `hasEcm:` fails only in the spawn paths (`ECM_FILL_PATHS`): the
  *   name is also a fact of the threat assessment (`threat.ts`, `stats.ts`,
- *   `view-impl.ts`, `sim.ts`), which is not the entity's fitting.
+ *   `view-impl.ts`, `sim.ts`), which is not the entity's fitting. The one
+ *   line `missiles: 14,` of `src/sim/world/population/streams.ts` is accepted
+ *   (plan 34-06): a stream tag is not a load.
  *
  * One exemption (plan 23-37): `src/sim/npc/stats.ts` may read `maxMissiles` on
  * one line, where `aiShipKindsFrom` gives the AI's kind facts Oolite's
@@ -72,7 +74,7 @@
  *   load must port the term from it (Oolite's capacity-and-empty test) and
  *   retire the constant, this case and E-341 together. The member lines of
  *   `ENTITY_MEMBERS_ALLOWED` are exempt, as in (b): they are the typed load
- *   that nothing fills yet.
+ *   that nothing fills yet. So is the stream tag line of (g).
  *
  * It keys on tokens, so it is green on the current tree and each trigger has a
  * synthetic input that fails. It is a tripwire, not a proof: a consumer spelled
@@ -190,6 +192,22 @@ const CAPACITY_READ_TOKENS = [
 const MEMBER_DECLARATION =
   /^\s*(?:readonly\s+)?(?:missiles|maxMissiles)\??\s*:/;
 
+/**
+ * The one line that (f) and (g) accept in the stream tags' module (plan
+ * 34-06): the population tag `missiles`, reserved for Phase 38. A stream tag
+ * is not a load: it names a draw site and gives no ship a missile. A second
+ * such line there, the line with another code, and the same line in any other
+ * file of the folder still fail.
+ */
+const STREAM_TAGS_MODULE = "src/sim/world/population/streams.ts";
+const STREAM_TAG_LINE = "missiles: 14,";
+
+/** The index of the accepted tag line of `path`, or -1: its first exact copy in the tags' module. */
+function streamTagLine(path: string, lines: readonly string[]): number {
+  if (path !== STREAM_TAGS_MODULE) return -1;
+  return lines.findIndex((line) => line.trim() === STREAM_TAG_LINE);
+}
+
 /** (g) The load or its launch tick filled: a property of an object literal. */
 const LOAD_FILL = /(?<![\w$.])(?:missiles|nextMissileTick)\s*:/;
 
@@ -290,13 +308,14 @@ function loadFillViolations(files: readonly SourceFile[]): readonly string[] {
   for (const { path, source } of files) {
     if (!inFillScope(path)) continue;
     const ecm = inEcmFillScope(path);
-    withoutComments(source)
-      .split("\n")
-      .forEach((line, index) => {
-        if (LOAD_FILL.test(line) || (ecm && ECM_FILL.test(line))) {
-          found.push(`${path}:${String(index + 1)}: ${FILL_RULE}`);
-        }
-      });
+    const lines = withoutComments(source).split("\n");
+    const tag = streamTagLine(path, lines);
+    lines.forEach((line, index) => {
+      if (index === tag) return;
+      if (LOAD_FILL.test(line) || (ecm && ECM_FILL.test(line))) {
+        found.push(`${path}:${String(index + 1)}: ${FILL_RULE}`);
+      }
+    });
   }
   return found;
 }
@@ -692,6 +711,32 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     );
     expect(loadFillViolations(player)).toEqual([]);
   });
+
+  it("(g) accepts the reserved stream tag once in the tags' module, and nothing else of its shape (plan 34-06)", () => {
+    // The tree holds the tag line, so the exemption is not vacuous.
+    const tags = sourceOf(tree, STREAM_TAGS_MODULE);
+    expect(
+      withoutComments(tags)
+        .split("\n")
+        .map((l) => l.trim()),
+    ).toContain(STREAM_TAG_LINE);
+    for (const [path, line] of [
+      [STREAM_TAGS_MODULE, `export const again = {\n  ${STREAM_TAG_LINE}\n};`],
+      [STREAM_TAGS_MODULE, "export const other = {\n  missiles: 16,\n};"],
+      [STREAM_TAGS_MODULE, 'const draft = { missiles: ["EQ_MISSILE"] };'],
+      [
+        "src/sim/world/population/pirates.ts",
+        `export const copy = {\n  ${STREAM_TAG_LINE}\n};`,
+      ],
+    ] as const) {
+      const found = loadFillViolations(
+        withFile(tree, path, `${sourceOf(tree, path)}\n${line}\n`),
+      );
+      expect(found, `${path}: ${line}`).toHaveLength(1);
+      expect(found[0]).toContain(path);
+      expect(found[0]).toContain("Phase 38");
+    }
+  });
 });
 
 // --- The AI side (plan 23-24; success criterion 4, AI-13's staged part) ---
@@ -991,7 +1036,10 @@ function missileTermViolations(
     // The typed load of plan 34-03 is exempt, as in (b): nothing fills it.
     const exempt =
       path === ENTITY_MODULE ? allowedMemberLines(lines) : new Set<number>();
+    // The reserved stream tag of plan 34-06 is exempt too: a tag is no load.
+    const tag = streamTagLine(path, lines);
     lines.forEach((line, index) => {
+      if (index === tag) return;
       if (MISSILE_COUNT_DECLARATION.test(line) && !exempt.has(index)) {
         found.push(`${path}:${String(index + 1)}: ${D29_RULE}`);
       }
@@ -1090,6 +1138,28 @@ describe("the D-29 missile term holds only while no NPC carries a missile count 
     // Assert
     expect(found).toHaveLength(1);
     expect(found[0]).toContain(pirates);
+  });
+
+  it("(f) accepts the reserved stream tag once in the tags' module, and nothing else of its shape (plan 34-06)", () => {
+    for (const [path, line] of [
+      [STREAM_TAGS_MODULE, `export const again = {\n  ${STREAM_TAG_LINE}\n};`],
+      [STREAM_TAGS_MODULE, "export const other = {\n  missiles: 16,\n};"],
+      [STREAM_TAGS_MODULE, "interface Draft {\n  missileCount: number;\n}"],
+      [
+        "src/sim/world/population/pirates.ts",
+        `export const copy = {\n  ${STREAM_TAG_LINE}\n};`,
+      ],
+    ] as const) {
+      // Act
+      const found = missileTermViolations(
+        withFile(tree, path, `${sourceOf(tree, path)}\n${line}\n`),
+      );
+
+      // Assert
+      expect(found, `${path}: ${line}`).toHaveLength(1);
+      expect(found[0]).toContain(path);
+      expect(found[0]).toContain("D-29");
+    }
   });
 
   it("(f) passes once the term is ported from the load, and on a count named only in a comment", () => {
