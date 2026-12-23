@@ -20,7 +20,7 @@ Requirements for milestone v2.6 Missiles and ECM (Phases 34 onward). CBT-09, CBT
 ### Player missiles
 
 - [ ] **CBT-09**: Player can arm, lock, select, make safe and fire missiles with Oolite's keys (T, Y, U, M), and target the nearest incoming missile (Shift+T), with Oolite's messages and refusals.
-- [ ] **CBT-23**: Player sees the real missile rack on the HUD: a slot per pylon, the missile's type, and Oolite's colours for safe, armed and locked.
+- [ ] **CBT-23**: Player sees the real missile rack on the HUD: a slot per pylon, the missile's type, and Oolite's colours for safe, armed and locked; while ident is on, Oolite's box with the target's name takes the place of the rack.
 - [ ] **CBT-24**: Player can buy ECM Hardened Missiles at F3 with Oolite's price and tech level, carry a mixed rack that is saved, and get each missile's own price back on removal.
 - [ ] **CBT-25**: Player is warned "Incoming missile." when a missile is launched at them, and the alert condition is red while it lives, as in Oolite.
 - [ ] **LAW-10**: A missile has Oolite's legal and kill consequences: the launcher is credited with the bounty and the kill, a blast that hits a clean ship, police or the main station is an offence, and a missile shot down counts as Oolite counts it.
@@ -169,10 +169,40 @@ S1 direction: missiles and ECM with the player's fuel injectors; energy unit, sh
 
 ## Traceability
 
-Which phases cover which requirements. Filled by the roadmap.
+Which phases cover which requirements. Filled by the roadmap (2026-12-23); each requirement is mapped once, to the phase that completes it.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| FOUND-23 | Phase 34 | Pending |
+| DATA-19 | Phase 34 | Pending |
+| QUAL-20 | Phase 34 | Pending |
+| AI-06 | Phase 35 | Pending |
+| CBT-22 | Phase 35 | Pending |
+| CBT-09 | Phase 36 | Pending |
+| CBT-23 | Phase 36 | Pending |
+| LAW-10 | Phase 36 | Pending |
+| QUAL-17 | Phase 36 | Pending |
+| QUAL-18 | Phase 36 | Pending |
+| CBT-10 | Phase 37 | Pending |
+| CBT-24 | Phase 37 | Pending |
+| CBT-26 | Phase 38 | Pending |
+| AI-18 | Phase 38 | Pending |
+| CBT-25 | Phase 38 | Pending |
+| QUAL-19 | Phase 38 | Pending |
+| CBT-21 | Phase 39 | Pending |
+| CBT-27 | Phase 40 | Pending |
+| CBT-28 | Phase 40 | Pending |
+| CBT-29 | Phase 40 | Pending |
+| WORLD-31 | Phase 41 | Pending |
+| QUAL-21 | Phase 42 | Pending |
+
+Staged (ROADMAP.md, "Staged verification"): QUAL-21 is a standing gate from Phase 34 on (the by-hand reruns) and completes in Phase 42. CBT-24 has its typed pylons, save and refund in Phase 34 and its sale in Phase 37. LAW-10 has its credit and offence rules in Phase 35 and completes when the player fires in Phase 36. CBT-25 is built in Phase 36 and completes when NPC ships launch in Phase 38. AI-18 has the flight and the call for help from Phase 35 on and completes in Phase 38.
+
+**Coverage:**
+- v2.6 requirements: 22 total
+- Mapped to phases: 22
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-23*
+*Last updated: 2026-12-23 after the v2.6 roadmap (Phases 34-42)*
