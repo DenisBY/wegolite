@@ -13,6 +13,9 @@
  * the simulation probe with a generous bound.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -231,6 +234,7 @@ interface DecodedSave {
   clockSeconds: number;
   credits: number;
   fuel: number;
+  missiles?: string[];
   system: { id: string };
   station: { key: string };
   targetSystem?: string;
@@ -923,7 +927,7 @@ test("an in-session Load of a docked save after a flight replaces the live sessi
   expect(errors).toEqual([]);
 });
 
-test("a format-6 in-flight save is reported on the title as one that can't be continued", async ({
+test("a format-6 in-flight save and a format-7 docked save are reported on the title as ones that can't be continued", async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -968,6 +972,86 @@ test("a format-6 in-flight save is reported on the title as one that can't be co
   await page.click("#title-confirm-cancel");
   await expect(page.locator("#title-confirm")).toBeHidden();
   expect(await readRaw(page)).toBe(oldBlob);
+
+  // A docked save the format-7 writer really wrote (D-12): the same sentence
+  // and no Continue.
+  const format7 = readFileSync(
+    join(process.cwd(), "tests", "golden", "save", "v7-docked.json"),
+    "utf8",
+  );
+  await writeRaw(page, format7);
+  await page.reload();
+  await waitForReady(page);
+  const booted = await getProbe(page);
+  expect(booted.save?.status).toBe("corrupt");
+  await expect(page.locator("#title-incompatible")).toBeVisible();
+  await expect(page.locator("#title-incompatible")).toHaveText(
+    "Your saved game was made by an older version of Wegolite or is damaged, so it can't be continued.",
+  );
+  await expect(page.locator("#title-continue")).toBeHidden();
+  expect(await readRaw(page)).toBe(format7);
+  expect(await readRaw(page, CORRUPT_SAVE_KEY)).toBe(format7);
+
+  // New game clears the slot, starts docked and saves in the current format;
+  // the backup keeps the old text.
+  await page.click("#title-start");
+  await expect(page.locator("#title-confirm")).toBeVisible();
+  await page.click("#title-confirm-accept");
+  await waitForDocked(page);
+  expect(await readRaw(page)).toBeNull();
+  const committedBefore = (await getProbe(page)).save?.committed ?? 0;
+  await page.keyboard.press("F2");
+  await expect(page.locator("#save-load")).toBeVisible();
+  await page.keyboard.press("KeyS");
+  await waitForCommitted(page, committedBefore + 1);
+  expect(decode(await readRaw(page)).version).toBe(SAVE_VERSION);
+  expect(await readRaw(page, CORRUPT_SAVE_KEY)).toBe(format7);
+  expect(errors).toEqual([]);
+});
+
+test("a mixed missile rack survives Continue and a manual Save in pylon order", async ({
+  page,
+}) => {
+  // The new-game rack is three plain missiles and the fixture's own default is
+  // an empty one, so neither can pass for this rack.
+  const rack = [
+    "EQ_HARDENED_MISSILE",
+    "EQ_MISSILE",
+    "EQ_HARDENED_MISSILE",
+  ] as const;
+  const errors = collectErrors(page);
+  await boot(page);
+  await writeRaw(page, dockedSaveAt("Lave", { missiles: rack }));
+  await page.reload();
+  await waitForReady(page);
+  await expect(page.locator("#title-continue")).toBeVisible();
+  await page.click("#title-continue");
+  await waitForDocked(page);
+  await page.waitForFunction(
+    () => window.__wegolite?.economy?.missiles === 3,
+    undefined,
+    { timeout: 30_000 },
+  );
+  const before = (await getProbe(page)).save;
+  if (before === undefined) throw new Error("the probe has no save state");
+
+  // Save over the seeded slot: the question is answered with Y.
+  await page.keyboard.press("F2");
+  await expect(page.locator("#save-load")).toBeVisible();
+  await page.keyboard.press("KeyS");
+  await page.waitForFunction(
+    () => window.__wegolite?.saveScreen?.confirming === true,
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page.keyboard.press("KeyY");
+  await waitForCommitted(page, before.committed + 1);
+  const after = await getProbe(page);
+  expect(after.save?.committed).toBe(before.committed + 1);
+  expect(after.save?.revision).toBeGreaterThan(before.revision);
+
+  // Only now is the slot the session's own write and not the seeded blob.
+  expect(decode(await readRaw(page)).missiles).toEqual([...rack]);
   expect(errors).toEqual([]);
 });
 
