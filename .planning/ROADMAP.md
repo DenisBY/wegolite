@@ -245,7 +245,42 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 1 (the route of the facts, the death class, the one owner request), 2 and 3 (the two tables), 5 (every field in all six places), 9 (typed loads, not a count), 10 (each tripwire condition gets an owning plan), 11 (one save bump, forged saves), 13 (the accumulator bound)
 **Decisions to settle**: whether the populator oracle (66 fixtures) is re-recorded with the missile awards or their inner draws take a purpose of their own; whether missiles count toward the repopulation limit of 152 entities; whether the owner extends the v2.5 standing re-pin approval to v2.6
 **Todos**: `2026-12-22-v2.5-test-gaps.md` (QUAL-20); standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans**: TBD
+**Plans:** 14 plans
+
+Plans:
+**Wave 1**
+- [ ] 34-01-PLAN.md — baseline: checksums, hash literals and the three acceptance runs at the starting commit
+- [ ] 34-02-PLAN.md — the three test gaps of the v2.5 audit, the `ai-cadence` timeout first (QUAL-20)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 34-03-PLAN.md — tracer: snapshot 7 end to end with the NPC's typed missile load, launch tick and E.C.M. fitting; the milestone's decisions recorded
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 34-04-PLAN.md — the world's E.C.M. blasts and the station's due tick
+- [ ] 34-05-PLAN.md — the player's missile, lock, target-memory, E.C.M. and injector state, and the accumulator bound
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 34-06-PLAN.md — the AI's missile timers, reserved names, the v2.6 seams guard and the two tables for Phase 35
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 34-07-PLAN.md — acceptance round 1 after the snapshot bump
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 34-08-PLAN.md — the typed missile rack in memory, with the refund per type
+- [ ] 34-10-PLAN.md — vendor the two missile models, their textures and the exhaust texture
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 34-09-PLAN.md — save format 8, with a format-7 save refused cleanly
+- [ ] 34-11-PLAN.md — compile the missile catalogue, its hulls, models and textures behind a lazy loader
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 34-12-PLAN.md — compile `has_ecm`, the missile launch position and `exhaust` for the NPC records; point the FIDELITY cells of the phase's files at their code again
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 34-13-PLAN.md — the cold start requests no missile asset, measured in the browser
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 34-14-PLAN.md — acceptance round 2, the companion run, the phase gate and, with the owner's yes, the draft pull request
 
 ### Phase 35: Missile Flight and Blast
 
