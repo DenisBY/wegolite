@@ -51,12 +51,13 @@ const KEY_DECLARATION =
 
 /**
  * The modules that may name `explosionType`, the schemas and the readers: the
- * two record schemas, and the router, which reads a wreck model's list (plan
+ * three record schemas, and the router, which reads a wreck model's list (plan
  * 32-05, D-08).
  */
 const SCHEMAS_AND_READERS: readonly string[] = [
   "src/content/schemas/ship-npc.ts",
   "src/content/schemas/ship-debris.ts",
+  "src/content/schemas/ship-missile.ts",
   "src/app/session/event-router.ts",
 ];
 
