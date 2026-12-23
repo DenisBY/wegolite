@@ -157,6 +157,32 @@ describe("buildStatusModel page 1", () => {
     expect(model.equipment).toEqual(["Missile ×3", "Forward Pulse Laser"]);
   });
 
+  it.each([
+    {
+      rack: ["EQ_MISSILE", "EQ_HARDENED_MISSILE", "EQ_MISSILE"],
+      lines: ["Missile ×2", "ECM Hardened Missile ×1"],
+    },
+    {
+      rack: ["EQ_HARDENED_MISSILE", "EQ_MISSILE", "EQ_HARDENED_MISSILE"],
+      lines: ["ECM Hardened Missile ×2", "Missile ×1"],
+    },
+  ] as const)(
+    "lists a mixed rack by type, in the order of each type's first pylon: $lines",
+    ({ rack, lines }) => {
+      const model = buildStatusModel(
+        { ...newProfile(), missiles: rack },
+        system,
+        labels,
+        catalogue,
+        commodities,
+        1,
+        CLEAN,
+      );
+
+      expect(model.equipment).toEqual([...lines, "Forward Pulse Laser"]);
+    },
+  );
+
   it("lists each fitted laser as Oolite does, forward, aft, port, starboard, after the other equipment", () => {
     const profile = {
       ...newProfile(),

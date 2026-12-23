@@ -31,6 +31,7 @@ import {
   VISIBLE_EQUIPMENT_KEYS,
   applyFit,
   applyRepair,
+  checkFit,
   escapePodStatusFor,
   heatInsulationFor,
   missilePriceMap,
@@ -308,6 +309,59 @@ describe("labels, names and prices", () => {
     expect(berthRemoval.label).toBe("Remove Passenger Berth — 100 ₢");
     expect(berthRemoval.name).toBe("Remove Passenger Berth");
     expect(berthRemoval.priceText).toBe("100 ₢");
+  });
+});
+
+describe("a rack with hardened missiles (D-13, before their sale in Phase 37)", () => {
+  const rich = { credits: 1_000_000 };
+
+  it("counts every pylon in use, whatever its type, and keeps the removal fee as the price text", () => {
+    const model = build(
+      makeProfile({
+        ...rich,
+        missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE", "EQ_MISSILE"],
+      }),
+    );
+
+    const missile = row(model, "EQ_MISSILE");
+    expect(missile.label).toBe("Missile (3/4)");
+    expect(missile.multiCount).toBe(3);
+    const removal = row(model, "EQ_MISSILE_REMOVAL");
+    expect(removal.priceText).toBe("20 ₢");
+    expect(removal.confirmable).toBe(true);
+  });
+
+  it("hides the missile row at four hardened missiles, and refuses the purchase with pylonsFull", () => {
+    const profile = makeProfile({
+      ...rich,
+      missiles: Array.from(
+        { length: MAX_MISSILES },
+        () => "EQ_HARDENED_MISSILE" as const,
+      ),
+    });
+    const missile = catalogue.find((entry) => entry.key === "EQ_MISSILE");
+    if (missile === undefined) throw new Error("no EQ_MISSILE");
+
+    const keys = build(profile).rows.map((entry) => entry.key);
+    expect(keys).not.toContain("EQ_MISSILE");
+    expect(keys).toContain("EQ_MISSILE_REMOVAL");
+    expect(
+      checkFit(profile, missile, {
+        techLevelRaw: laveTechLevelRaw,
+        fuelCapacity: FUEL_CAPACITY,
+        missileCapacity: MAX_MISSILES,
+        availablePods: 20,
+        missilePrices: missilePriceMap(catalogue),
+      }),
+    ).toEqual({ ok: false, reason: "pylonsFull" });
+  });
+
+  it("offers no hardened missile for sale", () => {
+    const model = build(makeProfile({ ...rich, missiles: [] }), 15);
+
+    expect(model.rows.map((entry) => entry.key)).not.toContain(
+      "EQ_HARDENED_MISSILE",
+    );
   });
 });
 
