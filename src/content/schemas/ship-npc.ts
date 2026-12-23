@@ -317,12 +317,13 @@ export const NpcShipSchema = z.strictObject({
   // `missile_launch_position` (DATA-19, plan 34-12), DATA ONLY until Phase 38:
   // where a launched missile starts, in Oolite's frame, float32 per component
   // (ShipEntity.m:10534-10556). Every record authors one, and the build refuses
-  // a missing one and the one Oolite calls illegal.
-  missileLaunchPosition: z.tuple([
-    LAUNCH_COORDINATE,
-    LAUNCH_COORDINATE,
-    LAUNCH_COORDINATE,
-  ]),
+  // a missing one and, as this schema does, the one Oolite calls illegal: on
+  // the hull's axis and not ahead of its origin (ShipEntity.m:10548-10554).
+  missileLaunchPosition: z
+    .tuple([LAUNCH_COORDINATE, LAUNCH_COORDINATE, LAUNCH_COORDINATE])
+    .refine(([x, y, z]) => x !== 0 || y !== 0 || z > 0, {
+      message: "on the hull's axis and not ahead of its origin",
+    }),
   // `exhaust` (DATA-19, plan 34-12), DATA ONLY until Phase 41 draws the plumes:
   // position and scale of each, in the authored order
   // (OOExhaustPlumeEntity.m:69-92).

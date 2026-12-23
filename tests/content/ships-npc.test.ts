@@ -868,6 +868,29 @@ describe("NpcShipSchema missile and exhaust data (DATA-19, plan 34-12)", () => {
     }
   });
 
+  it("refuses the launch position Oolite calls illegal, on the axis and not ahead of the origin", () => {
+    for (const illegal of [
+      [0, 0, 0],
+      [0, 0, -12.5],
+      [-0, 0, -0],
+    ]) {
+      expect(
+        accepts(withField("missileLaunchPosition", illegal)),
+        JSON.stringify(illegal),
+      ).toBe(false);
+    }
+    for (const legal of [
+      [0, 0, 4.5],
+      [0, -8.5, -11],
+      [2, 0, -11],
+    ]) {
+      expect(
+        accepts(withField("missileLaunchPosition", legal)),
+        JSON.stringify(legal),
+      ).toBe(true);
+    }
+  });
+
   it("takes one to four plumes, each a position and a scale", () => {
     const plume = { position: [0, 1, -20], scale: [3, 3, 1] };
     for (const count of [1, 4]) {
