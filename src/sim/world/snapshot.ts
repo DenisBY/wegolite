@@ -69,6 +69,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -102,7 +103,9 @@ import {
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
   MAX_AI_EVENTS_PER_TICK,
+  isMissileKey,
 } from "./limits.js";
+import type { MissileKey } from "./limits.js";
 import { MAX_ESCORTS } from "./population/escorts.js";
 import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
@@ -172,10 +175,20 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * not snapshotted: the world snapshot holds the world and its entities only,
  * and no in-flight player state is persisted. A field still missing after Phase 27 is an owner
  * amendment (Key Decisions, "World snapshot version 6").
+ * Version 7 (Phase 34, FOUND-23, D-09) adds the v2.6 field set behind one bump;
+ * a version-6 snapshot is refused. Every new hashed field is pristine-omitted
+ * from the hash, so a world that sets none of them hashes as before. The
+ * entity fields of plan 34-03: the ordered typed missile load `missiles`
+ * (D-10). Plans 34-04 and 34-06 add their fields inside version 7 (the world's
+ * E.C.M. blasts and the station's E.C.M. tick; the priority AI's key and
+ * vocabulary). The player's v2.6 state (plan 34-05) is hashed by `hashWorld`
+ * and repaired by its sanitiser, but is not snapshotted, as in version 6. A
+ * field still missing after Phase 34 is an owner amendment (Key Decisions,
+ * "World snapshot version 7").
  * World snapshots are not persisted to IndexedDB yet (SAVE-07 is later), so no
  * save migration exists.
  */
-export const WORLD_SNAPSHOT_VERSION = 6;
+export const WORLD_SNAPSHOT_VERSION = 7;
 
 export interface VectorSnapshot {
   x: number;
@@ -340,6 +353,11 @@ export interface EntitySnapshot {
   selfDestructTick?: number;
   /** The launched escape pods (plan 27-03), `0..MAX_ESCAPE_PODS`. */
   escapePodsLaunched: number;
+  /**
+   * The v7 fields (FOUND-23); always present, pristine values included. The
+   * missile load (D-10): at most `MAX_ENTITY_MISSILES` keys, in order.
+   */
+  missiles: MissileKey[];
 }
 
 /**
@@ -845,6 +863,7 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       ? {}
       : { selfDestructTick: noNegativeZero(entity.selfDestructTick) }),
     escapePodsLaunched: noNegativeZero(entity.escapePodsLaunched),
+    missiles: [...entity.missiles],
   };
 }
 
@@ -2189,6 +2208,24 @@ function crewInsurance(value: unknown, path: string): number {
   return noNegativeZero(n);
 }
 
+/**
+ * A missile load (FOUND-23, D-10; T-34-04, T-34-05): an array of at most
+ * `MAX_ENTITY_MISSILES` entries, the length refused before any entry is read,
+ * each entry one of `MISSILE_KEYS`. The order is kept.
+ */
+function parseMissiles(value: unknown, path: string): MissileKey[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_ENTITY_MISSILES) {
+    fail("range", path, `more than ${String(MAX_ENTITY_MISSILES)} missiles`);
+  }
+  return Array.from(source, (element, i) =>
+    isMissileKey(element)
+      ? element
+      : fail("range", `${path}[${String(i)}]`, "unknown missile key"),
+  );
+}
+
 /** The ticks of the queued dumps: at most `MAX_NPC_DUMP_QUEUE`, ascending. */
 function parseDumpDue(value: unknown, path: string): number[] {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
@@ -2254,6 +2291,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "hulk",
     "selfDestructTick",
     "escapePodsLaunched",
+    "missiles",
   ]);
   const id = read(o, "id");
   if (
@@ -2448,6 +2486,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     `${path}.escapePodsLaunched`,
     MAX_ESCAPE_PODS,
   );
+  // The v7 fields (FOUND-23): always present.
+  const missiles = parseMissiles(read(o, "missiles"), `${path}.missiles`);
   return {
     id,
     kind,
@@ -2495,6 +2535,7 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     hulk,
     ...(selfDestructTick === undefined ? {} : { selfDestructTick }),
     escapePodsLaunched,
+    missiles,
   };
 }
 
@@ -2684,6 +2725,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
       ? {}
       : { selfDestructTick: e.selfDestructTick }),
     escapePodsLaunched: e.escapePodsLaunched,
+    missiles: [...e.missiles],
   }));
   return {
     worldSeed: parsed.worldSeed,

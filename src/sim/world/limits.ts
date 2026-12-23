@@ -289,11 +289,11 @@ export const WEAPON_TYPE_PATTERN = /^EQ_WEAPON_[A-Z0-9_]+$/;
  * starts at 1.0 for a ship (`ShipEntity.m:557`) and at 0.0 for the player
  * (`PlayerEntity.m:1885`), and wraps from below 0 by adding 1.0 while the
  * afterburner runs (`ShipEntity.m:5845-5852`), so an NPC's stays in 0 to 1.
- * The player's lower bound 0 holds only while no player burn exists: Oolite's
- * player loop can leave `fuel_accumulator` below 0 when the fuel reaches 0
- * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so the player-injector port
- * (CBT-21) must revisit that bound, which `sanitizeCombat` would otherwise
- * repair to 0.
+ * 0 is the lower bound for the player too: the burn adds 1 to the accumulator
+ * before each unit of fuel it takes and runs only with fuel above 0
+ * (`PlayerEntity.m:2775-2780`, `PlayerEntityControls.m:1112-1124`), and the
+ * leak loop also adds 1 and needs fuel above 0 (`PlayerEntity.m:2802-2812`),
+ * so the player's accumulator never rests below 0.
  */
 export const MAX_FUEL_ACCUMULATOR = 1;
 
@@ -573,3 +573,82 @@ export const MAX_AIR_RESISTANCE_FACTOR = 1;
  * (`PlayerEntity.m:1885`, plan 27-04). Plan 27-03 reads it.
  */
 export const NPC_START_FUEL_ACCUMULATOR = 1;
+
+// ---------------------------------------------------------------------------
+// The v7 field set (FOUND-23, D-09): one snapshot bump, 6 to 7. Every v7 bound
+// is declared here, by plan 34-03, so plans 34-04 to 34-06 add their fields
+// without editing this file. Each is a format bound that only keeps a corrupt
+// value out of the hash; changing one after Phase 34 is an owner amendment,
+// never a quiet second bump.
+
+/**
+ * The missile types an NPC's load and the player's rack may hold, as their
+ * equipment keys: Oolite's standard missile and the E.C.M.-hardened one
+ * (`equipment.plist:15` and `:278`), the two that `selectMissile` chooses
+ * between for a ship without a `missile_role` (`ShipEntity.m:3433-3487`). The
+ * cascade mine is deferred (REQUIREMENTS scope decision S2). They live here, and not in
+ * `./ids.ts`, because `src/persistence` may import this file and not that one.
+ */
+export const MISSILE_KEYS = Object.freeze([
+  "EQ_MISSILE",
+  "EQ_HARDENED_MISSILE",
+] as const);
+
+/** One missile type of `MISSILE_KEYS`. */
+export type MissileKey = (typeof MISSILE_KEYS)[number];
+
+/** Whether `value` is one of `MISSILE_KEYS`, exactly as spelled there. */
+export function isMissileKey(value: unknown): value is MissileKey {
+  return (
+    typeof value === "string" &&
+    (MISSILE_KEYS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * The most missiles one ship holds (`Entity.missiles`): Oolite's
+ * `SHIPENTITY_MAX_MISSILES` (`ShipEntity.h:79`), the cap on `max_missiles`
+ * (`ShipEntity.m:326-330`).
+ */
+export const MAX_ENTITY_MISSILES = 32;
+
+/**
+ * The most pylons of the player's rack (D-10): Oolite's
+ * `PLAYER_STARTING_MAX_MISSILES` (`PlayerEntity.h:285`). Plan 34-05's pylon
+ * fields and plan 34-08's rack read it.
+ */
+export const MAX_PLAYER_PYLONS = 4;
+
+/**
+ * The most live E.C.M. blasts a world holds (plan 34-04's world list): 256,
+ * equal to `MAX_ENTITIES` (`./ids.ts`). A blast lives 2 s
+ * (`ECM_EFFECT_DURATION`, `OOECMBlastEntity.m:33`) and a ship may fire its
+ * E.C.M. again after 0.5 s (`oolite-priorityai.js:416-433`), so four live
+ * blasts per ship are legal and a small bound could be reached in play. It is a
+ * literal because this file takes no imports;
+ * `tests/sim/world/v7-hash.test.ts` pins the equality. Contract for the
+ * producer (Phase 37): at the bound the launch point refuses the new blast and
+ * reports it; the sanitizer's cut is for corrupt state only and never the rule
+ * of play.
+ */
+export const MAX_ECM_BLASTS = 256;
+
+/**
+ * The pulses of one E.C.M. blast: Oolite's `ECM_PULSE_COUNT`
+ * (`OOECMBlastEntity.m:34`). Plan 34-04's blast record reads it.
+ */
+export const ECM_BLAST_PULSES = 4;
+
+/**
+ * The slots of the player's target memory: Oolite's
+ * `PLAYER_TARGET_MEMORY_SIZE` (`PlayerEntity.h:292`). Plan 34-05's field reads
+ * it.
+ */
+export const PLAYER_TARGET_MEMORY_SIZE = 16;
+
+/**
+ * The most ticks the player's E.C.M. stays on: Oolite's `ECM_DURATION` of
+ * 2.5 s (`PlayerEntity.h:271`) at the fixed 120 ticks per second. Plan 34-05's
+ * field reads it.
+ */
+export const MAX_ECM_TICKS_LEFT = 300;

@@ -28,6 +28,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -1796,6 +1797,152 @@ describe("sanitizeEntity on the abandoned-ship state (FOUND-21)", () => {
       }),
       { numRuns: 500 },
     );
+  });
+});
+
+describe("sanitizeEntity on the missile load (FOUND-23, D-10)", () => {
+  it.each([
+    ["a count", 3],
+    ["null", null],
+    ["undefined", undefined],
+    ["a string", "EQ_MISSILE"],
+    ["an object", { 0: "EQ_MISSILE", length: 1 }],
+  ] as const)(
+    "should repair a load that is %s to the empty list and count one repair",
+    (_name, value) => {
+      // Arrange
+      const entity = fresh();
+      loose(entity).missiles = value;
+      const before = entity.repairs;
+
+      // Act
+      const returned = sanitizeEntity(entity);
+
+      // Assert
+      expect(returned).toBe(true);
+      expect(entity.missiles).toEqual([]);
+      expect(entity.repairs).toBe(before + 1);
+    },
+  );
+
+  it("should drop the unknown entries, keep the order of the rest and count one repair", () => {
+    // Arrange
+    const entity = fresh();
+    loose(entity).missiles = [
+      "EQ_HARDENED_MISSILE",
+      "EQ_MINE",
+      "EQ_MISSILE",
+      "eq_missile",
+      7,
+      null,
+      "EQ_HARDENED_MISSILE",
+    ];
+    const before = entity.repairs;
+
+    // Act
+    const returned = sanitizeEntity(entity);
+
+    // Assert
+    expect(returned).toBe(true);
+    expect(entity.missiles).toEqual([
+      "EQ_HARDENED_MISSILE",
+      "EQ_MISSILE",
+      "EQ_HARDENED_MISSILE",
+    ]);
+    expect(entity.repairs).toBe(before + 1);
+  });
+
+  it("should drop a hole and keep the entries around it", () => {
+    // Arrange
+    const entity = fresh();
+    const sparse = new Array<string>(3);
+    sparse[0] = "EQ_MISSILE";
+    sparse[2] = "EQ_HARDENED_MISSILE";
+    loose(entity).missiles = sparse;
+
+    // Act
+    const returned = sanitizeEntity(entity);
+
+    // Assert
+    expect(returned).toBe(true);
+    expect(entity.missiles).toEqual(["EQ_MISSILE", "EQ_HARDENED_MISSILE"]);
+  });
+
+  it("should cut a load of 33 to its first 32 and leave a load of 32 alone", () => {
+    // Arrange: the hardened missile is last, so the cut is seen to drop it.
+    const over = fresh();
+    over.missiles = [
+      ...Array.from(
+        { length: MAX_ENTITY_MISSILES },
+        () => "EQ_MISSILE" as const,
+      ),
+      "EQ_HARDENED_MISSILE",
+    ];
+    const full = fresh();
+    full.missiles = [
+      ...Array.from(
+        { length: MAX_ENTITY_MISSILES - 1 },
+        () => "EQ_MISSILE" as const,
+      ),
+      "EQ_HARDENED_MISSILE",
+    ];
+    const fullBefore = [...full.missiles];
+    const repairs = [over.repairs, full.repairs];
+
+    // Act
+    const returned = [sanitizeEntity(over), sanitizeEntity(full)];
+
+    // Assert
+    expect(MAX_ENTITY_MISSILES).toBe(32);
+    expect(returned).toEqual([true, false]);
+    expect(over.missiles).toEqual(
+      Array.from({ length: 32 }, () => "EQ_MISSILE"),
+    );
+    expect(full.missiles).toEqual(fullBefore);
+    expect([over.repairs, full.repairs]).toEqual([
+      (repairs[0] as number) + 1,
+      repairs[1],
+    ]);
+  });
+
+  it("should leave a pristine ship and a loaded one alone", () => {
+    // Arrange
+    const pristine = fresh();
+    const loaded = fresh({ missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE"] });
+
+    // Act / Assert
+    expect(sanitizeEntity(pristine)).toBe(false);
+    expect(sanitizeEntity(loaded)).toBe(false);
+    expect(pristine.missiles).toEqual([]);
+    expect(loaded.missiles).toEqual(["EQ_MISSILE", "EQ_HARDENED_MISSILE"]);
+  });
+
+  it("should give a repaired load that the snapshot parser accepts", () => {
+    // Arrange
+    const world = createWorld(5);
+    const result = spawnEntity(
+      world,
+      {
+        kind: "ship",
+        specKey: "viper",
+        scanClass: "CLASS_POLICE",
+        position: vec(1, 2, 3),
+        orientation: identity(),
+        radius: 40,
+      },
+      7,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    loose(result.entity).missiles = ["EQ_MINE", "EQ_MISSILE", 5];
+
+    // Act
+    sanitizeEntity(result.entity);
+    const parsed = parseWorldSnapshot(
+      JSON.parse(JSON.stringify(snapshotWorld(world))) as unknown,
+    );
+
+    // Assert
+    expect(parsed.entities[0]?.missiles).toEqual(["EQ_MISSILE"]);
   });
 });
 

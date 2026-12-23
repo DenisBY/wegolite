@@ -313,6 +313,14 @@ export function serializeEntity(entity: Entity): string {
   ) {
     segments.push(`facc:${canon(entity.fuelAccumulator)}`);
   }
+  // The optional v7 segments (FOUND-23, D-09): after `facc:`, each present
+  // only when its field is not pristine, so an entity that sets none of the v7
+  // fields hashes byte-identically to its v6 text. No existing segment
+  // changes. The missile load (D-10) is `mis:`: its keys in list order,
+  // comma-joined, only when the ship holds a missile.
+  if (entity.missiles.length > 0) {
+    segments.push(`mis:${entity.missiles.join(",")}`);
+  }
   return segments.join(";");
 }
 

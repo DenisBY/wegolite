@@ -18,6 +18,7 @@ import type { SteerComponent } from "../npc/state.js";
 import type { CrewRecord } from "./crew.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import type { Body, SystemLayout } from "./layout.js";
+import type { MissileKey } from "./limits.js";
 
 /** Navigation state: what the entity is doing and where it is heading. */
 export interface NavComponent {
@@ -393,6 +394,16 @@ export interface Entity {
    * Hashed as the optional `;pods:` segment (0 omitted).
    */
   escapePodsLaunched: number;
+  /**
+   * The ship's missile load (FOUND-23, snapshot v7, D-10): Oolite's
+   * `missile_list`, filled at setup (`ShipEntity.m:641-656`), as an ordered
+   * list of `MissileKey`s, at most `MAX_ENTITY_MISSILES`. Never a count:
+   * Oolite keeps the typed list, and a launch draws an index into it
+   * (`ShipEntity.m:10597-10601`), so the order is state. Nobody fills it
+   * before Phase 38, so every ship holds the pristine empty list. Hashed as
+   * the optional `;mis:` segment (empty omitted).
+   */
+  missiles: MissileKey[];
 }
 
 /**
@@ -502,6 +513,12 @@ export interface SpawnInit {
   selfDestructTick?: number;
   /** The launched escape pods (FOUND-21): an integer in `0..MAX_ESCAPE_PODS`. Defaults to 0. */
   escapePodsLaunched?: number;
+  /**
+   * The missile load (FOUND-23, D-10): an ordered list of at most
+   * `MAX_ENTITY_MISSILES` keys of `MISSILE_KEYS`, never a count, stored as a
+   * copy. Defaults to the empty list; no spawn path passes one before Phase 38.
+   */
+  missiles?: readonly MissileKey[];
 }
 
 /**

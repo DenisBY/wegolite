@@ -7,18 +7,29 @@
  *
  * The NPC catalogue compiles Oolite's `missiles` and `max_missiles` as data
  * (`missiles` and `maxMissiles` on every record of `src/content/schemas/
- * ship-npc.ts`), but no entity or `SpawnInit` member holds a missile count and
- * no spawn path reads the record's. The first consumer must port missiles and
- * ECM together (CBT-19, Phase 23), which extends this guard to the AI side in
- * its own commit. While nothing consumes the counts, this guard fails, naming
- * the todo, on any of
+ * ship-npc.ts`), and no spawn path reads the record's. Since snapshot version
+ * 7 (Phase 34 plan 34-03, FOUND-23) the entity and its `SpawnInit` hold a
+ * typed missile load, `missiles`, an ordered list of missile keys and never a
+ * count; the four codec modules carry it (spawn gate, hash, snapshot,
+ * sanitizer), and nothing fills it: every NPC still spawns with the empty
+ * list. Phase 38 owes the first load, and retires or rewrites the cases below
+ * with it. The first consumer must port missiles and ECM together (CBT-19),
+ * which extends this guard to the AI side in its own commit. While nothing
+ * fills or consumes the load, this guard fails, naming the todo, on any of
  *
  * - (a) a non-comment read of a `missiles` or `maxMissiles` property (a member
  *   access, a bracket access or a destructuring) in a `.ts` file under
  *   `src/sim/` outside `src/sim/player/` (the player's pylons are a separate,
- *   shipped feature), or in `src/app/session/traffic.ts` (the record bridge);
+ *   shipped feature), or in `src/app/session/traffic.ts` (the record bridge).
+ *   The four codec modules (`CODEC_MODULES`) may read `missiles`, the
+ *   entity's load, and still not `maxMissiles`;
  * - (b) `src/sim/world/entity.ts` declaring a `missiles` or `maxMissiles`
- *   member.
+ *   member other than the exact member lines of `ENTITY_MEMBERS_ALLOWED`,
+ *   each of them once;
+ * - (g) a file of the scope outside the entity module and the four codec
+ *   modules filling the load, that is, a property `missiles:` in an object
+ *   literal (a spawn path, a population draft or the traffic bridge handing
+ *   an NPC a missile).
  *
  * One exemption (plan 23-37): `src/sim/npc/stats.ts` may read `maxMissiles` on
  * one line, where `aiShipKindsFrom` gives the AI's kind facts Oolite's
@@ -54,7 +65,9 @@
  *   `src/sim/world/population/` (a member whose name holds `missile`), while
  *   the view still answers the missile term with that constant: the first
  *   load must port the term from it (Oolite's capacity-and-empty test) and
- *   retire the constant, this case and E-341 together.
+ *   retire the constant, this case and E-341 together. The member lines of
+ *   `ENTITY_MEMBERS_ALLOWED` are exempt, as in (b): they are the typed load
+ *   that nothing fills yet.
  *
  * It keys on tokens, so it is green on the current tree and each trigger has a
  * synthetic input that fails. It is a tripwire, not a proof: a consumer spelled
@@ -96,10 +109,37 @@ const CAPACITY_MODULE = "src/sim/npc/stats.ts";
 /** How many lines of `CAPACITY_MODULE` may read `maxMissiles` (plan 23-37). */
 const CAPACITY_READS_ALLOWED = 1;
 
+/**
+ * The codec of the entity's typed load (plan 34-03): the spawn gate, the hash,
+ * the snapshot and the sanitizer. They may read `missiles`; no other file of
+ * the scope may, and none of them may read `maxMissiles`.
+ */
+const CODEC_MODULES: readonly string[] = [
+  "src/sim/world/world.ts",
+  "src/sim/world/serialize.ts",
+  "src/sim/world/snapshot.ts",
+  "src/sim/world/sanitize.ts",
+];
+
+/**
+ * The missile members the entity module may declare, as whole trimmed lines,
+ * each once: the typed load on `Entity` and on `SpawnInit` (plan 34-03).
+ */
+const ENTITY_MEMBERS_ALLOWED: readonly string[] = [
+  "missiles: MissileKey[];",
+  "missiles?: readonly MissileKey[];",
+];
+
 const RULE =
   `every NPC spawns with zero missiles in v2.4: the compiled missiles and maxMissiles are data only; ` +
   `port missiles and ECM together first (CBT-19 in Phase 23, which extends this guard to the AI side; see ${TODO})`;
 const MEMBER_RULE = `an entity member holds a missile count: ${RULE}`;
+const CODEC_RULE =
+  `plan 34-03 allows the codec modules (${CODEC_MODULES.join(", ")}) to read the entity's load, missiles, ` +
+  `and never the record's maxMissiles: ${RULE}`;
+const FILL_RULE =
+  `the entity's missile load is filled outside its codec: no spawn path, population draft or traffic bridge ` +
+  `gives an NPC a missile before Phase 38 (plan 34-03, FOUND-23): ${RULE}`;
 const CAPACITY_RULE =
   `plan 23-37 allows ${CAPACITY_MODULE} one maxMissiles read, the kind facts' missileCapacity ` +
   `(ShipEntity.m:3521-3524), and no missiles read: ${RULE}`;
@@ -118,9 +158,19 @@ const MISSILES_READ_TOKENS = [
   /\{[^{}]*\bmissiles\b[^{}]*\}\s*=[^=>]/,
 ];
 
+/** A read of the record's capacity, `maxMissiles`, in any of the three forms. */
+const CAPACITY_READ_TOKENS = [
+  /\.\s*maxMissiles\b/,
+  /\[\s*["'`]maxMissiles["'`]\s*\]/,
+  /\{[^{}]*\bmaxMissiles\b[^{}]*\}\s*=[^=>]/,
+];
+
 /** A declared member: `missiles: number;`, `readonly maxMissiles?: number`. */
 const MEMBER_DECLARATION =
   /^\s*(?:readonly\s+)?(?:missiles|maxMissiles)\??\s*:/;
+
+/** (g) The load filled: a property `missiles:` of an object literal. */
+const LOAD_FILL = /(?<![\w$.])missiles\s*:/;
 
 interface SourceFile {
   readonly path: string;
@@ -140,6 +190,20 @@ function inScope(path: string): boolean {
   return path.startsWith("src/sim/") && !path.startsWith(PLAYER_PREFIX);
 }
 
+/**
+ * The indexes of the lines of the entity module that (b) and (f) exempt: for
+ * each member of `ENTITY_MEMBERS_ALLOWED`, the first line that is exactly it.
+ * A second such line, and any other missile member, is not exempt.
+ */
+function allowedMemberLines(lines: readonly string[]): ReadonlySet<number> {
+  const allowed = new Set<number>();
+  for (const member of ENTITY_MEMBERS_ALLOWED) {
+    const index = lines.findIndex((line) => line.trim() === member);
+    if (index >= 0) allowed.add(index);
+  }
+  return allowed;
+}
+
 /** The violations and the exempted capacity reads over `files`. */
 function missileScan(files: readonly SourceFile[]): MissileScan {
   const violations: string[] = [];
@@ -147,10 +211,16 @@ function missileScan(files: readonly SourceFile[]): MissileScan {
   for (const { path, source } of files) {
     if (!inScope(path)) continue;
     const lines = withoutComments(source).split("\n");
+    const exempt =
+      path === ENTITY_MODULE ? allowedMemberLines(lines) : new Set<number>();
     lines.forEach((line, index) => {
       const at = `${path}:${String(index + 1)}`;
       if (READ_TOKENS.some((token) => token.test(line))) {
-        if (path !== CAPACITY_MODULE) {
+        if (CODEC_MODULES.includes(path)) {
+          if (CAPACITY_READ_TOKENS.some((token) => token.test(line))) {
+            violations.push(`${at}: ${CODEC_RULE}`);
+          }
+        } else if (path !== CAPACITY_MODULE) {
           violations.push(`${at}: ${RULE}`);
         } else if (
           !MISSILES_READ_TOKENS.some((token) => token.test(line)) &&
@@ -161,12 +231,39 @@ function missileScan(files: readonly SourceFile[]): MissileScan {
           violations.push(`${at}: ${CAPACITY_RULE}`);
         }
       }
-      if (path === ENTITY_MODULE && MEMBER_DECLARATION.test(line)) {
+      if (
+        path === ENTITY_MODULE &&
+        MEMBER_DECLARATION.test(line) &&
+        !exempt.has(index)
+      ) {
         violations.push(`${at}: ${MEMBER_RULE}`);
       }
     });
   }
   return { violations, allowedReads };
+}
+
+/** Whether (g) watches `path`: the scope outside the entity and its codec. */
+function inFillScope(path: string): boolean {
+  return (
+    inScope(path) && path !== ENTITY_MODULE && !CODEC_MODULES.includes(path)
+  );
+}
+
+/** (g) The load filled outside the entity module and its codec. */
+function loadFillViolations(files: readonly SourceFile[]): readonly string[] {
+  const found: string[] = [];
+  for (const { path, source } of files) {
+    if (!inFillScope(path)) continue;
+    withoutComments(source)
+      .split("\n")
+      .forEach((line, index) => {
+        if (LOAD_FILL.test(line)) {
+          found.push(`${path}:${String(index + 1)}: ${FILL_RULE}`);
+        }
+      });
+  }
+  return found;
 }
 
 /** The violations over `files`: `<path>:<line>: <rule>`. */
@@ -347,6 +444,131 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
       `${sourceOf(tree, "src/sim/player/outfitting.ts")}\nconst n = profile.missiles;\n`,
     );
     expect(missileViolations(player)).toEqual([]);
+  });
+
+  it("lets exactly the four codec modules read the entity's load (plan 34-03)", () => {
+    // Vacuity floor: each codec module does read the load, so the exemption
+    // is exercised, and a fifth module with the same read still fails.
+    for (const path of CODEC_MODULES) {
+      const lines = withoutComments(sourceOf(tree, path)).split("\n");
+      expect(
+        lines.some((line) =>
+          MISSILES_READ_TOKENS.some((token) => token.test(line)),
+        ),
+        path,
+      ).toBe(true);
+      expect(inScope(path)).toBe(true);
+    }
+    expect(CODEC_MODULES).toHaveLength(4);
+    const debris = "src/sim/world/debris.ts";
+    const tripped = withFile(
+      tree,
+      debris,
+      `${sourceOf(tree, debris)}\nconst load = entity.missiles;\n`,
+    );
+    const found = missileViolations(tripped);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(debris);
+    expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+  });
+
+  it("fails on a maxMissiles read in each codec module, naming the todo and plan 34-03", () => {
+    for (const path of CODEC_MODULES) {
+      for (const line of [
+        `const cap = record.maxMissiles;`,
+        `const cap = record["maxMissiles"];`,
+        `const { missiles, maxMissiles } = record;`,
+      ]) {
+        const tripped = withFile(
+          tree,
+          path,
+          `${sourceOf(tree, path)}\n${line}\n`,
+        );
+        const found = missileViolations(tripped);
+        expect(found, `${path}: ${line}`).toHaveLength(1);
+        expect(found[0]).toContain(path);
+        expect(found[0]).toContain("34-03");
+        expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+      }
+    }
+  });
+
+  it("(b) exempts exactly the two typed members of the entity, each once", () => {
+    // Vacuity floor: both allowed lines stand in the entity module.
+    const lines = withoutComments(sourceOf(tree, ENTITY_MODULE)).split("\n");
+    expect(allowedMemberLines(lines).size).toBe(ENTITY_MEMBERS_ALLOWED.length);
+    expect(ENTITY_MEMBERS_ALLOWED).toHaveLength(2);
+    for (const member of [
+      ...ENTITY_MEMBERS_ALLOWED,
+      "missiles: number;",
+      "missiles?: number;",
+      "missiles: MissileKey[] | null;",
+      "readonly maxMissiles: number;",
+    ]) {
+      const tripped = withFile(
+        tree,
+        ENTITY_MODULE,
+        `${sourceOf(tree, ENTITY_MODULE)}\ninterface Probe {\n  ${member}\n}\n`,
+      );
+      const found = missileViolations(tripped);
+      expect(found, member).toHaveLength(1);
+      expect(found[0]).toContain(ENTITY_MODULE);
+      expect(found[0]).toContain("CBT-19");
+    }
+  });
+
+  it("(g) passes on the current tree, with the spawn paths and the bridge in its scope", () => {
+    const scoped = tree.filter((file) => inFillScope(file.path));
+    expect(scoped.length).toBeGreaterThanOrEqual(100);
+    expect(scoped.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        RECORD_BRIDGE,
+        "src/sim/world/populate.ts",
+        "src/sim/world/population/spawn.ts",
+      ]),
+    );
+    expect(inFillScope(ENTITY_MODULE)).toBe(false);
+    for (const path of CODEC_MODULES) expect(inFillScope(path)).toBe(false);
+    const found = loadFillViolations(tree);
+    expect(found, found.join("\n")).toEqual([]);
+  });
+
+  it("(g) fails on a load filled in the populator and in the record bridge, naming the todo and Phase 38", () => {
+    for (const path of ["src/sim/world/populate.ts", RECORD_BRIDGE]) {
+      for (const line of [
+        `const init = { ...base, missiles: ["EQ_MISSILE"] };`,
+        `  missiles: loadOf(record),`,
+        `spawnEntity(world, { kind, missiles : [] }, tick);`,
+      ]) {
+        const tripped = withFile(
+          tree,
+          path,
+          `${sourceOf(tree, path)}\n${line}\n`,
+        );
+        const found = loadFillViolations(tripped);
+        expect(found, `${path}: ${line}`).toHaveLength(1);
+        expect(found[0]).toContain(path);
+        expect(found[0]).toMatch(/:\d+: /);
+        expect(found[0]).toContain("Phase 38");
+        expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
+      }
+    }
+  });
+
+  it("(g) passes on a comment, on another property and outside the scope", () => {
+    const populate = "src/sim/world/populate.ts";
+    const commented = withFile(
+      tree,
+      populate,
+      `${sourceOf(tree, populate)}\n// missiles: ["EQ_MISSILE"] comes with Phase 38\n/* { missiles: [] } */\nconst probe = { maxMissiles: 4, fired_missiles: 0 };\n`,
+    );
+    expect(loadFillViolations(commented)).toEqual([]);
+    const player = withFile(
+      tree,
+      "src/sim/player/outfitting.ts",
+      `${sourceOf(tree, "src/sim/player/outfitting.ts")}\nconst next = { ...profile, missiles: 0 };\n`,
+    );
+    expect(loadFillViolations(player)).toEqual([]);
   });
 });
 
@@ -643,13 +865,15 @@ function missileTermViolations(
   const found: string[] = [];
   for (const { path, source } of files) {
     if (!inSpawnScope(path)) continue;
-    withoutComments(source)
-      .split("\n")
-      .forEach((line, index) => {
-        if (MISSILE_COUNT_DECLARATION.test(line)) {
-          found.push(`${path}:${String(index + 1)}: ${D29_RULE}`);
-        }
-      });
+    const lines = withoutComments(source).split("\n");
+    // The typed load of plan 34-03 is exempt, as in (b): nothing fills it.
+    const exempt =
+      path === ENTITY_MODULE ? allowedMemberLines(lines) : new Set<number>();
+    lines.forEach((line, index) => {
+      if (MISSILE_COUNT_DECLARATION.test(line) && !exempt.has(index)) {
+        found.push(`${path}:${String(index + 1)}: ${D29_RULE}`);
+      }
+    });
   }
   return found;
 }
@@ -693,6 +917,26 @@ describe("the D-29 missile term holds only while no NPC carries a missile count 
     expect(found[0]).toContain("2026-11-25-missiles-and-ecm");
     expect(found[0]).toContain("D-29");
     expect(found[0]).toContain("E-341");
+  });
+
+  it("(f) fails on a second copy of a typed member of the entity: each is allowed once", () => {
+    for (const member of [
+      "missiles: MissileKey[];",
+      "missiles?: readonly MissileKey[];",
+    ]) {
+      // Arrange
+      const source = `${sourceOf(tree, ENTITY_MODULE)}\ninterface Probe {\n  ${member}\n}\n`;
+
+      // Act
+      const found = missileTermViolations(
+        withFile(tree, ENTITY_MODULE, source),
+      );
+
+      // Assert
+      expect(found, member).toHaveLength(1);
+      expect(found[0]).toMatch(/entity\.ts:\d+: /);
+      expect(found[0]).toContain("D-29");
+    }
   });
 
   it("(f) fails on a missile load in a spawn draft", () => {

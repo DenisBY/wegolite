@@ -33,6 +33,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -53,6 +54,7 @@ import {
   MIN_HEAT_INSULATION,
   MAX_HEAT_INSULATION,
 } from "../../../src/sim/world/limits.js";
+import type { MissileKey } from "../../../src/sim/world/limits.js";
 import {
   sanitizeEntity,
   sanitizeStation,
@@ -355,7 +357,9 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ["version 4", set("version", 4), "version"],
     // Version 5 lacks the v6 entity field set (Phase 27, FOUND-21): refused.
     ["version 5", set("version", 5), "version"],
-    ["version 7", set("version", 7), "version"],
+    // Version 6 lacks the v7 field set (Phase 34, FOUND-23): refused.
+    ["version 6", set("version", 6), "version"],
+    ["version 8", set("version", 8), "version"],
     ["worldSeed 1.5", set("worldSeed", 1.5), "world-seed"],
     ["worldSeed -1", set("worldSeed", -1), "world-seed"],
     ["worldSeed 2 ** 32", set("worldSeed", 2 ** 32), "world-seed"],
@@ -850,6 +854,29 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ["lastDumpTick -1", set(`${E0}.lastDumpTick`, -1), "counter"],
     ["lastDumpTick NaN", set(`${E0}.lastDumpTick`, Number.NaN), "counter"],
     ["lastDumpTick as a string", set(`${E0}.lastDumpTick`, "9"), "counter"],
+    // The missile load (FOUND-23, D-10; T-34-04, T-34-05): an array of at most
+    // MAX_ENTITY_MISSILES keys of MISSILE_KEYS, exactly as spelled.
+    ["missiles as a count", set(`${E0}.missiles`, 2), "type"],
+    ["missiles as an object", set(`${E0}.missiles`, {}), "type"],
+    ["missiles null", set(`${E0}.missiles`, null), "type"],
+    [
+      "missiles over MAX_ENTITY_MISSILES",
+      set(`${E0}.missiles`, missileLoad(MAX_ENTITY_MISSILES + 1)),
+      "range",
+    ],
+    ["an unknown missile key", set(`${E0}.missiles`, ["EQ_MINE"]), "range"],
+    [
+      "an unknown key after a known one",
+      set(`${E0}.missiles`, ["EQ_MISSILE", "EQ_QC_MINE"]),
+      "range",
+    ],
+    [
+      "a lower-case missile key",
+      set(`${E0}.missiles`, ["eq_missile"]),
+      "range",
+    ],
+    ["a missile key that is a number", set(`${E0}.missiles`, [1]), "range"],
+    ["a missile key that is null", set(`${E0}.missiles`, [null]), "range"],
     // The lamps (plan 25-07, T-25-17): optional, a boolean.
     ["lightsActive 1", set(`${E0}.lightsActive`, 1), "type"],
     ["lightsActive null", set(`${E0}.lightsActive`, null), "type"],
@@ -1191,9 +1218,9 @@ describe("the steering record in the snapshot", () => {
   const aSteer = (world: World): Entity["steer"] =>
     (world.store.live[0] as Entity).steer;
 
-  it("writes version 6 and the record of every entity", () => {
+  it("writes version 7 and the record of every entity", () => {
     const snapshot = snapshotWorld(richWorld());
-    expect(snapshot.version).toBe(6);
+    expect(snapshot.version).toBe(7);
     const [a, b, c] = snapshot.entities;
     expect(a?.steer).toEqual({
       flightRoll: 0.75,
@@ -2129,8 +2156,8 @@ describe("the v5 entity fields in the snapshot (FOUND-20)", () => {
     }
   });
 
-  it("refuses a snapshot of version 4, 5 or 7 for any entity content", () => {
-    for (const version of [4, 5, 7]) {
+  it("refuses a snapshot of version 4, 5, 6 or 8 for any entity content", () => {
+    for (const version of [4, 5, 6, 8]) {
       const snapshot = jsonOf(richWorld());
       snapshot.version = version;
       expect(reasonOf(snapshot)).toBe("version");
@@ -3282,6 +3309,21 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       name: "one pod launched",
       apply: (e) => {
         e.escapePodsLaunched = 1;
+      },
+    },
+  ],
+  // The missile load (FOUND-23, D-10, snapshot v7).
+  missiles: [
+    {
+      name: "empty to one missile",
+      apply: (e) => {
+        e.missiles = ["EQ_MISSILE"];
+      },
+    },
+    {
+      name: "two types, the hardened one first",
+      apply: (e) => {
+        e.missiles = ["EQ_HARDENED_MISSILE", "EQ_MISSILE"];
       },
     },
   ],
@@ -5274,7 +5316,117 @@ describe("the abandoned-ship state in the snapshot (FOUND-21, plan 27-03)", () =
   });
 });
 
+describe("the missile load in the snapshot (FOUND-23, D-10)", () => {
+  it("should keep the load and its order through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.missiles = ["EQ_HARDENED_MISSILE", "EQ_MISSILE", "EQ_MISSILE"];
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    expect((restored.store.live[0] as Entity).missiles).toEqual([
+      "EQ_HARDENED_MISSILE",
+      "EQ_MISSILE",
+      "EQ_MISSILE",
+    ]);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write the load for every entity, the empty one included", () => {
+    // Arrange
+    const world = richWorld();
+    (world.store.live[1] as Entity).missiles = ["EQ_MISSILE"];
+
+    // Act
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(entities.map((e) => e.missiles)).toEqual([[], ["EQ_MISSILE"], []]);
+  });
+
+  it("should restore a ship without a missile to the empty load", () => {
+    // Act
+    const restored = restoreWorld(snapshotWorld(richWorld()));
+
+    // Assert
+    expect(restored.store.live.map((e) => e.missiles)).toEqual([[], [], []]);
+  });
+
+  it("should refuse a snapshot without the missiles key", () => {
+    // Arrange: the shape of a version-6 entity under the version-7 label.
+    const snapshot = jsonOf(richWorld());
+    delete (getAt(snapshot, E0) as Plain)["missiles"];
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("type");
+  });
+
+  it("should accept a load of exactly MAX_ENTITY_MISSILES and refuse one more", () => {
+    // Arrange
+    const full = jsonOf(richWorld());
+    const over = jsonOf(richWorld());
+    setAt(full, `${E0}.missiles`, missileLoad(MAX_ENTITY_MISSILES));
+    setAt(over, `${E0}.missiles`, missileLoad(MAX_ENTITY_MISSILES + 1));
+
+    // Act / Assert
+    expect(MAX_ENTITY_MISSILES).toBe(32);
+    expect(reasonOf(full)).toBe("accepted");
+    expect(reasonOf(over)).toBe("range");
+  });
+
+  it("should refuse a load with a hole", () => {
+    // Arrange: a sparse array, as only an in-memory caller can pass it.
+    const snapshot = snapshotWorld(richWorld());
+    const sparse = new Array<string>(2);
+    sparse[1] = "EQ_MISSILE";
+    (snapshot.entities[0] as unknown as Plain)["missiles"] = sparse;
+
+    // Act / Assert
+    expect(reasonOf(snapshot)).toBe("range");
+  });
+
+  it("should copy the list at the spawn, in the snapshot and at the restore", () => {
+    // Arrange
+    const given = ["EQ_MISSILE", "EQ_HARDENED_MISSILE"] as const;
+    const callers: MissileKey[] = [...given];
+    const world = createWorld(0x1234abcd);
+    const spawned = spawnOk(world, {
+      ...shipInit(0, null),
+      missiles: callers,
+    });
+
+    // Act: change each copy in turn, after the next one was taken.
+    callers.push("EQ_MISSILE");
+    const snapshot = snapshotWorld(world);
+    spawned.missiles.push("EQ_MISSILE");
+    const restored = restoreWorld(snapshot);
+    (snapshot.entities[0] as EntitySnapshot).missiles.length = 0;
+    const copy = restored.store.live[0] as Entity;
+    const again = snapshotWorld(restored);
+    copy.missiles.reverse();
+
+    // Assert: every copy holds what it held when it was taken.
+    expect(callers).toEqual([...given, "EQ_MISSILE"]);
+    expect(spawned.missiles).toEqual([...given, "EQ_MISSILE"]);
+    expect(snapshot.entities[0]?.missiles).toEqual([]);
+    expect(copy.missiles).toEqual([...given].reverse());
+    expect(again.entities[0]?.missiles).toEqual([...given]);
+  });
+});
+
 // Helpers
+
+/** A load of `count` standard missiles. */
+function missileLoad(count: number): string[] {
+  return Array.from({ length: count }, () => "EQ_MISSILE");
+}
 
 /** Six seed slots with index 1 left as a hole: `[12, <hole>, 7, 0, 255, 99]`. */
 function seedWithHole(): number[] {
