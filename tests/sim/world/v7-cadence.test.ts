@@ -124,6 +124,8 @@ interface CadenceLog {
   endTick: number;
   /** The world at the end, to show nothing rewrote what was set. */
   world: World | undefined;
+  /** The world the restore replaced; undefined in a run without one. */
+  replaced: World | undefined;
 }
 
 class V7Scenario {
@@ -133,6 +135,7 @@ class V7Scenario {
     hashes: new Map(),
     endTick: -1,
     world: undefined,
+    replaced: undefined,
   };
   done = false;
   private world: World | undefined;
@@ -179,6 +182,7 @@ class V7Scenario {
     if (this.world === undefined) return;
     const since = state.tick - START_TICK;
     if (this.interrupted && since === HALF_RUN) {
+      log.replaced = this.world;
       const text = JSON.stringify(snapshotWorld(this.world));
       this.world = restoreWorld(
         parseWorldSnapshot(JSON.parse(text) as unknown),
@@ -248,8 +252,9 @@ describe("the v7 entity field set replays equally at 30, 60 and 144 Hz (FOUND-23
       expect(sorted(interrupted.hashes)).toEqual(sorted(reference.hashes));
       expect(interrupted.endTick).toBe(reference.endTick);
       expect(interrupted.hashes.get(STEPS)).toBe(reference.hashes.get(STEPS));
-      // The run did go through the restore: its world is another object.
-      expect(interrupted.world).not.toBe(logAt(full, hz).world);
+      // This run went through the restore, which gave it another world.
+      expect(interrupted.replaced).toBeDefined();
+      expect(interrupted.world).not.toBe(interrupted.replaced);
       expect(interrupted.world?.store.live[0]).toMatchObject(FULL_FIELDS);
     }
     expect(reference.hashes.has(HALF_RUN)).toBe(true);

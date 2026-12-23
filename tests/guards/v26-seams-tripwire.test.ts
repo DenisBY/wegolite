@@ -13,7 +13,8 @@
  * phase adds the rest, so over the comment-stripped `src` tree this guard
  * fails, naming the phase that owes the work, on
  *
- * - (a) the literal `"shipHitByECM"` outside `src/sim/ai/types.ts` (Phase 35);
+ * - (a) the event name `shipHitByECM`, a handler's key or a posted name,
+ *   outside `src/sim/ai/types.ts` (Phase 35);
  * - (b) `MISSILE_TREE_ID` outside `src/sim/ai/priority/trees.ts` (Phase 35);
  * - (c) `launchAdjust` or `setLaunchAdjust` outside
  *   `src/sim/ai/priority/state.ts` (Phase 35);
@@ -29,12 +30,15 @@
  * - (g) `ecmDueTick` or `setEcmDueTick`, the AI's or the station's, read or
  *   written, outside `src/sim/ai/priority/state.ts` and the four world modules
  *   (Phase 38);
- * - (h) a `forkSeed(` call whose argument list holds `"ecmfit"`,
- *   `"missilefit"`, `"missilelaunch"` or `"ecmproof"`, outside
- *   `src/sim/rng.ts` (Phase 35 for `ecmproof`, Phase 38 for the others). It
- *   matches the call shape across lines;
- * - (i) a population draw (`next` or `nextU32`) with the tag `"missiles"` or
- *   `"ecm"` (Phase 38);
+ * - (h) a `forkSeed(` call whose argument list, read to its balancing
+ *   parenthesis, holds `"ecmfit"`, `"missilefit"`, `"missilelaunch"` or
+ *   `"ecmproof"`, outside `src/sim/rng.ts` (Phase 35 for `ecmproof`, Phase 38
+ *   for the others);
+ * - (i) the population tag `"missiles"` or `"ecm"`, in quotes: in the arguments
+ *   of a draw or a stream (`next`, `nextU32` and every name that ends in
+ *   `stream`: `stream`, `populationStream`, `repopStream`) in any file, and
+ *   anywhere else under `src/sim/` outside the four world modules, where
+ *   `"missiles"` is also the key of the entity's field (Phase 38);
  * - (j) the entity's `nextMissileTick` or `hasEcm` outside
  *   `src/sim/world/entity.ts` and the four world modules (Phase 38). `hasEcm`
  *   is also a fact of the ship and hull records: `src/content/` is out of
@@ -45,9 +49,14 @@
  * - (k) the missile catalogue and the new NPC record fields outside
  *   `src/content/`: `ships-missiles`, `ships-missile-hulls`,
  *   `loadMissileCatalogue` and `loadMissileHulls` (Phase 35),
- *   `missileLaunchPosition` (Phase 38) and a property `exhaust` (Phase 41).
+ *   `missileLaunchPosition` (Phase 38) and a property `exhaust` (Phase 41);
+ * - (l) the packed key `msl` itself outside `src/sim/ai/priority/state.ts` and
+ *   `src/sim/ai/types.ts`, which holds the rule that leaves it out at its
+ *   defaults: a write by the key would pass (c) and (g) (Phases 35 and 38).
  *
- * A read counts in both spellings, `ship.hasEcm` and `const { hasEcm } = ship`.
+ * A read counts in both spellings, `ship.hasEcm` and `const { hasEcm } = ship`,
+ * and every pattern reads the whole file, so either may stand over several
+ * lines.
  *
  * A phase that adds a producer or a reader removes or narrows its rule in the
  * same commit, with the work the rule's message asks for, as the v2.5 guard
@@ -66,13 +75,22 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { listSrcFiles, withoutComments } from "./source-scan.js";
+import {
+  bracedProperty,
+  callSites,
+  lineOf,
+  listSrcFiles,
+  matchLines,
+  withoutComments,
+} from "./source-scan.js";
 
 const REPO_ROOT = process.cwd();
 
 const EVENT_HOME = "src/sim/ai/types.ts";
 const TREE_HOME = "src/sim/ai/priority/trees.ts";
 const AI_STATE = "src/sim/ai/priority/state.ts";
+/** The packed state and the rule that leaves the key out at its defaults. */
+const MSL_HOMES: readonly string[] = [AI_STATE, EVENT_HOME];
 const KIND_HOME = "src/sim/world/ids.ts";
 const ENTITY_MODULE = "src/sim/world/entity.ts";
 const PLAYER_STATE = "src/sim/combat/state.ts";
@@ -100,11 +118,12 @@ const ECM_BLASTS_RULE = `(e) ecmBlasts is read or written outside the four world
 const ECM_DUE_RULE = `(g) ecmDueTick or setEcmDueTick is read or written outside ${AI_STATE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (AI-18) owes the reaction delay of a ship's and of the station's E.C.M. with its writer and its reader together; on the station an absent tick means that no timer runs and 0 is a value; ${RETIRE}`;
 const ECMPROOF_RULE = `(h) forkSeed is called with the reserved v2.6 purpose "ecmproof" outside ${RNG}: Phase 35 (CBT-22) owes the hardened missile's answer to a pulse (_ecmProofMissileResponse, oolite-missileAI.js:88-105) as the purpose's one consumer, and names it in the purpose doc of ${RNG}; ${RETIRE}`;
 const NPC_PURPOSE_RULE = `(h) forkSeed is called with a reserved v2.6 purpose ("ecmfit", "missilefit" or "missilelaunch") outside ${RNG}: Phase 38 (CBT-26, AI-18) owes the E.C.M. fitting roll (ShipEntity.m:336), the type of each missile of a load (ShipEntity.m:3433-3487) and the launch roll with its pick (ShipEntity.m:10521-10532, :10598-10601), each as its purpose's one consumer, named in the purpose doc of ${RNG}; ${RETIRE}`;
-const TAG_RULE = `(i) a population draw uses the reserved tag "missiles" or "ecm" (${TAGS_HOME}): Phase 38 (CBT-26) owes the populator's _setMissiles (oolite-populator.js:2301-2319) and its E.C.M. awards with the comparison against the recorded population (34-PHASE35-TABLES.md section 3); ${RETIRE}`;
+const TAG_RULE = `(i) the reserved population tag "missiles" or "ecm" is used (${TAGS_HOME}): Phase 38 (CBT-26) owes the populator's _setMissiles (oolite-populator.js:2301-2319) and its E.C.M. awards with the comparison against the recorded population (34-PHASE35-TABLES.md section 3); ${RETIRE}`;
 const ENTITY_FIELD_RULE = `(j) the entity's nextMissileTick or hasEcm is used outside ${ENTITY_MODULE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (CBT-26, AI-18) owes the first load, the launch rule and the E.C.M. fitting together, and retires tests/guards/npc-missiles-tripwire.test.ts with D29_MISSILE_TERM in the same change. The name hasEcm is also a fact of the threat assessment on exactly the lines of HAS_ECM_LINES; a further line there, or one in another file, is a new reader; ${RETIRE}`;
 const CATALOGUE_RULE = `(k) the missile catalogue (ships-missiles, ships-missile-hulls, loadMissileCatalogue or loadMissileHulls) is used outside ${CONTENT_PREFIX}: Phase 35 (AI-06) owes its first importer, loaded lazily (D-14), and adds both chunk names, ships-missiles and ships-missile-hulls, to the lazy-chunk pattern of tests/e2e/budget.spec.ts, so that a cold start is shown to request neither; ${RETIRE}`;
 const LAUNCH_POSITION_RULE = `(k) the NPC record field missileLaunchPosition is used outside ${CONTENT_PREFIX}: Phase 38 (CBT-26) owes the launch point of an NPC's missile (ShipEntity.m:10534-10556) with the first launch; ${RETIRE}`;
 const EXHAUST_RULE = `(k) a property exhaust is used outside ${CONTENT_PREFIX}: Phase 41 (WORLD-31) owes the exhaust plumes within the draw-call and frame-time budgets, with the lazy load of the exhaust texture (D-14); ${RETIRE}`;
+const MSL_RULE = `(l) the packed AI key msl is used outside ${MSL_HOMES.join(" and ")}: Phase 35 (AI-06) owes the writer and the reader of its launch adjust, and Phase 38 (AI-18) those of its E.C.M. tick, all through the accessors of ${AI_STATE} (rules c and g), never through the key; ${RETIRE}`;
 
 /** (f) What each member of the player's combat state waits for. */
 const PLAYER_MEMBER_RULES: Readonly<Record<string, string>> = {
@@ -124,24 +143,28 @@ const outside =
 const outsideContent = (path: string): boolean =>
   !path.startsWith(CONTENT_PREFIX);
 
-/** A rule over one comment-stripped line of a file the rule watches. */
-interface LineRule {
+/** A rule over the comment-stripped text of a file the rule watches. */
+interface TokenRule {
   readonly watches: (path: string) => boolean;
+  /** Global: a violation per line on which a match starts. */
   readonly token: RegExp;
   readonly rule: string;
 }
 
 /** A whole-word name: a member access, a destructuring, a key and a call alike. */
-const word = (names: string): RegExp => new RegExp(`\\b(?:${names})\\b`);
+const word = (names: string): RegExp => new RegExp(`\\b(?:${names})\\b`, "g");
 
-/** A property `exhaust`: a member access, a bracket access, a key, or the name inside braces. */
-const EXHAUST_PROPERTY =
-  /\.\s*exhaust\b|\[\s*["'`]exhaust["'`]\s*\]|(?<![\w$.-])exhaust\??\s*:|\{[^{}]*(?<![\w$.-])exhaust\b[^{}]*\}/;
+/** A property `exhaust`: a member access, a bracket access, a key, or the name in a brace list. */
+const EXHAUST_PROPERTY = new RegExp(
+  /\.\s*exhaust\b|\[\s*["'`]exhaust["'`]\s*\]|(?<![\w$.-])exhaust\??\s*:/
+    .source + `|${bracedProperty("exhaust")}`,
+  "g",
+);
 
-const LINE_RULES: readonly LineRule[] = [
+const TOKEN_RULES: readonly TokenRule[] = [
   {
     watches: outside(EVENT_HOME),
-    token: /["'`]shipHitByECM["'`]/,
+    token: word("shipHitByECM"),
     rule: EVENT_RULE,
   },
   {
@@ -156,7 +179,7 @@ const LINE_RULES: readonly LineRule[] = [
   },
   {
     watches: (path) => path.startsWith(SIM_PREFIX) && path !== KIND_HOME,
-    token: /\bkind\??\s*:\s*["'`]missile["'`]/,
+    token: /\bkind\b["'`]?\??\s*:\s*["'`]missile["'`]/g,
     rule: MISSILE_KIND_RULE,
   },
   {
@@ -164,7 +187,7 @@ const LINE_RULES: readonly LineRule[] = [
     token: word("ecmBlasts"),
     rule: ECM_BLASTS_RULE,
   },
-  ...Object.entries(PLAYER_MEMBER_RULES).map(([member, rule]): LineRule => ({
+  ...Object.entries(PLAYER_MEMBER_RULES).map(([member, rule]): TokenRule => ({
     watches: outside(PLAYER_STATE),
     token: word(member),
     rule,
@@ -182,7 +205,7 @@ const LINE_RULES: readonly LineRule[] = [
   {
     watches: outsideContent,
     token:
-      /ships-missiles|ships-missile-hulls|\b(?:loadMissileCatalogue|loadMissileHulls)\b/,
+      /ships-missiles|ships-missile-hulls|\b(?:loadMissileCatalogue|loadMissileHulls)\b/g,
     rule: CATALOGUE_RULE,
   },
   {
@@ -191,6 +214,7 @@ const LINE_RULES: readonly LineRule[] = [
     rule: LAUNCH_POSITION_RULE,
   },
   { watches: outsideContent, token: EXHAUST_PROPERTY, rule: EXHAUST_RULE },
+  { watches: outside(...MSL_HOMES), token: word("msl"), rule: MSL_RULE },
 ];
 
 /** (j) Where a line with `hasEcm` is watched: outside the entity, its codec and the content. */
@@ -216,14 +240,27 @@ const HAS_ECM_LINES: Readonly<Record<string, readonly string[]>> = {
   "src/sim/sim.ts": ['hasEcm: equipment?.has("EQ_ECM") ?? false,'],
 };
 
-/** A `forkSeed(...)` call, its arguments allowing one level of nested calls. */
-const FORK_SEED_CALL = /\bforkSeed\s*\(((?:[^()]|\([^()]*\))*)\)/g;
 const ECMPROOF_PURPOSE = /["'`]ecmproof["'`]/;
 const NPC_PURPOSE = /["'`](?:ecmfit|missilefit|missilelaunch)["'`]/;
 
-/** (i) A draw of a group stream with a reserved tag, across lines. */
-const RESERVED_TAG_DRAW =
-  /\.\s*(?:next|nextU32)\s*\(\s*["'`](?:missiles|ecm)["'`]/g;
+/** (i) The functions that take a population tag: a draw, or a stream by any name. */
+const TAG_CALLEES = "next|nextU32|\\w*[sS]tream";
+const RESERVED_TAG = /["'`](?:missiles|ecm)["'`]/g;
+
+/** (i) Where a reserved tag is watched outside those calls too. */
+const watchesBareTag = (path: string): boolean =>
+  path.startsWith(SIM_PREFIX) && outside(...WORLD_CODEC)(path);
+
+/** (i) The lines of `code` that hold a reserved tag, each once. */
+function reservedTagLines(path: string, code: string): readonly number[] {
+  if (watchesBareTag(path)) return matchLines(code, RESERVED_TAG);
+  const lines = callSites(code, TAG_CALLEES).flatMap(({ argsOffset, args }) =>
+    [...args.matchAll(RESERVED_TAG)].map((tag) =>
+      lineOf(code, argsOffset + tag.index),
+    ),
+  );
+  return [...new Set(lines)];
+}
 
 interface SourceFile {
   readonly path: string;
@@ -235,11 +272,6 @@ interface SeamScan {
   readonly violations: readonly string[];
   /** `<path>:<line>` per exempted `hasEcm` line of `HAS_ECM_LINES`. */
   readonly exemptHasEcm: readonly string[];
-}
-
-/** The 1-based line of `offset` in `text`. */
-function lineAt(text: string, offset: number): number {
-  return text.slice(0, offset).split("\n").length;
 }
 
 /** The indexes of the lines of `path` that `HAS_ECM_LINES` exempts. */
@@ -263,28 +295,26 @@ function seamScan(files: readonly SourceFile[]): SeamScan {
   const exemptHasEcm: string[] = [];
   for (const { path, source } of files) {
     const code = withoutComments(source);
-    const lines = code.split("\n");
-    const exempt = exemptHasEcmLines(path, lines);
-    lines.forEach((line, index) => {
-      const at = `${path}:${String(index + 1)}`;
-      for (const { watches, token, rule } of LINE_RULES) {
-        if (watches(path) && token.test(line))
-          violations.push(`${at}: ${rule}`);
+    for (const { watches, token, rule } of TOKEN_RULES) {
+      if (!watches(path)) continue;
+      for (const line of matchLines(code, token)) {
+        violations.push(`${path}:${String(line)}: ${rule}`);
       }
-      if (watchesHasEcm(path) && HAS_ECM.test(line)) {
-        if (exempt.has(index)) exemptHasEcm.push(at);
+    }
+    if (watchesHasEcm(path)) {
+      const exempt = exemptHasEcmLines(path, code.split("\n"));
+      for (const line of matchLines(code, HAS_ECM)) {
+        const at = `${path}:${String(line)}`;
+        if (exempt.has(line - 1)) exemptHasEcm.push(at);
         else violations.push(`${at}: ${ENTITY_FIELD_RULE}`);
       }
-    });
-    for (const draw of code.matchAll(RESERVED_TAG_DRAW)) {
-      violations.push(
-        `${path}:${String(lineAt(code, draw.index))}: ${TAG_RULE}`,
-      );
+    }
+    for (const line of reservedTagLines(path, code)) {
+      violations.push(`${path}:${String(line)}: ${TAG_RULE}`);
     }
     if (path === RNG) continue;
-    for (const call of code.matchAll(FORK_SEED_CALL)) {
-      const at = `${path}:${String(lineAt(code, call.index))}`;
-      const args = call[1] ?? "";
+    for (const { offset, args } of callSites(code, "forkSeed")) {
+      const at = `${path}:${String(lineOf(code, offset))}`;
       if (ECMPROOF_PURPOSE.test(args))
         violations.push(`${at}: ${ECMPROOF_RULE}`);
       if (NPC_PURPOSE.test(args)) violations.push(`${at}: ${NPC_PURPOSE_RULE}`);
@@ -355,9 +385,9 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       expect(paths).toContain(path);
     }
     // The scan sees the existing forkSeed calls (rule h is not vacuous).
-    const calls = tree.flatMap((file) => [
-      ...withoutComments(file.source).matchAll(FORK_SEED_CALL),
-    ]);
+    const calls = tree.flatMap((file) =>
+      callSites(withoutComments(file.source), "forkSeed"),
+    );
     expect(calls.length).toBeGreaterThanOrEqual(10);
 
     const found = seamViolations(tree);
@@ -371,6 +401,9 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     expect(homeHolds(TREE_HOME, /\bMISSILE_TREE_ID = "missile"/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetLaunchAdjust\b/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetEcmDueTick\b/)).toBe(true);
+    for (const path of MSL_HOMES) {
+      expect(homeHolds(path, /"msl"/), path).toBe(true);
+    }
     expect(homeHolds(KIND_HOME, /"missile"/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bnextMissileTick\b/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bhasEcm\b/)).toBe(true);
@@ -416,6 +449,8 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       [CATALOGUE_RULE, "Phase 35", "AI-06"],
       [LAUNCH_POSITION_RULE, "Phase 38", "CBT-26"],
       [EXHAUST_RULE, "Phase 41", "WORLD-31"],
+      [MSL_RULE, "Phase 35", "AI-06"],
+      [MSL_RULE, "Phase 38", "AI-18"],
     ];
     for (const [rule, phase, requirement] of owed) {
       expect(rule).toContain(phase);
@@ -434,13 +469,20 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     expect(CATALOGUE_RULE).toContain("tests/e2e/budget.spec.ts");
   });
 
-  it('(a) should fail on the literal "shipHitByECM" outside the event names', () => {
+  it("(a) should fail on shipHitByECM as a handler's key and as a posted name outside the event names", () => {
     for (const path of [PROBE, "src/sim/ai/priority/handlers.ts"]) {
       const found = violationsOf(tree, path, [
-        'export const handled = { shipHitByECM: "missile_shipHitByECM" };',
+        "export const missile = {",
+        '  shipHitByECM: "missile_shipHitByECM",',
+        "};",
         'export const posted = { name: "shipHitByECM" };',
+        // The response's own name is no use of the event.
+        'export const response = "missile_shipHitByECM";',
       ]);
-      expect(found, path).toEqual([`${path}:2: ${EVENT_RULE}`]);
+      expect(found, path).toEqual([
+        `${path}:2: ${EVENT_RULE}`,
+        `${path}:4: ${EVENT_RULE}`,
+      ]);
     }
   });
 
@@ -478,6 +520,19 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     const path = "src/sim/world/missile-spawn.ts";
     expect(violationsOf(tree, path, lines)).toEqual([
       `${path}:2: ${MISSILE_KIND_RULE}`,
+    ]);
+    // The key in quotes, and the value on the next line.
+    expect(
+      violationsOf(tree, path, [
+        'export const quoted = { "kind": "missile" };',
+        "export const broken = {",
+        "  kind:",
+        '    "missile",',
+        "};",
+      ]),
+    ).toEqual([
+      `${path}:1: ${MISSILE_KIND_RULE}`,
+      `${path}:3: ${MISSILE_KIND_RULE}`,
     ]);
     // A comparison decides on a kind and builds nothing; the render layer and
     // the kind's own declaration are outside the rule.
@@ -597,6 +652,23 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     }
   });
 
+  it("(h) should read the arguments of forkSeed to their end, whatever they nest", () => {
+    const path = "src/sim/world/ecm-fit.ts";
+    const found = violationsOf(tree, path, [
+      'import { forkSeed } from "../rng.js";',
+      "export const deep = (world: never, id: number): number =>",
+      '  forkSeed(world.seed, Math.max(idOf(shipOf(id)), 0), "ecmfit");',
+      "export const text = (world: never): number =>",
+      '  forkSeed(world.seed, idOf(")"), "ecmproof");',
+      // The purpose stands behind the call, not in it.
+      'export const after = [forkSeed(1, idOf(shipOf(2)), "podfit"), "ecmfit"];',
+    ]);
+    expect(found).toEqual([
+      `${path}:3: ${NPC_PURPOSE_RULE}`,
+      `${path}:5: ${ECMPROOF_RULE}`,
+    ]);
+  });
+
   it("(h) should allow the purposes in rng.ts, and any other purpose and the bare names anywhere", () => {
     expect(
       seamViolations(
@@ -637,9 +709,54 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     const first = sourceOf(tree, path).split("\n").length + 1;
     expect(found).toEqual([
       `${path}:${String(first)}: ${TAG_RULE}`,
-      `${path}:${String(first + 2)}: ${TAG_RULE}`,
+      `${path}:${String(first + 3)}: ${TAG_RULE}`,
     ]);
     expect(TAG_RULE).toContain("Phase 38");
+  });
+
+  it("(i) should fail on a reserved tag in every spelling the spawn paths use", () => {
+    const path = "src/sim/world/population/loads.ts";
+    const found = violationsOf(tree, path, [
+      'export const own = stream("missiles");',
+      "export const initial = populationStream(",
+      "  seedOf(world),",
+      "  ordinal,",
+      "  groupIndex,",
+      '  "ecm",',
+      ");",
+      'export const later = repopStream(seedOf(world), roll, gate, "missiles");',
+      "type LoadTag = Extract<",
+      "  PopulationTag,",
+      '  "pick" | "missiles"',
+      ">;",
+      'export const tag: PopulationTag = "ecm";',
+      'export const kept = repopStream(seedOf(world), roll, gate, "cargo");',
+    ]);
+    expect(found).toEqual(
+      [1, 6, 8, 11, 13].map((line) => `${path}:${String(line)}: ${TAG_RULE}`),
+    );
+  });
+
+  it("(i) should fail on a draw in a world module, whose field key alone is allowed", () => {
+    for (const path of WORLD_CODEC) {
+      const source = sourceOf(tree, path);
+      const first = source.split("\n").length + 1;
+      const found = seamViolations(
+        withFile(
+          tree,
+          path,
+          [
+            source,
+            'const key = read(record, "missiles");',
+            'const draw = populationStream(seedOf(world), 0, 0, "missiles");',
+            "",
+          ].join("\n"),
+        ),
+      );
+      expect(found, path).toEqual([
+        `${path}:${String(first + 1)}: ${TAG_RULE}`,
+      ]);
+    }
   });
 
   it("(j) should fail on the entity's next launch tick read directly, destructured or written", () => {
@@ -746,6 +863,26 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     }
   });
 
+  it("(k) should fail on a property exhaust in quotes, by shorthand and destructured over several lines", () => {
+    const path = "src/render/npc-probe.ts";
+    const found = violationsOf(tree, path, [
+      "const {",
+      "  mass,",
+      "  exhaust,",
+      "} = record;",
+      "const { exhaust: plumes } = record;",
+      "const { exhaust = [] } = record;",
+      'export const quoted = { "exhaust": plumes };',
+      "export const built = { ...record, exhaust };",
+      "export const nested = ({ hull: { mass }, exhaust }: never) => mass;",
+    ]);
+    expect(found).toEqual(
+      [3, 5, 6, 7, 8, 9].map(
+        (line) => `${path}:${String(line)}: ${EXHAUST_RULE}`,
+      ),
+    );
+  });
+
   it("(k) should leave the content folder and the word exhaust in a message alone", () => {
     expect(
       violationsOf(tree, "src/content/ships-missiles.ts", [
@@ -759,6 +896,18 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
         'export const message = "a forged file cannot exhaust the stack";',
       ]),
     ).toEqual([]);
+  });
+
+  it("(l) should fail on the packed key msl outside the packed state and the rule of its rest", () => {
+    const path = "src/sim/world/missile-spawn.ts";
+    const found = violationsOf(tree, path, [
+      'writeSlot(ai.params, "msl", [tick, 0]);',
+      "export const params = { msl: [0, 1] };",
+      "export const due = ai.params.msl;",
+    ]);
+    expect(found).toEqual(
+      [1, 2, 3].map((line) => `${path}:${String(line)}: ${MSL_RULE}`),
+    );
   });
 
   it("should allow a comment naming every seam anywhere", () => {

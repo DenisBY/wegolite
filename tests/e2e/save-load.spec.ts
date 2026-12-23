@@ -1013,11 +1013,11 @@ test("a mixed missile rack survives Continue and a manual Save in pylon order", 
   page,
 }) => {
   // The new-game rack is three plain missiles and the fixture's own default is
-  // an empty one, so neither can pass for this rack.
+  // an empty one, so neither can pass for this rack; nor can its own reverse.
   const rack = [
     "EQ_HARDENED_MISSILE",
-    "EQ_MISSILE",
     "EQ_HARDENED_MISSILE",
+    "EQ_MISSILE",
   ] as const;
   const errors = collectErrors(page);
   await boot(page);

@@ -34,7 +34,7 @@
  */
 
 import type { AiComponent, AiKey, ParamValue } from "../ai/types.js";
-import { AI_KEYS } from "../ai/types.js";
+import { AI_KEYS, isParamAtRest } from "../ai/types.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
@@ -1283,6 +1283,7 @@ function parseParamValue(value: unknown, path: string): ParamValue {
   return out;
 }
 
+/** The params of one AI; a param at rest is left out (`isParamAtRest`). */
 function parseParams(value: unknown, path: string): Record<string, ParamValue> {
   const o = asObject(value, path, undefined);
   const keys = Object.keys(o).sort(compareCodeUnits);
@@ -1295,7 +1296,8 @@ function parseParams(value: unknown, path: string): Record<string, ParamValue> {
     if (key.length === 0 || key.length > MAX_SNAPSHOT_STRING_LENGTH) {
       fail("string", at, "param key length is out of range");
     }
-    out[key] = parseParamValue(read(o, key), at);
+    const param = parseParamValue(read(o, key), at);
+    if (!isParamAtRest(key, param)) out[key] = param;
   }
   return out;
 }

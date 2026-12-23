@@ -191,9 +191,9 @@ export interface PlayerCombatState {
    * tenth of a light year that is not in the tank yet. One value that the sun
    * skim (Phase 30) and the later player injectors (CBT-21) share, as
    * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
-   * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
-   * with the injectors too: Oolite's burn and leak loops add 1 for each unit of
-   * fuel they take and run only with fuel above 0 (`PlayerEntity.m:2775-2780`,
+   * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 is kept
+   * with the injectors too: Oolite's own value rests below 0 only when its burn
+   * or leak loop empties the tank first (`PlayerEntity.m:2775-2780`,
    * `:2802-2812`; see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump
    * keeps it and `dockReset` sets it to 0, so it needs no save field: a docked
    * state, the only one that is saved, always has it at 0 (Phase 30).

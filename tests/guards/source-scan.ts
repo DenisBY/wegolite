@@ -3,8 +3,9 @@
 
 /**
  * The shared source scanner of the source-text guards: strip comments, report a
- * line number, list files under a repository directory and list the `.ts`
- * files under `src`. One home, so a fix to the
+ * line number, find a pattern, a property of a brace list or the calls of a
+ * function across lines, list files under a repository directory and list the
+ * `.ts` files under `src`. One home, so a fix to the
  * comment lexer is one edit (the review of Phase 17, Sonnet WR-01).
  *
  * Comments are found by the TypeScript scanner (`ts.createScanner`, the
@@ -168,6 +169,75 @@ export function lineOf(text: string, offset: number): number {
     if (text[index] === "\n") line += 1;
   }
   return line;
+}
+
+/**
+ * The 1-based lines of `code` on which a match of the global `pattern` starts,
+ * ascending, each once. The pattern sees the whole text, so it may cross lines.
+ */
+export function matchLines(code: string, pattern: RegExp): readonly number[] {
+  const lines = new Set<number>();
+  for (const match of code.matchAll(pattern)) {
+    lines.add(lineOf(code, match.index));
+  }
+  return [...lines];
+}
+
+/**
+ * The regex source of a property of a brace list, after its `{` or a comma on
+ * the same line or an earlier one: a shorthand or destructured name, or a
+ * quoted key. `names` is an alternation. A plain key, `name:`, is left to the
+ * caller. An argument between two commas reads the same and matches too.
+ */
+export function bracedProperty(names: string): string {
+  return (
+    `(?<=[{,]\\s*)(?:${names})(?=\\s*[,}=])` +
+    `|(?<=[{,]\\s*\\[?)["'\`](?:${names})["'\`]\\]?\\s*:`
+  );
+}
+
+interface CallSite {
+  /** The offset of the callee's name. */
+  readonly offset: number;
+  /** The offset of the first character after the opening parenthesis. */
+  readonly argsOffset: number;
+  /** The argument text up to the balancing parenthesis. */
+  readonly args: string;
+}
+
+/**
+ * Every call in `code` of a function whose whole name matches `callee`, a regex
+ * source, with its arguments whatever calls they nest. A parenthesis inside a
+ * string or a template does not count; one inside a regex literal does.
+ */
+export function callSites(code: string, callee: string): readonly CallSite[] {
+  const call = new RegExp(`(?<![\\w$])(?:${callee})\\s*\\(`, "g");
+  return [...code.matchAll(call)].map(({ index, 0: head }) => {
+    const argsOffset = index + head.length;
+    const end = closingParenthesis(code, argsOffset);
+    return { offset: index, argsOffset, args: code.slice(argsOffset, end) };
+  });
+}
+
+/** The offset of the `)` that closes the list open at `from`, or the end of `code`. */
+function closingParenthesis(code: string, from: number): number {
+  let depth = 1;
+  let quote: string | undefined;
+  for (let index = from; index < code.length; index += 1) {
+    const char = code.charAt(index);
+    if (quote !== undefined) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+    } else if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return code.length;
 }
 
 /**

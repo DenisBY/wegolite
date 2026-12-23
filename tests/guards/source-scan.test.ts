@@ -14,9 +14,12 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  bracedProperty,
+  callSites,
   lineOf,
   listFilesUnder,
   listSrcFiles,
+  matchLines,
   readdirIfPresent,
   withoutComments,
 } from "./source-scan.js";
@@ -280,6 +283,56 @@ describe("readdirIfPresent", () => {
 
     // Assert
     expect(error?.code).toBe("ENOTDIR");
+  });
+});
+
+describe("matchLines", () => {
+  it("should give each line on which a match starts once, also when the match crosses lines", () => {
+    expect(matchLines("a: 1, a: 2\nb\na:\n  3", /\ba:\s*\d/g)).toEqual([1, 3]);
+    expect(matchLines("b", /\ba\b/g)).toEqual([]);
+  });
+});
+
+describe("bracedProperty", () => {
+  it.each([
+    ["a shorthand", "f({ ...init, load });", 1],
+    ["a destructured name on its own line", "const {\n  load,\n} = x;", 2],
+    ["a destructured name with a default", "const { load = [] } = x;", 1],
+    ["a quoted key", "const x = {\n  'load': 1,\n};", 2],
+    ["a computed quoted key", 'const x = { ["load"]: 1 };', 1],
+  ])("should find %s", (_name, code, line) => {
+    expect(matchLines(code, new RegExp(bracedProperty("load"), "g"))).toEqual([
+      line,
+    ]);
+  });
+
+  it.each([
+    ["a longer name", "f({ payload, loads });"],
+    ["a list of one name", "return [load];"],
+    ["a sentence", 'const text = "cannot load the file";'],
+  ])("should not find %s", (_name, code) => {
+    expect(matchLines(code, new RegExp(bracedProperty("load"), "g"))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("callSites", () => {
+  it("should read the arguments to the balancing parenthesis, over lines and past strings", () => {
+    const code = [
+      'x = fork(a(b(c)), ")", "it\\"s)",',
+      "  `(`);",
+      "y = myfork(1) + fork (2);",
+    ].join("\n");
+
+    const calls = callSites(code, "fork");
+
+    expect(calls.map((call) => call.args)).toEqual([
+      'a(b(c)), ")", "it\\"s)",\n  `(`',
+      "2",
+    ]);
+    expect(calls.map((call) => lineOf(code, call.offset))).toEqual([1, 3]);
+    expect(code.slice(calls[1]?.argsOffset)).toBe("2);");
   });
 });
 

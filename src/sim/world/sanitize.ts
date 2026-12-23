@@ -87,9 +87,10 @@
  *
  * Counting. `repairs` grows by one per call that repaired anything, however
  * many fields it repaired, saturating at `MAX_UINT32`. Normalisations never
- * count: `-0` becomes `0`, and an orientation outside `QUAT_UNIT_TOLERANCE`
- * that renormalises back inside it is not a repair. The return value is true
- * exactly when `repairs` grew.
+ * count: `-0` becomes `0`, an AI param at rest is left out (`isParamAtRest`),
+ * and an orientation outside `QUAT_UNIT_TOLERANCE` that renormalises back
+ * inside it is not a repair. The return value is true exactly when `repairs`
+ * grew.
  *
  * Idempotent: a second call right after the first returns false and changes no
  * bit (per numeric leaf, compared with `Object.is`), and a clean entity is left
@@ -104,7 +105,7 @@
  */
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
-import { AI_KEYS } from "../ai/types.js";
+import { AI_KEYS, isParamAtRest } from "../ai/types.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
@@ -387,8 +388,9 @@ function cleanParam(value: unknown): CleanedParam {
 
 /**
  * Clean `ai.params`. `value` is a fresh null-prototype dictionary only when
- * something changed (a repair or a `-0` normalisation); undefined means the
- * original is already clean. `repaired` is true for a counted change.
+ * something changed (a repair, a `-0` normalisation or a param at rest left
+ * out, `isParamAtRest`); undefined means the original is already clean.
+ * `repaired` is true for a counted change.
  */
 function cleanParams(params: unknown): {
   value: Record<string, ParamValue> | undefined;
@@ -422,6 +424,10 @@ function cleanParams(params: unknown): {
       continue;
     }
     if (cleaned.repaired) repaired = true;
+    if (isParamAtRest(key, cleaned.value)) {
+      changed = true;
+      continue;
+    }
     if (cleaned.changed) changed = true;
     kept.push([key, cleaned.value]);
   }
@@ -1577,9 +1583,9 @@ function hasExactKeys(
   value: Record<string, unknown>,
   keys: readonly string[],
 ): boolean {
-  const own = Object.keys(value);
   return (
-    own.length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+    Object.keys(value).every((key) => keys.includes(key)) &&
+    keys.every((key) => Object.hasOwn(value, key))
   );
 }
 
@@ -1836,11 +1842,13 @@ export function sanitizeEcmBlasts(world: World): number {
 /**
  * Whether `entry` is exactly one running blast: an owner that is the main
  * station or an issued id from the player's up, a bounded position, a uint32
- * start tick and 1 to `ECM_BLAST_PULSES` pulses left.
+ * start tick and 1 to `ECM_BLAST_PULSES` pulses left. The entry and its
+ * position are records, never arrays with the right keys, as for the parser.
  */
 function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
   if (
     !isObject(entry) ||
+    isUnknownArray(entry) ||
     !hasExactKeys(entry, ["ownerId", "position", "startTick", "pulsesLeft"])
   ) {
     return false;
@@ -1850,8 +1858,9 @@ function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
     (ownerId === MAIN_STATION_ID ||
       (isIdAtLeast(ownerId, PLAYER_ID) && ownerId < nextId)) &&
     isObject(position) &&
+    !isUnknownArray(position) &&
     hasExactKeys(position, ["x", "y", "z"]) &&
-    Object.values(position).every(
+    [position["x"], position["y"], position["z"]].every(
       (v) => typeof v === "number" && isBounded(v),
     ) &&
     isIdAtLeast(entry["startTick"], 0) &&

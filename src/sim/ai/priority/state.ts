@@ -97,6 +97,7 @@
 import type { Vec3 } from "../../math.js";
 import type { EntityId } from "../../world/ids.js";
 import type { AiComponent, ParamValue } from "../types.js";
+import { MSL_DEFAULTS, isParamAtRest } from "../types.js";
 
 /**
  * Oolite's `MAX_TARGETS` (`ShipEntity.h:38`): at most 24 defense targets. A
@@ -530,21 +531,17 @@ export function readSlot<K extends PriorityParamKey>(
 
 /**
  * Store `list` under `key`, on both ways a list is stored (`writeSlot`, which
- * `writeState` uses, and `setTupleEntries`, which `writeEntry` uses). The one
- * rule of `msl` (plan 34-06, D-02) stands here: with both entries at their
- * defaults the key is removed, so never set, set then cleared, and cleared
- * then restored give the same params. Every other list is stored as it is.
+ * `writeState` uses, and `setTupleEntries`, which `writeEntry` uses). An `msl`
+ * with both entries at their defaults is removed (`isParamAtRest`, plan 34-06,
+ * D-02), so never set, set then cleared, and cleared then restored give the
+ * same params. Every other list is stored as it is.
  */
 function storeList(
   params: Record<string, ParamValue>,
   key: PriorityParamKey,
   list: readonly (number | string)[],
 ): void {
-  if (
-    key === "msl" &&
-    list.length === TUPLE_DEFAULTS.msl.length &&
-    list.every((value, index) => value === TUPLE_DEFAULTS.msl[index])
-  ) {
+  if (isParamAtRest(key, list)) {
     Reflect.deleteProperty(params, key);
     return;
   }
@@ -648,7 +645,7 @@ const TUPLE_DEFAULTS = Object.freeze({
   refs: Object.freeze([0, 0, 0, 0, 0, 0]),
   gp: Object.freeze([-1, 0]),
   timers: Object.freeze([0, 0, 0, 0, 0, 0, 0, 0, 0]),
-  msl: Object.freeze([0, 0]),
+  msl: MSL_DEFAULTS,
   __cache: Object.freeze([-1, 0, 0, 0, -1, 0, -1, -1, -1, -1]),
   __ltcache: Object.freeze([
     0, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, 0, 0, 0,

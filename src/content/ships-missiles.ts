@@ -26,7 +26,10 @@
 
 import { ShipHullCatalogueSchema } from "./schemas/ship-hull.js";
 import type { ShipHullCatalogue } from "./schemas/ship-hull.js";
-import { MissileCatalogueSchema } from "./schemas/ship-missile.js";
+import {
+  MISSILE_IDENTITIES,
+  MissileCatalogueSchema,
+} from "./schemas/ship-missile.js";
 import type { MissileCatalogue } from "./schemas/ship-missile.js";
 
 const MISSILES_PATH = "./generated/ships-missiles.json";
@@ -39,6 +42,21 @@ const lazyMissiles = import.meta.glob("./generated/ships-missiles.json", {
 const lazyMissileHulls = import.meta.glob(
   "./generated/ships-missile-hulls.json",
   { query: "?raw", import: "default" },
+);
+
+/** The hull catalogue of exactly the two missiles, each once. */
+const MissileHullsSchema = ShipHullCatalogueSchema.refine(
+  (hulls) => {
+    const keys = Object.keys(MISSILE_IDENTITIES);
+    return (
+      hulls.length === keys.length &&
+      keys.every((key) => hulls.some((hull) => hull.key === key))
+    );
+  },
+  {
+    path: ["keys"],
+    message: `expected exactly the hulls ${Object.keys(MISSILE_IDENTITIES).join(" and ")}`,
+  },
 );
 
 let cachedCatalogue: Promise<MissileCatalogue> | undefined;
@@ -80,7 +98,7 @@ export function loadMissileHulls(): Promise<ShipHullCatalogue> {
         `Wegolite: expected the missile hulls at ${MISSILE_HULLS_PATH}, but they are missing.`,
       );
     }
-    const parsed = ShipHullCatalogueSchema.safeParse(
+    const parsed = MissileHullsSchema.safeParse(
       JSON.parse(await load()) as unknown,
     );
     if (!parsed.success) {
