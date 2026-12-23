@@ -3,20 +3,20 @@ phase: 34
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-23
 plans_reviewed: [34-01-PLAN.md, 34-02-PLAN.md, 34-03-PLAN.md, 34-04-PLAN.md, 34-05-PLAN.md, 34-06-PLAN.md, 34-07-PLAN.md, 34-08-PLAN.md, 34-09-PLAN.md, 34-10-PLAN.md, 34-11-PLAN.md, 34-12-PLAN.md, 34-13-PLAN.md, 34-14-PLAN.md]
-reviewed_commit: 944a05ee
-round: 2
+reviewed_commit: 74f48a63
+round: 3
 models:
   claude-opus: "opus (alias, subagent)"
   claude-fable: "fable (alias, subagent)"
-  codex: "gpt-6.3-astra (reasoning=high) in round 1, gpt-6.2-sol (reasoning=high) in round 2"
+  codex: "gpt-6.3-astra (reasoning=high) in round 1, gpt-6.2-sol (reasoning=high) in rounds 2 and 3"
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 2, 1); was BLOCKING (round 1, 12)"
-  claude-fable: "NON-BLOCKING (round 2, 5); was BLOCKING (round 1, 12)"
-  codex: "BLOCKING (round 2, 7); BLOCKING (round 1, 30)"
-  opencode-subq: "NON-BLOCKING (round 2, 4); NON-BLOCKING (round 1, 25)"
-  opencode-deepseek: "NON-BLOCKING (round 2, 8); was BLOCKING (round 1, 5)"
+  claude-opus: "NON-BLOCKING (round 3, 1); NON-BLOCKING (round 2, 1); was BLOCKING (round 1, 12)"
+  claude-fable: "NON-BLOCKING (round 3, 3); NON-BLOCKING (round 2, 5); was BLOCKING (round 1, 12)"
+  codex: "NON-BLOCKING (round 3, 1); was BLOCKING (round 2, 7); BLOCKING (round 1, 30)"
+  opencode-subq: "NON-BLOCKING (round 3, 0); NON-BLOCKING (round 2, 4); NON-BLOCKING (round 1, 25)"
+  opencode-deepseek: "NON-BLOCKING (round 3, 0); NON-BLOCKING (round 2, 8); was BLOCKING (round 1, 5)"
 ---
 
 # Phase 34 plan review
@@ -127,3 +127,16 @@ blocks; every finding is cheap and is applied.
 | R2-14 | 34-14 | LOW | Codex | The companion check asks for the proven class `trader mother` by name and for numeric floors. |
 | R2-15 | 34-14 | LOW | Codex | `goldens.check` and `fixtures.check` are compared with fresh output, as `content-goldens.check` is. |
 | R2-16 | 34-14 | LOW | DeepSeek | The `r1` rows of GATE.md are checked too. |
+
+## Round 3 (the diff `42f052db..74f48a63`)
+
+Same five reviewers, Codex `gpt-6.2-sol` at `high` (narrow round), brief `.review-diagnostics/20261223-round3/brief.md`. All five
+verdicts are NON-BLOCKING and all call R2-1 to R2-16 closed, so the review loop ends here. The remaining findings are applied with
+one-line edits:
+
+| Id | Plan | Severity | By | Finding and disposition |
+|---|---|---|---|---|
+| R3-1 | 34-12 | MEDIUM | Opus | 34-05 now changes `src/sim/combat/death.ts`, which FIDELITY row E-180 cites, but the cell table had no row for it. Applied: the row is added, 67 cells in ten files. A comparison of all files the plans change with all files FIDELITY cites shows no other gap. |
+| R3-2 | 34-05 | LOW | Codex, Fable | A blank pylon list of a wrong length matched two repair rules. Applied: a blank list of any length means absent and counts no repair. |
+| R3-3 | 34-07 | LOW | Fable | The fresh comparison of the content goldens would fail on any rerun after wave 8. Applied: only goldens and fixtures are compared fresh; `fails_when` follows. |
+| R3-4 | 34-06 | LOW | Fable | "The two places that do so today" was inexact. Applied: "that can store `msl`". |
