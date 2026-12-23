@@ -257,7 +257,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 34-04-PLAN.md — the world's E.C.M. blasts and the station's due tick
-- [ ] 34-05-PLAN.md — the player's missile, lock, target-memory, E.C.M. and injector state, and the accumulator bound
+- [ ] 34-05-PLAN.md — the player's missile, lock, target-memory, E.C.M. and injector state
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 34-06-PLAN.md — the AI's missile timers, reserved names, the v2.6 seams guard and the two tables for Phase 35
