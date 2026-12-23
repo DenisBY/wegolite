@@ -8,8 +8,8 @@
  * and collision radius) and the octree of each model live in generated files of
  * their own and are loaded only when something asks for them: the globs below
  * are non-eager, so Vite splits each file into a chunk that the first load
- * never fetches. The hulls are not in `ships-hulls.json`, which every session
- * start fetches.
+ * never fetches. The hulls are not part of the boot-time hull file (the
+ * `ships-hulls` loader), which every session start fetches.
  *
  * Nothing imports this module until Phase 35. Its first consumer also owes the
  * prefetch of the catalogue, the hulls and the models while docked (D-14), so
