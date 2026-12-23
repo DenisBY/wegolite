@@ -44,6 +44,24 @@ export type AiKey = (typeof AI_KEYS)[number];
 export type ParamValue =
   null | boolean | number | string | readonly (number | string)[];
 
+/** Both entries of the packed param `msl` (`./priority/state.ts`) at rest. */
+export const MSL_DEFAULTS: readonly [number, number] = Object.freeze([0, 0]);
+
+/**
+ * Whether `key` with `value` is a param that is never stored: an `msl` with
+ * both entries at their defaults (FOUND-23, D-02). Every writer of params asks
+ * here (the packed state, the spawn copy, the snapshot parser and the
+ * sanitiser), so a ship at rest has one params text and one hash.
+ */
+export function isParamAtRest(key: string, value: ParamValue): boolean {
+  return (
+    key === "msl" &&
+    Array.isArray(value) &&
+    value.length === MSL_DEFAULTS.length &&
+    value.every((entry, index) => entry === MSL_DEFAULTS[index])
+  );
+}
+
 /** The AI state of one entity. Integer ticks; `wakeTick` 0 means none. */
 export interface AiComponent {
   aiKey: AiKey;

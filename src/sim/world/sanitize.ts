@@ -87,9 +87,10 @@
  *
  * Counting. `repairs` grows by one per call that repaired anything, however
  * many fields it repaired, saturating at `MAX_UINT32`. Normalisations never
- * count: `-0` becomes `0`, and an orientation outside `QUAT_UNIT_TOLERANCE`
- * that renormalises back inside it is not a repair. The return value is true
- * exactly when `repairs` grew.
+ * count: `-0` becomes `0`, an AI param at rest is left out (`isParamAtRest`),
+ * and an orientation outside `QUAT_UNIT_TOLERANCE` that renormalises back
+ * inside it is not a repair. The return value is true exactly when `repairs`
+ * grew.
  *
  * Idempotent: a second call right after the first returns false and changes no
  * bit (per numeric leaf, compared with `Object.is`), and a clean entity is left
@@ -104,7 +105,7 @@
  */
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
-import { AI_KEYS } from "../ai/types.js";
+import { AI_KEYS, isParamAtRest } from "../ai/types.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
@@ -387,8 +388,9 @@ function cleanParam(value: unknown): CleanedParam {
 
 /**
  * Clean `ai.params`. `value` is a fresh null-prototype dictionary only when
- * something changed (a repair or a `-0` normalisation); undefined means the
- * original is already clean. `repaired` is true for a counted change.
+ * something changed (a repair, a `-0` normalisation or a param at rest left
+ * out, `isParamAtRest`); undefined means the original is already clean.
+ * `repaired` is true for a counted change.
  */
 function cleanParams(params: unknown): {
   value: Record<string, ParamValue> | undefined;
@@ -422,6 +424,10 @@ function cleanParams(params: unknown): {
       continue;
     }
     if (cleaned.repaired) repaired = true;
+    if (isParamAtRest(key, cleaned.value)) {
+      changed = true;
+      continue;
+    }
     if (cleaned.changed) changed = true;
     kept.push([key, cleaned.value]);
   }

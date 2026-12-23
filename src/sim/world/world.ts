@@ -17,7 +17,7 @@
  */
 
 import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
-import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
+import { AI_EVENT_NAMES, AI_KEYS, isParamAtRest } from "../ai/types.js";
 import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
@@ -1199,10 +1199,12 @@ function domainRefusal(
   return "ai";
 }
 
+/** A fresh copy of `ai`, without a param at rest (`isParamAtRest`). */
 function copyAi(ai: AiComponent): AiComponent {
   const params = Object.create(null) as Record<string, ParamValue>;
   for (const key of Object.keys(ai.params)) {
     const value = ai.params[key] as ParamValue;
+    if (isParamAtRest(key, value)) continue;
     params[key] = Array.isArray(value)
       ? (value as readonly (number | string)[]).slice()
       : value;

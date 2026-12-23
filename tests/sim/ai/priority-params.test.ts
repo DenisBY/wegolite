@@ -59,6 +59,7 @@ import {
   MAX_SNAPSHOT_PARAM_LENGTH,
   MAX_SNAPSHOT_STRING_LENGTH,
 } from "../../../src/sim/world/limits.js";
+import { sanitizeEntity } from "../../../src/sim/world/sanitize.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   parseWorldSnapshot,
@@ -418,6 +419,13 @@ function restoredParams(
   return ai.params;
 }
 
+/** The AI of the one ship of `world`. */
+function shipAi(world: World): AiComponent {
+  const ai = world.store.live[0]?.ai;
+  if (ai === undefined || ai === null) throw new Error("no AI ship");
+  return ai;
+}
+
 /** Tuples the codec accepts (it checks the size of a number only) and the AI must not. */
 const HOSTILE_MSL: readonly (readonly [string, readonly number[]])[] = [
   ["a tick that is no integer and a flag of 2", [-1.5, 2]],
@@ -648,6 +656,80 @@ describe("the msl key (plan 34-06, D-09)", () => {
       }),
     );
   });
+});
+
+describe("an msl at its defaults in the world (Phase 34 review WR-03)", () => {
+  /** Each way a stored tuple enters a world outside the AI's own writers. */
+  const ENTRANCES: readonly (readonly [
+    string,
+    (tuple: readonly number[]) => World,
+  ])[] = [
+    [
+      "a spawn",
+      (tuple) => worldWithPriorityShip({ ...freshAi().params, msl: tuple }),
+    ],
+    [
+      "a restore from JSON",
+      (tuple) => {
+        const world = worldWithPriorityShip(freshAi().params);
+        const text = JSON.stringify(snapshotWorld(world));
+        const forged = JSON.parse(text) as {
+          entities: { ai: AiComponent }[];
+        };
+        const [ship] = forged.entities;
+        if (ship === undefined) throw new Error("no ship in the snapshot");
+        ship.ai.params["msl"] = [...tuple];
+        return restoreWorld(parseWorldSnapshot(forged));
+      },
+    ],
+    [
+      "the sanitiser of a live world",
+      (tuple) => {
+        const world = worldWithPriorityShip(freshAi().params);
+        shipAi(world).params["msl"] = [...tuple];
+        const [ship] = world.store.live;
+        if (ship === undefined) throw new Error("no ship");
+        // Leaving a default out normalises, like -0: no repair is counted.
+        expect(sanitizeEntity(ship)).toBe(false);
+        expect(ship.repairs).toBe(0);
+        return world;
+      },
+    ],
+  ];
+
+  it.each(ENTRANCES)(
+    "should leave no key after %s, and the hash of the world that never had it",
+    (_name, enter) => {
+      for (const tuple of [
+        [0, 0],
+        [-0, 0],
+      ]) {
+        const world = enter(tuple);
+
+        expect(Object.hasOwn(shipAi(world).params, "msl")).toBe(false);
+        expect(hashWorld(initFlightState(layout), world)).toBe(
+          hashOfShipWith(freshAi().params),
+        );
+      }
+    },
+  );
+
+  it.each(ENTRANCES)(
+    "should keep a tuple with one entry set through %s",
+    (_name, enter) => {
+      for (const tuple of [
+        [0, 1],
+        [5, 0],
+      ]) {
+        const world = enter(tuple);
+
+        expect(shipAi(world).params["msl"]).toEqual(tuple);
+        expect(hashWorld(initFlightState(layout), world)).not.toBe(
+          hashOfShipWith(freshAi().params),
+        );
+      }
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
