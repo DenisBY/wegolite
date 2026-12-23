@@ -78,6 +78,18 @@ Run from the repository root, with `P` and `OUT` as above.
 - `diff -u $P/baseline/<run>.lines $OUT/<run>.lines` exits 0 for each of `acceptance`, `collisions` and `traffic`.
 - `sha256sum -c --quiet $P/baseline/content-goldens.sha256` verifies whole in round 1. In round 2 exactly `tests/golden/content/ships.json` and `tests/golden/content/ships-npc.json` fail.
 
+## Baseline runs (starting tree)
+
+All three ran once on the remote through the wrapper, one at a time, at the snapshot `f6162a5c` (the commit of the static capture on top of `74f48a63`; the code tree is the starting tree, and the starting-tree checks passed again before the first run). Each exited 0 with 1 file and 21 tests passed. The normalisation needed no extension: no date, absolute path, escape sequence or other host-dependent value remains in the lines files.
+
+| Run | Command | Snapshot | Wrapper elapsed | Vitest duration | Result |
+|-----|---------|----------|-----------------|-----------------|--------|
+| 20-seed | `npm run test:acceptance` | `f6162a5c` | 109 s | 100.71 s | exit 0, 21 passed |
+| collisions | `npm run test:acceptance:collisions` | `f6162a5c` | 111 s | 105.90 s | exit 0, 21 passed |
+| traffic | `npm run test:acceptance:traffic` | `f6162a5c` | 2174 s | 2167.51 s | exit 0, 21 passed |
+
+Lines files: `acceptance.lines` (20 ACCEPTANCE-SEED and 1 ACCEPTANCE-TOTALS), `collisions.lines` (20 ACCEPTANCE-COLLISIONS-SEED and 1 ACCEPTANCE-COLLISIONS-TOTALS), `traffic.lines` (20 TRAFFIC-SEED with `finalHash` and 1 TRAFFIC-TOTALS).
+
 ## What the hash-literal inventory sees
 
 The lines of `.ts` files under `tests` and `src` that hold a quoted lower-case 8-hex-digit literal, each whole and with its file. Hash text in other files lies in the behaviour goldens and the recorded fixtures, which `goldens.sha256` and `fixtures.sha256` cover byte for byte.
