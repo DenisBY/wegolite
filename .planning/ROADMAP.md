@@ -245,7 +245,7 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 1 (the route of the facts, the death class, the one owner request), 2 and 3 (the two tables), 5 (every field in all six places), 9 (typed loads, not a count), 10 (each tripwire condition gets an owning plan), 11 (one save bump, forged saves), 13 (the accumulator bound)
 **Decisions to settle**: whether the populator oracle (66 fixtures) is re-recorded with the missile awards or their inner draws take a purpose of their own; whether missiles count toward the repopulation limit of 152 entities; whether the owner extends the v2.5 standing re-pin approval to v2.6
 **Todos**: `2026-12-22-v2.5-test-gaps.md` (QUAL-20); standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans:** 2/14 plans executed
+**Plans:** 3/14 plans executed
 
 Plans:
 **Wave 1**
@@ -253,7 +253,7 @@ Plans:
 - [x] 34-02-PLAN.md — the three test gaps of the v2.5 audit, the `ai-cadence` timeout first (QUAL-20)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 34-03-PLAN.md — tracer: snapshot 7 end to end with the NPC's typed missile load, launch tick and E.C.M. fitting; the milestone's decisions recorded
+- [x] 34-03-PLAN.md — tracer: snapshot 7 end to end with the NPC's typed missile load, launch tick and E.C.M. fitting; the milestone's decisions recorded
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 34-04-PLAN.md — the world's E.C.M. blasts and the station's due tick
@@ -513,7 +513,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
-| 34. Snapshot v7, Save v8 and Content | v2.6 | 2/14 | In Progress | - |
+| 34. Snapshot v7, Save v8 and Content | v2.6 | 3/14 | In Progress | - |
 | 35. Missile Flight and Blast | v2.6 | 0/TBD | Not started | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
