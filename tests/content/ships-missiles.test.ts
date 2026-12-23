@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadMissileCatalogue,
@@ -101,6 +101,49 @@ describe("the missile loaders", () => {
       /["'][^"'\n]*\/ships-missiles(?:\.js)?["']/.test(readText(file)),
     );
     expect(importers).toEqual([]);
+  });
+});
+
+describe("loadMissileHulls on a file with other hulls", () => {
+  const HULLS = "../../src/content/generated/ships-missile-hulls.json?raw";
+  const committed = readJson(
+    "src/content/generated/ships-missile-hulls.json",
+  ) as readonly Record<string, unknown>[];
+  const [standard = {}, hardened = {}] = committed;
+
+  afterEach(() => {
+    vi.doUnmock(HULLS);
+    vi.resetModules();
+  });
+
+  /** The hulls a fresh loader gives when its file holds `hulls`. */
+  const loadFrom = async (hulls: unknown): Promise<unknown> => {
+    vi.resetModules();
+    vi.doMock(HULLS, () => ({ default: JSON.stringify(hulls) }));
+    const { loadMissileHulls: load } =
+      await import("../../src/content/ships-missiles.js");
+    return load();
+  };
+
+  it("should resolve the two committed hulls, so the replaced file is the one it reads", async () => {
+    await expect(loadFrom([hardened, standard])).resolves.toEqual([
+      hardened,
+      standard,
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["only the standard hull", [standard]],
+    ["only the hardened hull", [hardened]],
+    [
+      "a foreign hull in place of the hardened one",
+      [standard, { ...hardened, key: "qbomb" }],
+    ],
+    ["a third hull", [standard, hardened, { ...hardened, key: "qbomb" }]],
+  ])("should reject %s, naming the file", async (_name, hulls) => {
+    await expect(loadFrom(hulls)).rejects.toThrow(
+      /ships-missile-hulls\.json.*missile and ecm-proof-missile/,
+    );
   });
 });
 
