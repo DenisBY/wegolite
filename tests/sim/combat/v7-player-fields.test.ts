@@ -10,6 +10,10 @@
  * pristine and prints the version-6 text (D-02). A member that is there prints
  * its part after `hold:`, in the order `mst:`, `pyl:`, `ptg:`, `tmem:`, `ecm:`,
  * `inj:on`, and `sanitizeCombat` repairs a wrong one with one repair.
+ *
+ * What a dock, a launch and a hyperspace arrival clear follows
+ * `PlayerEntity.m:6258-6295`, `:6392-6486`, `:6488-6529` and `:6913-6981`: no
+ * armed status and no target of a missile or of the memory outlives its world.
  */
 
 import fc from "fast-check";
@@ -22,7 +26,12 @@ import {
   serializeCombat,
 } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
+import { stepPlayerCombat } from "../../../src/sim/combat/step.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
+import { DT } from "../../../src/sim/time.js";
 import { MAIN_STATION_ID } from "../../../src/sim/world/ids.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld } from "../../../src/sim/world/world.js";
@@ -362,6 +371,83 @@ describe("hashWorld with the player v7 fields", () => {
 
     // Assert
     expect(hash).toBe(hashOf());
+  });
+});
+
+describe("stepPlayerCombat", () => {
+  const { layout } = laveFixture();
+
+  const ALL_SET = {
+    missileStatus: "locked",
+    activePylon: 2,
+    pylonTargets: [101, 0, 102, 0],
+    targetMemory: { ids: slots(101, 102), index: 1 },
+    ecmTicksLeft: 120,
+    injectorsOn: true,
+  } as const;
+  const KEPT_IN_FLIGHT = {
+    activePylon: 2,
+    ecmTicksLeft: 120,
+    injectorsOn: true,
+  };
+
+  it.each<
+    readonly [
+      string,
+      FlightState["mode"],
+      readonly SimEvent[],
+      Partial<typeof ALL_SET>,
+    ]
+  >([
+    [
+      "clear all six on a dock",
+      "docked",
+      [{ kind: "docked", via: "manual", clockDelta: 0 }],
+      {},
+    ],
+    [
+      "clear the status and the targets on a launch, and keep the rest",
+      "launching",
+      [{ kind: "launched" }],
+      KEPT_IN_FLIGHT,
+    ],
+    [
+      "clear the status and the targets on a hyperspace arrival, and keep the rest",
+      "inFlight",
+      [
+        {
+          kind: "hyperspaceJumped",
+          destinationId: "g0-s129",
+          clockDeltaSeconds: 0,
+          fuelCost: 0,
+        },
+      ],
+      KEPT_IN_FLIGHT,
+    ],
+    ["keep all six on any other tick", "inFlight", [], ALL_SET],
+  ])("should %s", (_what, mode, events, expected) => {
+    // Arrange
+    const player = initFlightState(layout);
+    player.mode = mode;
+    const combat = stateWith(ALL_SET);
+
+    // Act
+    stepPlayerCombat(
+      combat,
+      player,
+      ZERO_INTENT,
+      [],
+      events,
+      undefined,
+      DT,
+      layout,
+    );
+
+    // Assert
+    const left = V7_KEYS.filter((key) => key in combat);
+    expect(Object.fromEntries(left.map((key) => [key, combat[key]]))).toEqual(
+      expected,
+    );
   });
 });
 

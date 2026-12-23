@@ -10,6 +10,11 @@
  * laser temperatures and the cabin go to their floors, the weapon facing
  * returns to fore, and nothing cools or recharges while docked (F6), so the
  * restored values and the shot timers hold from the docked tick on.
+ *
+ * The v7 members (plan 34-05): a dock clears the missile status, the pylon
+ * targets, the target memory and the injectors (`:6272-6281`), and in Wegolite
+ * the active pylon and the running E.C.M. too, because a docked session equals
+ * its reload; a launch clears the first three (`:6450`) and keeps the rest.
  */
 
 import { describe, expect, it } from "vitest";
@@ -160,6 +165,59 @@ describe("the docked combat state and the hash", () => {
     step(player, combat, [{ kind: "dockingComputer" }]);
     expect(player.mode).toBe("docked");
     expect(isPristineCombat(combat)).toBe(false);
+  });
+});
+
+describe("the v7 members at a dock and a launch (FOUND-23)", () => {
+  it("a dock clears all six, so the docked state equals a fresh one", () => {
+    const player = initFlightState(layout);
+    const combat = createPlayerCombatState();
+    flyAfterLaunch(player, combat);
+    Object.assign(combat, {
+      missileStatus: "locked",
+      activePylon: 2,
+      pylonTargets: [101, 0, 102, 0],
+      targetMemory: {
+        ids: [101, 102, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        index: 1,
+      },
+      ecmTicksLeft: 120,
+      injectorsOn: true,
+    } satisfies Partial<PlayerCombatState>);
+
+    step(player, combat, [{ kind: "dockingComputer" }]);
+
+    expect(player.mode).toBe("docked");
+    expect(combat).toStrictEqual(createPlayerCombatState());
+    expect(isPristineCombat(combat)).toBe(true);
+  });
+
+  it("a launch clears the status, the pylon targets and the memory, and keeps the other three", () => {
+    const player = initFlightState(layout);
+    const combat = createPlayerCombatState();
+    Object.assign(combat, {
+      missileStatus: "locked",
+      activePylon: 2,
+      pylonTargets: [101, 0, 102, 0],
+      targetMemory: {
+        ids: [101, 102, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        index: 1,
+      },
+      ecmTicksLeft: 120,
+      injectorsOn: true,
+    } satisfies Partial<PlayerCombatState>);
+
+    step(player, combat, [{ kind: "launch" }]);
+
+    expect(player.mode).toBe("launching");
+    expect(combat).not.toHaveProperty("missileStatus");
+    expect(combat).not.toHaveProperty("pylonTargets");
+    expect(combat).not.toHaveProperty("targetMemory");
+    expect(combat).toMatchObject({
+      activePylon: 2,
+      ecmTicksLeft: 120,
+      injectorsOn: true,
+    });
   });
 });
 
