@@ -6,15 +6,15 @@ current_phase: 34
 current_phase_name: Snapshot v7, Save v8 and Content
 status: executing
 stopped_at: Phase 34 context gathered
-last_updated: "2026-12-23T10:39:10.976Z"
+last_updated: "2026-12-23T13:42:36.705Z"
 last_activity: 2026-12-23
-last_activity_desc: v2.6 roadmap created (9 phases, 22 of 22 requirements mapped)
-state_head: 9a6bd43ef0ec9283fb6901ddc5275a8640b6a9ee
+last_activity_desc: Phase 34 execution started
+state_head: 99fb7c727546817a42d4f8880a537f23edf19c7f
 progress:
   total_phases: 9
   completed_phases: 0
   total_plans: 14
-  completed_plans: 0
+  completed_plans: 2
   percent: 0
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 34 Snapshot v7, Save v8 and Content (milestone v2.6 Missiles and ECM, Phases 34-42)
+**Current focus:** Phase 34 — Snapshot v7, Save v8 and Content
 
 ## Current Position
 
-Phase: 34 (Snapshot v7, Save v8 and Content) — READY TO EXECUTE
-Plan: 14 plans in 10 waves, not started; cross-AI plan review next
-Status: Ready to execute
-Last activity: 2026-12-23 — v2.6 roadmap created (9 phases, 22 of 22 requirements mapped)
+Phase: 34 (Snapshot v7, Save v8 and Content) — EXECUTING
+Plan: 2 of 14 done (34-01, 34-02); wave 2 (34-03) next
+Status: Executing Phase 34
+Last activity: 2026-12-23 — Phase 34 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -650,7 +650,7 @@ Recent decisions affecting current work:
 
 v2.6 roadmap (2026-12-23): the pending todos the phases consume (70 files in `.planning/todos/pending/`; the milestone triage is in REQUIREMENTS.md, and each phase sorts the rest at its own triage, AGENTS.md).
 
-- [2026-12-22] [testing] The test gaps of the v2.5 audit — Phase 34 (QUAL-20) — [todo file](.planning/todos/pending/2026-12-22-v2.5-test-gaps.md)
+- [2026-12-22] [testing] The test gaps of the v2.5 audit — done in Phase 34, plan 34-02 — [todo file](.planning/todos/completed/2026-12-22-v2.5-test-gaps.md)
 - [2026-11-26] [render] Variant family instancing: re-measure the draw calls only, build only over budget — Phase 35, again in 41 — [todo file](.planning/todos/pending/2026-11-26-npc-variant-family-instancing.md)
 - [2026-12-22] [simulation] A new ship's destination default: check that the missile sets its own — Phase 35 — [todo file](.planning/todos/pending/2026-12-22-new-ship-destination-default.md)
 - [2026-12-07] [sim] "Target lost." as in Oolite — Phase 36 (QUAL-17) — [todo file](.planning/todos/pending/2026-12-07-target-lost-on-destroyed-or-vanished-lock.md)
