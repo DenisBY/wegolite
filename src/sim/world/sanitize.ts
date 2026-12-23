@@ -1583,9 +1583,9 @@ function hasExactKeys(
   value: Record<string, unknown>,
   keys: readonly string[],
 ): boolean {
-  const own = Object.keys(value);
   return (
-    own.length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+    Object.keys(value).every((key) => keys.includes(key)) &&
+    keys.every((key) => Object.hasOwn(value, key))
   );
 }
 
@@ -1842,11 +1842,13 @@ export function sanitizeEcmBlasts(world: World): number {
 /**
  * Whether `entry` is exactly one running blast: an owner that is the main
  * station or an issued id from the player's up, a bounded position, a uint32
- * start tick and 1 to `ECM_BLAST_PULSES` pulses left.
+ * start tick and 1 to `ECM_BLAST_PULSES` pulses left. The entry and its
+ * position are records, never arrays with the right keys, as for the parser.
  */
 function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
   if (
     !isObject(entry) ||
+    isUnknownArray(entry) ||
     !hasExactKeys(entry, ["ownerId", "position", "startTick", "pulsesLeft"])
   ) {
     return false;
@@ -1856,8 +1858,9 @@ function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
     (ownerId === MAIN_STATION_ID ||
       (isIdAtLeast(ownerId, PLAYER_ID) && ownerId < nextId)) &&
     isObject(position) &&
+    !isUnknownArray(position) &&
     hasExactKeys(position, ["x", "y", "z"]) &&
-    Object.values(position).every(
+    [position["x"], position["y"], position["z"]].every(
       (v) => typeof v === "number" && isBounded(v),
     ) &&
     isIdAtLeast(entry["startTick"], 0) &&

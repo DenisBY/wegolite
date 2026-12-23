@@ -422,6 +422,47 @@ describe("sanitizeEcmBlasts", () => {
     expect(world.ecmBlasts).toEqual([legal]);
   });
 
+  it.each<[string, unknown, boolean]>([
+    ["an array with the four fields", Object.assign([], blast()), false],
+    [
+      "a position that is an array with three coordinates",
+      { ...blast(), position: Object.assign([], vec(1, 2, 3)) },
+      false,
+    ],
+    [
+      "a hidden coordinate that is no number",
+      { ...blast(), position: withHiddenZ(Number.NaN) },
+      false,
+    ],
+    [
+      "a hidden coordinate that is no number, beside a foreign key",
+      {
+        ...blast(),
+        position: Object.assign(withHiddenZ(Number.NaN), { w: 1 }),
+      },
+      false,
+    ],
+    [
+      "a hidden legal coordinate beside a foreign key",
+      { ...blast(), position: Object.assign(withHiddenZ(3), { w: 1 }) },
+      false,
+    ],
+    [
+      "a hidden legal coordinate",
+      { ...blast(), position: withHiddenZ(3) },
+      true,
+    ],
+  ])("should agree with the parser on %s", (_name, entry, legal) => {
+    // Arrange
+    const world = populatedWorld();
+    const forged = { ...jsonOf(world), ecmBlasts: [entry] };
+    setBlasts(world, [entry]);
+
+    // Act and assert
+    expect(parses(forged)).toBe(legal);
+    expect(sanitizeEcmBlasts(world)).toBe(legal ? 0 : 1);
+  });
+
   it("should always agree with the parser on one entry", () => {
     fc.assert(
       fc.property(entryArb(), (entry) => {
@@ -706,7 +747,12 @@ function parses(input: unknown): boolean {
   }
 }
 
-/** One list entry: legal, or with leaves at and past their bounds. */
+/** A position whose `z` is an own property that no key list shows. */
+function withHiddenZ(z: number): object {
+  return Object.defineProperty({ x: 1, y: 2 }, "z", { value: z });
+}
+
+/** One list entry: legal, an array in a record's place, or with leaves at and past their bounds. */
 function entryArb(): fc.Arbitrary<unknown> {
   const legal = fc.record({
     ownerId: fc.constantFrom(MAIN_STATION_ID, PLAYER_ID, 101, 102),
@@ -747,5 +793,18 @@ function entryArb(): fc.Arbitrary<unknown> {
       ...entry,
       position: { ...entry.position, [axis]: value },
     }));
-  return fc.oneof({ weight: 3, arbitrary: legal }, wrong, badPosition, leaf);
+  const asArray = fc
+    .tuple(legal, fc.boolean())
+    .map(([entry, whole]): unknown =>
+      whole
+        ? Object.assign([], entry)
+        : { ...entry, position: Object.assign([], entry.position) },
+    );
+  return fc.oneof(
+    { weight: 3, arbitrary: legal },
+    wrong,
+    badPosition,
+    asArray,
+    leaf,
+  );
 }
