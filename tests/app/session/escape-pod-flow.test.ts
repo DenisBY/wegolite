@@ -46,10 +46,12 @@ import {
 } from "../../../src/persistence/save.js";
 import type { SaveAllowLists } from "../../../src/persistence/save.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
+import { TEST_CAPSULE_CREWS } from "../../../src/sim/ai/test-spawn.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { Command } from "../../../src/sim/commands.js";
 import { emptyCargo, setCargo } from "../../../src/sim/economy/cargo.js";
+import type { HoldPod } from "../../../src/sim/economy/cargo.js";
 import {
   generateMarket,
   marketSeedForSystem,
@@ -72,6 +74,7 @@ import {
   commoditiesFixture,
   commodityUnits,
 } from "../../helpers/commodities.js";
+import { committedComms } from "../../helpers/crew-content.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
@@ -404,6 +407,36 @@ describe("a rescue with nothing in the hold (D-07, D-08)", () => {
   });
 });
 
+describe("a rescue with a rescued crew aboard (DEATH-02, LAW-05)", () => {
+  it("should lose the crew with the ship: no pay, no rescue report and no tonne of slaves", async () => {
+    // Arrange: a save holds a docked state, so the crewed pod enters the hold
+    // after the launch. The crew is insured, so a docking with it would pay.
+    const [insured] = TEST_CAPSULE_CREWS;
+    if (insured === undefined) throw new Error("no test crew");
+    const session = await launchedWithPod({ ...WITH_POD, cargo: emptyCargo() });
+    session.scoop({
+      commodity: "slaves",
+      amount: 1,
+      crew: structuredClone(insured),
+    });
+    const credits = session.profile().credits;
+
+    // Act
+    session.eject();
+    session.ride();
+
+    // Assert
+    expect(session.stationMessage()).toMatch(
+      /^Rescued after \d+ (hours|days?)\. Escape pod and hold cargo lost\.$/,
+    );
+    expect({
+      credits: session.profile().credits,
+      rescue: session.dockReport()?.rescue ?? [],
+      cargo: { ...session.profile().cargo },
+    }).toEqual({ credits, rescue: [], cargo: {} });
+  });
+});
+
 describe("the other dockings (D-07)", () => {
   it.each(["manual", "computer"] as const)(
     "should show no rescue line after a %s docking",
@@ -627,6 +660,7 @@ function createSession() {
     stationKey: "coriolis-station",
     stationRecords: stationRecordsOf(),
     commodities: COMMODITIES,
+    comms: committedComms(),
     commodityUnits: commodityUnits(COMMODITIES),
     market: MARKET,
     marketSeed: MARKET.seed,
@@ -722,6 +756,7 @@ function createSession() {
       autosave: saveController.autosave,
       closeChart: none,
       closeFlightStatus: none,
+      galaxy: GALAXY,
     }),
     damageFlow: none,
     hudMessages: createHudMessages({ messages }, ctx),
@@ -810,6 +845,10 @@ function createSession() {
       waitUntil(() => state().mode === "launching");
       waitUntil(() => state().mode === "inFlight");
     },
+    /** Put `pod` into the ship's live hold, as a scoop in flight does. */
+    scoop: (pod: HoldPod): void => {
+      combat().hold.push(pod);
+    },
     /**
      * Press Escape twice 100 ms apart through the input state and step once:
      * the eject tick E, which it returns.
@@ -857,6 +896,8 @@ function createSession() {
     },
     systemId: () => ctx.core.system.id,
     stationMessage: () => ctx.station.stationMessage,
+    /** What the last docking put on the docking report, or null. */
+    dockReport: () => ctx.core.dockReport,
     poses: () => {
       const { previousPose, currentPose } = ctx.core;
       if (previousPose === undefined || currentPose === undefined) {
