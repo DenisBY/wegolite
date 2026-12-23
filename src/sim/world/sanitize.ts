@@ -1398,9 +1398,10 @@ function cleanIdList(
 
 /**
  * Repair `world.station` in place; returns the repaired field count (at most
- * 8: `alert`, `launched`, `marks`, `launchBlockedUntil` and plan 25-12's
- * `target`, `distress`, `wakeAt`, `pending`). A record that is not an object
- * is replaced by the pristine one (1). `alert` outside the integers
+ * 9: `alert`, `launched`, `marks`, `launchBlockedUntil`, plan 25-12's
+ * `target`, `distress`, `wakeAt`, `pending` and plan 34-04's `ecmDueTick`). A
+ * record that is not an object is replaced by the pristine one (1). `alert`
+ * outside the integers
  * 0 to 3 becomes green; `launched` outside the integers 0 to
  * `MAX_STATION_LAUNCHED` becomes 0; `marks` is repaired by `cleanIdList` (ids
  * from `PLAYER_ID` up: the player and the dynamic ships are the offenders a
@@ -1413,7 +1414,8 @@ function cleanIdList(
  * entry (`cleanStationPending`, plan 26-07): a malformed or surplus entry is
  * dropped and a stale traffic group removed, one repair in all, and a queue
  * left empty is removed. An empty `pending` is removed without a repair: it
- * means absent. Never throws.
+ * means absent. An `ecmDueTick` outside the uint32 ticks is removed. Never
+ * throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1466,9 +1468,9 @@ export function sanitizeStation(world: World): number {
 }
 
 /**
- * Plan 25-12's optional station fields: each malformed one removed, one repair
- * each; the launch queue is repaired entry by entry (`cleanStationPending`,
- * against the store's `nextId`).
+ * The optional station fields of plans 25-12 and 34-04: each malformed one
+ * removed, one repair each; the launch queue is repaired entry by entry
+ * (`cleanStationPending`, against the store's `nextId`).
  */
 function sanitizeStationLaw(station: StationRecord, nextId: number): number {
   let count = 0;
@@ -1488,6 +1490,13 @@ function sanitizeStationLaw(station: StationRecord, nextId: number): number {
   }
   if (Object.hasOwn(station, "wakeAt") && !isIdAtLeast(station.wakeAt, 0)) {
     delete station.wakeAt;
+    count += 1;
+  }
+  if (
+    Object.hasOwn(station, "ecmDueTick") &&
+    !isIdAtLeast(station.ecmDueTick, 0)
+  ) {
+    delete station.ecmDueTick;
     count += 1;
   }
   if (Object.hasOwn(station, "pending")) {

@@ -4042,6 +4042,27 @@ const RECORD_REJECTIONS: readonly (readonly [
     set("station.extra", 1),
     "unknown-key",
   ],
+  ...[-1, 1.5, 2 ** 32].map(
+    (tick) =>
+      [
+        `station.ecmDueTick ${String(tick)}`,
+        "station.ecmDueTick",
+        set("station.ecmDueTick", tick),
+        "range",
+      ] as const,
+  ),
+  [
+    "station.ecmDueTick '9'",
+    "station.ecmDueTick",
+    set("station.ecmDueTick", "9"),
+    "type",
+  ],
+  [
+    "station.ecmDueTick null",
+    "station.ecmDueTick",
+    set("station.ecmDueTick", null),
+    "non-finite",
+  ],
   ["station null", "station", set("station", null), "not-object"],
   [
     "station.marks missing",

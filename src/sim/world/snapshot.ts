@@ -431,7 +431,15 @@ export interface StationSnapshot {
   wakeAt?: number;
   /** The launch queue (plan 25-12, widened by plan 26-07): at least one entry, in order. */
   pending?: StationPendingSnapshot[];
+  /** The tick of the station's own E.C.M. (plan 34-04), a uint32. */
+  ecmDueTick?: number;
 }
+
+/** The optional station fields that `parseStationLaw` and `snapshotStationLaw` carry. */
+type StationLawSnapshot = Pick<
+  StationSnapshot,
+  "target" | "distress" | "wakeAt" | "pending" | "ecmDueTick"
+>;
 
 /**
  * One queued launch (`StationPending` in `./world.ts`): a police or defence
@@ -1003,6 +1011,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
       "station.launchBlockedUntil",
     );
   }
+  requireFinite(world.station.ecmDueTick, "station.ecmDueTick");
   world.groups.forEach((group, i) => {
     requireFinite(group.id, `groups[${String(i)}].id`);
     requireFinite(group.leader, `groups[${String(i)}].leader`);
@@ -1065,7 +1074,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
                     world.station.launchBlockedUntil,
                   ),
                 }),
-            // Plan 25-12's fields, each omitted exactly when absent.
+            // The fields of plans 25-12 and 34-04, each omitted exactly when absent.
             ...snapshotStationLaw(world.station),
           },
         }),
@@ -1764,7 +1773,7 @@ function parseIdList(
  * each as `parseStationPendingEntry` reads it, at most `MAX_STATION_PENDING`
  * police, defence and patrol launches and `MAX_STATION_TRAFFIC_PENDING`
  * traffic launches (widened by plan 26-07); an empty `pending` reads as
- * absent.
+ * absent. Plan 34-04's `ecmDueTick` is a uint32 tick, absent meaning none.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1776,6 +1785,7 @@ function parseStation(value: unknown, path: string): StationSnapshot {
     "distress",
     "wakeAt",
     "pending",
+    "ecmDueTick",
   ]);
   const block = read(o, "launchBlockedUntil");
   return {
@@ -1806,15 +1816,16 @@ function parseStation(value: unknown, path: string): StationSnapshot {
   };
 }
 
-/** Plan 25-12's optional station fields of the object `o` at `path`. */
+/** The optional station fields (plans 25-12 and 34-04) of the object `o` at `path`. */
 function parseStationLaw(
   o: Record<string, unknown>,
   path: string,
-): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+): StationLawSnapshot {
   const target = read(o, "target");
   const distress = read(o, "distress");
   const wakeAt = read(o, "wakeAt");
   const pending = read(o, "pending");
+  const ecmDueTick = read(o, "ecmDueTick");
   const queue =
     pending === undefined
       ? undefined
@@ -1832,6 +1843,16 @@ function parseStationLaw(
       ? {}
       : { wakeAt: integerIn(wakeAt, `${path}.wakeAt`, 0, MAX_UINT32) }),
     ...(queue === undefined || queue.length === 0 ? {} : { pending: queue }),
+    ...(ecmDueTick === undefined
+      ? {}
+      : {
+          ecmDueTick: integerIn(
+            ecmDueTick,
+            `${path}.ecmDueTick`,
+            0,
+            MAX_UINT32,
+          ),
+        }),
   };
 }
 
@@ -1973,11 +1994,9 @@ function pendingRole(
   ) as StationPendingRole;
 }
 
-/** Plan 25-12's optional station fields for the snapshot, each omitted when absent. */
-function snapshotStationLaw(
-  station: StationRecord,
-): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
-  const { target, distress, wakeAt, pending } = station;
+/** The optional station fields for the snapshot, each omitted when absent. */
+function snapshotStationLaw(station: StationRecord): StationLawSnapshot {
+  const { target, distress, wakeAt, pending, ecmDueTick } = station;
   return {
     ...(target === undefined ? {} : { target: noNegativeZero(target) }),
     ...(distress === undefined
@@ -1995,6 +2014,9 @@ function snapshotStationLaw(
       : {
           pending: pending.map(snapshotPendingEntry),
         }),
+    ...(ecmDueTick === undefined
+      ? {}
+      : { ecmDueTick: noNegativeZero(ecmDueTick) }),
   };
 }
 
@@ -2939,6 +2961,9 @@ function restoreStation(station: StationSnapshot): StationRecord {
     ...(station.pending === undefined
       ? {}
       : { pending: station.pending.map((entry) => ({ ...entry })) }),
+    ...(station.ecmDueTick === undefined
+      ? {}
+      : { ecmDueTick: station.ecmDueTick }),
   };
 }
 

@@ -421,7 +421,8 @@ export type StationPending =
  *
  * The four optional fields of plan 25-12 carry the station's state of mind for
  * 25-13's decisions; each is absent at rest, omitted from the hash and the
- * snapshot exactly when absent, so a calm world hashes as before.
+ * snapshot exactly when absent, so a calm world hashes as before. `ecmDueTick`
+ * (plan 34-04) follows the same rule.
  */
 export interface StationRecord {
   alert: number;
@@ -460,6 +461,15 @@ export interface StationRecord {
    * FIDELITY row).
    */
   launchBlockedUntil?: number;
+  /**
+   * The tick at which the station fires its own E.C.M. (FOUND-23, D-09, plan
+   * 34-04), a uint32; absent while no countermeasure is due. Phase 38 writes
+   * it. Oolite's timer is the `fireECM` that the station and the ships share
+   * (`oolite-priorityai.js:416-433`, called for the station at `:5801`): it
+   * fires `(12 - accuracy) / 4` seconds after the alarm, and an alarm while a
+   * timer runs starts no second one, so one tick holds the whole state.
+   */
+  ecmDueTick?: number;
 }
 
 /**
@@ -549,6 +559,7 @@ export function isPristineStation(station: StationRecord): boolean {
     station.target === undefined &&
     station.distress === undefined &&
     station.wakeAt === undefined &&
+    station.ecmDueTick === undefined &&
     (station.pending === undefined || station.pending.length === 0)
   );
 }

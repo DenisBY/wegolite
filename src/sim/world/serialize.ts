@@ -411,9 +411,11 @@ export function serializePopulator(populator: PopulatorClock): string {
  * 25-12 follow, each only when present, as one tagged segment: `;tgt:` the
  * target, `;dis:` the aggressor, the sender and the tick, `;wake:` the next
  * evaluation and `;pend:` the queued launches in order, each as
- * `pendingToken` prints it, joined by `/`. A tag names its field and no value holds a `;`, so no field
- * can forge another. `hashWorld` prints it only while the record is not
- * pristine, after the `repop:` line and before the combat line.
+ * `pendingToken` prints it, joined by `/`. The tick of the station's E.C.M.
+ * (plan 34-04) is the last tag, `;ecm:`, again only when present. A tag names
+ * its field and no value holds a `;`, so no field can forge another.
+ * `hashWorld` prints it only while the record is not pristine, after the
+ * `repop:` line and before the combat line.
  */
 export function serializeStation(station: StationRecord): string {
   const block =
@@ -430,6 +432,9 @@ export function serializeStation(station: StationRecord): string {
   const pending = station.pending;
   if (pending !== undefined && pending.length > 0) {
     text += `;pend:${pending.map(pendingToken).join("/")}`;
+  }
+  if (station.ecmDueTick !== undefined) {
+    text += `;ecm:${int(station.ecmDueTick)}`;
   }
   return text;
 }

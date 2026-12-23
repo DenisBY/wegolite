@@ -3,10 +3,11 @@
 
 /**
  * The world-level part of snapshot version 7 (FOUND-23, D-09; plan 34-04): the
- * list of running E.C.M. blasts `World.ecmBlasts`. It prints nothing and
- * writes no snapshot key while empty, so an existing world hashes as before
- * (D-02). No code of the simulation writes it before Phase 37, so every blast
- * here is placed by hand.
+ * list of running E.C.M. blasts `World.ecmBlasts` and the tick
+ * `StationRecord.ecmDueTick` at which the station's own E.C.M. fires. Both
+ * print nothing and write no snapshot key while empty or absent, so an existing
+ * world hashes as before (D-02). No code of the simulation writes the list
+ * before Phase 37 or the tick before Phase 38, so both are set by hand here.
  *
  * The parser's rejection rows are in `snapshot-codec.test.ts`.
  */
@@ -44,10 +45,14 @@ import {
   MAX_ENTITY_MAGNITUDE,
   MAX_UINT32,
 } from "../../../src/sim/world/limits.js";
-import { sanitizeEcmBlasts } from "../../../src/sim/world/sanitize.js";
+import {
+  sanitizeEcmBlasts,
+  sanitizeStation,
+} from "../../../src/sim/world/sanitize.js";
 import {
   hashWorld,
   serializeEcmBlasts,
+  serializeStation,
 } from "../../../src/sim/world/serialize.js";
 import {
   SnapshotError,
@@ -57,8 +62,10 @@ import {
 } from "../../../src/sim/world/snapshot.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
+  createStationRecord,
   createWorld,
   isPristineEcmBlasts,
+  isPristineStation,
   killEntity,
   commitWorld,
   postAiEvent,
@@ -493,6 +500,102 @@ describe("a snapshot taken in the middle of a blast (FOUND-23)", () => {
     expect(original.world.ecmBlasts).toEqual(placed);
     expect(resumed.world.ecmBlasts).toEqual(placed);
     expect(original.world.store.live[0]?.position).not.toEqual(start);
+  });
+});
+
+describe("the tick of the station's E.C.M. (FOUND-23, D-09)", () => {
+  it("should be absent on a new station, which prints its line as before", () => {
+    // Arrange
+    const station = createStationRecord();
+
+    // Act and assert
+    expect(Object.hasOwn(station, "ecmDueTick")).toBe(false);
+    expect(isPristineStation(station)).toBe(true);
+    expect(serializeStation({ ...station, wakeAt: 7 })).toBe(
+      "station:1,0,;wake:7",
+    );
+  });
+
+  it.each([
+    [0, "station:1,0,;ecm:0"],
+    [MAX_UINT32, "station:1,0,;ecm:4294967295"],
+  ])(
+    "should print, round-trip and survive the repair at %s, alone on the record",
+    (tick, line) => {
+      // Arrange
+      const player = initFlightState(layout);
+      const world = createWorld(WORLD_SEED);
+      world.station.ecmDueTick = tick;
+
+      // Act
+      const repairs = sanitizeStation(world);
+      const restored = restoreWorld(parseWorldSnapshot(jsonOf(world)));
+
+      // Assert
+      expect(repairs).toBe(0);
+      expect(isPristineStation(world.station)).toBe(false);
+      expect(serializeStation(world.station)).toBe(line);
+      expect(restored.station).toEqual({
+        ...createStationRecord(),
+        ecmDueTick: tick,
+      });
+      expect(hashWorld(player, restored)).toBe(hashWorld(player, world));
+      expect(hashWorld(player, world)).not.toBe(
+        hashWorld(player, createWorld(WORLD_SEED)),
+      );
+    },
+  );
+
+  it("should print as the last tag, after the launch queue", () => {
+    const line = serializeStation({
+      alert: 3,
+      launched: 1,
+      marks: [101],
+      launchBlockedUntil: 720,
+      target: 101,
+      distress: { aggressor: 101, sender: 102, tick: 5 },
+      wakeAt: 6,
+      pending: [{ kind: "police", role: "police", target: 101 }],
+      ecmDueTick: 9,
+    });
+
+    expect(line).toBe(
+      "station:3,1,101,720;tgt:101;dis:101,102,5;wake:6;pend:police.police.101;ecm:9",
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["-1", -1],
+    ["1.5", 1.5],
+    ["2^32", 2 ** 32],
+    ["NaN", Number.NaN],
+    ["a string", "9"],
+    ["undefined", undefined],
+  ])("should be removed by the sanitizer when it is %s", (_name, value) => {
+    // Arrange
+    const world = createWorld(WORLD_SEED);
+    world.station.wakeAt = 6;
+    Reflect.set(world.station, "ecmDueTick", value);
+
+    // Act
+    const repairs = sanitizeStation(world);
+
+    // Assert
+    expect(repairs).toBe(1);
+    expect(world.station).toStrictEqual({
+      ...createStationRecord(),
+      wakeAt: 6,
+    });
+    expect(sanitizeStation(world)).toBe(0);
+  });
+
+  it("should make the snapshot refuse a non-finite tick", () => {
+    // Arrange
+    const world = createWorld(WORLD_SEED);
+    world.station.ecmDueTick = Number.NaN;
+
+    // Act and assert
+    expect(() => snapshotWorld(world)).toThrow("station.ecmDueTick");
   });
 });
 
