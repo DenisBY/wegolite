@@ -56,7 +56,7 @@ import {
   equipmentAllowLists,
   parseSave,
 } from "./persistence/save.js";
-import type { SaveAllowLists, SaveV7 } from "./persistence/save.js";
+import type { SaveAllowLists, SaveV8 } from "./persistence/save.js";
 import type { SaveStatus, SaveStore } from "./persistence/store.js";
 import { createAssetCache } from "./render/asset-cache.js";
 import { drawFrame, frameCounts } from "./render/frame-counters.js";
@@ -301,7 +301,7 @@ if (!boot.ok) {
   const saveStore = createIndexedDbSaveStore();
   ownedStore = saveStore;
   let saveStatus: SaveStatus;
-  let bootSave: SaveV7 | undefined;
+  let bootSave: SaveV8 | undefined;
   let allowLists: SaveAllowLists = {
     equipment: new Set(),
     damageableEquipment: new Set(),

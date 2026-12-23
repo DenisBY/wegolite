@@ -92,7 +92,7 @@ describe("the accept path", () => {
       equipment: ["EQ_DOCK_COMP"],
       cargo: [{ key: "food", quantity: 2 }],
       fuel: 10,
-      missiles: 0,
+      missiles: [],
       passengerBerths: 0,
     });
     expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));

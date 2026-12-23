@@ -1911,7 +1911,7 @@ describe("load", () => {
 });
 
 describe("anchored save: only the epoch of the world lifecycle enters the save", () => {
-  /** The exact format-7 allow-lists (SaveInputs and the encoded SaveV7). */
+  /** The exact format-8 allow-lists (SaveInputs and the encoded SaveV8). */
   const INPUT_KEYS = [
     "cargo",
     "clockSeconds",

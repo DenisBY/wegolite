@@ -145,7 +145,7 @@ export function saveInputs(overrides: Partial<SaveInputs> = {}): SaveInputs {
     damagedEquipment: [],
     cargo: [],
     fuel: 70,
-    missiles: 0,
+    missiles: [],
     passengerBerths: 0,
     market: LAVE_MARKET,
     systemId: "g0-s7",

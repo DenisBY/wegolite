@@ -22,6 +22,7 @@ import {
   isEncodedSaveValid,
   parseSave,
 } from "../../src/persistence/save.js";
+import { plainRack } from "../helpers/missile-rack.js";
 import {
   currentSave,
   saveAllowLists,
@@ -78,7 +79,7 @@ describe("parseSave accept path", () => {
         { key: "gold", quantity: 499 },
       ],
       fuel: 40,
-      missiles: 1,
+      missiles: plainRack(1),
       passengerBerths: 1,
     });
     expect(parseSave(raw(save), ALLOW)).toEqual(accepted(save));
@@ -342,8 +343,8 @@ describe("cargo and hold semantics", () => {
       save: validSave({ equipment: ["EQ_MISSILE"] }),
     },
     {
-      name: "a missile alias plus a non-zero missile count",
-      save: validSave({ equipment: ["EQ_MISSILE"], missiles: 2 }),
+      name: "a missile alias beside a rack of two",
+      save: validSave({ equipment: ["EQ_MISSILE"], missiles: plainRack(2) }),
     },
   ];
 
@@ -368,9 +369,11 @@ describe("cargo and hold semantics", () => {
 
 describe("exact capacity boundaries and the market seed", () => {
   it("accepts four missiles, the Cobra's pylon count, and rejects five", () => {
-    const four = validSave({ missiles: 4 });
+    const four = validSave({ missiles: plainRack(4) });
     expect(parseSave(raw(four), ALLOW)).toEqual(accepted(four));
-    expect(parseSave(raw(validSave({ missiles: 5 })), ALLOW)).toEqual({
+    expect(
+      parseSave(raw(validSave({ missiles: plainRack(5) })), ALLOW),
+    ).toEqual({
       ok: false,
       reason: "corrupt",
     });
@@ -504,7 +507,7 @@ describe("encodeSave", () => {
         credits: 5000,
         equipment: ["EQ_DOCK_COMP"],
         cargo: [{ key: "food", quantity: 2 }],
-        missiles: 3,
+        missiles: plainRack(3),
       }),
     );
     const parsed = JSON.parse(encoded) as Record<string, unknown>;

@@ -50,9 +50,9 @@ export interface FixturePose {
  * What a docked fixture may carry beyond the fresh starting profile (Phase 19,
  * SAVE-09): the installed equipment, the damaged equipment, in damage order,
  * the cargo, one commodity key and quantity per good (Phase 24), and the legal
- * status and the kill tally (Phase 25), and the credits and a market snapshot
+ * status and the kill tally (Phase 25), the credits and a market snapshot
  * (Phase 26.1: the core-loop journey rebuilds its Diso arrival as a docked
- * save). All go through the production `encodeSave`, so a fixture is never a
+ * save), and the missile rack in pylon order (Phase 34). All go through the production `encodeSave`, so a fixture is never a
  * blob the writer could not have written. A `market` replaces the system's
  * canonical market (`canonicalMarketOf`, the market of its derived seed).
  */
@@ -64,6 +64,7 @@ export interface DockedSaveOptions {
   readonly kills?: number;
   readonly credits?: number;
   readonly market?: Market;
+  readonly missiles?: SaveInputs["missiles"];
 }
 
 /** The standing `options` set (Phase 25); a fixture without it keeps its bytes. */
@@ -97,6 +98,7 @@ export function dockedSaveAt(
         : { damagedEquipment: options.damagedEquipment }),
       ...(options.cargo === undefined ? {} : { cargo: options.cargo }),
       ...(options.credits === undefined ? {} : { credits: options.credits }),
+      ...(options.missiles === undefined ? {} : { missiles: options.missiles }),
       ...standingOf(options),
       market: options.market ?? canonicalMarketOf(system),
       systemId: system.id,
