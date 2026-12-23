@@ -36,12 +36,22 @@ import {
   marketSeedForSystem,
 } from "../../../src/sim/economy/market.js";
 import { applyBuy, planBuy } from "../../../src/sim/economy/trade.js";
+import type { SimEvent } from "../../../src/sim/events.js";
+import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
+import type { StepOptions } from "../../../src/sim/flight/step.js";
 import { settleDraw } from "../../../src/sim/law/rescue.js";
+import { add, identity, vec } from "../../../src/sim/math.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import { stepSim } from "../../../src/sim/sim.js";
+import { DT } from "../../../src/sim/time.js";
 import type { CrewRecord } from "../../../src/sim/world/crew.js";
+import type { Entity } from "../../../src/sim/world/entity.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { crewDescription, crewName } from "../../../src/ui/crew-name.js";
+import { aiWorldTwin, removePirateShips } from "../../helpers/ai-world.js";
+import type { AiWorldTwin } from "../../helpers/ai-world.js";
 import {
   commoditiesFixture,
   commodityUnits,
@@ -53,6 +63,13 @@ import {
 } from "../../helpers/crew-content.js";
 import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { FAR, scooped, workingScoop } from "../../helpers/scoop-scenario.js";
+import {
+  ABANDON_TICK,
+  capsulesOf,
+  stageFightForHitAt,
+  stepToHit,
+} from "../../helpers/staged-abandonment.js";
 
 const lave = laveFixture();
 const COMMODITIES = commoditiesFixture();
@@ -274,7 +291,113 @@ describe("a refused credit total at docking", () => {
   });
 });
 
+describe("one crew from a real abandonment to the pay", () => {
+  it("should pay for exactly the crew that abandoned its ship, once the player has scooped its capsule and docked", () => {
+    // Act 1: a staged laser hit makes a trader of the Lave twin abandon ship.
+    const twin = aiWorldTwin();
+    stageFightForHitAt(twin, ABANDON_TICK);
+    stepToHit((): SimEvent[] => twin.step());
+    const capsules = capsulesOf(twin);
+    expect(capsules).toHaveLength(1);
+    const capsule = capsules[0] ?? fail();
+    const crew = structuredClone(capsule.crew) ?? fail();
+    expect(crew).toMatchObject({
+      originSystem: 37,
+      legalStatus: 0,
+      insuranceCredits: 500,
+    });
+
+    // Act 2: the player scoops that capsule in the same world.
+    removePirateShips(twin.world);
+    const pickedUp = scoopCapsule(twin, capsule);
+
+    // Assert: the crew is the one that left the ship, on the event and in the
+    // hold.
+    expect(pickedUp).toEqual({
+      kind: "cargoScooped",
+      scooper: PLAYER_ID,
+      commodity: "slaves",
+      amount: 1,
+      holdFull: false,
+      crew,
+    });
+    expect(twin.combat.hold).toEqual([crewedPod(crew)]);
+
+    // Act 3: the player docks with that hold.
+    const player = dockingSession({ hold: twin.combat.hold });
+    player.router.dispatch(DOCKED);
+
+    // Assert: insured for 500 and with no legal status, so Oolite pays ten
+    // times the insurance, 5000 decicredits, whatever the government
+    // (`PlayerEntityContracts.m:115-120`). The name follows from the seed by
+    // the legacy generator over the `nom` tables of `descriptions.plist`, and
+    // system 37 is Terea, home of human colonials.
+    expect(player.ctx.core.profile.credits).toBe(10_000 + 5000);
+    expect(player.ctx.core.dockReport).toEqual({
+      rescue: [
+        "For rescuing Leitceus Denniling, a human colonial from Terea, their insurance pays 500.0\u00A0₢.",
+      ],
+      fine: null,
+    });
+    expect({ ...player.ctx.core.profile.cargo }).toEqual({});
+  });
+});
+
 // Helpers
+
+/** Ahead of the nose and a little low, on the scoop's side of the hull. */
+const AHEAD_AND_BELOW = vec(0, -10, -60);
+
+/**
+ * The player's speed in m/s. The capsule's shuttle AI steers away from a ship
+ * ahead within a second or so, so at 20 m/s it escapes the hull; at this speed
+ * the contact comes first.
+ */
+const SCOOP_SPEED = 40;
+
+/** The scoop takes the capsule well within this many steps. */
+const SCOOP_STEPS = 600;
+
+/**
+ * Put `capsule` at rest ahead of the player, far from every body, and step the
+ * twin's world with its own options, the collision stage and a working scoop
+ * until the player has it; returns the scooped event.
+ */
+function scoopCapsule(
+  twin: AiWorldTwin,
+  capsule: Entity,
+): ReturnType<typeof scooped>[number] {
+  const { state } = twin;
+  state.position = FAR;
+  state.orientation = identity();
+  state.speed = SCOOP_SPEED;
+  capsule.position = add(FAR, AHEAD_AND_BELOW);
+  capsule.velocity = vec(0, 0, 0);
+  const options: StepOptions = {
+    ...twin.options,
+    combat: {
+      ...(twin.options.combat ?? fail()),
+      collisions: true,
+      scoop: workingScoop(),
+    },
+  };
+  for (let step = 0; step < SCOOP_STEPS; step += 1) {
+    const events = stepSim(
+      state,
+      twin.world,
+      twin.layout,
+      twin.config,
+      ZERO_INTENT,
+      [],
+      DT,
+      options,
+      twin.combat,
+    );
+    const mine = scooped(events).find(({ scooper }) => scooper === PLAYER_ID);
+    if (mine !== undefined) return mine;
+  }
+  throw new Error(`the player scooped nothing in ${String(SCOOP_STEPS)} steps`);
+}
 
 interface DockingSession {
   readonly ctx: SessionState;
