@@ -17,6 +17,7 @@ import { identity, vec } from "../../../src/sim/math.js";
 import type { SpawnInit } from "../../../src/sim/world/entity.js";
 import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
 import {
+  MAX_ENTITY_MISSILES,
   MAX_ESCAPE_PODS,
   MAX_HEAT_INSULATION,
   MAX_SHIP_TEMPERATURE,
@@ -473,6 +474,114 @@ describe("the abandoned-ship SpawnInit members (FOUND-21)", () => {
     expect(abandoned.ok && abandoned.entity.escapePodsLaunched).toBe(
       MAX_ESCAPE_PODS,
     );
+  });
+});
+
+describe("the missiles SpawnInit member (FOUND-23, D-10)", () => {
+  /** A load of `count` standard missiles. */
+  const load = (count: number): string[] =>
+    Array.from({ length: count }, () => "EQ_MISSILE");
+
+  /** `["EQ_MISSILE", <hole>, "EQ_MISSILE"]`. */
+  const withHole = (): string[] => {
+    const sparse = new Array<string>(3);
+    sparse[0] = "EQ_MISSILE";
+    sparse[2] = "EQ_MISSILE";
+    return sparse;
+  };
+
+  it.each([
+    ["a count", 3],
+    ["null", null],
+    ["a string", "EQ_MISSILE"],
+    ["an object", { 0: "EQ_MISSILE", length: 1 }],
+    ["an array with a hole", withHole()],
+  ] as const)(
+    "should refuse a load that is %s as malformed",
+    (_name, value) => {
+      expectRefusal(createWorld(1), init({ missiles: value }), 0, "malformed");
+    },
+  );
+
+  it.each([
+    ["one entry over MAX_ENTITY_MISSILES", load(MAX_ENTITY_MISSILES + 1)],
+    ["the key EQ_MINE", ["EQ_MINE"]],
+    ["an unknown key after a known one", ["EQ_MISSILE", "EQ_QC_MINE"]],
+    ["a lower-case key", ["eq_missile"]],
+    ["an entry that is a number", [1]],
+    ["an entry that is null", [null]],
+    ["an entry that is undefined", [undefined]],
+  ] as const)("should refuse a load with %s as outOfDomain", (_name, value) => {
+    expectRefusal(createWorld(1), init({ missiles: value }), 0, "outOfDomain");
+  });
+
+  it("should spawn with no missile without the member, and keep a load of 32 in its order", () => {
+    // Arrange
+    const world = createWorld(1);
+    const full = [...load(MAX_ENTITY_MISSILES - 1), "EQ_HARDENED_MISSILE"];
+
+    // Act
+    const none = spawnEntity(world, init(), 0);
+    const empty = spawnEntity(world, init({ missiles: [] }), 0);
+    const loaded = spawnEntity(world, init({ missiles: full }), 0);
+
+    // Assert
+    expect(MAX_ENTITY_MISSILES).toBe(32);
+    expect(none.ok && none.entity.missiles).toEqual([]);
+    expect(empty.ok && empty.entity.missiles).toEqual([]);
+    expect(loaded.ok && loaded.entity.missiles).toEqual(full);
+  });
+});
+
+describe("the nextMissileTick and hasEcm SpawnInit members (FOUND-23, D-09)", () => {
+  it.each([
+    ["nextMissileTick a string", { nextMissileTick: "4800" }],
+    ["nextMissileTick null", { nextMissileTick: null }],
+    ["nextMissileTick a boolean", { nextMissileTick: true }],
+    ["hasEcm a number", { hasEcm: 1 }],
+    ["hasEcm null", { hasEcm: null }],
+    ["hasEcm a string", { hasEcm: "true" }],
+  ] as const)("should refuse %s as malformed", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "malformed");
+  });
+
+  it.each([
+    ["nextMissileTick -1", { nextMissileTick: -1 }],
+    ["nextMissileTick 1.5", { nextMissileTick: 1.5 }],
+    ["nextMissileTick 2^32", { nextMissileTick: MAX_UINT32 + 1 }],
+    ["nextMissileTick NaN", { nextMissileTick: Number.NaN }],
+    ["nextMissileTick Infinity", { nextMissileTick: Infinity }],
+  ] as const)("should refuse %s as outOfDomain", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "outOfDomain");
+  });
+
+  it("should spawn with tick 0 and no E.C.M. without the members, and store the bounds as given", () => {
+    // Arrange
+    const world = createWorld(1);
+
+    // Act
+    const none = spawnEntity(world, init(), 0);
+    const first = spawnEntity(
+      world,
+      init({ nextMissileTick: 0, hasEcm: false }),
+      0,
+    );
+    const last = spawnEntity(
+      world,
+      init({ nextMissileTick: MAX_UINT32, hasEcm: true }),
+      0,
+    );
+
+    // Assert
+    expect(
+      none.ok && [none.entity.nextMissileTick, none.entity.hasEcm],
+    ).toEqual([0, false]);
+    expect(
+      first.ok && [first.entity.nextMissileTick, first.entity.hasEcm],
+    ).toEqual([0, false]);
+    expect(
+      last.ok && [last.entity.nextMissileTick, last.entity.hasEcm],
+    ).toEqual([MAX_UINT32, true]);
   });
 });
 

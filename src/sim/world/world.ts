@@ -61,6 +61,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -88,6 +89,7 @@ import {
   STATION_MAX_ENERGY,
   MAX_AI_EVENTS_PER_TICK,
   MAX_AI_INLINE_DEPTH,
+  isMissileKey,
 } from "./limits.js";
 import { appendToGroupOrder, leaveGroupsAtCommit } from "./group-members.js";
 import { createEntityStore } from "./store.js";
@@ -827,6 +829,9 @@ const V6_NUMBER_INIT_KEYS = [
   "escapePodsLaunched",
 ] as const;
 
+/** The number-typed v7 `SpawnInit` members (FOUND-23, D-09). */
+const V7_NUMBER_INIT_KEYS = ["nextMissileTick"] as const;
+
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
 const CREW_NUMBER_KEYS = [
   "originSystem",
@@ -852,6 +857,25 @@ function isMalformedCrew(crew: unknown): boolean {
     if (!Object.hasOwn(bytes, i) || typeof bytes[i] !== "number") return true;
   }
   return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
+}
+
+/**
+ * True when a `SpawnInit.missiles` has the wrong JS shape (FOUND-23): neither
+ * absent nor an array, or an array with a hole among the entries a legal load
+ * may have. An unknown key, and a load of more than `MAX_ENTITY_MISSILES`
+ * entries, is `outOfDomain` instead.
+ */
+function isMalformedMissiles(missiles: unknown): boolean {
+  if (missiles === undefined) return false;
+  if (!Array.isArray(missiles)) return true;
+  // An indexed loop, not `every`, so a hole in a sparse load is malformed. It
+  // stops at the bound, so a forged length costs no more than a legal load.
+  const keys: readonly unknown[] = missiles;
+  const count = Math.min(keys.length, MAX_ENTITY_MISSILES);
+  for (let i = 0; i < count; i += 1) {
+    if (!Object.hasOwn(keys, i)) return true;
+  }
+  return false;
 }
 
 /** The four weapon facings of `WeaponTypes`. */
@@ -906,6 +930,13 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
   }
   const hulk = init["hulk"];
   if (hulk !== undefined && typeof hulk !== "boolean") return true;
+  if (isMalformedMissiles(init["missiles"])) return true;
+  for (const key of V7_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
+  }
+  const hasEcm = init["hasEcm"];
+  if (hasEcm !== undefined && typeof hasEcm !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -1091,6 +1122,18 @@ function domainRefusal(
   ) {
     return "outOfDomain";
   }
+  // The missile load (FOUND-23, D-10): the length first, then every key.
+  if (
+    init.missiles !== undefined &&
+    (init.missiles.length > MAX_ENTITY_MISSILES ||
+      !init.missiles.every((key) => isMissileKey(key)))
+  ) {
+    return "outOfDomain";
+  }
+  // The tick of the next missile launch (D-09): an absolute world tick.
+  if (init.nextMissileTick !== undefined && !isUint32(init.nextMissileTick)) {
+    return "outOfDomain";
+  }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
   }
@@ -1271,6 +1314,10 @@ export function spawnEntity(
         ? {}
         : { selfDestructTick: init.selfDestructTick }),
       escapePodsLaunched: init.escapePodsLaunched ?? 0,
+      // A copy, so the caller's array and the entity's never alias.
+      missiles: init.missiles === undefined ? [] : [...init.missiles],
+      nextMissileTick: init.nextMissileTick ?? 0,
+      hasEcm: init.hasEcm ?? false,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

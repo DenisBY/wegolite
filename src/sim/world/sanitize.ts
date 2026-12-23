@@ -72,6 +72,13 @@
  * or that sits on a ship that is not a hulk, is unset; an `escapePodsLaunched`
  * that is not an integer in `0..MAX_ESCAPE_PODS` becomes 0; each a repair.
  *
+ * The v7 fields (Phase 34, FOUND-23) follow in `cleanV7Fields`. `missiles`
+ * (D-10): a value that is no array becomes the empty list, an entry that is no
+ * key of `MISSILE_KEYS` is dropped, and the rest is cut to its first
+ * `MAX_ENTITY_MISSILES` entries, the order kept; each a repair. A
+ * `nextMissileTick` that is no uint32 becomes 0 and a `hasEcm` that is not a
+ * boolean becomes false, each a repair; `-0` becomes 0 without one.
+ *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
  * `0..its maximum` (non-finite becomes the maximum, negative becomes 0, above
@@ -131,6 +138,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -169,7 +177,9 @@ import {
   STATION_MAX_ENERGY,
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
+  isMissileKey,
 } from "./limits.js";
+import type { MissileKey } from "./limits.js";
 import { MAX_ESCORTS } from "./population/escorts.js";
 import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
@@ -969,6 +979,54 @@ function cleanV6Fields(entity: Entity): boolean {
 }
 
 /**
+ * Repair the v7 fields (FOUND-23, snapshot v7) in place, after the v6 fields;
+ * true when a repair counted. Each field is repaired on its own, against its
+ * bound in `./limits.ts`.
+ */
+function cleanV7Fields(entity: Entity): boolean {
+  let repaired = false;
+
+  // The missile load (D-10): no array becomes empty; an unknown entry (a hole
+  // included) is dropped and the rest is cut to the bound, in order. This cut
+  // is for corrupt state only: the rule of play is the spawn gate's refusal.
+  const load: unknown = entity.missiles;
+  if (!Array.isArray(load)) {
+    entity.missiles = [];
+    repaired = true;
+  } else {
+    const source: readonly unknown[] = load;
+    const kept: MissileKey[] = [];
+    for (
+      let i = 0;
+      i < source.length && kept.length < MAX_ENTITY_MISSILES;
+      i += 1
+    ) {
+      const key = source[i];
+      if (isMissileKey(key)) kept.push(key);
+    }
+    if (kept.length !== source.length) {
+      entity.missiles = kept;
+      repaired = true;
+    }
+  }
+
+  // The tick of the next launch (D-09): a uint32, else the pristine 0.
+  const tick: unknown = entity.nextMissileTick;
+  if (typeof tick !== "number" || !isUint32(tick)) {
+    entity.nextMissileTick = 0;
+    repaired = true;
+  } else {
+    entity.nextMissileTick = noNegativeZero(tick);
+  }
+
+  // The E.C.M. fitting (D-09): a boolean, else none.
+  const ecm = cleanFlag(entity.hasEcm);
+  entity.hasEcm = ecm.value;
+  if (ecm.repaired) repaired = true;
+  return repaired;
+}
+
+/**
  * Repair the hold deltas (plan 24-06) in place, after `cargo` (`cleanV4Fields`),
  * which bounds both; true when a repair counted.
  */
@@ -1133,6 +1191,7 @@ export function sanitizeEntity(entity: Entity): boolean {
   mark(cleanV4Fields(entity));
   mark(cleanV5Fields(entity));
   mark(cleanV6Fields(entity));
+  mark(cleanV7Fields(entity));
 
   let base = entity.repairs;
   if (!isUint32(base)) {
