@@ -1604,6 +1604,40 @@
         "-noalpha",
         "-quiet"
       ],
+      "bytes": 25852,
+      "encoder": "cwebp 1.2.4",
+      "path": "public/textures/oolite_missile_diffuse.webp",
+      "sha256": "2cce35d80b738a3bd106c37b66b05c28f6dbcef5ad681794d3f930d916d3a601",
+      "source": "third_party/oolite/Textures/oolite_missile_diffuse.png",
+      "sourceSha256": "7af4425374192e193bebebe9e66af9721c831c9d096e59923349497cc7e1ee8b"
+    },
+    {
+      "args": [
+        "-q",
+        "90",
+        "-m",
+        "6",
+        "-sharp_yuv",
+        "-noalpha",
+        "-quiet"
+      ],
+      "bytes": 73208,
+      "encoder": "cwebp 1.2.4",
+      "path": "public/textures/oolite_missile_hardhead_diffuse.webp",
+      "sha256": "788db379c8811411893d8c6f2eebeb91a775fddf6b5dc57a75e7badb5e961248",
+      "source": "third_party/oolite/Textures/oolite_missile_hardhead_diffuse.png",
+      "sourceSha256": "717c00a7dc7565ec80f45b4cfb7f13973dcc1c2329e3b1b8de9091df9207ac02"
+    },
+    {
+      "args": [
+        "-q",
+        "90",
+        "-m",
+        "6",
+        "-sharp_yuv",
+        "-noalpha",
+        "-quiet"
+      ],
       "bytes": 170372,
       "encoder": "cwebp 1.2.4",
       "inputs": [

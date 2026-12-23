@@ -156,12 +156,14 @@ export const EMITTED_ENTRIES: Readonly<Record<string, readonly string[]>> =
     "cobra3.glb": ["cobra3-player"],
     "cobramk1-alt.glb": ["cobramk1-alt"],
     "cobramk1.glb": ["cobramk1"],
+    "ecm-proof-missile.glb": ["ecm-proof-missile"],
     "escape-capsule.glb": ["escape-capsule"],
     "ferdelance.glb": ["ferdelance"],
     "gecko.glb": ["gecko"],
     "krait.glb": ["krait"],
     "mamba-escort.glb": ["mamba-escort"],
     "mamba.glb": ["mamba"],
+    "missile.glb": ["missile"],
     "moray.glb": ["moray"],
     "moraymed.glb": ["morayMED"],
     "python-blackdog.glb": ["python-blackdog"],
@@ -201,12 +203,14 @@ export const MODEL_SOURCE_FILES: Readonly<Record<string, readonly string[]>> =
     "cobra3.glb": ["oolite_cobra3.dat"],
     "cobramk1-alt.glb": ["oolite_cobramk1.dat"],
     "cobramk1.glb": ["oolite_cobramk1.dat"],
+    "ecm-proof-missile.glb": ["oolite_missile_hardhead.dat"],
     "escape-capsule.glb": ["oolite_escape_capsule.dat"],
     "ferdelance.glb": ["oolite_ferdelance.dat"],
     "gecko.glb": ["oolite_gecko.dat"],
     "krait.glb": ["oolite_krait.dat"],
     "mamba-escort.glb": ["oolite_mamba.dat"],
     "mamba.glb": ["oolite_mamba.dat"],
+    "missile.glb": ["oolite_missile.dat"],
     "moray.glb": ["oolite_moray.dat"],
     "moraymed.glb": ["oolite_moray.dat"],
     "python-blackdog.glb": ["oolite_python.dat"],
@@ -323,6 +327,18 @@ export const DEBRIS_GLBS: readonly string[] = [
   "wreck3.glb",
   "wreck4.glb",
   "wreck5.glb",
+];
+
+/**
+ * The two missile models (DATA-19, D-11), each built by `buildShipGlb` from one
+ * `.dat` and owned by one shipdata entry, like `DEBRIS_GLBS`, but named after
+ * the record key by `npcGlbFile`. Code-unit sorted and disjoint from the other
+ * row sets. `tools/oolite-ingest/convert/missiles.ts` compiles the record of
+ * each.
+ */
+export const MISSILE_GLBS: readonly string[] = [
+  "ecm-proof-missile.glb",
+  "missile.glb",
 ];
 
 /**
@@ -1857,9 +1873,9 @@ export function referencedTextureFiles(
 }
 
 /**
- * The single-mesh GLBs of one row set (`NPC_SHIP_GLBS` or `DEBRIS_GLBS`): one
- * source, one owner, the naming rule closes the loop, and the owner's resolved
- * model is the source.
+ * The single-mesh GLBs of one row set (`NPC_SHIP_GLBS`, `DEBRIS_GLBS` or
+ * `MISSILE_GLBS`): one source, one owner, the naming rule closes the loop, and
+ * the owner's resolved model is the source.
  */
 function emitSingleMeshGlbs(
   files: readonly string[],
@@ -2028,6 +2044,13 @@ export function emitModels(
       DEBRIS_GLBS,
       (model) => debrisGlbFile(model),
       "a debris model",
+      models,
+      entries,
+    ),
+    ...emitSingleMeshGlbs(
+      MISSILE_GLBS,
+      (_model, owner) => npcGlbFile(owner),
+      "a missile",
       models,
       entries,
     ),

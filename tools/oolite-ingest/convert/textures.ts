@@ -163,6 +163,8 @@ export const VENDORED_TEXTURES: readonly string[] = [
   "oolite_mamba_specular.png",
   "oolite_mamba_subents.png",
   "oolite_mamba_subents_normal.png",
+  "oolite_missile_diffuse.png",
+  "oolite_missile_hardhead_diffuse.png",
   "oolite_moray_diffuse.png",
   "oolite_moray_diffuse_med.png",
   "oolite_moray_normal.png",
@@ -450,6 +452,21 @@ export async function copyParticleTextures({
   outRoot,
 }: CopyTexturesOptions): Promise<EmittedTextureFile[]> {
   return copyNamedTextures(PARTICLE_TEXTURES, { inputRoot, outRoot });
+}
+
+/**
+ * The texture of the exhaust plumes (`OOExhaustPlumeEntity.m:650`), which
+ * Phase 41 draws. No ship material and no explosion record names it, so it is
+ * a list of its own, copied byte-for-byte like the particle textures.
+ */
+export const EXHAUST_TEXTURES: readonly string[] = ["oolite-exhaust-blur.png"];
+
+/** Copy the exhaust texture byte-for-byte into `public/textures/`. */
+export async function copyExhaustTextures({
+  inputRoot,
+  outRoot,
+}: CopyTexturesOptions): Promise<EmittedTextureFile[]> {
+  return copyNamedTextures(EXHAUST_TEXTURES, { inputRoot, outRoot });
 }
 
 async function copyNamedTextures(

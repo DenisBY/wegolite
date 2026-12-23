@@ -23,10 +23,12 @@ import { sha256Hex } from "../canonical/hash.js";
 import { parseOpenStep } from "../openstep/parser.js";
 import { compileShips } from "./ships.js";
 import {
+  EXHAUST_TEXTURES,
   PARTICLE_TEXTURES,
   SKY_TEXTURES,
   VENDORED_TEXTURES,
   bakeEmissive,
+  copyExhaustTextures,
   copyParticleTextures,
   decodeColourPng,
   decodeGreyscalePng,
@@ -41,6 +43,7 @@ import type { TextureReference } from "./textures.js";
 import {
   DEBRIS_GLBS,
   LEGACY_TEXTURED_ENTRIES,
+  MISSILE_GLBS,
   NPC_SHIP_GLBS,
   convertMesh,
   emissiveFile,
@@ -86,13 +89,14 @@ function caught(body: () => void): { message: string; code?: string } {
 }
 
 describe("texture reference closure", () => {
-  it("resolves exactly the 129 allowlisted names, in both directions", () => {
+  it("resolves exactly the 131 allowlisted names, in both directions", () => {
     const references = resolveReferencedTextures(catalogue());
 
     expect(nameList(references)).toEqual([...VENDORED_TEXTURES].sort());
     expect([...VENDORED_TEXTURES].sort()).toEqual(nameList(references));
-    // Plan 27-08: the escape capsule's diffuse, normal and specular maps.
-    expect(references.size).toBe(129);
+    // Plan 27-08: the escape capsule's diffuse, normal and specular maps;
+    // plan 34-11: the diffuse maps of the two missiles.
+    expect(references.size).toBe(131);
   });
 
   it("records each reference once, though cobra3-player owns two GLB rows (plan 27-08)", () => {
@@ -297,12 +301,13 @@ describe("texture reference closure", () => {
 });
 
 describe("the emitted texture tree", () => {
-  it("serves exactly what the committed GLBs reference, beside the sky and the particles", () => {
+  it("serves exactly what the committed GLBs reference, beside the sky, the particles and the exhaust", () => {
     const entries = readdirSync(join(REPO_ROOT, "public/textures")).sort();
     const expected = [
       ...committedGlbFiles(),
       ...SKY_TEXTURES,
       ...PARTICLE_TEXTURES,
+      ...EXHAUST_TEXTURES,
     ].sort();
     expect(entries).toEqual(expected);
     // The byte-for-byte PNG copies of Phase 2 D-20 are gone from the client.
@@ -341,6 +346,25 @@ describe("the emitted texture tree", () => {
         expect(sha256Hex(written), file.path).toBe(sha256Hex(vendored));
         expect(sha256Hex(committed), file.path).toBe(sha256Hex(vendored));
       }
+    } finally {
+      await rm(outRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("ships the exhaust texture byte-identical to the vendored file (plan 34-11)", async () => {
+    const outRoot = await mkdtemp(join(tmpdir(), "wegolite-exhaust-"));
+    try {
+      const emitted = await copyExhaustTextures({
+        inputRoot: REPO_ROOT,
+        outRoot,
+      });
+      const path = "public/textures/oolite-exhaust-blur.png";
+      expect(emitted.map((file) => file.path)).toEqual([path]);
+      const vendored = sha256Hex(
+        readBytes("third_party/oolite/Textures/oolite-exhaust-blur.png"),
+      );
+      expect(sha256Hex(readFileSync(join(outRoot, path)))).toBe(vendored);
+      expect(sha256Hex(readBytes(path))).toBe(vendored);
     } finally {
       await rm(outRoot, { recursive: true, force: true });
     }
@@ -594,9 +618,11 @@ describe("emitTextures", () => {
       const dodecahedron = readGlbJson("public/models/dodecahedron.glb");
       const icosahedron = readGlbJson("public/models/icosahedron.glb");
       const buoy = readGlbJson("public/models/buoy.glb");
-      const npcImages = [...NPC_SHIP_GLBS, ...DEBRIS_GLBS].flatMap(
-        (file) => readGlbJson(`public/models/${file}`).images,
-      );
+      const npcImages = [
+        ...NPC_SHIP_GLBS,
+        ...DEBRIS_GLBS,
+        ...MISSILE_GLBS,
+      ].flatMap((file) => readGlbJson(`public/models/${file}`).images);
       // Variant records share their model's maps (a GLB per record, plan
       // 21-08), so the same bake is named by several GLBs: compare the set.
       const glbEmissive = [
