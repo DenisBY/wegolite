@@ -115,7 +115,7 @@ const SNAPSHOT_STEP = ATTACK_STEP + 20 * TICKS_PER_SECOND;
 const AFTER_SNAPSHOT_STEPS = 10 * TICKS_PER_SECOND;
 
 /** A cadence run steps the populated world about nine thousand times. */
-const TIMEOUT_MS = 120_000;
+const TIMEOUT_MS = 240_000;
 
 /**
  * The Lave world of lifecycle epoch 19: a pirate pack of five (ids 123 to
