@@ -111,6 +111,10 @@ Another 32 lines have the form `kind: "(K)"` (`rg -n "kind: \"$K\"" src -g '*.ts
 | `src/sim/world/eject.ts:202`, `src/sim/world/threat.ts:158`, `src/sim/world/population/spawn.ts:626` | `recoil`, `shipThreatAssessment`, `buildGroupSpawn` | The kind of the dumper of a pod, of a hull's pilot, and of a repopulation entry. | **not a body kind** | A missile dumps no cargo, has no pilot (`SD:2719`) and is no repopulation entry. |
 | `src/sim/world/contacts.ts:190` | `cargoContacts` | The kind of a debris contact: `"cargo"` or `"hidden"`. | **not a body kind** | The contact was built by `debrisContacts` (`contacts.ts:150`), which takes cargo and wrecks only, so no missile reaches the line. No Oolite line applies. |
 
+### An id check that Phase 35 decides on
+
+- **`nav.targetId` and `ownerId` of a restored entity.** The snapshot parser bounds both to a uint32 and checks neither against the snapshot's own `nextId`, so a forged snapshot can name an id that no entity has had yet, and that a later spawn then takes. This holds for every entity kind since before Phase 34, and no player save holds a world. A missile steers by its target and answers to its owner, so Phase 35 decides whether a missile needs the check. The E.C.M. blasts have it for their owner (`ecmBlastOwner` in `src/sim/world/snapshot.ts`). Noted by the code review of Phase 34 (`34-REVIEW.md`, "Not fixed", Codex 2).
+
 ### Gaps of section 1
 
 - The value of `missile_color` (the scanner colour of `SE:5663-5664`) was not looked up.
