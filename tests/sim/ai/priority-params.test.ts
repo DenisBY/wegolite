@@ -35,6 +35,7 @@ import {
   readState,
   setEcmDueTick,
   setLaunchAdjust,
+  writeEntry,
   writeSlot,
   writeState,
 } from "../../../src/sim/ai/priority/state.js";
@@ -574,6 +575,7 @@ describe("the msl key (plan 34-06, D-09)", () => {
     setEcmDueTick(ai, -1);
     setEcmDueTick(ai, 1.5);
     setEcmDueTick(ai, Number.NaN);
+    writeEntry(ai, "launchAdjust", 2);
 
     expect(ai.params["msl"]).toEqual([720, 1]);
   });
