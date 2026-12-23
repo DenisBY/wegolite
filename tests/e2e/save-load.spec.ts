@@ -1013,11 +1013,13 @@ test("a mixed missile rack survives Continue and a manual Save in pylon order", 
   page,
 }) => {
   // The new-game rack is three plain missiles and the fixture's own default is
-  // an empty one, so neither can pass for this rack; nor can its own reverse.
+  // an empty one, so neither can pass for this rack; nor can its own reverse, or
+  // the same missiles sorted by type.
   const rack = [
     "EQ_HARDENED_MISSILE",
-    "EQ_HARDENED_MISSILE",
     "EQ_MISSILE",
+    "EQ_HARDENED_MISSILE",
+    "EQ_HARDENED_MISSILE",
   ] as const;
   const errors = collectErrors(page);
   await boot(page);
@@ -1028,7 +1030,7 @@ test("a mixed missile rack survives Continue and a manual Save in pylon order", 
   await page.click("#title-continue");
   await waitForDocked(page);
   await page.waitForFunction(
-    () => window.__wegolite?.economy?.missiles === 3,
+    () => window.__wegolite?.economy?.missiles === 4,
     undefined,
     { timeout: 30_000 },
   );

@@ -279,6 +279,16 @@ describe("sanitizeStation and the optional fields", () => {
   it.each([
     ["target", { target: Number.NaN }],
     ["distress", { distress: { aggressor: 101, sender: 102 } }],
+    [
+      "distress",
+      {
+        distress: Object.defineProperties([], {
+          aggressor: { value: 101 },
+          sender: { value: 102 },
+          tick: { value: 1 },
+        }),
+      },
+    ],
     ["wakeAt", { wakeAt: 1.5 }],
     [
       "pending",

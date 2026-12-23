@@ -37,7 +37,7 @@
  * - (i) the population tag `"missiles"` or `"ecm"`, in quotes: in the arguments
  *   of a draw or a stream (`next`, `nextU32` and every name that ends in
  *   `stream`: `stream`, `populationStream`, `repopStream`) in any file, and
- *   anywhere else under `src/sim/` outside the four world modules, where
+ *   anywhere else under `src/sim/world/` outside the four world modules, where
  *   `"missiles"` is also the key of the entity's field (Phase 38);
  * - (j) the entity's `nextMissileTick` or `hasEcm` outside
  *   `src/sim/world/entity.ts` and the four world modules (Phase 38). `hasEcm`
@@ -97,6 +97,7 @@ const PLAYER_STATE = "src/sim/combat/state.ts";
 const RNG = "src/sim/rng.ts";
 const TAGS_HOME = "src/sim/world/population/streams.ts";
 const SIM_PREFIX = "src/sim/";
+const WORLD_PREFIX = "src/sim/world/";
 const CONTENT_PREFIX = "src/content/";
 
 /** The four world modules that carry a v7 field: spawn gate, hash, snapshot and sanitizer. */
@@ -247,9 +248,13 @@ const NPC_PURPOSE = /["'`](?:ecmfit|missilefit|missilelaunch)["'`]/;
 const TAG_CALLEES = "next|nextU32|\\w*[sS]tream";
 const RESERVED_TAG = /["'`](?:missiles|ecm)["'`]/g;
 
-/** (i) Where a reserved tag is watched outside those calls too. */
+/**
+ * (i) Where a reserved tag is watched outside those calls too: the world, where
+ * the population lives. Elsewhere the same text is another thing, such as the
+ * player's rack `profile["missiles"]`.
+ */
 const watchesBareTag = (path: string): boolean =>
-  path.startsWith(SIM_PREFIX) && outside(...WORLD_CODEC)(path);
+  path.startsWith(WORLD_PREFIX) && outside(...WORLD_CODEC)(path);
 
 /** (i) The lines of `code` that hold a reserved tag, each once. */
 function reservedTagLines(path: string, code: string): readonly number[] {
@@ -735,6 +740,26 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     expect(found).toEqual(
       [1, 6, 8, 11, 13].map((line) => `${path}:${String(line)}: ${TAG_RULE}`),
     );
+  });
+
+  it("(i) should fail on every call that takes a tag outside the world, where the bare text is allowed", () => {
+    for (const path of [
+      "src/app/session/traffic.ts",
+      "src/sim/player/pylons.ts",
+    ]) {
+      const found = violationsOf(tree, path, [
+        'export const pick = draws.next("missiles");',
+        'export const roll = draws.nextU32("ecm");',
+        'export const own = stream("ecm");',
+        'export const later = repopStream(seed, roll, gate, "missiles");',
+        'export const first = populationStream(seed, 0, 0, "ecm");',
+        'export const rack = profile["missiles"];',
+        'export const command = { kind: "ecm" };',
+      ]);
+      expect(found, path).toEqual(
+        [1, 2, 3, 4, 5].map((line) => `${path}:${String(line)}: ${TAG_RULE}`),
+      );
+    }
   });
 
   it("(i) should fail on a draw in a world module, whose field key alone is allowed", () => {

@@ -179,15 +179,16 @@ const IN_BRACES = String.raw`(?:[^{}]|\{[^{}]*\})*`;
 
 /**
  * A property read of one of `names`, an alternation: `x.missiles`,
- * `x["missiles"]`, or the name inside a pattern that a `=`, a parameter's type
- * or an `of` follows (`{ missiles } = x`, `({ missiles }: X)`,
- * `const { missiles } of xs`), over any number of lines.
+ * `x["missiles"]`, or the name inside a pattern that a `=`, a parameter's type,
+ * an `of` or the rest of an arrow's parameters follows (`{ missiles } = x`,
+ * `({ missiles }: X)`, `const { missiles } of xs`, `({ missiles }, i) =>`),
+ * over any number of lines.
  */
 const readOf = (names: string): RegExp =>
   new RegExp(
     String.raw`\.\s*(?:${names})\b` +
       `|\\[\\s*["'\`](?:${names})["'\`]\\s*\\]` +
-      String.raw`|\b(?:${names})\b(?<=\{${IN_BRACES})(?=${IN_BRACES}\}\s*(?:=[^=>]|:|of\b))`,
+      String.raw`|\b(?:${names})\b(?<=\{${IN_BRACES})(?=${IN_BRACES}\}\s*(?:=[^=>]|:|of\b|(?:,[^(){}]*)?\)\s*(?::[^=;{}]*)?=>))`,
     "g",
   );
 
@@ -499,6 +500,10 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
       [["const {", "  key,", "  missiles,", "} = record;"], 2],
       [["const {", "  hull: { mass },", "  maxMissiles: cap,", "} = r;"], 2],
       [["const cap = ({ maxMissiles }: NpcShip) => 0;"], 0],
+      [["records.map(({ maxMissiles }) => maxMissiles);"], 0],
+      [["records.map(({ key, maxMissiles }, index) => index);"], 0],
+      [["records.map(({ maxMissiles }): number => maxMissiles);"], 0],
+      [["records.map(", "  ({", "    maxMissiles,", "  }) => 0,", ");"], 2],
       [["for (const { maxMissiles } of records) {}"], 0],
     ] as const) {
       const found = missileViolations(

@@ -1578,12 +1578,13 @@ function cleanStationPending(
   return changed ? kept : null;
 }
 
-/** Whether `value` has exactly the keys `keys`, each its own. */
+/** Whether `value` is a record, never an array, with exactly the keys `keys`, each its own. */
 function hasExactKeys(
   value: Record<string, unknown>,
   keys: readonly string[],
 ): boolean {
   return (
+    !isUnknownArray(value) &&
     Object.keys(value).every((key) => keys.includes(key)) &&
     keys.every((key) => Object.hasOwn(value, key))
   );
@@ -1848,7 +1849,6 @@ export function sanitizeEcmBlasts(world: World): number {
 function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
   if (
     !isObject(entry) ||
-    isUnknownArray(entry) ||
     !hasExactKeys(entry, ["ownerId", "position", "startTick", "pulsesLeft"])
   ) {
     return false;
@@ -1858,7 +1858,6 @@ function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
     (ownerId === MAIN_STATION_ID ||
       (isIdAtLeast(ownerId, PLAYER_ID) && ownerId < nextId)) &&
     isObject(position) &&
-    !isUnknownArray(position) &&
     hasExactKeys(position, ["x", "y", "z"]) &&
     [position["x"], position["y"], position["z"]].every(
       (v) => typeof v === "number" && isBounded(v),
