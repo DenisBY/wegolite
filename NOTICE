@@ -112,6 +112,17 @@ Cobra Mk III as an NPC record, `public/models/cobra3-player.glb`, is converted
 from the vendored `oolite_cobra3.dat` like the other NPC models; it is a
 derivative work of that model under the same terms.
 
+The two missile models `third_party/oolite/Models/oolite_missile.dat` and
+`third_party/oolite/Models/oolite_missile_hardhead.dat`, their two textures
+`third_party/oolite/Textures/oolite_missile_diffuse.png` and
+`oolite_missile_hardhead_diffuse.png`, and the engine exhaust texture
+`third_party/oolite/Textures/oolite-exhaust-blur.png` are the unmodified Oolite
+originals, vendored from the pinned Oolite commit and redistributed under
+CC BY-NC-SA 3.0, never GPL, with attribution to the Oolite contributors,
+non-commercial use only and share-alike terms. Each file that Wegolite's build
+derives from them is a derivative work of the original it names in `ASSETS.md`
+and remains under the same licence.
+
 The generated dock-port record `src/content/generated/dock-port.json` is
 measured at build time from the vendored Oolite `.dat` models (`oolite_coriolis`,
 `oolite_coriolis_tris`, `oolite_coriolis_faceplate`, `oolite_coriolis_dock` and
