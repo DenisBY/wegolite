@@ -61,6 +61,7 @@ import { liveEntityCount, spawnEntity } from "../../src/sim/world/world.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 import { currentSave, saveInputs } from "../helpers/save-builders.js";
 
 describe("world-seed cross-check vector (D-07), pinned before the first epoch write", () => {
@@ -356,7 +357,8 @@ describe("the epoch bound and the required fields (D-03, D-04)", () => {
 });
 
 describe("the writer gate refuses an out-of-range epoch", () => {
-  const inputs = (epoch: number) => saveInputs({ epoch, missiles: 3 });
+  const inputs = (epoch: number) =>
+    saveInputs({ epoch, missiles: plainRack(3) });
 
   it("epoch 0xffffffff is invalid-save and the stored bytes are untouched", async () => {
     const committed = encodeSave(inputs(7));

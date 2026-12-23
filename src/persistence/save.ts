@@ -31,9 +31,11 @@
  * Since format 7 (Phase 26.1, D-02) a save holds a docked state and nothing
  * else: no mode, no flight pose, no held pods, no seed-only market and no
  * entity counter. Nothing writes in flight since plan 26.1-08, so those fields
- * carried nothing. The save carries no docked pose, no timestamp and no host
- * data: the pose is derived from the layout on restore. The market snapshot
- * (D-13) is required, and its `seed` is the one seed the save holds.
+ * carried nothing. Format 8 (Phase 34, D-10) keeps that and types the missile
+ * rack: a list of missile keys in pylon order in place of a count. The save
+ * carries no docked pose, no timestamp and no host data: the pose is derived
+ * from the layout on restore. The market snapshot (D-13) is required, and its
+ * `seed` is the one seed the save holds.
  *
  * The one world field is the lifecycle `epoch` (Phase 11, SAVE-07). No entity
  * field exists in the save (Key Decision 2026-11-13): the world is rebuilt
@@ -66,17 +68,22 @@ import {
   SINGLE_INSTANCE_KEYS,
   VISIBLE_EQUIPMENT_KEYS,
 } from "../sim/player/outfitting.js";
-import { MAX_BOUNTY, MAX_KILL_TALLY } from "../sim/world/limits.js";
+import {
+  MAX_BOUNTY,
+  MAX_KILL_TALLY,
+  MAX_PLAYER_PYLONS,
+  MISSILE_KEYS,
+} from "../sim/world/limits.js";
+import type { MissileKey } from "../sim/world/limits.js";
 
 /**
  * The schema version this build writes and the only one it reads (D-13, D-11).
- * It is 7 since Phase 26.1 (D-02), which made the save docked only: the mode,
- * the flight pose, the held pods, the seed-only market and the entity counter
- * went in one bump. There is no migration: a blob of any older version,
- * a format-6 save made in flight included, is `corrupt` (backed up once,
- * cleared by New game).
+ * It is 8 since Phase 34 (D-10), which typed the missile rack: `missiles` is a
+ * list of missile keys, no longer a count. There is no migration (D-12): a blob
+ * of any older version, a docked format-7 save included, is `corrupt` (backed
+ * up once, cleared by New game).
  */
-export const SAVE_VERSION = 7 as const;
+export const SAVE_VERSION = 8 as const;
 
 /**
  * The largest raw blob the parser will even attempt to parse (D-15, T-06-04).
@@ -84,7 +91,7 @@ export const SAVE_VERSION = 7 as const;
  * It sits above the schema-maxima bound: what `encodeSave` produces when every
  * field is at its schema bound at once, with worst-case JSON escaping. That
  * bound is not a save that parses (see below), so it overstates the largest
- * valid save; it is the figure the limit is sized against. The format-7
+ * valid save; it is the figure the limit is sized against. The format-8
  * schema maxima are:
  *
  * - equipment, 64 keys of 64 characters: 64 × 64 × 6 = 24,576 characters
@@ -96,14 +103,16 @@ export const SAVE_VERSION = 7 as const;
  *   about 170;
  * - the v5 `damagedEquipment` list, 16 keys of 64 characters:
  *   16 × (64 × 6 + 3) = 6,192 characters;
- * - the v6 standing, `legalStatus` and `kills`: about 40.
+ * - the v6 standing, `legalStatus` and `kills`: about 40;
+ * - the v8 `missiles` rack, four missile keys of at most 19 characters: about
+ *   90.
  *
- * Measured by tests/persistence/save-v7.test.ts: 46,513 characters at the
- * format-7 schema maxima (50,274 at v6, which also carried the pose, the
- * entity counter and 35 held pods; 46,796 at v5). Save v6 (Phase 24, plan
- * 24-01) raised the limit to 72 KiB, 73,728 characters, and format 7 keeps it:
- * 36.9% headroom, more than the v5 margin in absolute (27,215 against 18,740)
- * and relative (28.6%) terms. It stays a hard resource bound checked before
+ * Measured by tests/persistence/save-v8.test.ts: 46,601 characters at the
+ * format-8 schema maxima (46,513 at format 7; 50,274 at v6, which also carried
+ * the pose, the entity counter and 35 held pods; 46,796 at v5). Save v6 (Phase
+ * 24, plan 24-01) raised the limit to 72 KiB, 73,728 characters, and format 8
+ * keeps it: 36.8% headroom, more than the v5 margin in absolute (27,127
+ * against 18,740) and relative (28.6%) terms. It stays a hard resource bound checked before
  * `JSON.parse`. No parseable save reaches it: the combined 64-key rule rejects
  * 64 equipment plus 16 damaged keys, and the allow-lists cut a real save far
  * lower still. Size the limit against the schema-maxima figure, not the
@@ -139,11 +148,8 @@ export const MAX_SAVE_CARGO_QUANTITY = 36_000_000;
 /** The fuel tank cap in tenths of a light year. */
 export const MAX_SAVE_FUEL = 70;
 
-/**
- * The missile pylon cap, equal to `MAX_MISSILES`. It was 3 until 2026-11-10;
- * raising it keeps every older save valid.
- */
-export const MAX_SAVE_MISSILES = 4;
+/** The missile pylon cap: the most entries of a saved rack. */
+export const MAX_SAVE_MISSILES = MAX_PLAYER_PYLONS;
 
 /** The passenger berth cap (a hard resource bound). */
 export const MAX_SAVE_BERTHS = 7;
@@ -224,22 +230,24 @@ export const LaserMountsSchema = z.strictObject({
 });
 
 /**
- * The current format-7 schema (Phase 26.1, D-02), listing every key
- * explicitly. A format-7 save is a docked state and nothing else.
+ * The current format-8 schema (Phase 34, D-10), listing every key
+ * explicitly. A format-8 save is a docked state and nothing else (D-02).
  *
  * One strict object: an unknown key is corrupt, so a format-6 key (`mode`,
- * `flight`, `pods`, `marketSeed`, `nextEntityId`) under version 7 is corrupt
+ * `flight`, `pods`, `marketSeed`, `nextEntityId`) under version 8 is corrupt
  * too. An optional committed target; the required `market` snapshot, whose
  * `seed` is the save's one market seed; `epoch` (0..`MAX_SAVE_EPOCH`), the only
  * world state a save carries (no entity field exists); the required
  * `laserMounts`, where laser keys live and never in `equipment` (the semantic
  * validator refuses a laser key there as double encoding); the required
  * `damagedEquipment` (Phase 19): the damaged items, in damage order, never as
- * a `_DAMAGED` key and never also in `equipment`; and the required standing
+ * a `_DAMAGED` key and never also in `equipment`; the required standing
  * (Phase 24): `legalStatus` (0..`MAX_BOUNTY`) and `kills`
- * (0..`MAX_KILL_TALLY`).
+ * (0..`MAX_KILL_TALLY`); and the optional `missiles`, the rack in pylon order,
+ * at most `MAX_SAVE_MISSILES` keys of `MISSILE_KEYS`. The hardened missile is
+ * valid here before F3 sells it (D-13).
  */
-export const SaveV7Schema = z.strictObject({
+export const SaveV8Schema = z.strictObject({
   version: z.literal(SAVE_VERSION),
   clockSeconds: z
     .number()
@@ -261,7 +269,7 @@ export const SaveV7Schema = z.strictObject({
   }),
   cargo: z.array(CargoEntrySchema).max(MAX_SAVE_CARGO_ENTRIES).optional(),
   fuel: z.number().int().min(0).max(MAX_SAVE_FUEL).optional(),
-  missiles: z.number().int().min(0).max(MAX_SAVE_MISSILES).optional(),
+  missiles: z.array(z.enum(MISSILE_KEYS)).max(MAX_SAVE_MISSILES).optional(),
   passengerBerths: z.number().int().min(0).max(MAX_SAVE_BERTHS).optional(),
   market: MarketSchema,
   targetSystem: z.string().min(1).max(MAX_SAVE_SYSTEM_ID_CHARS).optional(),
@@ -271,7 +279,7 @@ export const SaveV7Schema = z.strictObject({
   kills: z.number().int().min(0).max(MAX_KILL_TALLY),
 });
 
-export type SaveV7 = z.infer<typeof SaveV7Schema>;
+export type SaveV8 = z.infer<typeof SaveV8Schema>;
 export type SaveCargoEntry = z.infer<typeof CargoEntrySchema>;
 
 /** The catalogue facts a boot must supply before a blob can be trusted. */
@@ -294,10 +302,10 @@ export type SaveParseFailure =
   "corrupt" | "future-version" | "absent" | "unreadable";
 
 export type SaveParseResult =
-  | { readonly ok: true; readonly save: SaveV7 }
+  | { readonly ok: true; readonly save: SaveV8 }
   | { readonly ok: false; readonly reason: SaveParseFailure };
 
-/** The trusted values `encodeSave` projects into a `SaveV7`. */
+/** The trusted values `encodeSave` projects into a `SaveV8`. */
 export interface SaveInputs {
   readonly clockSeconds: number;
   readonly credits: number;
@@ -306,7 +314,8 @@ export interface SaveInputs {
   readonly damagedEquipment: readonly string[];
   readonly cargo: readonly SaveCargoEntry[];
   readonly fuel: number;
-  readonly missiles: number;
+  /** The missile rack, in pylon order (D-10), `PlayerProfile.missiles`. */
+  readonly missiles: readonly MissileKey[];
   readonly passengerBerths: number;
   /** The committed hyperspace target, when one is selected (D-12). */
   readonly targetSystem?: string;
@@ -325,13 +334,14 @@ export interface SaveInputs {
 }
 
 /**
- * The Phase 4 equipment keys for one passenger berth and one missile. A
- * canonical save carries the counts instead; since save v6 (Phase 24) a key in
- * `equipment` is corrupt in the reader and refused by the writer gate.
+ * The equipment keys for one passenger berth and for each missile type. A
+ * canonical save carries the berth count and the rack instead; since save v6
+ * (Phase 24) such a key in `equipment` is corrupt in the reader and refused by
+ * the writer gate.
  */
 const RETIRED_COUNT_KEYS: ReadonlySet<string> = new Set([
   "EQ_PASSENGER_BERTH",
-  "EQ_MISSILE",
+  ...MISSILE_KEYS,
 ]);
 
 /**
@@ -488,9 +498,9 @@ export function parseSave(
   if (parsed["version"] !== SAVE_VERSION) {
     return { ok: false, reason: "corrupt" };
   }
-  const current = SaveV7Schema.safeParse(parsed);
+  const current = SaveV8Schema.safeParse(parsed);
   if (!current.success) return { ok: false, reason: "corrupt" };
-  const save: SaveV7 = current.data;
+  const save: SaveV8 = current.data;
 
   // The schema proves the shape; the shared semantic validator proves the
   // referents, cargo accounting and canonical equipment. It is the same stage
@@ -528,7 +538,7 @@ export function parseSave(
  * leniency.
  */
 export function validateSaveSemantics(
-  save: SaveV7,
+  save: SaveV8,
   allow: SaveAllowLists,
 ): boolean {
   // CBT-05: every facing carries a known mount key (the schema proves it; this
@@ -582,7 +592,7 @@ export function validateSaveSemantics(
   }
 
   // A docked manifest fits the hold: docking merges every held pod into it,
-  // and a format-7 save holds no pods beside it (D-02).
+  // and a format-8 save holds no pods beside it (D-02).
   const usedPods = holdPodsUsed(cargo, allow.commodities);
   if (!Number.isSafeInteger(usedPods)) return false;
   if (usedPods > capacityPods) return false;
@@ -636,7 +646,7 @@ export function isEncodedSaveValid(
   } catch {
     return false;
   }
-  const result = SaveV7Schema.safeParse(parsed);
+  const result = SaveV8Schema.safeParse(parsed);
   if (!result.success) return false;
   // The reader's referent allow-lists (see `parseSave`) apply here too, so the
   // writer can never replace a good blob with bytes the reader would classify as
@@ -669,13 +679,13 @@ export function boundCorruptBackup(raw: string): string {
 }
 
 /**
- * Project trusted values into the canonical format-7 blob: a docked state with
+ * Project trusted values into the canonical format-8 blob: a docked state with
  * its market snapshot, never a pose, a held pod or a counter (D-02).
  * `snapshotForSave` is the only caller in the app, so these values are already
  * trusted — the writer gate re-validates the encoded bytes anyway.
  */
 export function encodeSave(inputs: SaveInputs): string {
-  const save: SaveV7 = {
+  const save: SaveV8 = {
     version: SAVE_VERSION,
     clockSeconds: inputs.clockSeconds,
     credits: inputs.credits,
@@ -686,7 +696,7 @@ export function encodeSave(inputs: SaveInputs): string {
       quantity: entry.quantity,
     })),
     fuel: inputs.fuel,
-    missiles: inputs.missiles,
+    missiles: [...inputs.missiles],
     passengerBerths: inputs.passengerBerths,
     system: { id: inputs.systemId },
     station: { key: inputs.stationKey },

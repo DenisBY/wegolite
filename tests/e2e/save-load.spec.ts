@@ -109,11 +109,12 @@ function collectErrors(page: Page): string[] {
 }
 
 /**
- * `docked`, a format-7 docked save, as the format-6 in-flight save of the same
+ * `docked`, a current docked save, as the format-6 in-flight save of the same
  * content (code review WR-T02): version 6, mode `inFlight`, a flight pose, one
  * held pod, the leg-anchor `nextEntityId` and the seed-only `marketSeed` in
- * place of the snapshot. Every format-7 key is a format-6 key, so the result
- * is one format 6's strict schema and semantic rules accepted.
+ * place of the snapshot. The rack becomes its length, because format 6 saved a
+ * count. Every other current key is a format-6 key, so the result is one format
+ * 6's strict schema and semantic rules accepted.
  */
 function format6InFlight(docked: string): string {
   const parsed: unknown = JSON.parse(docked);
@@ -128,10 +129,15 @@ function format6InFlight(docked: string): string {
   if (typeof seed !== "number") {
     throw new Error("the docked fixture carries no market snapshot seed");
   }
+  const rack: unknown = Reflect.get(parsed, "missiles");
+  if (!Array.isArray(rack)) {
+    throw new Error("the docked fixture carries no missile rack");
+  }
   const fields = Object.entries(parsed).filter(([key]) => key !== "market");
   return JSON.stringify({
     ...Object.fromEntries(fields),
     version: 6,
+    missiles: rack.length,
     mode: "inFlight",
     marketSeed: seed,
     flight: {
@@ -235,8 +241,8 @@ interface DecodedSave {
   };
 }
 
-/** The keys a new game's format-7 manual save holds, and no others. */
-const FORMAT_7_KEYS = [
+/** The keys a new game's manual save holds in the current format, and no others. */
+const CURRENT_SAVE_KEYS = [
   "cargo",
   "clockSeconds",
   "credits",
@@ -389,14 +395,14 @@ test("a manual Save writes the one committed slot and the next Save asks before 
     `Autosave · Lave · ${formatClock(first.save?.lastClock ?? 0)}`,
   );
 
-  // The manual blob is a canonical format-7 save: a docked state with one
+  // The manual blob is a canonical format-8 save: a docked state with one
   // market snapshot, the epoch of a new game and the Cobra's default laser
   // mounts, and no mode, pose, pods, seed-only market or entity counter.
   const manualRaw = await readRaw(page);
   const blob = decode(manualRaw);
   expect(blob.version).toBe(SAVE_VERSION);
-  expect(blob.version).toBe(7);
-  expect(Object.keys(blob).sort()).toEqual(FORMAT_7_KEYS);
+  expect(blob.version).toBe(8);
+  expect(Object.keys(blob).sort()).toEqual(CURRENT_SAVE_KEYS);
   expect(blob.epoch).toBe(0);
   expect(blob.system.id).toBe(first.systemId);
   expect(blob.clockSeconds).toBe(clockBefore);
@@ -799,7 +805,7 @@ test("an in-session Load of a docked save after a flight replaces the live sessi
   await startNewGame(page);
   await waitForDocked(page);
 
-  // Produce a real format-7 docked blob: this is what the Load will install.
+  // Produce a real docked blob: this is what the Load will install.
   await page.keyboard.press("F2");
   // The screen opens on the next loop frame, and S is a Save only once it is
   // open: a docked loop is quick enough for a back-to-back S to arrive first.

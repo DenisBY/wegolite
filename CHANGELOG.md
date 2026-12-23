@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (pre-1.0):** saves use format 8, which remembers the type of each
+  missile you carry. A save from an earlier version cannot be continued: the
+  title says so, and you start a new game.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

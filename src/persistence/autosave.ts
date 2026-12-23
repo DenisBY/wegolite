@@ -26,13 +26,12 @@ import type { Market } from "../sim/economy/market.js";
 import { NEW_GAME_FUEL, NEW_GAME_RACK } from "../sim/player/profile.js";
 import type { PlayerProfile } from "../sim/player/profile.js";
 import type { SystemLayout } from "../sim/world/layout.js";
-import type { MissileKey } from "../sim/world/limits.js";
 import { encodeSave, isEncodedSaveValid } from "./save.js";
 import type {
   SaveAllowLists,
   SaveCargoEntry,
   SaveInputs,
-  SaveV7,
+  SaveV8,
 } from "./save.js";
 import type { SaveStore, WriteResult } from "./store.js";
 
@@ -46,7 +45,7 @@ export interface RestoredGame {
   readonly state: FlightState;
   readonly profile: PlayerProfile;
   /**
-   * The saved market snapshot, installed verbatim (D-13). Every format-7 save
+   * The saved market snapshot, installed verbatim (D-13). Every format-8 save
    * carries one, and its `seed` is the save's one market seed (D-10 SAVE-R6:
    * no restore regenerates a market from a stored seed).
    */
@@ -102,11 +101,6 @@ export function snapshotForSave(
   if (state.mode !== "docked") {
     throw new Error("Wegolite: only a docked player is saved.");
   }
-  // Format 7 saves the length of the rack only, so any other type would come
-  // back as a plain missile. Plan 34-09 removes this with format 8.
-  if (profile.missiles.some((key) => key !== "EQ_MISSILE")) {
-    throw new Error("Wegolite: format 7 saves only plain missiles.");
-  }
   const order = new Map(
     commodities.map((commodity) => [commodity.key, commodity.sortOrder]),
   );
@@ -122,7 +116,7 @@ export function snapshotForSave(
     .map(([key, quantity]) => ({ key, quantity }));
 
   return {
-    // `SaveV7Schema.clockSeconds` is an integer; flight advances the clock by
+    // `SaveV8Schema.clockSeconds` is an integer; flight advances the clock by
     // `DT` (1/120), so a snapshot taken after any flight is fractional. Floor
     // it at the writer boundary: the save contract must never depend on how
     // long the player flew.
@@ -132,8 +126,8 @@ export function snapshotForSave(
     damagedEquipment: [...profile.damagedEquipment],
     cargo,
     fuel: profile.fuel,
-    // The count of format 7; plan 34-09 replaces it with the list (format 8).
-    missiles: profile.missiles.length,
+    // Pylon order is kept (D-10): the list is copied, never re-sorted.
+    missiles: [...profile.missiles],
     passengerBerths: profile.passengerBerths,
     laserMounts: profile.laserMounts,
     ...(targetSystemId === undefined ? {} : { targetSystem: targetSystemId }),
@@ -154,7 +148,7 @@ export function snapshotForSave(
  * save holds none (format 7, D-02).
  */
 export function combatFromSave(
-  save: Pick<SaveV7, "legalStatus" | "kills">,
+  save: Pick<SaveV8, "legalStatus" | "kills">,
 ): PlayerCombatState {
   const combat = createPlayerCombatState();
   combat.standing = { legalStatus: save.legalStatus, kills: save.kills };
@@ -198,10 +192,10 @@ export async function queueAutosave(
  * Build a profile from a validated save.
  *
  * A blob without the optional hold fields defaults to an empty hold, a full
- * tank, three missiles and no berths. The equipment list is copied as it is:
- * the validator refuses the Phase 4 equipment aliases since save v6.
+ * tank, three plain missiles and no berths. The equipment list is copied as it
+ * is: the validator refuses the Phase 4 equipment aliases since save v6.
  */
-export function profileFromSave(save: SaveV7): PlayerProfile {
+export function profileFromSave(save: SaveV8): PlayerProfile {
   const cargo = emptyCargo() as Record<string, number>;
   for (const entry of save.cargo ?? []) {
     cargo[entry.key] = entry.quantity;
@@ -214,11 +208,7 @@ export function profileFromSave(save: SaveV7): PlayerProfile {
     damagedEquipment: [...save.damagedEquipment],
     cargo,
     fuel: save.fuel ?? NEW_GAME_FUEL,
-    // The count of format 7; plan 34-09 replaces it with the list (format 8).
-    missiles:
-      save.missiles === undefined
-        ? [...NEW_GAME_RACK]
-        : Array.from({ length: save.missiles }, (): MissileKey => "EQ_MISSILE"),
+    missiles: [...(save.missiles ?? NEW_GAME_RACK)],
     passengerBerths: save.passengerBerths ?? 0,
     laserMounts: { ...save.laserMounts },
   };
@@ -228,14 +218,14 @@ export function profileFromSave(save: SaveV7): PlayerProfile {
  * Restore a validated save beside its profile and market (D-18).
  *
  * A fresh docked state at the saved clock; the station pose is derived from
- * the layout, never stored. A format-7 save holds only a docked state (D-02),
+ * the layout, never stored. A format-8 save holds only a docked state (D-02),
  * so no restore builds an in-flight state: a scene that starts in flight goes
  * through the `?test=1` flight-start seam (`src/app/session/flight-start.ts`).
  */
 export function restoreFromSave(
-  save: SaveV7,
+  save: SaveV8,
   layout: SystemLayout,
-  profileFactory: (save: SaveV7) => PlayerProfile,
+  profileFactory: (save: SaveV8) => PlayerProfile,
 ): RestoredGame {
   const state = initFlightState(layout);
   state.clockSeconds = save.clockSeconds;
