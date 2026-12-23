@@ -29,7 +29,14 @@ import {
   PARAM_ARRAY_LENGTH,
   PARAM_NUMBER_MAGNITUDE,
   PARAM_STRING_LENGTH,
+  ecmDueTick,
+  launchAdjust,
   readSlot,
+  readState,
+  setEcmDueTick,
+  setLaunchAdjust,
+  writeSlot,
+  writeState,
 } from "../../../src/sim/ai/priority/state.js";
 import { AI_REGISTRY } from "../../../src/sim/ai/registry.js";
 import { AI_EVENT_NAMES, AI_KEYS } from "../../../src/sim/ai/types.js";
@@ -68,10 +75,13 @@ import { laveFixture } from "../../helpers/lave.js";
 const { layout } = laveFixture();
 
 /**
- * Phase 23 D-24: the packed list holds at most 30 keys, two spare under the
- * snapshot bound of 32 (`MAX_AI_PARAMS_KEYS`, unchanged) for Phase 23.1.
+ * The packed list holds at most 31 keys, one spare under the snapshot bound of
+ * 32 (`MAX_AI_PARAMS_KEYS`, unchanged). Phase 23 D-24 set the budget at 30
+ * keys; plan 34-06 revises it to 31 with the key `msl`, recorded in the
+ * PROJECT.md Key Decisions row "World snapshot version 7: the one v2.6 field
+ * set, pristine-omit hashing".
  */
-const MAX_PRIORITY_PARAM_KEYS = MAX_AI_PARAMS_KEYS - 2;
+const MAX_PRIORITY_PARAM_KEYS = MAX_AI_PARAMS_KEYS - 1;
 
 // ---------------------------------------------------------------------------
 // The key list
@@ -82,8 +92,8 @@ describe("PRIORITY_PARAM_KEYS", () => {
     expect(new Set(PRIORITY_PARAM_KEYS).size).toBe(PRIORITY_PARAM_KEYS.length);
   });
 
-  it("holds at most 30 keys, 2 spare under MAX_AI_PARAMS_KEYS (D-24)", () => {
-    expect(MAX_PRIORITY_PARAM_KEYS).toBe(30);
+  it("holds at most 31 keys, 1 spare under MAX_AI_PARAMS_KEYS (D-24, revised by plan 34-06)", () => {
+    expect(MAX_PRIORITY_PARAM_KEYS).toBe(31);
     expect(PRIORITY_PARAM_KEYS.length).toBeLessThanOrEqual(
       MAX_PRIORITY_PARAM_KEYS,
     );
@@ -122,6 +132,7 @@ describe("PRIORITY_PARAM_KEYS", () => {
       "__ltcache",
       "scan",
       "timers",
+      "msl",
     ]);
     expect(PRIORITY_PARAM_KEYS as readonly string[]).not.toContain("alert");
   });
@@ -224,13 +235,18 @@ const APPENDED_EVENT_NAMES = [
   "shipScoopedFuel",
 ];
 
+/** The name plan 34-06 appends (FOUND-23): no handler and no post yet. */
+const V26_EVENT_NAMES = ["shipHitByECM"];
+
 describe("AI_EVENT_NAMES", () => {
-  it("holds the 23 previous names in their order, then the 13 appended names", () => {
+  it("holds the 23 previous names in their order, then the 13 appended names, then shipHitByECM", () => {
     expect(PREVIOUS_EVENT_NAMES).toHaveLength(23);
     expect(APPENDED_EVENT_NAMES).toHaveLength(13);
+    expect(AI_EVENT_NAMES).toHaveLength(37);
     expect([...AI_EVENT_NAMES]).toEqual([
       ...PREVIOUS_EVENT_NAMES,
       ...APPENDED_EVENT_NAMES,
+      ...V26_EVENT_NAMES,
     ]);
     expect(new Set(AI_EVENT_NAMES).size).toBe(AI_EVENT_NAMES.length);
   });
@@ -239,8 +255,16 @@ describe("AI_EVENT_NAMES", () => {
 // ---------------------------------------------------------------------------
 // The largest shape round-trips (the tracer)
 
+/**
+ * The largest legal shape of `msl` (plan 34-06): the last uint32 tick and the
+ * flag set. Its entries have a domain of their own, so the full-length array
+ * of the other number lists would be a malformed tuple here.
+ */
+const LARGEST_MSL = [4294967295, 1];
+
 /** The largest legal value of one key: the full length, the full string. */
 function largestValue(key: PriorityParamKey, salt: number): ParamValue {
+  if (key === "msl") return [...LARGEST_MSL];
   const { shape } = PRIORITY_PARAM_SOURCES[key];
   switch (shape) {
     case "id":
@@ -304,7 +328,11 @@ describe("a v5 snapshot holding a priority AI at its largest shape", () => {
   it("builds the largest shape at the limits", () => {
     const params = largestParams();
     expect(Object.keys(params).length).toBe(PRIORITY_PARAM_KEYS.length);
-    const lengths = Object.values(params).filter(Array.isArray);
+    expect(params["msl"]).toEqual(LARGEST_MSL);
+    const lengths = Object.entries(params)
+      .filter(([key]) => key !== "msl")
+      .map(([, value]) => value)
+      .filter(Array.isArray);
     expect(lengths.length).toBeGreaterThan(0);
     for (const list of lengths) {
       expect(list.length).toBe(MAX_SNAPSHOT_PARAM_LENGTH);
@@ -357,6 +385,262 @@ describe("a v5 snapshot holding a priority AI at its largest shape", () => {
       0,
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The key msl (plan 34-06, FOUND-23, D-09)
+
+/** A priority-built component that no accessor wrote to. */
+function freshAi(): AiComponent {
+  return createPriorityAi("trader", 0);
+}
+
+/** The world hash of a ship that flies `params`, as plain text. */
+function hashOfShipWith(params: Record<string, ParamValue>): string {
+  return hashWorld(initFlightState(layout), worldWithPriorityShip(params));
+}
+
+/** The params a ship has after the snapshot, the parser and the restore. */
+function restoredParams(
+  params: Record<string, ParamValue>,
+): Record<string, ParamValue> {
+  const restored = restoreWorld(
+    parseWorldSnapshot(
+      JSON.parse(
+        JSON.stringify(snapshotWorld(worldWithPriorityShip(params))),
+      ) as unknown,
+    ),
+  );
+  const ai = restored.store.live[0]?.ai;
+  if (ai === undefined || ai === null) throw new Error("no AI restored");
+  return ai.params;
+}
+
+/** Tuples the codec accepts (it checks the size of a number only) and the AI must not. */
+const HOSTILE_MSL: readonly (readonly [string, readonly number[]])[] = [
+  ["a tick that is no integer and a flag of 2", [-1.5, 2]],
+  ["a flag of 2", [0, 2]],
+  ["a tick one past the last uint32", [4294967296, 0]],
+  ["a negative tick", [-1, 0]],
+  ["a flag that is no integer", [0, 0.5]],
+  ["one entry", [0]],
+  ["three entries", [0, 1, 0]],
+];
+
+/** One write of an `msl` entry: any number as the tick, hostile ones included. */
+const mslWrite = fc.oneof(
+  fc.record({
+    entry: fc.constant("tick" as const),
+    value: fc.oneof(
+      fc.constant(0),
+      fc.nat(),
+      fc.integer(),
+      fc.double(),
+      fc.constantFrom(4294967295, 4294967296),
+    ),
+  }),
+  fc.record({ entry: fc.constant("flag" as const), value: fc.boolean() }),
+);
+
+describe("the msl key (plan 34-06, D-09)", () => {
+  it("should be absent on a fresh AI, whose E.C.M. tick reads 0 and whose launch adjust reads false", () => {
+    const ai = freshAi();
+
+    expect(Object.hasOwn(ai.params, "msl")).toBe(false);
+    expect(ecmDueTick(ai)).toBe(0);
+    expect(launchAdjust(ai)).toBe(false);
+  });
+
+  it("should store [720, 0] when the E.C.M. tick is set to 720", () => {
+    const ai = freshAi();
+
+    setEcmDueTick(ai, 720);
+
+    expect(ai.params["msl"]).toEqual([720, 0]);
+    expect(ecmDueTick(ai)).toBe(720);
+    expect(launchAdjust(ai)).toBe(false);
+  });
+
+  it("should store [0, 1] when the launch adjust is set on an AI without the key", () => {
+    const ai = freshAi();
+
+    setLaunchAdjust(ai, true);
+
+    expect(ai.params["msl"]).toEqual([0, 1]);
+    expect(launchAdjust(ai)).toBe(true);
+    expect(ecmDueTick(ai)).toBe(0);
+  });
+
+  it("should keep the other entry when one of two set entries goes back to its default", () => {
+    const ai = freshAi();
+    setEcmDueTick(ai, 720);
+    setLaunchAdjust(ai, true);
+
+    setLaunchAdjust(ai, false);
+
+    expect(ai.params["msl"]).toEqual([720, 0]);
+  });
+
+  it("should remove the key when both entries are back at their defaults", () => {
+    const ai = freshAi();
+    const before = JSON.stringify(ai.params);
+    setEcmDueTick(ai, 720);
+    setLaunchAdjust(ai, true);
+
+    setLaunchAdjust(ai, false);
+    setEcmDueTick(ai, 0);
+
+    expect(Object.hasOwn(ai.params, "msl")).toBe(false);
+    expect(JSON.stringify(ai.params)).toBe(before);
+  });
+
+  it("should leave the key absent when a default is written on an AI without it", () => {
+    const ai = freshAi();
+    const before = JSON.stringify(ai.params);
+
+    setEcmDueTick(ai, 0);
+    setLaunchAdjust(ai, false);
+
+    expect(JSON.stringify(ai.params)).toBe(before);
+  });
+
+  it("should store nothing when writeSlot or writeState is given both defaults", () => {
+    const ai = freshAi();
+    const before = JSON.stringify(ai.params);
+
+    writeSlot(ai.params, "msl", [0, 0]);
+    expect(JSON.stringify(ai.params)).toBe(before);
+
+    writeState(ai.params, { ...readState(ai.params), msl: [0, 0] });
+    expect(JSON.stringify(ai.params)).toBe(before);
+  });
+
+  it("should remove a stored key when writeSlot is given both defaults", () => {
+    const ai = freshAi();
+    const before = JSON.stringify(ai.params);
+    setEcmDueTick(ai, 720);
+
+    writeSlot(ai.params, "msl", [0, 0]);
+
+    expect(JSON.stringify(ai.params)).toBe(before);
+  });
+
+  it("should give one params text and one hash for never set, set then cleared, and cleared then restored (D-02)", () => {
+    const never = freshAi();
+    const cleared = freshAi();
+    setEcmDueTick(cleared, 720);
+    setLaunchAdjust(cleared, true);
+    setEcmDueTick(cleared, 0);
+    setLaunchAdjust(cleared, false);
+    const restored = restoredParams(cleared.params);
+
+    const text = JSON.stringify(never.params);
+    expect(JSON.stringify(cleared.params)).toBe(text);
+    expect(JSON.stringify(restored)).toBe(text);
+    const hash = hashOfShipWith(never.params);
+    expect(hashOfShipWith(cleared.params)).toBe(hash);
+    expect(hashOfShipWith(restored)).toBe(hash);
+  });
+
+  it("should change the hash while an entry is set, so the key is hashed state", () => {
+    const ai = freshAi();
+    const pristine = hashOfShipWith({ ...ai.params });
+
+    setLaunchAdjust(ai, true);
+
+    expect(hashOfShipWith(ai.params)).not.toBe(pristine);
+  });
+
+  it("should read the largest legal tuple as it stands, also after the codec", () => {
+    const ai = freshAi();
+    ai.params["msl"] = [...LARGEST_MSL];
+
+    expect(ecmDueTick(ai)).toBe(4294967295);
+    expect(launchAdjust(ai)).toBe(true);
+    expect(restoredParams(ai.params)["msl"]).toEqual(LARGEST_MSL);
+  });
+
+  it("should refuse a tick or a flag outside its domain and keep what is stored", () => {
+    const ai = freshAi();
+    setEcmDueTick(ai, 720);
+    setLaunchAdjust(ai, true);
+
+    setEcmDueTick(ai, 4294967296);
+    setEcmDueTick(ai, -1);
+    setEcmDueTick(ai, 1.5);
+    setEcmDueTick(ai, Number.NaN);
+
+    expect(ai.params["msl"]).toEqual([720, 1]);
+  });
+
+  it.each(HOSTILE_MSL)(
+    "should read %s as 0 and false, through the codec too (T-34-14)",
+    (_label, tuple) => {
+      const ai = freshAi();
+      ai.params["msl"] = [...tuple];
+      const stored: AiComponent = { ...ai, params: restoredParams(ai.params) };
+
+      for (const component of [ai, stored]) {
+        expect(ecmDueTick(component)).toBe(0);
+        expect(launchAdjust(component)).toBe(false);
+        expect(readSlot(component.params, "msl")).toBeNull();
+      }
+    },
+  );
+
+  it.each(HOSTILE_MSL)(
+    "should rebuild %s from the defaults at the next write",
+    (_label, tuple) => {
+      const set = freshAi();
+      set.params["msl"] = [...tuple];
+      const cleared = freshAi();
+      cleared.params["msl"] = [...tuple];
+
+      setEcmDueTick(set, 720);
+      setLaunchAdjust(cleared, false);
+
+      expect(set.params["msl"]).toEqual([720, 0]);
+      expect(Object.hasOwn(cleared.params, "msl")).toBe(false);
+    },
+  );
+
+  it("should do nothing on a component that is not priority-built", () => {
+    const ai: AiComponent = {
+      aiKey: "test-pilot",
+      params: { msl: [720, 1] },
+      wakeTick: 0,
+      nextThinkTick: 0,
+    };
+
+    setEcmDueTick(ai, 9);
+    setLaunchAdjust(ai, false);
+
+    expect(ai.params).toEqual({ msl: [720, 1] });
+    expect(ecmDueTick(ai)).toBe(0);
+    expect(launchAdjust(ai)).toBe(false);
+  });
+
+  it("should never store a tuple outside its domain, and store none exactly when both entries read their defaults", () => {
+    fc.assert(
+      fc.property(fc.array(mslWrite, { minLength: 1 }), (writes) => {
+        const ai = freshAi();
+
+        for (const write of writes) {
+          if (write.entry === "tick") setEcmDueTick(ai, write.value);
+          else setLaunchAdjust(ai, write.value);
+        }
+
+        const atDefaults = ecmDueTick(ai) === 0 && !launchAdjust(ai);
+        expect(Object.hasOwn(ai.params, "msl")).toBe(!atDefaults);
+        if (!atDefaults) {
+          expect(readSlot(ai.params, "msl")).toEqual([
+            ecmDueTick(ai),
+            launchAdjust(ai) ? 1 : 0,
+          ]);
+        }
+      }),
+    );
   });
 });
 

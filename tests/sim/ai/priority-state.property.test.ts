@@ -26,10 +26,12 @@ import {
   commsRole,
   defenseTargets,
   dockInstruction,
+  ecmDueTick,
   foundTarget,
   isStarted,
   lastCommHeard,
   lastCommSent,
+  launchAdjust,
   launchEndTick,
   maxEscorts,
   messageExpiryTick,
@@ -43,9 +45,11 @@ import {
   setCommsPersonality,
   setCommsRole,
   setDockInstruction,
+  setEcmDueTick,
   setFoundTarget,
   setLastCommHeard,
   setLastCommSent,
+  setLaunchAdjust,
   setLaunchEndTick,
   setMaxEscorts,
   setMessageExpiryTick,
@@ -111,6 +115,22 @@ describe("the start", () => {
     expect(commsRole(ai)).toBe("generic");
     expect(commsPersonality(ai)).toBe("generic");
     expect(playerRole(ai)).toBeNull();
+  });
+
+  it("should keep the tick of the ship's E.C.M. and the launch adjust written before it (plan 34-06)", () => {
+    // Arrange: Oolite's missile script sets the launch adjust as the missile
+    // spawns, before its first reconsideration (oolite-missileAI.js:42-45).
+    const ai = createPriorityAi("trader", 50);
+    setEcmDueTick(ai, 720);
+    setLaunchAdjust(ai, true);
+
+    // Act
+    startPriority(contextFor(ai, 120), {});
+
+    // Assert
+    expect(isStarted(ai)).toBe(true);
+    expect(ecmDueTick(ai)).toBe(720);
+    expect(launchAdjust(ai)).toBe(true);
   });
 
   it("should reset the script-side and shared state a second start finds", () => {
@@ -521,6 +541,10 @@ const timers = (ai: AiComponent): readonly unknown[] => [
   launchEndTick(ai),
   wormholeTargetUntil(ai),
 ];
+const msl = (ai: AiComponent): readonly unknown[] => [
+  ecmDueTick(ai),
+  launchAdjust(ai),
+];
 const comm = (ai: AiComponent): readonly unknown[] => [
   lastCommSent(ai),
   lastCommHeard(ai),
@@ -611,6 +635,24 @@ const WRITERS: readonly Writer[] = [
     side: "engine",
     write: (ai, v) => addDefenseTarget(ai, v, () => true),
     entries: (ai) => [defenseTargets(ai, () => true)],
+  },
+  {
+    name: "setEcmDueTick",
+    key: "msl",
+    index: 0,
+    side: "engine",
+    write: (ai, v) => setEcmDueTick(ai, v),
+    entries: msl,
+  },
+  {
+    // Always true: the property below expects every engine-side write to
+    // change its entries, and false is the entry's default.
+    name: "setLaunchAdjust",
+    key: "msl",
+    index: 1,
+    side: "engine",
+    write: (ai) => setLaunchAdjust(ai, true),
+    entries: msl,
   },
   {
     name: "setLastCommSent",
