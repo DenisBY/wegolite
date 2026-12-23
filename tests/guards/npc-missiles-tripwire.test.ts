@@ -20,7 +20,8 @@
  * fails, naming the todo, on any of
  *
  * - (a) a non-comment read of a `missiles` or `maxMissiles` property (a member
- *   access, a bracket access or a destructuring) in a `.ts` file under
+ *   access, a bracket access or a destructuring, on one line or over several,
+ *   of a value, a parameter or a loop's items) in a `.ts` file under
  *   `src/sim/` outside `src/sim/player/` (the player's pylons are a separate,
  *   shipped feature), or in `src/app/session/traffic.ts` (the record bridge).
  *   The four codec modules (`CODEC_MODULES`) may read `missiles`, the
@@ -30,9 +31,10 @@
  *   each of them once;
  * - (g) a file of the scope outside the entity module and the four codec
  *   modules filling the load or its launch tick, that is, a property
- *   `missiles:` or `nextMissileTick:` in an object literal (a spawn path, a
- *   population draft or the traffic bridge handing an NPC a missile). A
- *   filled `hasEcm:` fails only in the spawn paths (`ECM_FILL_PATHS`): the
+ *   `missiles` or `nextMissileTick` in an object literal, as a key, plain or
+ *   quoted, or by shorthand (a spawn path, a population draft or the traffic
+ *   bridge handing an NPC a missile). A
+ *   filled `hasEcm` fails only in the spawn paths (`ECM_FILL_PATHS`): the
  *   name is also a fact of the threat assessment (`threat.ts`, `stats.ts`,
  *   `view-impl.ts`, `sim.ts`), which is not the entity's fitting. The one
  *   line `missiles: 14,` of `src/sim/world/population/streams.ts` is accepted
@@ -85,7 +87,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { listSrcFiles, withoutComments } from "./source-scan.js";
+import {
+  bracedProperty,
+  listSrcFiles,
+  matchLines,
+  withoutComments,
+} from "./source-scan.js";
 import {
   createSystemPopulate,
   trafficContent,
@@ -167,26 +174,28 @@ const CAPACITY_RULE =
   `plan 23-37 allows ${CAPACITY_MODULE} one maxMissiles read, the kind facts' missileCapacity ` +
   `(ShipEntity.m:3521-3524), and no missiles read: ${RULE}`;
 
-/** A property read of either name: `x.missiles`, `x["maxMissiles"]`, `{ missiles } = x`. */
-const READ_TOKENS = [
-  /\.\s*(?:missiles|maxMissiles)\b/,
-  /\[\s*["'`](?:missiles|maxMissiles)["'`]\s*\]/,
-  /\{[^{}]*\b(?:missiles|maxMissiles)\b[^{}]*\}\s*=[^=>]/,
-];
+/** What stands between the braces of a pattern, one nested pair included. */
+const IN_BRACES = String.raw`(?:[^{}]|\{[^{}]*\})*`;
 
-/** A read of the load, `missiles`, in any of the three forms. */
-const MISSILES_READ_TOKENS = [
-  /\.\s*missiles\b/,
-  /\[\s*["'`]missiles["'`]\s*\]/,
-  /\{[^{}]*\bmissiles\b[^{}]*\}\s*=[^=>]/,
-];
+/**
+ * A property read of one of `names`, an alternation: `x.missiles`,
+ * `x["missiles"]`, or the name inside a pattern that a `=`, a parameter's type
+ * or an `of` follows (`{ missiles } = x`, `({ missiles }: X)`,
+ * `const { missiles } of xs`), over any number of lines.
+ */
+const readOf = (names: string): RegExp =>
+  new RegExp(
+    String.raw`\.\s*(?:${names})\b` +
+      `|\\[\\s*["'\`](?:${names})["'\`]\\s*\\]` +
+      String.raw`|\b(?:${names})\b(?<=\{${IN_BRACES})(?=${IN_BRACES}\}\s*(?:=[^=>]|:|of\b))`,
+    "g",
+  );
 
-/** A read of the record's capacity, `maxMissiles`, in any of the three forms. */
-const CAPACITY_READ_TOKENS = [
-  /\.\s*maxMissiles\b/,
-  /\[\s*["'`]maxMissiles["'`]\s*\]/,
-  /\{[^{}]*\bmaxMissiles\b[^{}]*\}\s*=[^=>]/,
-];
+/** A read of the load, `missiles`. */
+const MISSILES_READ = readOf("missiles");
+
+/** A read of the record's capacity, `maxMissiles`. */
+const CAPACITY_READ = readOf("maxMissiles");
 
 /** A declared member: `missiles: number;`, `readonly maxMissiles?: number`. */
 const MEMBER_DECLARATION =
@@ -208,11 +217,18 @@ function streamTagLine(path: string, lines: readonly string[]): number {
   return lines.findIndex((line) => line.trim() === STREAM_TAG_LINE);
 }
 
-/** (g) The load or its launch tick filled: a property of an object literal. */
-const LOAD_FILL = /(?<![\w$.])(?:missiles|nextMissileTick)\s*:/;
+/** (g) One of `names` as a property of an object literal: a key, plain or quoted, or a shorthand. */
+const fillOf = (names: string): RegExp =>
+  new RegExp(
+    String.raw`(?<![\w$.])(?:${names})\s*:` + `|${bracedProperty(names)}`,
+    "g",
+  );
 
-/** (g) The E.C.M. fitting filled: a property `hasEcm:` of an object literal. */
-const ECM_FILL = /(?<![\w$.])hasEcm\s*:/;
+/** (g) The load or its launch tick filled. */
+const LOAD_FILL = fillOf("missiles|nextMissileTick");
+
+/** (g) The E.C.M. fitting filled. */
+const ECM_FILL = fillOf("hasEcm");
 
 interface SourceFile {
   readonly path: string;
@@ -252,22 +268,24 @@ function missileScan(files: readonly SourceFile[]): MissileScan {
   const allowedReads: string[] = [];
   for (const { path, source } of files) {
     if (!inScope(path)) continue;
-    const lines = withoutComments(source).split("\n");
+    const code = withoutComments(source);
+    const lines = code.split("\n");
+    const loadReads = new Set(matchLines(code, MISSILES_READ));
+    const capacityReads = new Set(matchLines(code, CAPACITY_READ));
     const exempt =
       path === ENTITY_MODULE ? allowedMemberLines(lines) : new Set<number>();
     lines.forEach((line, index) => {
       const at = `${path}:${String(index + 1)}`;
-      if (READ_TOKENS.some((token) => token.test(line))) {
+      const readsLoad = loadReads.has(index + 1);
+      const readsCapacity = capacityReads.has(index + 1);
+      if (readsLoad || readsCapacity) {
         if (CODEC_MODULES.includes(path)) {
-          if (CAPACITY_READ_TOKENS.some((token) => token.test(line))) {
+          if (readsCapacity) {
             violations.push(`${at}: ${CODEC_RULE}`);
           }
         } else if (path !== CAPACITY_MODULE) {
           violations.push(`${at}: ${RULE}`);
-        } else if (
-          !MISSILES_READ_TOKENS.some((token) => token.test(line)) &&
-          allowedReads.length < CAPACITY_READS_ALLOWED
-        ) {
+        } else if (!readsLoad && allowedReads.length < CAPACITY_READS_ALLOWED) {
           allowedReads.push(at);
         } else {
           violations.push(`${at}: ${CAPACITY_RULE}`);
@@ -307,15 +325,16 @@ function loadFillViolations(files: readonly SourceFile[]): readonly string[] {
   const found: string[] = [];
   for (const { path, source } of files) {
     if (!inFillScope(path)) continue;
-    const ecm = inEcmFillScope(path);
-    const lines = withoutComments(source).split("\n");
-    const tag = streamTagLine(path, lines);
-    lines.forEach((line, index) => {
-      if (index === tag) return;
-      if (LOAD_FILL.test(line) || (ecm && ECM_FILL.test(line))) {
-        found.push(`${path}:${String(index + 1)}: ${FILL_RULE}`);
-      }
-    });
+    const code = withoutComments(source);
+    const tag = streamTagLine(path, code.split("\n"));
+    const filled = new Set([
+      ...matchLines(code, LOAD_FILL),
+      ...(inEcmFillScope(path) ? matchLines(code, ECM_FILL) : []),
+    ]);
+    for (const line of filled) {
+      if (line === tag + 1) continue;
+      found.push(`${path}:${String(line)}: ${FILL_RULE}`);
+    }
   }
   return found;
 }
@@ -472,6 +491,25 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     }
   });
 
+  it("fails on a destructuring over several lines, of a parameter and in a loop, on the line of the name", () => {
+    const populate = "src/sim/world/populate.ts";
+    const source = sourceOf(tree, populate);
+    const first = source.split("\n").length + 1;
+    for (const [lines, at] of [
+      [["const {", "  key,", "  missiles,", "} = record;"], 2],
+      [["const {", "  hull: { mass },", "  maxMissiles: cap,", "} = r;"], 2],
+      [["const cap = ({ maxMissiles }: NpcShip) => 0;"], 0],
+      [["for (const { maxMissiles } of records) {}"], 0],
+    ] as const) {
+      const found = missileViolations(
+        withFile(tree, populate, [source, ...lines, ""].join("\n")),
+      );
+      expect(found, lines.join(" ")).toEqual([
+        `${populate}:${String(first + at)}: ${RULE}`,
+      ]);
+    }
+  });
+
   it("fails on a missiles member declared in the entity", () => {
     const tripped = withFile(
       tree,
@@ -504,13 +542,8 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     // Vacuity floor: each codec module does read the load, so the exemption
     // is exercised, and a fifth module with the same read still fails.
     for (const path of CODEC_MODULES) {
-      const lines = withoutComments(sourceOf(tree, path)).split("\n");
-      expect(
-        lines.some((line) =>
-          MISSILES_READ_TOKENS.some((token) => token.test(line)),
-        ),
-        path,
-      ).toBe(true);
+      const code = withoutComments(sourceOf(tree, path));
+      expect(matchLines(code, MISSILES_READ).length, path).toBeGreaterThan(0);
       expect(inScope(path)).toBe(true);
     }
     expect(CODEC_MODULES).toHaveLength(4);
@@ -632,6 +665,30 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     }
   });
 
+  it("(g) fails on a load filled by shorthand or by a quoted key, on one line or over several", () => {
+    for (const path of ["src/sim/world/populate.ts", RECORD_BRIDGE]) {
+      const source = sourceOf(tree, path);
+      const first = source.split("\n").length + 1;
+      for (const [lines, at] of [
+        [["spawnEntity(world, { ...init, missiles }, tick);"], 0],
+        [["spawnEntity(world, { missiles, ...init }, tick);"], 0],
+        [["const init = {", "  ...base,", "  missiles,", "};"], 2],
+        [['const init = { "missiles": ["EQ_MISSILE"] };'], 0],
+        [["const init = {", "  'nextMissileTick': 600,", "};"], 1],
+        [["const init = { ...base, nextMissileTick };"], 0],
+        [["const init = { ...base, hasEcm };"], 0],
+        [['const init = { ...base, "hasEcm": true };'], 0],
+      ] as const) {
+        const found = loadFillViolations(
+          withFile(tree, path, [source, ...lines, ""].join("\n")),
+        );
+        expect(found, `${path}: ${lines.join(" ")}`).toEqual([
+          `${path}:${String(first + at)}: ${FILL_RULE}`,
+        ]);
+      }
+    }
+  });
+
   it("(g) fails on an E.C.M. fitting filled in each spawn path, naming the todo and Phase 38", () => {
     // Vacuity floor: every watched path is in the tree and in the fill scope.
     const paths = tree.map((file) => file.path);
@@ -674,9 +731,7 @@ describe("NPCs carry no missiles in v2.4 (tripwire, CBT-19)", () => {
     const facts = tree.filter(
       (file) =>
         inFillScope(file.path) &&
-        withoutComments(file.source)
-          .split("\n")
-          .some((line) => ECM_FILL.test(line)),
+        matchLines(withoutComments(file.source), ECM_FILL).length > 0,
     );
     expect(facts.map((file) => file.path)).toEqual(
       expect.arrayContaining([
