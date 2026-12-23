@@ -156,7 +156,12 @@ import {
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
 import { rechargeEnergyAndShields } from "./shields.js";
 import type { ScoopFitting } from "./scoop.js";
-import { dockReset, launchReset, sanitizeCombat } from "./state.js";
+import {
+  clearMissileState,
+  dockReset,
+  launchReset,
+  sanitizeCombat,
+} from "./state.js";
 import type { PlayerCombatState } from "./state.js";
 import {
   advanceLastShotClock,
@@ -276,11 +281,18 @@ function hasEvent(
  *
  * The air of the system left behind ends there too (`Universe.m:1219`); the
  * cabin and the partial fuel unit stay (Phase 30, D-14).
+ *
+ * The missile status and the pylon targets (`:6498`) and the target memory
+ * (`:6981`) are cleared, as their ids name ships of the system left behind
+ * (`clearMissileState`). The active pylon, the running E.C.M. and the
+ * injector switch stay: neither `witchStart` (`:6488-6529`) nor
+ * `leaveWitchspace` (`:6913-6981`) touches them.
  */
 function arriveInSystem(combat: PlayerCombatState): void {
   combat.standing.legalStatus = halveOnArrival(combat.standing.legalStatus);
   delete combat.markedForFines;
   combat.airResistanceFactor = 0;
+  clearMissileState(combat);
 }
 
 /**

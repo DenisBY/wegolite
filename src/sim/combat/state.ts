@@ -8,7 +8,9 @@
  *
  * The ident target is an id of the current world only. Dock and jump clear it,
  * and no code outside `src/sim` stores it, because entity ids are unique only
- * within the world that issued them (`src/sim/world/ids.ts`).
+ * within the world that issued them (`src/sim/world/ids.ts`). The pylon targets
+ * and the target memory hold such ids too, and the player's death clears them as
+ * well (`clearMissileState`).
  *
  * Save v6 (Phase 24, D-02) persists two parts of this state: the standing and
  * the held pods (`hold`). Every other field is per-flight and is not saved:
@@ -39,10 +41,13 @@ import {
   MAX_AIR_RESISTANCE_FACTOR,
   MAX_BOUNTY,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_ECM_TICKS_LEFT,
   MAX_FUEL_ACCUMULATOR,
   MAX_KILL_TALLY,
+  MAX_PLAYER_PYLONS,
   MAX_POD_AMOUNT,
   MAX_SHIP_TEMPERATURE,
+  PLAYER_TARGET_MEMORY_SIZE,
 } from "../world/limits.js";
 
 /** One value per weapon facing. */
@@ -72,6 +77,28 @@ export interface PlayerStanding {
   legalStatus: number;
   /** The kill tally, an integer `0..MAX_KILL_TALLY`. */
   kills: number;
+}
+
+/**
+ * Oolite's `missile_status` (`OOMissileStatus`, `PlayerEntity.h:233-238`)
+ * without `MISSILE_STATUS_SAFE`, which is the absent member: `armed` is
+ * `MISSILE_STATUS_ARMED`, `locked` is `MISSILE_STATUS_TARGET_LOCKED`.
+ */
+export type PlayerMissileStatus = "armed" | "locked";
+
+/**
+ * The player's target memory (D-09): Oolite's `target_memory` and
+ * `target_memory_index`. The slots are fixed and never compacted. A target that
+ * is already there only moves the index, a new one takes the first blank slot,
+ * a full memory advances the index by one and overwrites that slot
+ * (`PlayerEntity.m:10808-10825`), and a lost target is blanked in its slot
+ * (`:10865-10909`).
+ */
+export interface PlayerTargetMemory {
+  /** Exactly `PLAYER_TARGET_MEMORY_SIZE` slots, `NO_ENTITY` in a blank one. */
+  ids: EntityId[];
+  /** The current slot, an integer `0..PLAYER_TARGET_MEMORY_SIZE - 1`. */
+  index: number;
 }
 
 export interface PlayerCombatState {
@@ -165,12 +192,11 @@ export interface PlayerCombatState {
    * skim (Phase 30) and the later player injectors (CBT-21) share, as
    * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
    * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
-   * only while no player burn exists: Oolite's player loop can leave
-   * `fuel_accumulator` below 0 when the fuel reaches 0
-   * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so CBT-21 must revisit it
-   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump keeps it and
-   * `dockReset` sets it to 0, so it needs no save field: a docked state, the only
-   * one that is saved, always has it at 0 (Phase 30).
+   * with the injectors too: Oolite's burn and leak loops add 1 for each unit of
+   * fuel they take and run only with fuel above 0 (`PlayerEntity.m:2775-2780`,
+   * `:2802-2812`; see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump
+   * keeps it and `dockReset` sets it to 0, so it needs no save field: a docked
+   * state, the only one that is saved, always has it at 0 (Phase 30).
    */
   fuelAccumulator: number;
   /**
@@ -188,6 +214,50 @@ export interface PlayerCombatState {
    * pristine. `dockReset` sets it to 0, so it needs no save field, as above.
    */
   airResistanceFactor: number;
+  /**
+   * Whether the missile of the active pylon is armed or locked on a target
+   * (D-09, FOUND-23; plan 34-05): Oolite's `missile_status`
+   * (`PlayerEntity.h:233-238`). Absent is safe and pristine. Like the five
+   * members below it is hashed and repaired, but neither in the world snapshot
+   * nor saved, and nothing sets it yet: Phase 36 does.
+   */
+  missileStatus?: PlayerMissileStatus;
+  /**
+   * The selected pylon, an integer `1..MAX_PLAYER_PYLONS - 1`: Oolite's
+   * `activeMissile`. Absent is pylon 0 and pristine. Not in the snapshot, not
+   * saved; Phase 36 sets it.
+   */
+  activePylon?: number;
+  /**
+   * The target of the missile on each pylon, exactly `MAX_PLAYER_PYLONS` slots
+   * by pylon index with `NO_ENTITY` where a pylon has no lock. Oolite keeps it
+   * on the missile of the pylon (`PlayerEntity.m:10831-10843`, `:5016-5024`).
+   * Absent when no pylon has a lock, which is pristine. The ids are ids of the
+   * current world only. Not in the snapshot, not saved; Phase 36 sets it, and
+   * Phase 40 uses a target per pylon.
+   */
+  pylonTargets?: EntityId[];
+  /**
+   * The remembered targets: Oolite's `target_memory`
+   * (`PlayerEntity.m:10808-10825`). Absent when every slot is blank, which is
+   * pristine: the index decides nothing then, because the next target takes
+   * slot 0. The ids are ids of the current world only. Not in the snapshot, not
+   * saved; Phase 40 sets it.
+   */
+  targetMemory?: PlayerTargetMemory;
+  /**
+   * The ticks the player's E.C.M. still runs, an integer
+   * `1..MAX_ECM_TICKS_LEFT`: Oolite's `ecm_in_operation` with `ecm_start_time`
+   * (`PlayerEntity.m:2540-2552`). Absent when no E.C.M. runs, which is
+   * pristine. Not in the snapshot, not saved; Phase 37 sets it.
+   */
+  ecmTicksLeft?: number;
+  /**
+   * Whether the fuel injectors are on: Oolite's `afterburner_engaged`
+   * (`PlayerEntity.m:2761-2781`). Absent is off and pristine. Not in the
+   * snapshot, not saved; Phase 39 sets it.
+   */
+  injectorsOn?: true;
 }
 
 function perFacing(value: number): PerFacing {
@@ -246,7 +316,13 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     state.markedForFines !== undefined ||
     state.hold.length !== 0 ||
     state.fuelAccumulator !== 0 ||
-    state.airResistanceFactor !== 0
+    state.airResistanceFactor !== 0 ||
+    state.missileStatus !== undefined ||
+    state.activePylon !== undefined ||
+    state.pylonTargets !== undefined ||
+    state.targetMemory !== undefined ||
+    state.ecmTicksLeft !== undefined ||
+    state.injectorsOn !== undefined
   ) {
     return false;
   }
@@ -259,6 +335,21 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
     }
   }
   return true;
+}
+
+/**
+ * Clear what the player's missiles are armed for or locked on, and the
+ * remembered targets (FOUND-23, T-34-13): the ids are ids of the world that ends
+ * at a dock, a launch, a hyperspace arrival or the player's death, and the next
+ * world issues the same numbers again. In Oolite `safeAllMissiles` drops the
+ * status and the target of every pylon at a dock (`PlayerEntity.m:6279`) and at
+ * the start of a jump (`:6498`), and `clearTargetMemory` runs at a dock
+ * (`:6281`), a launch (`:6450`) and a witchspace exit (`:6981`).
+ */
+export function clearMissileState(state: PlayerCombatState): void {
+  delete state.missileStatus;
+  delete state.pylonTargets;
+  delete state.targetMemory;
 }
 
 /**
@@ -280,6 +371,16 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * which Oolite has at 0 outside the air too (`OOPlanetEntity.m:586`), and the
  * partial fuel unit, which Oolite keeps within a session and does not save. No
  * step writes either while docked.
+ *
+ * All six v7 members end here too (FOUND-23). The missile status, the pylon
+ * targets and the target memory go through `clearMissileState`, and Oolite
+ * switches the injectors off (`PlayerEntity.m:6272`). The active pylon and the
+ * running E.C.M. are cleared for the reload rule above, because neither is
+ * saved. Oolite differs in both: a dock keeps the pylon, which only a load, a
+ * missile purchase and the first mount set to 0 (`:1484`, `:9309`, `:5215`), and
+ * the E.C.M. runs out by the universe clock (`:2540-2552`). Nothing sets either
+ * yet, so the FIDELITY row comes with the first writer: Phase 36 for the pylon,
+ * Phase 37 for the E.C.M.
  */
 export function dockReset(state: PlayerCombatState): void {
   state.fwdShield = BASELINE_SHIELD_LEVEL;
@@ -293,6 +394,10 @@ export function dockReset(state: PlayerCombatState): void {
   state.fleeing = PLAYER_FLEEING_NONE;
   state.fuelAccumulator = 0;
   state.airResistanceFactor = 0;
+  clearMissileState(state);
+  delete state.activePylon;
+  delete state.ecmTicksLeft;
+  delete state.injectorsOn;
 }
 
 /**
@@ -302,6 +407,11 @@ export function dockReset(state: PlayerCombatState): void {
  * launch sets `cargo_dump_time` to 0 (`PlayerEntity.m:418`). The standing and
  * the fines mark are not touched: only a hyperspace arrival clears the mark
  * (`PlayerEntity.m:6980`).
+ *
+ * The missile status, the pylon targets and the target memory are cleared
+ * (`clearMissileState`): Oolite clears the memory here (`:6450`) and has had no
+ * armed missile and no lock since the dock. It touches neither the active pylon
+ * nor the E.C.M. nor the injectors in `leaveDock:` (`:6392-6486`), so they stay.
  */
 export function launchReset(state: PlayerCombatState): void {
   state.view = "fore";
@@ -310,6 +420,7 @@ export function launchReset(state: PlayerCombatState): void {
   state.aftShield = BASELINE_SHIELD_LEVEL;
   state.cargoDumpedSinceShot = false;
   state.cargoDumpTicks = SHOT_TIMER_SATURATION_TICKS;
+  clearMissileState(state);
 }
 
 /** A finite number clamped to `low..high`, else `fallback`; null when valid. */
@@ -345,6 +456,13 @@ function repaired(
  * pods keep their order (T-24-04). A non-finite fuel accumulator or air
  * resistance factor (FOUND-21) is 0 and a finite one clamps to
  * `0..MAX_FUEL_ACCUMULATOR` or `0..MAX_AIR_RESISTANCE_FACTOR` (T-27-09).
+ *
+ * The v7 members (FOUND-23, T-34-11): a missile status that is neither `armed`
+ * nor `locked`, an active pylon that is not an integer
+ * `1..MAX_PLAYER_PYLONS - 1`, E.C.M. ticks that are not an integer
+ * `1..MAX_ECM_TICKS_LEFT` and an injector switch that is not `true` are absent.
+ * For the pylon targets and the target memory see `repairPylonTargets` and
+ * `repairTargetMemory`. One repair for each member.
  *
  * @returns the number of repaired fields; 0 for a valid state. Idempotent.
  */
@@ -417,8 +535,7 @@ export function sanitizeCombat(state: PlayerCombatState): number {
     state.identEngaged = false;
     count += 1;
   }
-  const target = state.identTarget;
-  if (!Number.isInteger(target) || target < 0 || target > 0xffffffff) {
+  if (!isTargetId(state.identTarget)) {
     state.identTarget = NO_ENTITY;
     count += 1;
   }
@@ -472,7 +589,138 @@ export function sanitizeCombat(state: PlayerCombatState): number {
   }
 
   count += repairHold(state);
+
+  const status: unknown = state.missileStatus;
+  if (status !== undefined && status !== "armed" && status !== "locked") {
+    delete state.missileStatus;
+    count += 1;
+  }
+  const pylon: unknown = state.activePylon;
+  if (pylon !== undefined && !isIntegerIn(pylon, 1, MAX_PLAYER_PYLONS - 1)) {
+    delete state.activePylon;
+    count += 1;
+  }
+  count += repairPylonTargets(state);
+  count += repairTargetMemory(state);
+  const ecmTicks: unknown = state.ecmTicksLeft;
+  if (ecmTicks !== undefined && !isIntegerIn(ecmTicks, 1, MAX_ECM_TICKS_LEFT)) {
+    delete state.ecmTicksLeft;
+    count += 1;
+  }
+  const injectors: unknown = state.injectorsOn;
+  if (injectors !== undefined && injectors !== true) {
+    delete state.injectorsOn;
+    count += 1;
+  }
   return count;
+}
+
+/** Whether `value` is an integer within `low..high`. */
+function isIntegerIn(
+  value: unknown,
+  low: number,
+  high: number,
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= low &&
+    value <= high
+  );
+}
+
+/**
+ * Whether `value` can stand in a target slot of the player: an entity id as a
+ * uint32, `NO_ENTITY` and the static ids included, because the ident locks the
+ * ids 3 to 5 (`./ident.ts`).
+ */
+function isTargetId(value: unknown): value is EntityId {
+  return isIntegerIn(value, 0, 0xffffffff);
+}
+
+/** Whether no slot of `ids` holds anything but `NO_ENTITY`; a hole is no blank. */
+function isBlank(ids: readonly unknown[]): boolean {
+  for (const id of ids) if (id !== NO_ENTITY) return false;
+  return true;
+}
+
+/**
+ * The pylon-target part of `sanitizeCombat`; returns the number of repairs. A
+ * list with no lock means absent and is removed without a repair, whatever its
+ * length. Otherwise a value that is no array is removed, an invalid id becomes
+ * `NO_ENTITY`, and a list of another length is cut or filled with `NO_ENTITY` to
+ * `MAX_PLAYER_PYLONS` slots, so one state has one text (T-34-12).
+ */
+function repairPylonTargets(state: PlayerCombatState): number {
+  const held: unknown = state.pylonTargets;
+  if (held === undefined) return 0;
+  if (!Array.isArray(held)) {
+    delete state.pylonTargets;
+    return 1;
+  }
+  if (isBlank(held)) {
+    delete state.pylonTargets;
+    return 0;
+  }
+  let wrong = held.length !== MAX_PLAYER_PYLONS;
+  const targets: EntityId[] = [];
+  for (let pylon = 0; pylon < MAX_PLAYER_PYLONS; pylon += 1) {
+    const id: unknown = held[pylon];
+    if (isTargetId(id)) targets.push(id);
+    else {
+      targets.push(NO_ENTITY);
+      wrong = true;
+    }
+  }
+  if (!wrong) return 0;
+  if (isBlank(targets)) delete state.pylonTargets;
+  else state.pylonTargets = targets;
+  return 1;
+}
+
+/**
+ * The target-memory part of `sanitizeCombat`; returns the number of repairs. A
+ * value without an `ids` array of exactly `PLAYER_TARGET_MEMORY_SIZE` slots is
+ * removed (T-34-12), and 16 blank slots mean absent and are removed without a
+ * repair. An invalid id, and the later one of two equal ids, becomes
+ * `NO_ENTITY` in its own slot, so no other slot moves; an index that is not an
+ * integer within the slots is 0.
+ */
+function repairTargetMemory(state: PlayerCombatState): number {
+  const held: unknown = state.targetMemory;
+  if (held === undefined) return 0;
+  if (
+    typeof held !== "object" ||
+    held === null ||
+    !("ids" in held) ||
+    !Array.isArray(held.ids) ||
+    held.ids.length !== PLAYER_TARGET_MEMORY_SIZE
+  ) {
+    delete state.targetMemory;
+    return 1;
+  }
+  const slots: readonly unknown[] = held.ids;
+  if (isBlank(slots)) {
+    delete state.targetMemory;
+    return 0;
+  }
+  let wrong = false;
+  const ids: EntityId[] = [];
+  for (const id of slots) {
+    if (isTargetId(id) && (id === NO_ENTITY || !ids.includes(id))) ids.push(id);
+    else {
+      ids.push(NO_ENTITY);
+      wrong = true;
+    }
+  }
+  let index = 0;
+  if ("index" in held && isIntegerIn(held.index, 0, ids.length - 1)) {
+    index = held.index;
+  } else wrong = true;
+  if (!wrong) return 0;
+  if (isBlank(ids)) delete state.targetMemory;
+  else state.targetMemory = { ids, index };
+  return 1;
 }
 
 /**
@@ -594,11 +842,16 @@ function repairStandingLeaf(
  * while it is set. The player's fuel accumulator and air resistance factor
  * (FOUND-21, plan 27-04) are the optional parts after it, `|facc:<value>` and
  * then `|air:<value>`, each printed only while it is not 0.
- * The held pods (D-02) are the optional last part,
+ * The held pods (D-02) are the optional part after them,
  * `|hold:<commodity>,<amount>;...` in list order, printed only while the hold
  * is not empty; a pod with a crew (FOUND-21) adds `+<crew>` (`crewHashText`)
  * after its amount. A commodity key cannot hold `,`, `;`, `|` or `+`
- * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous. A state that never set
+ * (`COMMODITY_KEY_PATTERN`), so the text is unambiguous.
+ * The v7 members (FOUND-23, plan 34-05) are the optional parts after the hold,
+ * each printed only while it is present: `|mst:<status>`, `|pyl:<index>`,
+ * `|ptg:<the 4 ids>`, `|tmem:<index>;<the 16 ids>` (the ids joined by commas),
+ * `|ecm:<ticks>` and `|inj:on`. The order of all parts is fixed, and a new part
+ * goes after the last one. A state that never set
  * any of them prints the text it printed before (pristine-omit, D-08).
  */
 export function serializeCombat(state: PlayerCombatState): string {
@@ -641,5 +894,27 @@ export function serializeCombat(state: PlayerCombatState): string {
     );
     parts.push(`hold:${pods.join(";")}`);
   }
+  if (state.missileStatus !== undefined) {
+    parts.push(`mst:${state.missileStatus}`);
+  }
+  if (state.activePylon !== undefined) {
+    parts.push(`pyl:${canon(state.activePylon, 0)}`);
+  }
+  if (state.pylonTargets !== undefined) {
+    parts.push(`ptg:${idList(state.pylonTargets)}`);
+  }
+  if (state.targetMemory !== undefined) {
+    const { ids, index } = state.targetMemory;
+    parts.push(`tmem:${canon(index, 0)};${idList(ids)}`);
+  }
+  if (state.ecmTicksLeft !== undefined) {
+    parts.push(`ecm:${canon(state.ecmTicksLeft, 0)}`);
+  }
+  if (state.injectorsOn === true) parts.push("inj:on");
   return parts.join("|");
+}
+
+/** The ids of a target list, joined by commas in slot order. */
+function idList(ids: readonly EntityId[]): string {
+  return ids.map((id) => canon(id, 0)).join(",");
 }

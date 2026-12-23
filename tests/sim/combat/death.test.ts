@@ -356,6 +356,29 @@ describe("killPlayer is a no-op unless the player is in flight (D-10)", () => {
     expect(combat.identTarget).toBe(NO_ENTITY);
     expect(events.map((event) => event.kind)).toEqual(["playerDestroyed"]);
   });
+
+  it("clears the missile status, the pylon targets and the target memory (FOUND-23)", () => {
+    const state = flyingPlayer();
+    const combat = createPlayerCombatState();
+    Object.assign(combat, {
+      missileStatus: "locked",
+      activePylon: 2,
+      pylonTargets: [101, 0, 102, 0],
+      targetMemory: {
+        ids: [101, 102, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        index: 1,
+      },
+      ecmTicksLeft: 120,
+      injectorsOn: true,
+    } satisfies Partial<PlayerCombatState>);
+
+    killPlayer(state, combat, { damage: "laser" }, []);
+
+    expect(state.mode).toBe("dead");
+    expect(combat).not.toHaveProperty("missileStatus");
+    expect(combat).not.toHaveProperty("pylonTargets");
+    expect(combat).not.toHaveProperty("targetMemory");
+  });
 });
 
 describe("the world is frozen once the player is dead (D-01)", () => {

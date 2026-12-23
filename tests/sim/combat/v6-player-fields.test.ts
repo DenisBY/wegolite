@@ -104,7 +104,7 @@ describe("serializeCombat", () => {
     expect(text).toBe(`${PRISTINE_TEXT}|air:0.500000`);
   });
 
-  it("should print facc: then air: after fine: and before hold:, hold staying last", () => {
+  it("should print facc: then air: after fine: and before hold:, the last version-6 part", () => {
     // Arrange
     const state = createPlayerCombatState();
     state.markedForFines = true;
