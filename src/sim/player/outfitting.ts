@@ -54,6 +54,8 @@ import {
 } from "../combat/mounts.js";
 import type { Facing, MountKey } from "../combat/mounts.js";
 import { PASSENGER_BERTH_PODS } from "../economy/cargo.js";
+import { MAX_PLAYER_PYLONS, isMissileKey } from "../world/limits.js";
+import type { MissileKey } from "../world/limits.js";
 import {
   MAX_EQUIPMENT_KEY_LENGTH,
   MAX_EQUIPMENT_PRICE,
@@ -69,9 +71,9 @@ export const FUEL_CAPACITY = 70;
 /**
  * The Cobra's missile pylons: Oolite's `PLAYER_STARTING_MAX_MISSILES`
  * (`PlayerEntity.h:285`) and the compiled Cobra record's `max_missiles`. A new
- * commander starts with three (`NEW_GAME_MISSILES`) and can buy the fourth.
+ * commander starts with three (`NEW_GAME_RACK`) and can buy the fourth.
  */
-export const MAX_MISSILES = 4;
+export const MAX_MISSILES = MAX_PLAYER_PYLONS;
 
 /** Seven berths consume a fully extended 35 t hold. */
 export const MAX_PASSENGER_BERTHS = 7;
@@ -106,7 +108,7 @@ export type VisibleEquipmentKey = (typeof VISIBLE_EQUIPMENT_KEYS)[number];
 
 /**
  * The eight keys that live in `profile.equipment` and are held at most once.
- * Missiles and berths are integer counts, never duplicate keys. F3 sells all
+ * Missiles are the rack and berths a count, never keys here. F3 sells all
  * eight; the escape pod and the heat shield joined in Oolite's
  * `equipment.plist` order (D-10, Phase 27: the pod right after Fuel Scoops at
  * lines 52-59, the heat shield at 417-430). The heat shield reached the F3 sale
@@ -289,8 +291,11 @@ export interface FitContext {
   readonly missileCapacity: number;
   /** Free pods in the hold, from `availablePods`. */
   readonly availablePods: number;
-  /** The catalogue `EQ_MISSILE.price`, used for the removal trade-in. */
-  readonly missilePrice: number;
+  /**
+   * The catalogue price of each missile type, used for the removal trade-in.
+   * Not trusted: `missileTradeIn` checks the price of every entry again.
+   */
+  readonly missilePrices: ReadonlyMap<MissileKey, number>;
 }
 
 /** Every refusal reason F3 can render copy for. */
@@ -441,6 +446,38 @@ function isBoundedMissilePrice(price: number): boolean {
   );
 }
 
+/** The catalogue price of each missile type, validated; bad rows are left out. */
+export function missilePriceMap(
+  catalogue: readonly Equipment[],
+): ReadonlyMap<MissileKey, number> {
+  const prices = new Map<MissileKey, number>();
+  for (const record of catalogue) {
+    if (isMissileKey(record.key) && isBoundedMissilePrice(record.price)) {
+      prices.set(record.key, record.price);
+    }
+  }
+  return prices;
+}
+
+/**
+ * What the whole rack is re-sold for: the full catalogue price of each entry,
+ * by its own type (`removeMissiles`, `PlayerEntity.m:9410-9427`). `undefined`
+ * when any one price is missing or outside the bounds, so bad prices that add
+ * up to a valid amount are refused too.
+ */
+export function missileTradeIn(
+  rack: readonly MissileKey[],
+  prices: ReadonlyMap<MissileKey, number>,
+): number | undefined {
+  let sum = 0;
+  for (const key of rack) {
+    const price = prices.get(key);
+    if (price === undefined || !isBoundedMissilePrice(price)) return undefined;
+    sum += price;
+  }
+  return sum;
+}
+
 /** The pylons available to a purchase, bounded by both the save schema and D-14. */
 function pylonCapacity(ctx: FitContext): number {
   const capacity = Number.isSafeInteger(ctx.missileCapacity)
@@ -545,8 +582,11 @@ export function checkFit(
     return { ok: false, reason: "invalidCondition" };
   }
 
-  // 6. Multiplicity. Missiles and berths are counts, never duplicate keys.
-  if (item.key === "EQ_MISSILE" && profile.missiles >= pylonCapacity(ctx)) {
+  // 6. Multiplicity. The rack's length and the berth count, never duplicate keys.
+  if (
+    item.key === "EQ_MISSILE" &&
+    profile.missiles.length >= pylonCapacity(ctx)
+  ) {
     return { ok: false, reason: "pylonsFull" };
   }
   if (
@@ -560,7 +600,7 @@ export function checkFit(
   if (
     item.key === "EQ_MISSILE_REMOVAL" &&
     conditions.requiresMountedPylon &&
-    profile.missiles === 0
+    profile.missiles.length === 0
   ) {
     return { ok: false, reason: "nothingToRemove" };
   }
@@ -588,7 +628,7 @@ export function checkFit(
   // apply-time no-op (T-05-31).
   if (
     item.key === "EQ_MISSILE_REMOVAL" &&
-    !isBoundedMissilePrice(ctx.missilePrice)
+    missileTradeIn(profile.missiles, ctx.missilePrices) === undefined
   ) {
     return { ok: false, reason: "invalidPrice" };
   }
@@ -612,9 +652,10 @@ export function checkFit(
  * The eight single-instance keys F3 sells delegate their append-and-charge
  * to `purchase`, keeping exactly one implementation on the production path.
  *
- * Fuel fills to capacity, missiles and berths increment their counts, and the
- * removal entries follow Oolite: `EQ_MISSILE_REMOVAL` charges 200 dc and then
- * refunds the full catalogue value of every mounted missile
+ * Fuel fills to capacity, a missile goes on the next free pylon, a berth
+ * increments its count, and the removal entries follow Oolite:
+ * `EQ_MISSILE_REMOVAL` charges 200 dc and then refunds the full catalogue value
+ * of each type for every mounted missile
  * (`PlayerEntity.m:9326-9330`, `:9410-9427`, `:9431-9438`); a passenger berth
  * removal charges 1000 dc with no refund. Nothing advances the clock (D-12).
  */
@@ -638,10 +679,8 @@ export function applyFit(
   }
 
   if (item.key === "EQ_MISSILE") {
-    const missiles = profile.missiles + 1;
-    if (!Number.isSafeInteger(missiles) || missiles > MAX_MISSILES) {
-      return profile;
-    }
+    const missiles: readonly MissileKey[] = [...profile.missiles, "EQ_MISSILE"];
+    if (missiles.length > MAX_MISSILES) return profile;
     const credits = profile.credits - cost;
     if (!isSafeCredits(credits)) return profile;
     return { ...profile, credits, missiles };
@@ -671,14 +710,14 @@ export function applyFit(
   }
 
   if (item.key === "EQ_MISSILE_REMOVAL") {
-    // Compute the trade-in before zeroing the count: Oolite charges the fee,
-    // collects the full catalogue value of every mounted missile, then adds it
-    // back. The refund is never counted toward affordability.
-    const tradeIn = profile.missiles * ctx.missilePrice;
-    if (!Number.isSafeInteger(tradeIn)) return profile;
+    // Compute the trade-in before emptying the rack: Oolite charges the fee,
+    // collects the full catalogue value of each type for every mounted missile,
+    // then adds it back. The refund is never counted toward affordability.
+    const tradeIn = missileTradeIn(profile.missiles, ctx.missilePrices);
+    if (tradeIn === undefined) return profile;
     const credits = profile.credits - cost + tradeIn;
     if (!isSafeCredits(credits)) return profile;
-    return { ...profile, credits, missiles: 0 };
+    return { ...profile, credits, missiles: [] };
   }
 
   return profile;

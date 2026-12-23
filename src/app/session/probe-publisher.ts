@@ -170,7 +170,7 @@ export function createProbePublisher(
         stock: good.stock,
       })),
       fuel: ctx.core.profile.fuel,
-      missiles: ctx.core.profile.missiles,
+      missiles: ctx.core.profile.missiles.length,
       passengerBerths: ctx.core.profile.passengerBerths,
       holdPods:
         hold.length +

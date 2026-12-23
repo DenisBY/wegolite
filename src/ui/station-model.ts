@@ -53,6 +53,7 @@ import {
   laserFitKey,
   laserFitPrice,
   laserPriceMap,
+  missilePriceMap,
   parseRepairFitKey,
   repairFitKey,
   repairPrice,
@@ -67,6 +68,7 @@ import {
   groupIntegerDigits,
 } from "../sim/player/profile.js";
 import type { PlayerProfile } from "../sim/player/profile.js";
+import type { MissileKey } from "../sim/world/limits.js";
 
 export { formatDecicredits };
 
@@ -188,6 +190,23 @@ function equipmentName(
     );
   }
   return record.name;
+}
+
+/**
+ * The F5 lines of the rack: one per missile type, in the order of its first
+ * pylon, each with its count. The plain type keeps the short name of the F3
+ * row, and any other type has its catalogue name.
+ */
+function missileLines(
+  rack: readonly MissileKey[],
+  byKey: ReadonlyMap<string, Equipment>,
+): string[] {
+  const counts = new Map<MissileKey, number>();
+  for (const key of rack) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return [...counts].map(([key, count]) => {
+    const name = key === "EQ_MISSILE" ? "Missile" : equipmentName(byKey, key);
+    return `${name} ×${String(count)}`;
+  });
 }
 
 /** One fixed market column: its key and its heading. */
@@ -749,7 +768,7 @@ export function buildStatusModel(
     ),
     ...profile.equipment.map((key) => equipmentName(equipmentByKey, key)),
   ];
-  if (profile.missiles > 0) equipment.push(`Missile ×${profile.missiles}`);
+  equipment.push(...missileLines(profile.missiles, equipmentByKey));
   if (profile.passengerBerths > 0) {
     equipment.push(`Passenger Berth ×${profile.passengerBerths}`);
   }
@@ -1065,7 +1084,7 @@ function fitReason(reason: FitRefusal, item: Equipment): string {
 function outfittingLabel(item: Equipment, profile: PlayerProfile): string {
   switch (item.key) {
     case "EQ_MISSILE":
-      return `Missile (${String(profile.missiles)}/${String(MAX_MISSILES)})`;
+      return `Missile (${String(profile.missiles.length)}/${String(MAX_MISSILES)})`;
     case "EQ_PASSENGER_BERTH":
       return `Passenger Berth (${String(profile.passengerBerths)})`;
     case "EQ_PASSENGER_BERTH_REMOVAL":
@@ -1093,14 +1112,14 @@ function outfittingName(item: Equipment): string {
 }
 
 function isOwned(item: Equipment, profile: PlayerProfile): boolean {
-  if (item.key === "EQ_MISSILE") return profile.missiles > 0;
+  if (item.key === "EQ_MISSILE") return profile.missiles.length > 0;
   if (item.key === "EQ_PASSENGER_BERTH") return profile.passengerBerths > 0;
   if (REMOVAL_KEYS.has(item.key)) return false;
   return profile.equipment.includes(item.key);
 }
 
 function multiCount(item: Equipment, profile: PlayerProfile): number | null {
-  if (item.key === "EQ_MISSILE") return profile.missiles;
+  if (item.key === "EQ_MISSILE") return profile.missiles.length;
   if (item.key === "EQ_PASSENGER_BERTH") return profile.passengerBerths;
   return null;
 }
@@ -1131,8 +1150,7 @@ export function buildOutfittingModel(
   facingFor: string | null = null,
 ): OutfittingModel {
   const byKey = new Map(catalogue.map((record) => [record.key, record]));
-  const missile = byKey.get("EQ_MISSILE");
-  if (missile === undefined) {
+  if (!byKey.has("EQ_MISSILE")) {
     throw new StationModelError(
       'Wegolite: the equipment catalogue has no "EQ_MISSILE" entry.',
     );
@@ -1143,7 +1161,7 @@ export function buildOutfittingModel(
     fuelCapacity: FUEL_CAPACITY,
     missileCapacity: MAX_MISSILES,
     availablePods: availablePods(profile, unitByKey),
-    missilePrice: missile.price,
+    missilePrices: missilePriceMap(catalogue),
     laserPrices: laserPriceMap(catalogue),
   };
   const fuelVisible = profile.fuel < FUEL_CAPACITY;
@@ -1160,7 +1178,7 @@ export function buildOutfittingModel(
     if (key === "EQ_PASSENGER_BERTH_REMOVAL" && profile.passengerBerths === 0) {
       continue;
     }
-    if (key === "EQ_MISSILE_REMOVAL" && profile.missiles === 0) continue;
+    if (key === "EQ_MISSILE_REMOVAL" && profile.missiles.length === 0) continue;
 
     const item = byKey.get(key);
     if (item === undefined) {
@@ -1529,20 +1547,19 @@ export function buildHomeModel(input: BuildHomeModelInput): HomeModel {
   const fuelFull = fuelTenths >= FUEL_CAPACITY;
   const neededTenths = Math.max(0, FUEL_CAPACITY - fuelTenths);
   const fuelItem = equipment.find((entry) => entry.key === "EQ_FUEL");
-  const missileItem = equipment.find((entry) => entry.key === "EQ_MISSILE");
   const unitByKey = new Map<string, CommodityUnit>(
     commodities.map((entry) => [entry.key, entry.unit]),
   );
 
   let refuelCost = neededTenths * 2;
   let canRefuel = false;
-  if (!fuelFull && fuelItem !== undefined && missileItem !== undefined) {
+  if (!fuelFull && fuelItem !== undefined) {
     const ctx: FitContext = {
       techLevelRaw: system.techLevelRaw,
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: availablePods(profile, unitByKey),
-      missilePrice: missileItem.price,
+      missilePrices: missilePriceMap(equipment),
     };
     refuelCost = fitPrice(profile, fuelItem, ctx);
     canRefuel = checkFit(profile, fuelItem, ctx).ok;

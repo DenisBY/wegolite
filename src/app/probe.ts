@@ -297,6 +297,7 @@ export interface WegoliteEconomyProbe {
   market: WegoliteEconomyMarketRow[];
   /** The tank in tenths of a light year (0..70). */
   fuel: number;
+  /** How many missiles are mounted, whatever their types: the browser specs read a count. */
   missiles: number;
   passengerBerths: number;
   /** Pods the hold currently occupies: the held pods plus the manifest's. */

@@ -179,7 +179,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       damagedEquipment: ["EQ_DOCK_COMP"],
       cargo: {},
       fuel: 70,
-      missiles: 0,
+      missiles: [],
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",
@@ -313,7 +313,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       damagedEquipment: [],
       cargo: {},
       fuel: 70,
-      missiles: 0,
+      missiles: [],
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",

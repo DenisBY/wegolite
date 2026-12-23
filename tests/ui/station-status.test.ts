@@ -40,6 +40,7 @@ import {
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { labelsFixture } from "../helpers/labels.js";
 import { laveFixture } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const catalogue: readonly Equipment[] = parseEquipment(
   JSON.parse(
@@ -160,7 +161,7 @@ describe("buildStatusModel page 1", () => {
     const profile = {
       ...newProfile(),
       equipment: ["EQ_CARGO_BAY"],
-      missiles: 1,
+      missiles: plainRack(1),
       passengerBerths: 1,
       laserMounts: {
         fore: "EQ_WEAPON_MILITARY_LASER",
@@ -192,7 +193,7 @@ describe("buildStatusModel page 1", () => {
   it("lists a pulse laser on every facing in Oolite's order", () => {
     const profile = {
       ...newProfile(),
-      missiles: 0,
+      missiles: plainRack(0),
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",
         aft: "EQ_WEAPON_PULSE_LASER",
@@ -222,7 +223,7 @@ describe("buildStatusModel page 1", () => {
     const profile = {
       ...newProfile(),
       equipment: ["EQ_CARGO_BAY", "EQ_DOCK_COMP"],
-      missiles: 0,
+      missiles: plainRack(0),
       passengerBerths: 2,
     };
     const model = buildStatusModel(
@@ -331,7 +332,7 @@ describe("buildStatusModel page 1", () => {
     const profile = {
       ...newProfile(),
       equipment: [],
-      missiles: 0,
+      missiles: plainRack(0),
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_NONE",

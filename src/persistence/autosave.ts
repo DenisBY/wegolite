@@ -23,9 +23,10 @@ import type { FlightState } from "../sim/flight/state.js";
 import type { Commodity } from "../content/types.js";
 import { emptyCargo } from "../sim/economy/cargo.js";
 import type { Market } from "../sim/economy/market.js";
-import { NEW_GAME_FUEL, NEW_GAME_MISSILES } from "../sim/player/profile.js";
+import { NEW_GAME_FUEL, NEW_GAME_RACK } from "../sim/player/profile.js";
 import type { PlayerProfile } from "../sim/player/profile.js";
 import type { SystemLayout } from "../sim/world/layout.js";
+import type { MissileKey } from "../sim/world/limits.js";
 import { encodeSave, isEncodedSaveValid } from "./save.js";
 import type {
   SaveAllowLists,
@@ -101,6 +102,11 @@ export function snapshotForSave(
   if (state.mode !== "docked") {
     throw new Error("Wegolite: only a docked player is saved.");
   }
+  // Format 7 saves the length of the rack only, so any other type would come
+  // back as a plain missile. Plan 34-09 removes this with format 8.
+  if (profile.missiles.some((key) => key !== "EQ_MISSILE")) {
+    throw new Error("Wegolite: format 7 saves only plain missiles.");
+  }
   const order = new Map(
     commodities.map((commodity) => [commodity.key, commodity.sortOrder]),
   );
@@ -126,7 +132,8 @@ export function snapshotForSave(
     damagedEquipment: [...profile.damagedEquipment],
     cargo,
     fuel: profile.fuel,
-    missiles: profile.missiles,
+    // The count of format 7; plan 34-09 replaces it with the list (format 8).
+    missiles: profile.missiles.length,
     passengerBerths: profile.passengerBerths,
     laserMounts: profile.laserMounts,
     ...(targetSystemId === undefined ? {} : { targetSystem: targetSystemId }),
@@ -207,7 +214,11 @@ export function profileFromSave(save: SaveV7): PlayerProfile {
     damagedEquipment: [...save.damagedEquipment],
     cargo,
     fuel: save.fuel ?? NEW_GAME_FUEL,
-    missiles: save.missiles ?? NEW_GAME_MISSILES,
+    // The count of format 7; plan 34-09 replaces it with the list (format 8).
+    missiles:
+      save.missiles === undefined
+        ? [...NEW_GAME_RACK]
+        : Array.from({ length: save.missiles }, (): MissileKey => "EQ_MISSILE"),
     passengerBerths: save.passengerBerths ?? 0,
     laserMounts: { ...save.laserMounts },
   };

@@ -33,6 +33,7 @@ import {
   applyRepair,
   escapePodStatusFor,
   heatInsulationFor,
+  missilePriceMap,
   providesCargoScoop,
   repairFitKey,
 } from "../../src/sim/player/outfitting.js";
@@ -45,6 +46,7 @@ import {
 } from "../../src/ui/station-model.js";
 import { commodityUnits, commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const catalogue: readonly Equipment[] = parseEquipment(
   JSON.parse(
@@ -162,7 +164,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_PASSENGER_BERTH_REMOVAL",
     );
     expect(
-      build(makeProfile({ missiles: 0 })).rows.map((e) => e.key),
+      build(makeProfile({ missiles: plainRack(0) })).rows.map((e) => e.key),
     ).not.toContain("EQ_MISSILE_REMOVAL");
   });
 });
@@ -189,9 +191,9 @@ describe("listed and hidden rows", () => {
   it("hides a full pylon set, an owned item, a hold with no room and the berth bound", () => {
     // A new Cobra carries three missiles on four pylons, as in Oolite.
     expect(row(model, "EQ_MISSILE").reason).toBe("");
-    expect(keys(build(makeProfile({ ...rich, missiles: 4 })))).not.toContain(
-      "EQ_MISSILE",
-    );
+    expect(
+      keys(build(makeProfile({ ...rich, missiles: plainRack(4) }))),
+    ).not.toContain("EQ_MISSILE");
     expect(
       keys(build(makeProfile({ ...rich, equipment: ["EQ_CARGO_BAY"] }), 11)),
     ).not.toContain("EQ_CARGO_BAY");
@@ -229,7 +231,7 @@ describe("listed and hidden rows", () => {
     const profiles: readonly Partial<PlayerProfile>[] = [
       {},
       { fuel: 34 },
-      { missiles: 4 },
+      { missiles: plainRack(4) },
       { passengerBerths: 1 },
       { passengerBerths: 7 },
       { cargo: { food: 20 } },
@@ -283,9 +285,9 @@ describe("labels, names and prices", () => {
 
     expect(missile.label).toBe("Missile (3/4)");
     // At 4/4 the row is hidden (pylons full), so pin the empty count instead.
-    expect(row(build(makeProfile({ missiles: 0 })), "EQ_MISSILE").label).toBe(
-      "Missile (0/4)",
-    );
+    expect(
+      row(build(makeProfile({ missiles: plainRack(0) })), "EQ_MISSILE").label,
+    ).toBe("Missile (0/4)");
     expect(missile.name).toBe("Missile");
     expect(missile.multiCount).toBe(3);
     expect(missile.cost).toBe(300);
@@ -708,7 +710,7 @@ describe("Fuel Scoops at F3 (Phase 24, CBT-11)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 
@@ -795,7 +797,7 @@ describe("the Escape Pod at F3 (Phase 31, DEATH-02)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 
@@ -884,7 +886,7 @@ describe("External Heat Shielding at F3 (Phase 30, CBT-13)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 

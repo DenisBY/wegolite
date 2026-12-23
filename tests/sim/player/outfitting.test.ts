@@ -47,6 +47,8 @@ import {
   isListedForPurchase,
   laserFitKey,
   laserPriceMap,
+  missilePriceMap,
+  missileTradeIn,
   parseLaserFitKey,
   parseRepairFitKey,
   providesCargoScoop,
@@ -60,8 +62,14 @@ import type {
   FitRefusal,
   LaserFitContext,
 } from "../../../src/sim/player/outfitting.js";
-import { newProfile } from "../../../src/sim/player/profile.js";
+import {
+  MAX_EQUIPMENT_PRICE,
+  newProfile,
+} from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import { MISSILE_KEYS } from "../../../src/sim/world/limits.js";
+import type { MissileKey } from "../../../src/sim/world/limits.js";
+import { plainRack } from "../../helpers/missile-rack.js";
 
 const catalogue = parseEquipment(
   JSON.parse(
@@ -84,7 +92,7 @@ function makeContext(overrides: Partial<FitContext> = {}): FitContext {
     fuelCapacity: FUEL_CAPACITY,
     missileCapacity: MAX_MISSILES,
     availablePods: 20,
-    missilePrice: item("EQ_MISSILE").price,
+    missilePrices: missilePriceMap(catalogue),
     ...overrides,
   };
 }
@@ -296,21 +304,21 @@ describe("multi-instance counts", () => {
   it("refuses a fifth missile at 4/4 and allows the fourth at 3/4", () => {
     expect(
       checkFit(
-        makeProfile({ missiles: 4, credits: 300 }),
+        makeProfile({ missiles: plainRack(4), credits: 300 }),
         missile,
         makeContext(),
       ),
     ).toEqual({ ok: false, reason: "pylonsFull" });
     expect(
       checkFit(
-        makeProfile({ missiles: 3, credits: 300 }),
+        makeProfile({ missiles: plainRack(3), credits: 300 }),
         missile,
         makeContext(),
       ),
     ).toEqual({ ok: true });
     expect(
       checkFit(
-        makeProfile({ missiles: 2, credits: 299 }),
+        makeProfile({ missiles: plainRack(2), credits: 299 }),
         missile,
         makeContext(),
       ),
@@ -359,7 +367,7 @@ describe("removal rows", () => {
   it("refuses Remove Missile with no mounted missiles", () => {
     expect(
       checkFit(
-        makeProfile({ missiles: 0, credits: 200 }),
+        makeProfile({ missiles: plainRack(0), credits: 200 }),
         missileRemoval,
         makeContext(),
       ),
@@ -369,14 +377,14 @@ describe("removal rows", () => {
   it("offers Remove Missile at one missile and charges the 200 dc fee", () => {
     expect(
       checkFit(
-        makeProfile({ missiles: 1, credits: 200 }),
+        makeProfile({ missiles: plainRack(1), credits: 200 }),
         missileRemoval,
         makeContext(),
       ),
     ).toEqual({ ok: true });
     expect(
       checkFit(
-        makeProfile({ missiles: 1, credits: 199 }),
+        makeProfile({ missiles: plainRack(1), credits: 199 }),
         missileRemoval,
         makeContext(),
       ),
@@ -384,12 +392,12 @@ describe("removal rows", () => {
   });
 
   it("refuses a forged trade-in price instead of applying silently", () => {
-    for (const missilePrice of [1.5, Number.NaN, -1, 1e10]) {
+    for (const price of [1.5, Number.NaN, -1, 1e10]) {
       expect(
         checkFit(
-          makeProfile({ missiles: 1, credits: 200 }),
+          makeProfile({ missiles: plainRack(1), credits: 200 }),
           missileRemoval,
-          makeContext({ missilePrice }),
+          makeContext({ missilePrices: new Map([["EQ_MISSILE", price]]) }),
         ),
       ).toEqual({ ok: false, reason: "invalidPrice" });
     }
@@ -444,7 +452,7 @@ describe("conditions fail closed", () => {
       };
       expect(
         checkFit(
-          makeProfile({ missiles: 1, credits: 300 }),
+          makeProfile({ missiles: plainRack(1), credits: 300 }),
           forged,
           makeContext(),
         ),
@@ -476,7 +484,7 @@ describe("invalid catalogue prices", () => {
 
 describe("empty and full states", () => {
   it("accepts an empty equipment list and hides unavailable removal rows", () => {
-    const profile = makeProfile({ missiles: 0 });
+    const profile = makeProfile({ missiles: plainRack(0) });
 
     expect(profile.equipment).toHaveLength(0);
     expect(
@@ -538,14 +546,14 @@ describe("applyFit: single-instance equipment", () => {
       credits: 4000,
       cargo: { food: 2 },
       fuel: 63,
-      missiles: 1,
+      missiles: plainRack(1),
       passengerBerths: 1,
     });
     const after = applyFit(before, cargoBay, makeContext({ techLevelRaw: 4 }));
 
     expect(after.cargo).toEqual({ food: 2 });
     expect(after.fuel).toBe(63);
-    expect(after.missiles).toBe(1);
+    expect(after.missiles).toEqual(plainRack(1));
     expect(after.passengerBerths).toBe(1);
     expect(after.equipment).toEqual(["EQ_CARGO_BAY"]);
     expect(after.credits).toBe(0);
@@ -614,19 +622,37 @@ describe("applyFit: fuel", () => {
 
 describe("applyFit: missiles and berths", () => {
   it("adds one missile for 300 dc up to 4", () => {
-    const before = makeProfile({ missiles: 3, credits: 300 });
+    const before = makeProfile({ missiles: plainRack(3), credits: 300 });
     const after = applyFit(before, missile, makeContext());
 
-    expect(after.missiles).toBe(MAX_MISSILES);
+    expect(after.missiles).toEqual(plainRack(MAX_MISSILES));
     expect(after.credits).toBe(0);
     expect(after.equipment).toEqual([]);
   });
 
+  it("appends a plain missile after the entries already mounted", () => {
+    const before = makeProfile({
+      missiles: ["EQ_HARDENED_MISSILE", "EQ_MISSILE", "EQ_HARDENED_MISSILE"],
+      credits: 300,
+    });
+    const after = applyFit(before, missile, makeContext());
+
+    expect(after.missiles).toEqual([
+      "EQ_HARDENED_MISSILE",
+      "EQ_MISSILE",
+      "EQ_HARDENED_MISSILE",
+      "EQ_MISSILE",
+    ]);
+  });
+
   it("refuses a fifth missile, a short balance and a full pylon set", () => {
-    const fullPylons = makeProfile({ missiles: MAX_MISSILES, credits: 300 });
+    const fullPylons = makeProfile({
+      missiles: plainRack(MAX_MISSILES),
+      credits: 300,
+    });
     expect(applyFit(fullPylons, missile, makeContext())).toBe(fullPylons);
 
-    const poor = makeProfile({ missiles: 2, credits: 299 });
+    const poor = makeProfile({ missiles: plainRack(2), credits: 299 });
     expect(applyFit(poor, missile, makeContext())).toBe(poor);
   });
 
@@ -677,48 +703,109 @@ describe("applyFit: missiles and berths", () => {
 
 describe("applyFit: Oolite removal economics", () => {
   it("charges 200 dc then refunds 3 x 300 dc, netting +700 dc", () => {
-    const before = makeProfile({ missiles: 3, credits: 1000 });
+    const before = makeProfile({ missiles: plainRack(3), credits: 1000 });
     const after = applyFit(before, missileRemoval, makeContext());
 
     expect(after.credits).toBe(1700);
-    expect(after.missiles).toBe(0);
+    expect(after.missiles).toEqual([]);
     expect(after.credits - before.credits).toBe(700);
   });
 
   it("refunds all four at a full pylon set, netting +1000 dc", () => {
-    const before = makeProfile({ missiles: 4, credits: 1000 });
+    const before = makeProfile({ missiles: plainRack(4), credits: 1000 });
     const after = applyFit(before, missileRemoval, makeContext());
 
     expect(after.credits).toBe(2000);
-    expect(after.missiles).toBe(0);
+    expect(after.missiles).toEqual([]);
   });
 
   it("nets +100 dc at one missile", () => {
-    const before = makeProfile({ missiles: 1, credits: 1000 });
+    const before = makeProfile({ missiles: plainRack(1), credits: 1000 });
     const after = applyFit(before, missileRemoval, makeContext());
 
     expect(after.credits).toBe(1100);
-    expect(after.missiles).toBe(0);
+    expect(after.missiles).toEqual([]);
   });
 
   it("refuses with no missiles even though the net would be positive", () => {
-    const before = makeProfile({ missiles: 0, credits: 1000 });
+    const before = makeProfile({ missiles: plainRack(0), credits: 1000 });
     expect(applyFit(before, missileRemoval, makeContext())).toBe(before);
   });
 
   it("applies the 200 dc affordability gate before the refund", () => {
-    const before = makeProfile({ missiles: 1, credits: 199 });
+    const before = makeProfile({ missiles: plainRack(1), credits: 199 });
     expect(applyFit(before, missileRemoval, makeContext())).toBe(before);
     expect(before.credits).toBe(199);
-    expect(before.missiles).toBe(1);
+    expect(before.missiles).toEqual(plainRack(1));
   });
 
   it("refuses a forged trade-in price instead of applying silently", () => {
-    const before = makeProfile({ missiles: 1, credits: 1000 });
+    const before = makeProfile({ missiles: plainRack(1), credits: 1000 });
     expect(
-      applyFit(before, missileRemoval, makeContext({ missilePrice: 1.5 })),
+      applyFit(
+        before,
+        missileRemoval,
+        makeContext({ missilePrices: new Map([["EQ_MISSILE", 1.5]]) }),
+      ),
     ).toBe(before);
   });
+
+  it("refunds each missile at the price of its own type (PlayerEntity.m:9410-9427)", () => {
+    const before = makeProfile({
+      missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE", "EQ_MISSILE"],
+      credits: 1000,
+    });
+    const after = applyFit(before, missileRemoval, makeContext());
+
+    expect(after.credits - before.credits).toBe(2 * 300 + 3500 - 200);
+    expect(after.missiles).toEqual([]);
+  });
+
+  it("refuses the whole removal when a mounted type has no price", () => {
+    const before = makeProfile({
+      missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE"],
+      credits: 1000,
+    });
+    const ctx = makeContext({ missilePrices: new Map([["EQ_MISSILE", 300]]) });
+
+    expect(checkFit(before, missileRemoval, ctx)).toEqual({
+      ok: false,
+      reason: "invalidPrice",
+    });
+    expect(applyFit(before, missileRemoval, ctx)).toBe(before);
+  });
+
+  it.each([
+    { bad: "a negative price", plain: -300, hardened: 3500 },
+    { bad: "two fractions that add up", plain: 150.5, hardened: 150.5 },
+    {
+      bad: "a price over the bound that a negative one hides",
+      plain: MAX_EQUIPMENT_PRICE + 300,
+      hardened: -MAX_EQUIPMENT_PRICE,
+    },
+  ])(
+    "refuses $bad although the sum is a valid amount",
+    ({ plain, hardened }) => {
+      const before = makeProfile({
+        missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE"],
+        credits: 1000,
+      });
+      const ctx = makeContext({
+        missilePrices: new Map<MissileKey, number>([
+          ["EQ_MISSILE", plain],
+          ["EQ_HARDENED_MISSILE", hardened],
+        ]),
+      });
+
+      expect(Number.isSafeInteger(plain + hardened)).toBe(true);
+      expect(plain + hardened).toBeGreaterThan(0);
+      expect(checkFit(before, missileRemoval, ctx)).toEqual({
+        ok: false,
+        reason: "invalidPrice",
+      });
+      expect(applyFit(before, missileRemoval, ctx)).toBe(before);
+    },
+  );
 
   it("charges exactly 1000 dc for a berth removal and never refunds", () => {
     const before = makeProfile({ passengerBerths: 1, credits: 1000 });
@@ -775,7 +862,40 @@ describe("applyFit: refusal boundaries", () => {
   });
 });
 
+describe("missilePriceMap", () => {
+  it("holds the catalogue price of each missile type and no other record", () => {
+    expect([...missilePriceMap(catalogue)]).toEqual(
+      expect.arrayContaining([
+        ["EQ_MISSILE", 300],
+        ["EQ_HARDENED_MISSILE", 3500],
+      ]),
+    );
+    expect(missilePriceMap(catalogue).size).toBe(MISSILE_KEYS.length);
+  });
+
+  it("leaves out a price outside the bounds", () => {
+    for (const price of [-1, 1.5, Number.NaN, MAX_EQUIPMENT_PRICE + 1]) {
+      expect(missilePriceMap([{ ...missile, price }]).size).toBe(0);
+    }
+  });
+});
+
+describe("missileTradeIn", () => {
+  it("is 0 for an empty rack and undefined for a type without a price", () => {
+    expect(missileTradeIn([], new Map())).toBe(0);
+    expect(missileTradeIn(["EQ_MISSILE"], new Map())).toBeUndefined();
+  });
+});
+
 describe("applyFit: property over random valid profiles", () => {
+  const arbMissilePrice = fc.integer({ min: 0, max: MAX_EQUIPMENT_PRICE });
+  const arbMissilePrices = fc.tuple(arbMissilePrice, arbMissilePrice).map(
+    ([plain, hardened]) =>
+      new Map<MissileKey, number>([
+        ["EQ_MISSILE", plain],
+        ["EQ_HARDENED_MISSILE", hardened],
+      ]),
+  );
   const records = VISIBLE_EQUIPMENT_KEYS.map((key) => item(key));
   const singleInstanceKeys = [
     "EQ_CARGO_BAY",
@@ -789,7 +909,9 @@ describe("applyFit: property over random valid profiles", () => {
     const arbFields = fc.record({
       credits: fc.integer({ min: 0, max: 1_000_000 }),
       fuel: fc.integer({ min: 0, max: FUEL_CAPACITY }),
-      missiles: fc.integer({ min: 0, max: MAX_MISSILES }),
+      missiles: fc.array(fc.constantFrom(...MISSILE_KEYS), {
+        maxLength: MAX_MISSILES,
+      }),
       passengerBerths: fc.integer({ min: 0, max: MAX_PASSENGER_BERTHS }),
       equipment: fc.uniqueArray(fc.constantFrom(...singleInstanceKeys), {
         maxLength: singleInstanceKeys.length,
@@ -801,7 +923,7 @@ describe("applyFit: property over random valid profiles", () => {
       fuelCapacity: fc.integer({ min: 0, max: FUEL_CAPACITY }),
       missileCapacity: fc.integer({ min: 0, max: MAX_MISSILES }),
       availablePods: fc.integer({ min: 0, max: 35 }),
-      missilePrice: fc.integer({ min: 0, max: 1000 }),
+      missilePrices: arbMissilePrices,
     });
 
     fc.assert(
@@ -814,13 +936,54 @@ describe("applyFit: property over random valid profiles", () => {
         expect(Number.isSafeInteger(after.fuel)).toBe(true);
         expect(after.fuel).toBeGreaterThanOrEqual(0);
         expect(after.fuel).toBeLessThanOrEqual(FUEL_CAPACITY);
-        expect(after.missiles).toBeGreaterThanOrEqual(0);
-        expect(after.missiles).toBeLessThanOrEqual(MAX_MISSILES);
+        expect(after.missiles.length).toBeLessThanOrEqual(MAX_MISSILES);
         expect(after.passengerBerths).toBeGreaterThanOrEqual(0);
         expect(after.passengerBerths).toBeLessThanOrEqual(MAX_PASSENGER_BERTHS);
         expect(new Set(after.equipment).size).toBe(after.equipment.length);
+        // Only a removal shortens the rack; nothing else touches the entries
+        // that were there.
+        if (record.key !== "EQ_MISSILE_REMOVAL") {
+          expect(after.missiles.slice(0, before.missiles.length)).toEqual(
+            before.missiles,
+          );
+        }
       }),
       { numRuns: 200 },
+    );
+  });
+
+  it("always pays exactly the sum of the mounted types' prices, less the fee, for a removal", () => {
+    const arbRack = fc.array(fc.constantFrom(...MISSILE_KEYS), {
+      minLength: 1,
+      maxLength: MAX_MISSILES,
+    });
+    const arbCredits = fc.integer({
+      min: missileRemoval.price,
+      max: 1_000_000,
+    });
+
+    fc.assert(
+      fc.property(
+        arbRack,
+        arbCredits,
+        arbMissilePrices,
+        (missiles, credits, missilePrices) => {
+          const before = makeProfile({ missiles, credits });
+          const after = applyFit(
+            before,
+            missileRemoval,
+            makeContext({ missilePrices }),
+          );
+
+          const plain = missiles.filter((key) => key === "EQ_MISSILE").length;
+          const value =
+            plain * (missilePrices.get("EQ_MISSILE") ?? 0) +
+            (missiles.length - plain) *
+              (missilePrices.get("EQ_HARDENED_MISSILE") ?? 0);
+          expect(after.credits).toBe(credits - 200 + value);
+          expect(after.missiles).toEqual([]);
+        },
+      ),
     );
   });
 });
@@ -1247,7 +1410,11 @@ describe("isListedForPurchase (Oolite equipmentAllowed)", () => {
     const results = [
       checkFit(broke(), dockComputer, makeContext({ techLevelRaw: 4 })),
       checkFit(broke({ equipment: ["EQ_CARGO_BAY"] }), cargoBay, makeContext()),
-      checkFit(broke({ missiles: MAX_MISSILES }), missile, makeContext()),
+      checkFit(
+        broke({ missiles: plainRack(MAX_MISSILES) }),
+        missile,
+        makeContext(),
+      ),
       checkFit(broke(), berth, makeContext({ availablePods: 0 })),
       checkFit(
         broke({ passengerBerths: MAX_PASSENGER_BERTHS }),
@@ -1255,7 +1422,11 @@ describe("isListedForPurchase (Oolite equipmentAllowed)", () => {
         makeContext(),
       ),
       checkFit(broke({ fuel: FUEL_CAPACITY }), fuel, makeContext()),
-      checkFit(broke({ missiles: 0 }), missileRemoval, makeContext()),
+      checkFit(
+        broke({ missiles: plainRack(0) }),
+        missileRemoval,
+        makeContext(),
+      ),
       checkLaserFit(
         broke(),
         item("EQ_WEAPON_MINING_LASER"),
@@ -1524,7 +1695,7 @@ describe("the repair door (refusals, boundaries, prices)", () => {
       equipment: ["EQ_CARGO_BAY"],
       damagedEquipment: ["EQ_GAL_DRIVE", "EQ_DOCK_COMP"],
       fuel: 33,
-      missiles: 2,
+      missiles: plainRack(2),
       passengerBerths: 3,
     });
     const repaired = applyRepair(profile, dockComputer, ctxAt(8));

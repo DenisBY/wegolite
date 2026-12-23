@@ -64,6 +64,7 @@ import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { DT } from "../../src/sim/time.js";
 import { laveFixture, scriptedFrame } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const lave = laveFixture();
 const { layout, config } = lave;
@@ -184,6 +185,25 @@ describe("snapshotForSave", () => {
     completeLaunch(state);
     expect(state.mode).toBe("inFlight");
     expect(take).toThrow(Error);
+  });
+
+  it("refuses a rack that is not plain only, because format 7 saves a count (D-10)", () => {
+    const take = (missiles: PlayerProfile["missiles"]) =>
+      snapshotForSave(
+        initFlightState(layout),
+        { ...newProfile(), missiles },
+        SYSTEM,
+        STATION,
+        MARKET,
+        COMMODITIES,
+        NO_WORLD,
+        createPlayerCombatState(),
+      );
+    expect(take(["EQ_MISSILE", "EQ_MISSILE"]).missiles).toBe(2);
+    expect(take([]).missiles).toBe(0);
+    expect(() => take(["EQ_MISSILE", "EQ_HARDENED_MISSILE"])).toThrow(
+      /only plain missiles/,
+    );
   });
 
   it("takes the pre-launch anchor while still docked, before beginLaunch (D-17)", () => {
@@ -341,7 +361,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       credits: 4321,
       cargo: { food: 3, gold: 499 },
       fuel: 42,
-      missiles: 2,
+      missiles: plainRack(2),
       passengerBerths: 1,
     };
     const inputs = snapshotForSave(
@@ -369,7 +389,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(restored.credits).toBe(4321);
     expect(restored.cargo).toEqual({ food: 3, gold: 499 });
     expect(restored.fuel).toBe(42);
-    expect(restored.missiles).toBe(2);
+    expect(restored.missiles).toEqual(plainRack(2));
     expect(restored.passengerBerths).toBe(1);
 
     const again = snapshotForSave(
@@ -406,7 +426,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(profile.cargo).toEqual({});
     expect(Object.getPrototypeOf(profile.cargo)).toBeNull();
     expect(profile.fuel).toBe(70);
-    expect(profile.missiles).toBe(3);
+    expect(profile.missiles).toEqual(plainRack(3));
     expect(profile.passengerBerths).toBe(0);
     expect(profile.equipment).toEqual([]);
     expect(profile.damagedEquipment).toEqual([]);
@@ -434,7 +454,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
 
     expect(profile.equipment).toEqual(["EQ_DOCK_COMP", "EQ_CARGO_BAY"]);
     expect(profile.equipment).not.toBe(equipment);
-    expect(profile.missiles).toBe(0);
+    expect(profile.missiles).toEqual([]);
     expect(profile.passengerBerths).toBe(2);
   });
 });
