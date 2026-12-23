@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.6
 milestone_name: Missiles and ECM
-current_phase: 34
-current_phase_name: Snapshot v7, Save v8 and Content
-status: executing
-stopped_at: Phase 34 context gathered
-last_updated: "2026-12-23T13:42:36.705Z"
-last_activity: 2026-12-23
-last_activity_desc: Phase 34 execution started
-state_head: 99fb7c727546817a42d4f8880a537f23edf19c7f
+current_phase: 35
+current_phase_name: Missile Flight and Blast
+status: planning
+stopped_at: Phase 34 complete, ready to plan Phase 35
+last_updated: "2026-12-23T23:49:10.221Z"
+last_activity: 2026-12-24
+last_activity_desc: Phase 34 complete, transitioned to Phase 35
+state_head: 5c84d04b70142a7361b981ec55a9a4c5ac773cdb
 progress:
   total_phases: 9
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 14
-  completed_plans: 13
-  percent: 0
+  completed_plans: 14
+  percent: 11
 ---
 
 # Project State
@@ -25,22 +25,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Phase 34 — Snapshot v7, Save v8 and Content
+**Current focus:** Phase 35 — Missile Flight and Blast
 
 ## Current Position
 
-Phase: 34 (Snapshot v7, Save v8 and Content) — EXECUTING
-Plan: 13 of 14 done; code review before the gate runs of 34-14
-Status: Executing Phase 34
-Last activity: 2026-12-23 — Phase 34 execution started
+Phase: 35 — Missile Flight and Blast
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-24 — Phase 34 complete, transitioned to Phase 35
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 11%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 487
+- Total plans completed: 501
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -85,6 +85,7 @@ Progress: [░░░░░░░░░░] 0%
 | 31 | 8 | - | - |
 | 32 | 14 | - | - |
 | 33 | 10 | - | - |
+| 34 | 14 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -961,11 +962,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-12-23T09:41:11.389Z
-Stopped at: Phase 34 context gathered
-Resume file: .planning/phases/34-snapshot-v7-save-v8-and-content/34-CONTEXT.md
+Stopped at: Phase 34 complete, ready to plan Phase 35
+Resume file: .planning/phases/34-snapshot-v7-save-v8-and-content/34-PHASE35-TABLES.md
 
 ## Operator Next Steps
 
 
-- Triage the pending todos against Phase 34 (AGENTS.md "Todo triage before planning"), then `/gsd-discuss-phase 34` and `/gsd-plan-phase 34`
-- Phase 34 sends the owner one request for every foreseen edit to a frozen test file
+- Phase 35: `/gsd-plan-phase --research-phase 35`, then the todo triage (AGENTS.md "Todo triage before planning"), `/gsd-discuss-phase 35` and `/gsd-plan-phase 35`
+- Phase 35 starts from `34-PHASE35-TABLES.md`; its line numbers are pinned to `d208efdd`, so search again
+- Draft pull request 14 (`ci/v2.6-draft`) stays open for the CI runs of the later phases

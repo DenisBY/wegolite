@@ -9,8 +9,8 @@ Requirements for milestone v2.6 Missiles and ECM (Phases 34 onward). CBT-09, CBT
 
 ### Foundation and data
 
-- [ ] **FOUND-23**: Every new hashed field of the milestone (missile entities, NPC missile loads and timers, E.C.M. blasts, the player's missile, lock and target-memory state) arrives in one world snapshot bump (v6 to v7) with pristine-omit hashing, and the typed pylons in one save bump (v7 to v8); every golden, flight pin and frozen acceptance run stays unchanged by the bump. Saves of version 7 are refused with a clear notice (pre-release rule of 2026-12-06).
-- [ ] **DATA-19**: The two missile models, their textures and the exhaust texture are vendored from the local Oolite checkout with `CHECKSUMS.sha256`, `ASSETS.md` and `NOTICE` rows; both missiles are compiled; `has_ecm`, the missile launch position and `exhaust` are compiled for every NPC record that authors them.
+- [x] **FOUND-23**: Every new hashed field of the milestone (missile entities, NPC missile loads and timers, E.C.M. blasts, the player's missile, lock and target-memory state) arrives in one world snapshot bump (v6 to v7) with pristine-omit hashing, and the typed pylons in one save bump (v7 to v8); every golden, flight pin and frozen acceptance run stays unchanged by the bump. Saves of version 7 are refused with a clear notice (pre-release rule of 2026-12-06).
+- [x] **DATA-19**: The two missile models, their textures and the exhaust texture are vendored from the local Oolite checkout with `CHECKSUMS.sha256`, `ASSETS.md` and `NOTICE` rows; both missiles are compiled; `has_ecm`, the missile launch position and `exhaust` are compiled for every NPC record that authors them.
 
 ### Missile flight and blast
 
@@ -53,7 +53,7 @@ Requirements for milestone v2.6 Missiles and ECM (Phases 34 onward). CBT-09, CBT
 - [ ] **QUAL-17**: "Target lost." appears only in the cases where Oolite prints it, measured in headless Oolite first (todo `2026-12-07-target-lost-on-destroyed-or-vanished-lock`).
 - [ ] **QUAL-18**: The laser temperature bar turns yellow and red at Oolite's thresholds (todo `2026-12-17-lt-bar-colours`).
 - [ ] **QUAL-19**: The companion ejection run has a docked floor that does not rest on one capsule, designed before NPC missiles are switched on, and exits 0 (todo `2026-12-22-companion-run-docked-floor`).
-- [ ] **QUAL-20**: The three test gaps of the v2.5 audit are closed (todo `2026-12-22-v2.5-test-gaps`).
+- [x] **QUAL-20**: The three test gaps of the v2.5 audit are closed (todo `2026-12-22-v2.5-test-gaps`).
 
 ### Acceptance
 
@@ -173,9 +173,9 @@ Which phases cover which requirements. Filled by the roadmap (2026-12-23); each 
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FOUND-23 | Phase 34 | Pending |
-| DATA-19 | Phase 34 | Pending |
-| QUAL-20 | Phase 34 | Pending |
+| FOUND-23 | Phase 34 | Complete |
+| DATA-19 | Phase 34 | Complete |
+| QUAL-20 | Phase 34 | Complete |
 | AI-06 | Phase 35 | Pending |
 | CBT-22 | Phase 35 | Pending |
 | CBT-09 | Phase 36 | Pending |

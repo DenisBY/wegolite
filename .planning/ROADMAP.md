@@ -144,7 +144,7 @@ Total: 64 of 64 plans complete. Requirements 19/19. Phase directories now live i
 
 **Phase numbering:** continues from v2.5 (Phases 27-33); there is no reset. Decimal phases (for example 38.1) are urgent insertions.
 
-- [ ] **Phase 34: Snapshot v7, Save v8 and Content** - Every new hashed field arrives in one world snapshot bump (v6 to v7) and the typed pylons in one save bump (v7 to v8), the missile models and the exhaust texture are vendored and compiled, and the v2.5 test gaps are closed; nothing plays differently, and every golden, pin and frozen run stays unchanged
+- [x] **Phase 34: Snapshot v7, Save v8 and Content** - Every new hashed field arrives in one world snapshot bump (v6 to v7) and the typed pylons in one save bump (v7 to v8), the missile models and the exhaust texture are vendored and compiled, and the v2.5 test gaps are closed; nothing plays differently, and every golden, pin and frozen run stays unchanged (completed 2026-12-24)
 - [ ] **Phase 35: Missile Flight and Blast** - A missile launched by a test homes, detonates and ends as in Oolite, its shaped blast hurts everything in reach through the one damage ledger and kill path, and it is drawn within the draw-call budget; ordinary play does not launch one yet
 - [ ] **Phase 36: Player Missiles** - The player arms, locks, selects, makes safe and fires missiles with Oolite's keys, sees the real rack on the HUD, earns the kill and answers for the blast; "Target lost." and the laser temperature bar follow Oolite
 - [ ] **Phase 37: E.C.M. and Hardened Missiles** - The player buys an E.C.M. System and fires it with E in Oolite's four pulses, and buys ECM Hardened Missiles, carries a mixed rack and gets each missile's own price back
@@ -245,7 +245,7 @@ Ordering rules:
 **Pitfalls to address** (research PITFALLS.md): 1 (the route of the facts, the death class, the one owner request), 2 and 3 (the two tables), 5 (every field in all six places), 9 (typed loads, not a count), 10 (each tripwire condition gets an owning plan), 11 (one save bump, forged saves), 13 (the accumulator bound)
 **Decisions to settle**: whether the populator oracle (66 fixtures) is re-recorded with the missile awards or their inner draws take a purpose of their own; whether missiles count toward the repopulation limit of 152 entities; whether the owner extends the v2.5 standing re-pin approval to v2.6
 **Todos**: `2026-12-22-v2.5-test-gaps.md` (QUAL-20); standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (the 60 % rule for new specs)
-**Plans:** 14/14 plans executed
+**Plans:** 14/14 plans complete
 
 Plans:
 **Wave 1**
@@ -513,7 +513,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 31. Player Escape Pod | v2.5 | 8/8 | Complete    | 2026-12-19 |
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
-| 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | In Progress | - |
+| 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | Complete    | 2026-12-24 |
 | 35. Missile Flight and Blast | v2.6 | 0/TBD | Not started | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
