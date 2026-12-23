@@ -111,7 +111,7 @@ findings:
   warning: 7
   info: 1
   total: 8
-status: issues_found
+status: resolved
 ---
 
 # Phase 34: Code Review Report

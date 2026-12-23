@@ -2,9 +2,9 @@
 phase: 34
 fixed_at: 2026-12-23
 review_path: .planning/phases/34-snapshot-v7-save-v8-and-content/34-REVIEW.md
-iteration: 1
+iteration: 2
 base: eeac927f
-last_code_commit: ed8d4e00
+last_code_commit: 0d62e345
 findings_in_scope: 8
 fixed: 8
 skipped: 0
@@ -92,10 +92,26 @@ The local checks ran in Docker in the fixer's isolated worktree, the remote ones
 
 `baseline/content-goldens.sha256` does not match for `ships.json` and `ships-npc.json`. These fixes did not touch either file; both already differed from the baseline at eeac927f.
 
-Not run: `verify`, `verify-full` and the acceptance runs. The fix commits have not been reviewed.
+Not run here: `verify`, `verify-full` and the acceptance runs, which plan 34-14 owes at the gate.
+
+## Second round: a narrow review of the fixes
+
+The same five reviewers read `eeac927f..b0067dbc` (Codex as gpt-6.2-sol high). SubQ found nothing; Opus 2 findings, Fable 4, DeepSeek 2, Codex 4. Only Codex rated any as blocking, so the loop closes with this round.
+
+| Finding | Reviewers | Disposition |
+|---|---|---|
+| The missiles guard misses `records.map(({ maxMissiles }) => ...)` | Opus, Fable, Codex, DeepSeek | fixed, four cases; they fail on the pattern before |
+| The bare text `"missiles"` or `"ecm"` counts as a population tag in all of `src/sim/`, the player's rack included | Opus, Fable, Codex | fixed: watched in `src/sim/world/` only |
+| No case fails when rule (i) loses one of its callees | Fable | fixed: one case per callee outside the world; it fails with `populationStream` alone |
+| The browser rack equals its own sorted form | Fable, noted by Opus | fixed: four pylons, hardened, plain, hardened, hardened |
+| `hasExactKeys` accepts an array with hidden keys as a distress call or a queue entry, which it refused before | Codex; Fable noted the array case | fixed: arrays are refused in `hasExactKeys`; the new case fails on the version before |
+| The runtime schema accepts a launch position of `[0, 0, 1e-50]`, which float32 rounds to 0 | Codex | not fixed: the build writes float32 numbers only, so no compiled file can hold it |
+| `bracedProperty` also reports a bare name between two commas, in an array, a call or a string | DeepSeek | not fixed: no line of the tree trips it, and a variable of a reserved name is worth a look |
+
+Proof at 0d62e345: `tests/guards`, `tests/contract`, `station-law-record`, `v7-world-records` and `sanitize`: 1582 passed, 1 skipped; lint and typecheck exit 0. The full suite and `verify-full` run at the gate (plan 34-14).
 
 ---
 
 _Fixed: 2026-12-23_
 _Fixer: Claude (gsd-code-fixer)_
-_Iteration: 1_
+_Iteration: 2_
