@@ -110,6 +110,15 @@ export const AI_EVENT_NAMES = [
   "escortDock",
   /** responseComponent_scooping_shipScoopedFuel (:4945, :6172). */
   "shipScoopedFuel",
+  // Plan 34-06 (FOUND-23): appended as a name only, with no handler and no
+  // post yet.
+  /**
+   * responseComponent_missile_shipHitByECM (:4967, :5669): each pulse of an
+   * E.C.M. blast sends it to every ship in its radius
+   * (`OOECMBlastEntity.m:75-88`), and only the missile's handler set answers.
+   * Phase 35 reads it (the missile tree), Phase 37 posts it (the blast).
+   */
+  "shipHitByECM",
 ] as const;
 export type AiEventName = (typeof AI_EVENT_NAMES)[number];
 

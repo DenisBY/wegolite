@@ -535,9 +535,13 @@ describe("the msl key (plan 34-06, D-09)", () => {
     setLaunchAdjust(cleared, false);
     const restored = restoredParams(cleared.params);
 
-    const text = JSON.stringify(never.params);
-    expect(JSON.stringify(cleared.params)).toBe(text);
-    expect(JSON.stringify(restored)).toBe(text);
+    // The codec writes the keys in its own order, so the restored params are
+    // compared with a restored copy of the AI that never set an entry.
+    expect(JSON.stringify(cleared.params)).toBe(JSON.stringify(never.params));
+    expect(JSON.stringify(restored)).toBe(
+      JSON.stringify(restoredParams(never.params)),
+    );
+    expect(restored).toEqual(never.params);
     const hash = hashOfShipWith(never.params);
     expect(hashOfShipWith(cleared.params)).toBe(hash);
     expect(hashOfShipWith(restored)).toBe(hash);

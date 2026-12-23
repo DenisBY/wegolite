@@ -322,6 +322,13 @@ export const SHUTTLE_TREE_ID = "shuttle";
 export const SHUTTLE_TREE_IDS = Object.freeze([SHUTTLE_TREE_ID] as const);
 
 /**
+ * The missile script's tree id (`Resources/AIs/oolite-missileAI.js`), reserved
+ * by plan 34-06 as a name only: no tree answers to it and `TREE_IDS` does not
+ * list it. Phase 35 adds the tree and joins the id to the list.
+ */
+export const MISSILE_TREE_ID = "missile";
+
+/**
  * Every tree id this module holds: the trader script's three, the escort
  * script's (plan 23-33), the pirate scripts' (plan 23.1-15), the law scripts'
  * (plan 25-10) and the shuttle script's (plan 32-06).
