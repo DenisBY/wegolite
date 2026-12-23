@@ -67,7 +67,7 @@ function contextAt(techLevelRaw: number): FitContext {
     fuelCapacity: FUEL_CAPACITY,
     missileCapacity: MAX_MISSILES,
     availablePods: 20,
-    missilePrice: 0,
+    missilePrices: new Map(),
   };
 }
 

@@ -76,7 +76,7 @@ describe("newProfile", () => {
       damagedEquipment: [],
       cargo: {},
       fuel: 70,
-      missiles: 3,
+      missiles: ["EQ_MISSILE", "EQ_MISSILE", "EQ_MISSILE"],
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",
@@ -89,6 +89,7 @@ describe("newProfile", () => {
     // A fresh array each call: a shared default would leak purchases between
     // games.
     expect(newProfile().equipment).not.toBe(profile.equipment);
+    expect(newProfile().missiles).not.toBe(profile.missiles);
   });
 });
 

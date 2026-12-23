@@ -846,7 +846,7 @@ describe("buildSnapshotInputs", () => {
         equipment: [],
         cargo: [{ key: "food", quantity: 3 }],
         fuel: ctx.core.profile.fuel,
-        missiles: ctx.core.profile.missiles,
+        missiles: ctx.core.profile.missiles.length,
         passengerBerths: ctx.core.profile.passengerBerths,
         laserMounts: DEFAULT_LASER_MOUNTS,
         targetSystem: "g0-s3",

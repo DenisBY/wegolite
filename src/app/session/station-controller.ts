@@ -46,6 +46,7 @@ import {
   checkRepair,
   isLaserFitKey,
   laserPriceMap,
+  missilePriceMap,
   parseLaserFitKey,
   parseRepairFitKey,
 } from "../../sim/player/outfitting.js";
@@ -231,14 +232,13 @@ export function createStationController(
   /** The live FitContext; every field is derived from the validated profile. */
   function fitContext(): FitContext | undefined {
     const catalogue = ctx.core.equipmentCatalogue;
-    const missile = catalogue?.find((entry) => entry.key === "EQ_MISSILE");
-    if (missile === undefined) return undefined;
+    if (catalogue === undefined) return undefined;
     return {
       techLevelRaw: ctx.core.system.techLevelRaw,
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: availablePods(ctx.core.profile, ctx.core.commodityUnits),
-      missilePrice: missile.price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 
