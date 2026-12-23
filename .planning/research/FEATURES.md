@@ -1,316 +1,343 @@
-# Feature Research: v2.5 Sun, Planet and Pod
+# Feature Research: v2.6 Missiles and ECM
 
-**Domain:** Faithful browser port of Oolite's stellar hazards (planet and sun collision, sun heat, atmospheric friction, Heat Shielding, sun skimming, the close-range sun) and its escape pod loop (player ejection, rescue and insurance; NPC capsules the player can scoop)
-**Milestone:** v2.5 Sun, Planet and Pod (subsequent milestone; v2.3-v2.4 already ship the damage ledger and one kill path, debris, NPC fire, ship and station collisions, equipment damage, the player death path, Fuel Scoops with cargo scooping and jettison, legal status, bounties, fines, the combat rating, the priority AI for traders, pirates and police, NPC docking and landing, and save format 7)
-**Researched:** 2026-12-13
-**Confidence:** HIGH for every behaviour cited to an Oolite source line: read directly from the local checkout `/home/opencode/git/oolite`, whose HEAD is the pin `7437f22` (`third_party/oolite/pin.json`). MEDIUM for "derived" arithmetic (marked) and for behaviour whose on-screen result was not observed in a running Oolite (marked). LOW only where flagged.
+**Domain:** Faithful browser port of Oolite's missile combat, E.C.M., player fuel injectors and targeting equipment
+**Milestone:** v2.6 Missiles and ECM (v2.2-v2.5 already ship lasers, the ident lock, shields and energy, the damage ledger and one kill path, the priority AI, police and bounty, NPC injectors)
+**Researched:** 2026-12-23
+**Confidence:** HIGH for behaviour cited to a source line (read at pin `7437f22`); MEDIUM for lines marked INFER; LOW for lines marked OPEN. Nothing was run: no test, no headless Oolite measurement.
 
 ## How to read this file
 
-- **Source of truth.** Every finding comes from the Oolite checkout and the Wegolite code. No library documentation or web search was needed, so the research-plan / Context7 seam was not used (it has no provider for a local primary source; `classify-confidence` rates web and Context7 providers only). Confidence above is assigned by source type: primary source line = HIGH, arithmetic from those lines = MEDIUM.
-- **Path shorthand.** `E/` = `src/Core/Entities/`. `Cfg/` = `Resources/Config/`. `PAI` = `Resources/Scripts/oolite-priorityai.js`. `AI/x` = `Resources/AIs/oolite-x.js`. `Univ` = `src/Core/Universe.m`. `CR` = `src/Core/CollisionRegion.m`. `Ctl` = `E/PlayerEntityControls.m`. `Con` = `E/PlayerEntityContracts.m`. `Chr` = `src/Core/OOCharacter.m`. Wegolite paths are relative to the repository root.
-- **Units.** Oolite credits are deci-credits internally (`credits += 10 * bounty`); "Cr" below is the displayed credit. Fuel is in tenths of a light year (max 70, `E/PlayerEntity.h:282`). Speeds are m/s (Cobra Mk III `max_flight_speed` 350, `Cfg/shipdata.plist`, `oolite_template_cobra3`). Wegolite steps at 1/120 s; every Oolite constant below is a per-second rate.
-- **Complexity.** LOW (data plus a few lines), MEDIUM (a subsystem with several rules), HIGH (new entity type, new AI tree, snapshot or save change, or a long tail of rules).
-- **Fidelity rule.** Oolite is the default; each divergence named below needs a `FIDELITY.md` row and reviewer agreement (AGENTS.md).
+- **Paths.** `PE` = `src/Core/Entities/PlayerEntity.m`, `PEC` = `src/Core/Entities/PlayerEntityControls.m`, `SE` = `src/Core/Entities/ShipEntity.m`, `HUD` = `src/Core/HeadUpDisplay.m`, `Univ` = `src/Core/Universe.m`, `ECMB` = `src/Core/Entities/OOECMBlastEntity.m`, `Plume` = `src/Core/Entities/OOExhaustPlumeEntity.m`, `prio` = `Resources/Scripts/oolite-priorityai.js`, `pop` = `Resources/Scripts/oolite-populator.js`, `mAI` = `Resources/AIs/oolite-missileAI.js`, `ship` / `equip` / `desc` = `Resources/Config/shipdata.plist` / `equipment.plist` / `descriptions.plist`. All in the Oolite checkout. Paths starting with `src/sim`, `src/render`, `src/app`, `src/input` or `tests` are Wegolite's.
+- **Marks.** No mark = READ (HIGH). **INFER** = follows from lines read, not observed (MEDIUM). **OPEN** = not established (LOW). **MEASURE** = depends on frame order or frame step; check in `tools/oolite-reference/`.
+- **Messages** are given as "text" (`key`, seconds on screen).
+- **Complexity:** LOW (data plus a few lines), MEDIUM (a subsystem with several rules), HIGH (new entity kind, AI, or snapshot or save change).
+- Scanner range is 25,600 m throughout. Wegolite runs 120 ticks/s.
 
-## 0. Findings that shape the roadmap
+## 0. Findings that shape the requirements
 
-1. **Planet and sun contact is a plain sphere test and an instant kill.** A ship whose centre is closer than `r_ship + R_body` to the planet or sun centre is destroyed outright: `manageCollisions` calls `getDestroyedBy:ent damageType:kOODamageTypeHitASun / kOODamageTypeHitAPlanet` for any stellar object in the colliding list (`E/ShipEntity.m:10992-11017`), with no shield, energy or bounce step. The region test is `dist2 < (r1 + r2)^2` (`CR:296-357`); a ship never tests its octree against a stellar body (`E/ShipEntity.m:1989-1998`: the octree branch runs only when the other is a ship, otherwise "default ... YES they've collided"). The only exemption is a ship in `BEHAVIOUR_LAND_ON_PLANET`, and only when the planet is the pair's first entity (`E/OOPlanetEntity.m:700-711`); see Pitfall P-1. This is much simpler than the deferred todo assumed (it planned a bounce or shield cost).
-2. **Heat is slow at the sun and fast in the atmosphere.** Sun heat pulls the cabin toward `1250 * R^2 / d^2` at `0.00175 / insulation` per second (`E/PlayerEntity.m:2627-2675`), a time constant of about 571 s; air friction adds `speed * 0.5 * airFactor / insulation` per second (`:2470-2477`, `:2665`), up to 175 per second at full Cobra speed at the surface. Derived (MEDIUM): from 60 the cabin reaches 256 in about 145 s at the fuel-skim distance (1.155 R) but in about 1.3 s at full speed at the planet's surface. Over 256 the ship loses `delta_t * T` per second, shields first (`:2674-2675`, `:5755-5783`): about 256 per second, which kills a Cobra (2 x 128 shields + 256 energy) in about 2 s.
-3. **The escape pod is pure Oolite bookkeeping: no cash, no new ship.** Ejecting keeps the ship, every other piece of equipment (damaged items stay damaged), missiles, fuel and credits; it removes one `EQ_ESCAPE_POD`, all cargo in the hold, and the legal status, and adds 12 h + 0..127 x 1.5 h to the clock (`E/PlayerEntity.m:5806-5916`). After a fixed 10 s the old hull explodes and the player docks at the main station (`:2678-2738`). The existing Key Decision row "Escape pod and insurance follow Oolite: ship and equipment kept, cargo and legal status wiped, clock advanced, no cash payout" (`.planning/PROJECT.md:246`) matches the source. "Replacement ship on insurance" in the milestone text is flavour (the equipment text: "purchase includes comprehensive insurance for your ship and systems", `Cfg/equipment.plist:55`), not a mechanic.
-4. **NPC capsules need four things Wegolite does not have yet:** a per-ship "carries a pod" flag (`has_escape_pod` is not compiled, FIDELITY row at `FIDELITY.md:239`), a crew character per piloted ship (the populator's crew is a recorded cut, `src/sim/world/population/traders.ts:258-259`), a capsule entity that is both an AI ship (Oolite's shuttle AI, `AI/shuttleAI.js:31-98`) and scoopable cargo (`CLASS_CARGO`, commodity `slaves` x 1), and the escape-capsule model (not vendored). This is the milestone's largest item; it should be its own phase after the player pod.
-5. **What a scooped capsule pays is decided at docking, not at the scoop,** by `processEscapePods` (`Con:61-145`): insurance `insuranceCredits` Cr, or a capture bounty of `(5 + government) * legalStatus / 10` Cr, or a mix with a random choice, or one tonne of Slaves. The scoop itself only shows "You rescued ...", "You captured ..." or "You captured a slave." (`E/ShipEntity.m:11314-11330`, `Cfg/descriptions.plist:542-544`).
-6. **The sun-proximity tripwire fires on the first sun-heat change** (`tests/guards/sun-proximity-tripwire.test.ts`, todo `2026-11-30-sun-close-range-corona-geometry`). Sun heat, sun skimming and the close-range sun geometry therefore land in one phase, or the tripwire's retirement is recorded with the heat change.
-7. **The CT first-use hint text is now false.** `src/app/hints.ts:165-167` says "hits past the shields heat it" with the comment "No sun in Wegolite (D-06)". Sun and air heat make it incomplete; its text must change with the heat phase (Wegolite-only text, a hint row, not a FIDELITY row).
+1. **NPCs launch missiles only when they are damaged.** The launch test compares the load with `16 x (energy/maxEnergy)^4` (`SE:10521-10532`). An undamaged ship never launches, in any system. Missiles therefore come to a player who fights, or whose attackers are being hurt by others; a passive trader rarely sees one.
+2. **One missile never kills a Cobra Mk III with full shields and energy.** It costs one whole shield plus 52-152 energy and may break equipment. A second hit on the same side can kill (section 5).
+3. **The blast is indiscriminate.** It hurts every ship in reach: the launcher, stations, pods, buoys, other missiles (`SE:7599-7658`). A blast that splashes the main station makes the launcher an offender (section 4).
+4. **E.C.M. costs 50 energy and does not follow the ship.** Four pulses of growing radius from the firing point over 2 s (`ECMB:33-100`). It also destroys the firer's own standard missiles.
+5. **Fuel injectors work under mass lock** and outrun a missile: 2,450 against 750 m/s (section 6).
+6. **Core Oolite has no missile comms text.** NPC AI asks for `oolite_firedMissile` and `oolite_incomingMissile`, and neither has a text (`prio:6679-6717`). The player's only warning is "Incoming missile.".
+7. **Conflict with shipped Wegolite.** Oolite draws the target brackets only with the Scanner Targeting Enhancement (`Resources/Config/hud.plist:7-13`). Wegolite already draws a frame around the locked ship for free (`.planning/PROJECT.md:323`), so today the item would add only range, legal status and a direction cue. Owner question.
+
+## 1. Player: arming, locking, firing
+
+States: SAFE, ARMED, TARGET_LOCKED. Ident and missiles share one primary target.
+
+| Key | Effect | Messages | Silent refusals |
+|---|---|---|---|
+| **t** (`PEC:1391-1400, 4775-4811`) | Ident off. If already armed or locked, the target is dropped first. Then ARMED; or LOCKED at once if a ship is already the primary target (for example an ident lock) | "[name] armed." (`missile-armed`, 2 s) or "Missile locked onto [target]." (`missile-locked-onto-target`, 4.5 s) | Active pylon empty. With weapons offline it acts as ident |
+| **r** (`PEC:4758-4773`) | All missiles safe, ident on. A missile lock is kept as the ident lock. Pressed with ident on, it drops the lock | "Ident system active." (`ident-on`, 2 s) or "Ident system locked onto [target]." (4.5 s) | none |
+| **u** (`PEC:1402-1422`) | Drops the target, all missiles safe, ident off | "Missiles on safety." (`missile-safe`, 2 s), printed even if already safe; or "Ident system deactivated." (`ident-off`, 2 s) if ident was on or weapons are offline | none |
+| **y** (`PEC:1222-1231`, `PE:5049-5100`) | Next filled pylon. If not SAFE, the new missile inherits the target | None of its own; the lock message if it locks | Ident on; weapons offline |
+| **m** (`PEC:1211-1220`, `PE:5230-5280`) | Launches the active missile, one per press. The pylon empties, pylons close up, the next missile is selected with the target inherited (`SE:10386-10417`, `PE:5033`) | none | See the list below |
+| **T** (`PEC:1381-1389`, `PlayerEntityLegacyScriptEngine.m:2571-2580`) | Targets the nearest missile hostile to the player; ident goes on | "Ident system locked onto [target]." | No such missile |
+
+**Launch refusals.** All are silent: no text exists for any of them.
+
+- Pylon empty, weapons offline, or not LOCKED (`PE:5230-5280`).
+- No target, or a target of CLASS_NO_DRAW; target cloaked; target jamming; target beyond 25,600 m; launch before `missile_launch_time` (`SE:10563-10691`).
+- **The player has no reload delay.** The default `missile_load_time` is 0 (`SE:331`); the 2 s minimum comes only from `setAccuracy` (`SE:1140-1142`), which runs in the NPC-only set-up (`SE:500, 665-676`). The player's set-up calls only the shared part (`PE:2050-2055`). Four presses give four missiles. INFER.
+
+**Lock rules**
+
+- With missiles armed (or ident on) and no target, whatever ship is under the crosshairs is locked automatically each frame (`PE:3742`). Pick range is 25,500 m, 100 m short of the drop range, by collision radius, and it follows the current view (`Univ:5649-5712`).
+- Missiles lock ships, which includes stations, buoys and pods, but never wormholes (`PE:10794-10845`).
+- A target becomes invalid when it is beyond 25,600 m, cloaked, jamming, entering witchspace, in a hold or docked (`PE:3595-3628`).
+- Every pylon's target is checked each frame. An invalid one prints "Target lost." (`target-lost`, 3 s); the active missile drops to ARMED (`PE:3719-3735`).
+- Missiles go safe on docking (`PE:6279`), on a witchspace jump (`PE:6498`), on buying a missile (`PE:9307`) and on removing missiles (`PE:9412`). Launching from a station turns ident off (`PE:6478`).
+- After **T** the active missile has no target of its own, so the state falls from LOCKED to ARMED on the next update (`PE:3733-3735`). MEASURE if ported literally.
+- Upstream quirk: a press of **m** without a lock leaves `launchingMissile` set (`PE:5246, 5257`), so a later **y** with Multi-Targeting inherits the target. Recommend not porting it (upstream bug, needs a FIDELITY row).
+
+**Weapons-offline toggle** (`_`, `keyconfig2.plist:145`; `PE:5440-5445`): taking weapons offline makes all missiles safe. Wegolite has no such toggle; `src/sim/world/view-impl.ts:879` only cites it. Recommend treating weapons as always online.
+
+**Wegolite keys.** T, Y, U, M, E, I, plus and minus. `KeyU` and `KeyR` exist (`src/input/actions.ts:240-241`). `KeyY` is bound only to station and save-screen confirm (`:220, :272`). T, M, E, I, Minus and Equal are unbound in the defaults I listed.
+
+**Purchase** (`equip`)
+
+| Item | Tech level | Price | Lines | Note |
+|---|---|---|---|---|
+| Missile `EQ_MISSILE` | 1 | 30 Cr | :13-25 | Already sold |
+| ECM Hardened Missile `EQ_HARDENED_MISSILE` | 9 | 350 Cr | :276-291 | Needs an empty pylon |
+| E.C.M. `EQ_ECM` | 2 | 600 Cr | :35-42 | Can be damaged |
+| Fuel Injectors `EQ_FUEL_INJECTION` | 10 | 600 Cr | :292-299 | |
+| Scanner Targeting Enhancement `EQ_SCANNER_SHOW_MISSILE_TARGET` | 11 | 450 Cr | :300-307 | |
+| Multi-Targeting System `EQ_MULTI_TARGET` | 5 | 325 Cr | :308-315 | |
+| Target System Memory Expansion `EQ_TARGET_MEMORY` | 8 | 1,250 Cr | :334-342 | |
+
+Missiles cannot be damaged on the pylon. Removing missiles refunds the sum of each missile's own price (`PE:9410-9428`); Wegolite refunds count x standard price (`src/sim/player/outfitting.ts:673-681`), so each pylon needs a type.
+
+## 2. HUD
+
+- **Pylon icons** (`HUD:2417-2484`, `hud.plist:182-190`): legend "MISS", 12 x 12 icons, spacing 16, at x -228, y 16.
+  - Selected pylon: yellow outline; filled green (safe), yellow (armed) or red (locked) (`HUD:2348-2386`).
+  - Other filled pylons: green, or red if that missile holds its own target (`HUD:2387-2392`).
+  - Empty pylon: dark gray outline (`HUD:2401-2415`).
+  - Icon shapes: hardened `desc:905-912`, standard `desc:914-923`.
+- **Ident on:** the icons are replaced by a coloured box with the target name, "No target" or "Unknown Target" (`HUD:2459-2483, 518`; `desc:2000`).
+- **Target brackets**, only with the Scanner Targeting Enhancement (`HUD:3233-3425`): four green corners; the target name; "%0.3f km (legal status)", with range measured to the target's collision sphere. A direction cue appears around the crosshairs, hidden within 6 degrees of the view axis and full beyond 10 (`HUD:2600-2680`).
+- **Scanner:** a missile blip uses the missile colour, not the hostile colour (`SE:5663-5664`).
+- **Wegolite today:** a hard-coded placeholder, "3 of 4, first selected" (`src/render/hud/draw.ts:1296-1299`), with the standard icon only (`:1121-1165`).
+
+## 3. The missile in flight
+
+Data: `ship:2680-2721`; the hardened missile has the same numbers (`ship:2054-2084`).
+
+| Property | Value | Source |
+|---|---|---|
+| Launch | Own speed 150 m/s plus launcher speed + 250 m/s as drift; Cobra launch point (0, -15.5, -24.5) | `SE:10534-10691`, `ship:1338` |
+| Speed | 750 m/s; thrust 250 x factor 5 = 1,250 m/s2, so full speed in about 0.5 s | `ship:2680-2721`, `ShipEntity.h:46` |
+| Turn | Pitch 8, roll 10 | `ship:2680-2721` |
+| Energy | 5; any laser hit kills it, with no blast | `ship:2680-2721` |
+| Accuracy | Random; half of all missiles have 0 and never lead the target | `SE:665-676, 9356-9440` |
+| Range | Self-destructs after 30,000 m travelled, checked every 5 s, so life is about 40-45 s (INFER) | `prio:2687-2695`, `mAI:31-84` |
+| Target behind at launch | Flies up for 2 s first | `mAI:31-84` |
+| Fuse | No collisions for 0.25 s | `SE:1858-1876` |
+| Detonation | Gap between collision spheres below 25 m | `SE:3817-3826` |
+
+**Blast** (`SE:7599-7658`; 180, 32.5, 0.1 from `ship`)
+
+- Damage = 180 + 0.1 x (relative speed x cosine of the angle to the victim), with the speed term capped at 1,000 m/s. Range 180-280 for the real target; it can fall below 180 for ships the missile is leaving.
+- Full damage within 32.5 m of the hull sphere, then divided by (distance/32.5)^2. Reach is 32.5 x sqrt(180) = 436 m, plus the victim's radius (`Univ:5862-5868`).
+- Hurts every ship in reach except the missile itself (`Univ:5872-5908`). At 436 m the damage is about 1, enough to kill a pod.
+- Credited to the launcher.
+
+**How a missile ends**
+
+| Cause | Blast? | Source |
+|---|---|---|
+| Reaches the target | Yes | `prio:5733-5770` |
+| Target destroyed, docked, jumped, or beyond 32,000 m | No, it just explodes | `prio:3787, 5727`; `SE:8696-8716` |
+| Range spent | No | `mAI:31-84` |
+| Shot down | No | energy 5 |
+| ECM on a standard missile | No | `prio:5669-5715` |
+| ECM on a hardened missile | 10 % per pulse, and half of those do blast | `mAI:88-105` |
+| Flies into something | Normal collision damage; missiles never avoid | `SE:5904, 11020-11156` |
+
+**Mass lock.** Missiles are a mass-locking class for the player (`PE:3053-3061`), the player's own included (INFER).
+
+## 4. Law, bounty, kills
+
+- Launching is not an offence. If the target calls for help, police in range mark the attacker, bounty |= 8 (`prio:5048-5054`).
+- Blast damage to a clean ship, station, buoy or police ship counts as an attack in police sight, bounty |= 7 (`SE:12279-12304`, `prio:5123-5176`).
+- Any splash on the main station: offender 64, or 96 if already at 64, and police launch (`StationEntity.m:1127-1143`). The main station cannot be destroyed.
+- Killing police: 64 (`PE:6066-6069`).
+- A blast kill pays the full bounty and counts as a kill for the launcher (`SE:7639, 11560-11562`).
+- Each missile the player shoots down counts as a kill with bounty 0 (`PE:6042-6095`, `SE:1527`; INFER). The player's own missile gives nothing (`SE:11454-11465`). Missiles destroyed by ECM credit nobody.
+- A kill by the missile body ramming credits the missile, not the launcher (`SE:11666-11669`; INFER: no bounty).
+
+## 5. E.C.M. and survival
+
+**The pulse** (`ECMB:33-100`): at 0.5, 1.0, 1.5 and 2.0 s, radii 6,400 / 12,800 / 19,200 / 25,600 m around the point where it was fired. It stops if the firer dies. Everything in the radius hears it.
+
+**Player** (`PEC:1424-1433`; `PE:2539-2552, 5393-5402`)
+
+- "ECM system activated." (`ecm-on`, 3 s). Drains 20 energy/s for 2.5 s, 50 in all. No minimum energy.
+- At 0 energy: "ECM system deactivated (no energy left)." (`ecm-out-of-juice`, 3 s); the pulses continue.
+- Blocked while running (2.5 s) or with weapons offline. Holding E fires again when it ends.
+- No E.C.M., or a damaged one: the key does nothing and prints nothing.
+- Any pulse blurs the player's scanner for 1.25 s (`PE:5370-5391`, `HUD:1188-1190`) and adds a bad-signal screen effect (`PE:2554-2569`).
+
+**Effect:** a standard missile dies on the first pulse that reaches it. A hardened one survives all four pulses with probability 0.9^4 = 65.6 %.
+
+**NPC ships and stations**
+
+- Reaction delay (12 - accuracy)/4 s, so 0.5 to 4.25 s (`prio:416-433`). No energy cost.
+- They answer when attacked by a missile (`prio:5250-5291`), or when a friend asks for help against one (`prio:5080, 6094, 6118, 5958`).
+- Stations go to red alert, then use E.C.M. or call their group (`prio:5792-5816`).
+- A ship with standard missiles that hears an E.C.M. holds its next launch for at least 2 s (`SE:10713-10721`).
+- Chance to carry one (`ship`): Adder 1 %, Cobra 15 % (pirate variant 10 %), Boa 75 %, Asp 85 %, Anaconda 95 %, Viper and Interceptor always, all station types always (:121, :295, :462, :720, :1305, :1403, :3844, :3984; stations :1698, :1887, :2344, :3250). Pirate pack leaders are given one (`pop:1832`).
+
+**Can a starting Cobra without E.C.M. survive?** Shields 128 fore and aft (`ShipEntity.h:101`), energy 256, recharge 4/s (`ship:1296, 1333`). The hit lands on one side's shield (`PE:5646-5662`).
+
+- One missile from full: always survived, 104 to 204 energy left, with a chance of damaged equipment or lost cargo per 32 points absorbed by the hull (`PE:5691-5697, 6097-6185`).
+- Second hit on the same side before recharge: fatal when its damage reaches the energy left, for example 220 then 220 (164 left).
+- Ways out without E.C.M.: shoot it (energy 5), turn the other shield, or inject away.
+
+## 6. Player fuel injectors
+
+(`PEC:1111-1160`, `PE:2760-2799`, `SE:273-287`)
+
+- **Hold** I. Needs working injectors, fuel, and the torus drive off.
+- Top speed 7 x 350 = 2,450 m/s; acceleration 1,120 m/s2, so about 2 s from full speed. Throttle keys are ignored while injecting.
+- Burns 0.25 fuel units/s: a full 7.0 LY tank lasts 280 s.
+- "Fuel injection engaged." (`fuel-inject-on`, 1.5 s) at the start. "Witchdrive fuel exhausted." (`fuel-out`, 1.5 s) while held with no fuel. No injectors, or damaged ones: silent.
+- Mass lock does **not** block it. The autopilot switches it off (`PE:3306-3310`), as does docking (`PE:6272`). It works during the hyperspace countdown, since the same controls are polled (`PEC:659-662`; INFER).
+- On release, speed falls to 350 m/s at 5,120 m/s2, three times that under mass lock.
+- The speed bar clamps at full, red (`PE:4243-4247`, `HUD:1881-1889`).
+
+## 7. Targeting equipment
+
+| Item | Without it | With it | Source |
+|---|---|---|---|
+| Multi-Targeting | Selecting another missile clears the old one's target | Each missile keeps its own lock. **y** makes that missile's target the primary one; a missile without one is only ARMED. After a launch the target is inherited | `PE:5049-5100` |
+| Scanner Targeting | No brackets at all in Oolite | Brackets, name, range, legal status, direction cue | section 2 |
+| Target Memory | Plus and minus do nothing | 16 slots filled by every ship lock, oldest overwritten. Plus and minus step through; dead, cloaked or out-of-range entries are skipped. Missiles armed: the active missile locks; otherwise ident locks. Nothing found: no message. No HUD of its own. Cleared on docking | `PE:10794-10909, 6281`; `PEC:1233-1251` |
+
+Damaged items stop working silently. **Integrated Targeting System** (`equip:343-352`, TL 11, 1,500 Cr; needs Target Memory and Scanner Targeting): dim brackets without text on every remembered target (`HUD:2500-2527`). About one more draw pass over the memory list. It was not put to the owner.
+
+## 8. NPC missiles
+
+**Launch rule** (`SE:10521-10532`), tested every frame while in an attack or flee behaviour. The mean rate does not depend on the frame step (INFER); Wegolite needs one draw per tick with its own dt.
+
+| Missiles left | Can launch below this share of max energy |
+|---|---|
+| 1 | 50 % |
+| 2 | 59 % |
+| 3 | 66 % |
+| 4 | 71 % |
+| 5 | 75 % |
+| 7 | 81 % |
+
+Example rates (INFER): 3 missiles at 50 % energy, about 0.6 launches/s; 1 missile at 25 %, about 4.7/s, in practice at once.
+
+- **Where it is tested:** the dogfight, broadside, sniper, fly-to-target and fly-from-target attacks and fleeing (`SE:3990, 4323, 4450, 4571, 4707, 4783, 4879`). A fleeing ship launches only at a pursuer that is targeting it; for the player that means the player's own lock.
+- **Reload:** 2 s for pilots with accuracy >= 0; none for worse pilots, who can salvo (`SE:1140-1142`). Police always have positive accuracy (`SE:669-671`).
+- **Type:** 80 % standard; else random between the two, about 10 % hardened overall (`SE:3433-3487`; INFER).
+- **Loads** (`ship`): Anaconda 7, Boa Mk II 5, Boa 4, Cobra Mk III 3 (pirate variant 1), Interceptor 3, Fer-de-Lance, Moray and Python 2, Adder, Asp, Cobra Mk I, Gecko and Viper 1; Krait, Mamba, Sidewinder, Shuttle, Transporter and Worm 0.
+- **Populator changes** (`pop:2301-2319`): some arrivals have spent missiles (:1402, :1647, :1689, :1727), some pirate leaders and high-tech police get hardened ones (:1846, :2072, :2097, :2120).
+- **Pirate demands** launch nothing. A pirate launches only once hurt.
+
+**Response to an incoming missile** (`prio:5250-5291`): distress call; E.C.M. if fitted; otherwise target and flee the missile (`prio:1621-1627`) and ask the group for help. A launcher with more than one enemy then changes target (`prio:5531-5541`).
+
+**How often will a player meet one?** No measured rate exists (OPEN). What is known: missiles need damaged ships, and pirates are far more common in dangerous systems. In the recorded headless runs the anarchy system Qudira averaged 27.3 pirates against 4.8 in Teanrebi (`tools/oolite-reference/README.md`, repopulation table). Most small pirate fighters carry none, so the usual launchers are Cobras, Morays, Geckos and pack-leader freighters. MEASURE once NPC loads are on.
+
+**Warning to the player:** "Incoming missile." (`incoming-missile`, 4.5 s) once per launch at the player (`PE:5160-5167`), and red alert while such a missile lives (`PE:2944-2951`, `SE:6436`).
+
+## 9. Folded-in visual todos
+
+- **Plumes** (`Plume:104-330`). The todo's description holds. It adds one fact for injectors: above speed factor 1 the red term is fixed at 1.5 (`:149-152`), while green and opacity fall by 8/(8 + s^3). At 7x speed the plume turns from pale blue to dim red-orange and grows with speed (`:163`; INFER). Damaged ships flicker (`:154-159`). Missiles have their own plume (`ship:2680-2721`).
+- **"Target lost."** For an ident lock Oolite prints it only from the range check (`PE:2835-2840`); destroyed, docked or jumped targets drop silently. For **missile** locks the per-pylon check prints it (`PE:3719-3730`). Which cases reach that line depends on frame order. MEASURE.
+- **LT bar** (`HUD:2229-2260`): green to 0.25, yellow above, red above 0.80, no flash. Confirms the todo.
 
 ## Feature Landscape
 
-### Table Stakes (the milestone's target features; Oolite does them, players of Oolite expect them)
+### Table Stakes (v2.6 is not "Missiles and ECM" without these)
 
-| ID | Feature | Why Expected | Complexity | Notes |
-|----|---------|--------------|------------|-------|
-| TS-1 | Player and NPC ships are destroyed on contact with the planet | Flying through the planet is the most visible flight gap (todo `2026-11-10-add-planet-and-sun-collision`) | LOW-MED | Sphere test `dist < r_ship + R_planet` (`CR:296-357`), kill with damage type "hit a planet" (`E/ShipEntity.m:11006-11007`, `src/Core/Tables/OOShipDamageType.tbl:5`); landing ships exempt (P-1). The planet and sun are already chain bodies of the collision prefilter (`src/sim/npc/collision-chain.ts:49-53`) but not colliders. Player: through the one death path (DEATH-01), game over. NPC: through the one kill path, credited to nobody, explodes with debris. |
-| TS-2 | Same for the sun | Same | LOW | Same code path, damage type "hit a sun" (`E/ShipEntity.m:11007`, `OOShipDamageType.tbl:6`); the sun `canCollide` is YES (`E/OOSunEntity.m:221-224`). Collision radius is the sun's radius; the drawn disc fan is larger than the limb (see TS-7), as in Oolite. |
-| TS-3 | Sun heat raises the cabin temperature; overheating damages and kills | Core Oolite hazard; makes the CT gauge meaningful | MEDIUM | Formula in section 2. Replaces `EXTERNAL_TEMPERATURE = 0` (`src/sim/combat/constants.ts`, Key Decision D-05, `.planning/PROJECT.md:305`) with `1250 * R^2 / d^2`; the cooling kernel in `src/sim/combat/shields.ts:216-245` already has Oolite's cooling branch. Heat death goes through the death path with damage type "heat damage". |
-| TS-4 | Atmospheric friction heats the cabin low over the planet | Oolite's planetary hazard; pairs with TS-1 | MEDIUM | Air factor `clamp01(1 - (d - R) / 5000)` inside 5,000 m of the surface (`E/OOPlanetEntity.m:510-588`); heating `speed * 0.5 * factor / insulation` per second (`E/PlayerEntity.m:2470-2477`, `:2665`). Player only: NPCs have no air term (`E/ShipEntity.m:2230-2272`). Every core main planet has an atmosphere (`has_atmosphere` default YES, `Univ:1306`). |
-| TS-5 | External Heat Shielding at F3 | Oolite sells it to every ship (`available_to_all`) | LOW-MED | `Cfg/equipment.plist:417-428`: tech level index 4, 15000 deci = 1,500 Cr, `oolite_heat_insulation_strength` 1.0. Player insulation is 1.0 (`E/PlayerEntity.m:1531`); the equipment script adds 1.0 when the item is enabled and removes it when damaged or removed (`Resources/Scripts/oolite-equipment-control.js:229-239`). Insulation divides every heat term, doubles the heat threshold and also halves energy-damage heating (`E/PlayerEntity.m:5673`). Compiled already (`src/content/generated/equipment.json`, key `EQ_HEAT_SHIELD`); needs the F3 list, single-instance, damageable and save allow-lists (`src/sim/player/outfitting.ts:84-131`). In the Cobra's `optional_equipment` (`Cfg/shipyard.plist:203`). |
-| TS-6 | Fuel Scoops skim fuel close to the sun | The other reason to fly near the sun; Fuel Scoops are already sold (Phase 24) | LOW | `E/PlayerEntity.m:2641-2651`: undamaged scoops, `R^2/d^2 > 0.75` (d < 1.1547 R), fuel < 70; `fuel_accumulator += dt * speed * 0.010 / fuelChargeRate` (rate 1.0, `E/ShipEntity.m:7002-7016`), one tenth of a LY per whole unit; message "Fuel scoop active." each tick as a 1 s countdown message (`Cfg/descriptions.plist:545`). Derived: 3.5 tenths per second at 350 m/s, a full tank from empty in 20 s. |
-| TS-7 | The sun looks as in Oolite at close range | The skim zone (d < 1.155 R) and the heat zone (d < 3.54 R) are exactly where Wegolite's sphere-plus-plane sun is most wrong (RMS 70-86 green levels at 1.5-2 R) | MEDIUM-HIGH (render) | Port the three parts summarised in section 6 from the todo (rings pulled toward the eye, flat disc fan, star glare), retire the tripwire, rewrite FIDELITY E-230. Needs a close-range headless-Oolite capture for validation. |
-| TS-8 | Escape Pod at F3 | Oolite sells it to the Cobra | LOW | `Cfg/equipment.plist:52-59`: tech level index 6, 10000 deci = 1,000 Cr; in the Cobra's `optional_equipment` (`Cfg/shipyard.plist:187`); damageable (default `damage_probability` 1.0, `src/Core/OOEquipmentType.m:247`), and a damaged pod does not count (`hasEscapePod` is `hasEquipmentItemProviding`, `E/ShipEntity.m:3613-3616`). Order in Oolite's list: right after Fuel Scoops (`Cfg/equipment.plist:43-59`). |
-| TS-9 | The player ejects (double Escape) and rides the pod for 10 s | Oolite's survival mechanic; the key is already bound and does nothing (`src/input/keyboard.ts:73-76`) | MEDIUM-HIGH | Section 3. Touches input, flight state, the HUD (hidden), the camera, a drifting "doppelganger" Cobra that explodes, the hyperspace countdown, the clock, cargo, legal status. |
-| TS-10 | Rescue at the main station | Completes TS-9 | MEDIUM | Ordinary docking (`enterDock:`, `docked`, `E/PlayerEntity.m:6297-6340`): energy and shields full, cabin 60, status screen; ship, equipment, credits, fuel, missiles kept; legal status 0; the docked save follows. |
-| TS-11 | NPC ships launch escape capsules | Oolite's battles leave capsules; the AI already has the hooks (cut today) | HIGH | Section 4. Trigger on an energy hit, 25 % per qualifying hit; pod carriers by hull (table in section 4); abandoned hull becomes an unpowered cargo-class hulk; police and station defenders self-destruct 10 s later; the capsule is a 50 m/s ship flying the shuttle AI to the station or the planet. |
-| TS-12 | The player scoops capsules and is paid on docking | The reward loop that gives TS-11 a point | MEDIUM | Section 5. Scoop messages, one tonne each in the hold, `processEscapePods` at docking with the four outcomes and their texts. |
-| TS-13 | Triaged small todos | Owner triage 2026-12-13 | LOW each | ALT first-use hint (`.planning/todos/pending/2026-11-18-wire-the-hud-altitude-bar.md`, the bar is done); a render signal for a burnt-out wreck's explosion (`2026-12-02-burnt-out-wreck-visible-explosion.md`); the torus factor's nearest surface reads the live buoys (`2026-11-20-torus-nearest-surface-live-buoys.md`, Oolite takes the nearest live entity, `E/PlayerEntity.m:2917-2924`); drop the unused `SaveControllerDeps.syncEconomyProbe` (`src/app/game-session.ts:278`, `:309`). None needs new Oolite research. |
+| Feature | Why expected | Complexity | Acceptance test in one line |
+|---|---|---|---|
+| Arm, lock, select, untarget, fire | Three missiles are on every new Cobra and do nothing | MEDIUM | Each row of the section 1 key table, each message, each silent refusal |
+| A type per pylon, in profile and save | Mixed loads, refunds, icons | MEDIUM (save change) | Buy one hardened, refund returns 350 + 30n |
+| Missile entity: launch, homing, fuse, ends | The core | HIGH (new kind, snapshot) | Every row of the "how a missile ends" table |
+| Shaped blast through the ledger | Kills, bounty, law depend on it | MEDIUM | 180-280 on target; falloff at 65 m is a quarter; the launcher in reach is hurt |
+| NPC loads and launch rule | One-sided missiles are not Oolite | HIGH | No launch at full energy; the threshold table |
+| NPC and station responses | Handlers are half ported (`src/sim/ai/priority/responses.ts:480-545`) | MEDIUM | Distress, E.C.M. or flight, help request |
+| E.C.M. for player, NPCs, stations | The only counter besides shooting | MEDIUM | Four radii; 50 energy; standard dies, hardened 65.6 % |
+| Hardened missiles | Gives E.C.M. a counter | LOW after E.C.M. | 10 % per pulse, seeded |
+| HUD missile display | State is invisible otherwise | MEDIUM | Colour per state; empty pylon gray |
+| Warning and red alert | The player must know | LOW | One message per launch |
+| Law and kill credit | Existing systems must stay right | MEDIUM | Section 4, line by line |
 
-### Differentiators (Oolite does these; not in the target list, or they fall out of it; include only when cheap or forced)
+### Differentiators (in scope, valued, separable)
 
-| Feature | Value Proposition | Complexity | Notes |
-|---------|-------------------|------------|-------|
-| NPC sun heat and heat death | Oolite heats every NPC near the sun (`E/ShipEntity.m:2230-2272`) and kills it at zero energy | MEDIUM | A new per-NPC temperature (hashed state). In ordinary Wegolite play no NPC goes near the sun, because NPC sun skimming is cut (`src/sim/ai/priority/conditions-route.ts:191-236`). Recommend: defer with a FIDELITY row and a tripwire on the first NPC sun-skim path; wrecks are unaffected either way (their insulation is 1e7, `Univ:5515`, so the sun term is below 1e-6 of their cooling; `src/sim/world/debris.ts:333-373` stays valid). |
-| NPC sun skimming | Sun-skim traders refuel at the sun (`PAI:1957-2006`, `Univ:8062-8071` sets insulation `1000 / maxSpeed + 1`) | HIGH | Needs the NPC heat model, `behaviourSunskim`, and the insulation (cut E-321 today). A later milestone. |
-| Police and station defenders self-destruct an abandoned hull after 10 s | Part of Oolite's ejection response (`PAI:5579-5589`, flag set in `AI/policeAI.js:37`, `AI/defenseShipAI.js:38`) | LOW once TS-11 exists | Recommend: include with TS-11 (it is the same response component, cut today as FIDELITY `FIDELITY.md:240`). |
-| HUD fuel scoop status indicator | Oolite's `drawScoopStatus:` (`Cfg/hud.plist:60-62`, states from `E/PlayerEntity.m:4437-4450`, "active" while skimming or scooping) | LOW-MED | Absent in Wegolite even for cargo scooping (v2.4); a fidelity gap, not new to this milestone. Worth proposing to the owner because sun skimming makes "active" meaningful. |
-| Atmosphere sky colour and fog | Inside the mesosphere Oolite tints the sky and fogs ships (`E/OOPlanetEntity.m:513-569`, `Univ:4527-4528`) | MEDIUM (render) | Visual only. Defer; record that the air heat ships without the sky change. |
-| Heat and low-energy sparks | `throw_sparks` on heat damage and below 20 % energy (`E/ShipEntity.m:11689`, `:2275-2278`) | MEDIUM (render) | Defer. |
-| Pirates and NPC scoopers take capsules as salvage | Falls out: a capsule is `CLASS_CARGO` with a commodity, so `conditionScannerContainsSalvageForGroup` matches it (`PAI:2339-2363`) | none extra | Accept as Oolite; police still never collect capsules in Wegolite because no police hull can scoop (`FIDELITY.md:348`, E-368). |
-| Capsules call for help when attacked | Falls out: the shuttle AI sets `oolite_flag_sendsDistressCalls` (`AI/shuttleAI.js:35`), and police hearing it mark the attacker `bounty | 8` ("attacked innocent", `PAI:5975-5993`) | none extra | Uses the shipped LAW-xx distress path. |
-| Shooting an abandoned hulk still pays | A hulk is excluded from the "cargo kill" reduction (`E/PlayerEntity.m:6071`), so its full bounty pays and it counts as a kill | none extra | Falls out of the existing bounty path once the hulk flag exists; worth a test. |
+| Feature | Value | Complexity | Note |
+|---|---|---|---|
+| Player fuel injectors | Escape and chase; independent of missiles | MEDIUM | Fuel burn already exists for NPCs |
+| T, target incoming missile | Makes shooting missiles practical | LOW | `isTargetableEntity` allows only ships and cargo (`src/sim/combat/ident.ts`) |
+| Multi-Targeting | Several targets at once | LOW | After per-pylon state |
+| Scanner Targeting | Range and legal status in view | LOW-MEDIUM | Blocked on the free-frame question |
+| Target Memory | Quick target switching | LOW | 16-slot ring |
+| Plumes with afterburner look | Shows speed and incoming missiles | MEDIUM | Draw-call budget 80 |
+| "Target lost.", LT bar | Fidelity fixes | LOW | Same files |
+| Scanner blur on E.C.M. | Feedback that a pulse hit | LOW | Cosmetic; keep its randomness out of the simulation |
 
-### Anti-Features (Oolite does these; do not port now)
+### Anti-Features (do not build)
 
-| Feature | Why Requested | Why Problematic | Alternative |
-|---------|---------------|-----------------|-------------|
-| Nova heat multipliers (`goneNova` x100, `willGoNova` x3, `E/PlayerEntity.m:2636-2640`, `E/ShipEntity.m:2240-2241`) | Present in the same lines as sun heat | No nova mission exists; dead code paths | Port the base formula only; note the multipliers in the constants ledger as not ported |
-| Scripted rescue overrides: `escape_pod_rescue_time`, `escapePodSequenceOver`, a rescue in another system (`E/PlayerEntity.m:5824-5831`, `:2687-2711`) | Same function as the pod | OXP/script hooks; the code comment itself calls the other-system branch unused | Always the default clock draw and the local main station |
-| Trumble reset on ejection (`E/PlayerEntity.m:5905-5907`) | Same function | No trumbles | Skip silently (no FIDELITY row needed beyond noting "no trumbles") |
-| Player role memory loss (`clearRolesFromPlayer:` 0.1/0.25/0.5 by kills, `E/PlayerEntity.m:5896-5902`) | Same function | Wegolite has no player role weights (the AI's `playerRole` is the fixed assessment, v2.4 Q5) | FIDELITY row: no role weights to clear |
-| Passenger capsules (`has_escape_pod` > 1 launches `n_pods - 1` passenger pods, `E/ShipEntity.m:10821-10845`) | Same function | `oo_unsignedIntForKey` of "yes"/"0.95" gives at most 1 for every core hull, so no core ship launches a passenger pod; passengers are out of scope | One crew capsule per abandoning ship |
-| Character scripts and legacy scripts in `processEscapePods` (`Con:91-98`) | Same function | OXP hooks | Only the insurance/bounty/slave branches |
-| "escape-pod-activation-immediate" user default (single press, `Ctl:1440`) | Accessibility | A hidden Oolite preference | Double press only; revisit with a settings screen |
-| Assassination contracts and the `assassin-player` role (`PAI:2153-2158`, `E/PlayerEntity.m:4489-4490`) | Shooting capsules | Contracts and player roles are out of scope | Shooting a capsule falls to the existing law rules (distress) and the cargo-kill rule (no kill, bounty / 10 of 0) |
-| Planetary shuttles (`launchShuttle`, `E/OOPlanetEntity.m:729-765`) and secondary planets/moons | Same AI file as the capsule | Shuttles are a later populator item (PROJECT.md Active); Wegolite systems have one planet | Port the shuttle AI tree for capsules only |
-| Interstellar-space rules (government forced to 1, `Con:68-69`; "Life Support Failure!" when no station, `E/PlayerEntity.m:2729-2736`) | Same functions | No interstellar space; the main station cannot be destroyed | Keep a defensive game-over branch only if cheap; otherwise a FIDELITY note |
-| Mass-dependent fuel charge rate (`MASS_DEPENDENT_FUEL_PRICES`, `E/ShipEntity.m:7004-7013`) | Fuel scoop formula | Rate is 1.0 for the player's own hull | Constant 1.0 |
-| Sounds (`playEscapePodScooped`, scoop and heat sounds) | Feedback | Sound is a later milestone | None |
-
-## 2. Heat: exact Oolite behaviour (TS-3, TS-4, TS-5)
-
-All in `doBookkeeping:` (`E/PlayerEntity.m:2460-2676`), which runs every update in flight and in the escape sequence's autopilot update (`:3222-3227`), never while docked.
-
-**Constants.** `SUN_TEMPERATURE` 1250, `SHIP_INSULATION_FACTOR` 0.00175, `SHIP_COOLING_FACTOR` 0.1, `SHIP_MAX_CABIN_TEMP` 256, `SHIP_MIN_CABIN_TEMP` 60 (`E/ShipEntity.h:63-74`); `ATMOSPHERE_DEPTH` 500 m (`E/OOStellarBody.h:48`); `kMesosphere` = 10 x 500 = 5,000 m (`E/OOPlanetEntity.m:82`).
-
-**External temperature (sun).** `alt1 = R_sun^2 / d^2` with `d^2` the squared distance from the player to the sun's centre (`zero_distance`, `Entity.m:858`); `external_temp = 1250 * alt1` (`E/PlayerEntity.m:2629-2634`). No sun means 0.
-
-**Air factor (planet).** Computed in the planet's own update (`E/OOPlanetEntity.m:510-588`), gated on the camera being inside the mesopause (`cam_zero_distance < (5000 + R)^2`, `:189`, `:513`) and on the camera altitude fraction `alt = (camDist - R) / 5000` being in (0, 1] (`:515`, `:521`); the value written is from the ship's own altitude: `airResistanceFactor = clamp01(1 - (shipDist - R) / 5000)` (`:516`, `:568`), and 0 once the camera leaves the mesopause (`:584-587`). The player then takes `air_friction = 0.5 * airResistanceFactor`, forced to 0 below 0.005 (`E/PlayerEntity.m:2470-2477`). With Wegolite's cockpit camera at the ship, camera and ship altitude coincide (MEDIUM: the external-view split is irrelevant while Wegolite has no external view).
-
-**Cabin step (per update, `dt` seconds, insulation `ins`, threshold `100 * ins`; `E/PlayerEntity.m:2656-2676`):**
-1. Skipped entirely in `STATUS_ESCAPE_SEQUENCE` and `STATUS_ENTERING_WITCHSPACE` (`:2657-2658`).
-2. `T += speed * air_friction * dt / ins` (always, `:2665`).
-3. If `ext > 100 * ins` and `ext > T`: `T += (ext - T) * 0.00175 * dt / ins` (`:2667-2668`).
-4. Else, if `T > 60`: `T += (ext - 100 * ins - T) * 0.1 * dt / ins` (`:2669-2672`). **No clamp at 60 for the player** (the NPC branch clamps, `E/ShipEntity.m:2262-2263`); Wegolite already ports this quirk (`.planning/PROJECT.md:305`).
-5. If `T > 256`: `takeHeatDamage(dt * T)` (`:2674-2675`).
-
-**Heat damage (`E/PlayerEntity.m:5755-5783`, `E/ShipEntity.m:11678-11705`).** Half to each shield; the overflow from each goes to energy; `throw_sparks`; at energy <= 0 `getDestroyedBy:nil damageType:kOODamageTypeHeat`; below 25 % energy the "energy low" event. No internal (equipment) damage from heat.
-
-**Docked.** `ship_temperature = 60` on docking (`E/PlayerEntity.m:6325`) and on launch setup (`:1803`).
-
-**Energy-damage heat already in Wegolite** (`src/sim/combat/shields.ts:148-180`) divides by insulation, so the heat shield halves it too (`E/PlayerEntity.m:5669-5676`).
-
-**Derived numbers for requirements and tests (MEDIUM, arithmetic from the lines above):**
-
-| Quantity | Insulation 1 (no shield) | Insulation 2 (Heat Shielding) |
-|----------|--------------------------|-------------------------------|
-| Sun heating starts (ext > 100 x ins) | d < sqrt(12.5) R = 3.536 R | d < 2.5 R |
-| Fuel skim zone (alt1 > 0.75) | d < 1.1547 R | same |
-| 60 to 256 at the skim edge (ext 937.5) | about 145 s | about 290 s |
-| 60 to 256 at the sun's surface (ext 1250) | about 103 s | about 210 s |
-| Atmosphere, full speed 350 m/s, at the surface | about 1.3 s (net +159/s at 60) | about 2.8 s |
-| Lowest altitude that never overheats at full speed (equilibrium T = 256) | about 3,980 m | about 2,230 m |
-| Time from 256 to death once over (Cobra, full shields and banks) | about 2 s (about 256 per second against 128 + 128 + 256) | same |
-
-**HUD and messages.** The CT bar (`drawCabinTempBar:`, `Cfg/hud.plist:158-160`) and the heat alert flag at heat level > 0.9 are already ported (`.planning/PROJECT.md:337`). Oolite has no text message for heat; the only feedback is the bar, the condition light and the energy-low warning.
-
-**NPC branch for reference (`E/ShipEntity.m:2230-2272`).** Sun term only (no air), `d^2` from the NPC itself, the same threshold and rates, the cooling clamp at 60, heat damage `dt * T` straight to energy (`E/ShipEntity.m:11678-11705`, no shields first). NPC insulation is `heat_insulation` from shipdata or 2.0 with a heat shield, else 1.0 (`E/ShipEntity.m:697`); escorts take the leader's if higher (`:1759-1760`).
-
-## 3. Player escape pod: exact Oolite behaviour (TS-8, TS-9, TS-10)
-
-**Key.** `key_launch_escapepod` = 27, Escape (`Cfg/keyconfig.plist:55`, `Ctl:415`). Polled inside `pollFlightControls:` only (`Ctl:658-663`), so in `STATUS_IN_FLIGHT` and `STATUS_WITCHSPACE_COUNTDOWN`, not docked, docking, launching, on autopilot, or dead; inside the `!paused` branch (`Ctl:1099`) [Correction, Phase 31 research, Finding 5: eject is polled on a flight view only, never on F5 to F8 or while paused]. Requires `hasEscapePod` (an undamaged pod, `Ctl:1439`). The first press arms it for `KEY_REPEAT_INTERVAL` 0.20 s (`E/PlayerEntity.h:311`); a second press inside that window launches; a second press after it disarms (`Ctl:1443-1462`). Wegolite already has the double-press binding (INPUT-01) with no command behind it (`src/input/keyboard.ts:73-76`).
-
-**`launchEscapeCapsule` (`E/PlayerEntity.m:5806-5916`), in order:**
-1. View forward; clear an in-flight GUI screen (`:5811-5813`).
-2. Clock: `+ 43200 + 5400 * (ranrot & 127)` seconds, that is 12 h to 12 h + 190.5 h (8.44 days at most) (`:5830`). Wegolite adds to `clockSeconds` directly (as jumps and the docking computer do, `src/sim/flight/step.ts:488`, `src/sim/dock/computer.ts:98`); the draw needs a keyed deterministic stream.
-3. Docking clearance "not required" (`:5832`); speed capped at max (`:5833`).
-4. The **doppelganger**: a fresh copy of the player's hull at the player's pose, velocity `v_forward * flightSpeed`, speed 0, thrust 0 (drifts), roll `0.2 * (rand - 0.5)`, scan class neutral, the null AI, the player's temperature (`:5785-5804`, `:5835-5844`).
-5. Status `STATUS_ESCAPE_SEQUENCE` (`:5847`); the player moves down by the hull height and back by half its depth (`:5849-5853`), takes the escape capsule's mesh (`:5856-5860`), and gets velocity `doppelganger velocity + 15 * v_up - 90 * v_forward`, with pitch, roll, speed and thrust 0 (`:5865-5880`).
-6. Remove **one** `EQ_ESCAPE_POD` (`:5883`).
-7. Dock target: the main station of this system (`:5886-5888`).
-8. Legal status 0, reason "escape pod" (`:5893-5894`; again at the end, `:2682-2683`, "could have changed if a previously launched missile hit a clean NPC").
-9. Player roles partly forgotten (anti-feature); trumbles reset (anti-feature).
-10. **All cargo removed** (`cargo removeAllObjects`, `:5910`). In flight the hold is the pods (Wegolite since Phase 24: "the hold kept as pods in flight"), so the whole cargo is lost.
-11. `energy = 25`; message "Escape sequence active." for 4.5 s (`:5912-5913`, `Cfg/descriptions.plist:538`); shot timers reset (`:5914-5922`).
-
-**During the sequence.** The player cannot collide (`canCollide` NO, `E/PlayerEntity.m:2242-2255`) and takes no damage (`:5609-5610`); no flight controls are polled (`Ctl:658-690`); the HUD is not drawn (`Univ:4717-4722`), but messages still are (`Univ:4736`); the update is the autopilot path (behaviour, velocity, bookkeeping, `E/PlayerEntity.m:2419-2421`, `:3222-3227`), and the cabin step is skipped (`:2658`). The forward view looks along the ship's old heading, where the drifting hull is ahead and pulling away at about 90 m/s relative (MEDIUM: derived from the launch vector, not captured). A hyperspace countdown in progress stops, because its update is gated on `STATUS_WITCHSPACE_COUNTDOWN` (`:2434-2437`); Wegolite must clear it through its one owner `clearHyperspaceAttempt`.
-
-**End (`E/PlayerEntity.m:2678-2738`), when `shot_time > ESCAPE_SEQUENCE_TIME` (10 s, `E/PlayerEntity.h:304`):** legal status 0 again; thrust restored; if the dock target is a station, the doppelganger explodes (`becomeExplosion`, ordinary debris rules), the player's own mesh returns, the view is forward, and `enterDock:` runs (the docking tunnel, then `docked`, `:6297-6395`). Otherwise game over with "Life Support Failure!" (`Cfg/descriptions.plist:1990`), unreachable in Wegolite.
-
-**After docking (`docked`, `E/PlayerEntity.m:6297-6395`).** Shields and energy to maximum, cabin 60 (`:6320-6325`), escape-pod report (empty for the player), market/contraband checks, fines (none: legal status is 0, `getFined` returns at once, `:10450-10453`), the status screen. Nothing else changes: credits, kills and rating, fuel, missiles, lasers and the remaining equipment, damaged items included, are untouched. There is no payout and no charge. No special "rescued" message.
-
-**Requirement-ready facts.** Pod price 1,000 Cr, TL index 6; eject only with an undamaged pod; 10 s ride; clock +43,200 to +729,000 s in steps of 5,400; cargo emptied; legal status Clean; one pod consumed; arrival docked at the main station with full shields and energy.
-
-## 4. NPC escape capsules: exact Oolite behaviour (TS-11)
-
-**Who carries a pod.** `has_escape_pod` is a fuzzy boolean drawn once at spawn (`E/ShipEntity.m:340-341`; Wegolite already draws `has_scoop` the same way, `npcHasScoop`, `src/sim/world/view-impl.ts:1104-1110`). Resolved through `like_ship` for the 29 Wegolite records (`Cfg/shipdata.plist`; script over the plist, HIGH):
-
-| Probability | Records |
-|-------------|---------|
-| yes (1.0) | boa-mk2, boa-mk2-pirate, python-trader, viper, viper-interceptor, viper-pursuit |
-| 0.95 | anaconda, anaconda-pirate, cobra3-trader, cobra3-alternate |
-| 0.85 | cobra3-pirate |
-| 0.75 | boa, boa-pirate, python, python-blackdog |
-| 0.25 | ferdelance |
-| none | adder, asp, cobramk1, cobramk1-alt, gecko, krait, mamba, mamba-escort, moray, morayMED, shuttle, sidewinder, sidewinder-escort |
-
-**Trigger (`E/ShipEntity.m:11564-11573`).** Only in `takeEnergyDamage:` (laser hits; not scrape, heat or planet), only when the ship survives the hit (energy > 0), and only when `energy < maxEnergy / 8` or (`energy < 64` and `energy < 2 x this hit`), with an undamaged pod, at 25 % (`(ranrot & 3) == 0`) per qualifying hit.
-
-**`abandonShip` (`E/ShipEntity.m:11576-11638`).** Launches the capsule; then, for an NPC: removes every pod item, the null AI, behaviour idle, frustration 0, scan class `CLASS_CARGO` ("we're unmanned now"), `thrust = min(thrust / 2, 5)`, desired speed 0, leaves its group, drops its owner, frees its escorts (each escort leaves the group and owns itself). `launchEscapeCapsule` marks the hull a hulk (`:10838`). The priority AI's `shipLaunchedEscapePod` response sends the comms key `oolite_eject` (no text exists for it in core, so nothing is shown) and, for police and station defenders, explodes the hull 10 s later (`PAI:5579-5589`).
-
-**The capsule (`E/ShipEntity.m:10808-10847`, `:2047-2072`, `:10907-10961`).** The crew's legal status becomes `shipBounty | crewLegalStatus` (`:10829-10833`). A ship of role `escape-capsule` (`Cfg/shipdata.plist` template, `like_ship` at `:4414-4417`): energy 25, max speed 50, thrust 5, pitch and roll 0.5, `CLASS_CARGO`, model `oolite_escape_capsule.dat` with diffuse, normal and specular maps (`Cfg/shipdata.plist:2085-2131`). Temperature: a random fraction up to 0.9 of the parent's (`:7567-7582`). Contents: commodity `slaves`, amount 1 (`:2064`). AI: `oolite-shuttleAI.js` (`:2066`). Ejected like jettisoned cargo through `dumpItem:` at 100 m/s from the aft eject position, oriented away from the ship (`:10920`, `:10958-10961`). Wegolite already has `dumpItem` for cargo jettison (Phase 24).
-
-**The capsule's AI (`AI/shuttleAI.js:31-98`).** Distress calls on; planetary landing allowed; comms role `escapepod`; friendly to `oolite-pirate-victim`. Priorities: in combat, flee; a hostile station nearby, leave; a selected station: dock if nearby, else approach; a selected planet: land if near, else approach; interstellar: jump (n/a); otherwise `configurationSelectShuttleDestination` (`PAI`, the function at `configurationSelectShuttleDestination`): a random friendly slow-enough station or the planet more than `collisionRadius + 10 km` away, preferring those within 5 planet radii. Every building block exists in Wegolite except `configurationSelectShuttleDestination` (checked: `conditionHasSelectedPlanet`, `conditionHasSelectedStation`, `conditionSelectedStationNearby`, `behaviourDockWithStation`, `behaviourFleeCombat`, `behaviourLandOnPlanet`, `behaviourLeaveVicinityOfDestination`, `conditionHostileStationNearby` are all in `src/sim/ai/priority/`). A capsule that docks or lands is removed like any departing NPC.
-
-**Crew characters (`Chr:149-293`).** Every piloted ship gets one character at spawn with its spawn role: `Univ:2643-2647` (the populator's `addShips`), `E/StationEntity.m:1253`, `:1346`, `:1582` and the other station launches, `E/ShipEntity.m:1716-1718` (escorts, the escort role). `basicSetUp` (`Chr:149-217`), seeded by the character's own seed: name `%R %R` or human `%R nom`, description "a [species] from [planet]" (`Cfg/descriptions.plist:2122`); a random legal status driven by the origin system's government (`criminalTendency = government ^ 7`); if clean, insurance 0/125/250/500 Cr weighted toward 0 (`gen & gen & 3`). `castInRole` (`Chr:219-293`) then overrides by role prefix:
-
-| Role prefix | Legal status | Insurance |
-|-------------|--------------|-----------|
-| `pirate` | `(8 | (seed.a & seed.b)) & 0x7f` (8 to 127) | kept from `basicSetUp` (so a pirate can have both) |
-| `trader` | 0 | 0, 125, 250 or 500 (uniform, `gen & 3`) |
-| `hunter` | 0 | 500 one time in four, else kept from `basicSetUp` |
-| `police` | 0 | 125 |
-| `miner` | 0 | 25 |
-| other (escorts and so on) | `basicSetUp`'s | `basicSetUp`'s |
-
-Quirk (P-6): `castInRole`'s insurance draws come from the global description RNG after `basicSetUp` restored it (`Chr:215-216`), not from the character's seed.
-
-## 5. Scooping a capsule and the docking payout (TS-12)
-
-**Scoop.** A capsule is scooped like any cargo pod (`canScoop`, underside for the player, `E/ShipEntity.m` at `canScoop:`), occupies one hold slot, and shows, per crew member, for 4.5 s (`E/ShipEntity.m:11314-11330`, `Cfg/descriptions.plist:542-544`): legal status > 0: "You captured [characterName]."; else insurance > 0: "You rescued [characterName]."; else: "You captured a slave." Jettisoning it (`D`) ejects it again with its crew (it is an ordinary hold entry).
-
-**Docking (`Con:61-145`, called first in `docked`, before the hold is unloaded and before the contraband check, `E/PlayerEntity.m:6333-6346`).** Every hold entry with a crew is removed from the hold (its `slaves` x 1 is not unloaded); `government` is the system's (0 Anarchy .. 7 Corporate). Per rescued character, with `reward = (5 + government) * legalStatus` deci-credits and `insurance = 10 * insuranceCredits` deci-credits:
-
-| Character | Outcome | Credits | Text (`Cfg/descriptions.plist:2126-2136`) |
-|-----------|---------|---------|------------------------------------------|
-| insurance and legal status | if `government > (ranrot & 7)` or `reward >= insurance`: bounty | `+reward` | `capture-reward-for-@@-@-credits-@-alt` (one of two lines, picked at random) |
-| | else: insurance less the bribe | `+(insurance - reward)` | `rescue-reward-for-@@-@-credits-@-alt` (one of two lines) |
-| insurance only | insurance | `+insurance` | "For rescuing %@, %@, their insurance pays %@ ₢." |
-| legal status only | capture bounty | `+reward` | "For capturing %@, %@, you're paid a bounty of %@ ₢." |
-| neither | one tonne of Slaves added to the hold manifest | 0 | none |
-
-Examples (derived, MEDIUM): a trader insured for 250 pays 250 Cr; a pirate of legal status 50 caught in an Anarchy pays 25 Cr, in a Corporate State 60 Cr (compare 50 Cr for killing him, `E/PlayerEntity.m:6062`). The lines go into the docking report shown on arrival (`addMessageToReport`, `:6334`), the channel the docking fine already uses in Oolite (`:10471`). Slaves are legal to import and illegal to export (`Cfg/trade-goods.plist:61-74`, `legality_export` 1), so a slave from a capsule is no problem on docking but marks the player on the next launch with it aboard, through the shipped contraband rule.
-
-**Shooting a capsule.** A capsule is cargo with a commodity and not a hulk, so killing it awards bounty / 10 (its own bounty is 0) and no kill (`E/PlayerEntity.m:6071-6078`); the capsule's distress call brings the police "attacked innocent" mark (`PAI:5975-5993`).
-
-## 6. Close-range sun geometry (TS-7), summarised from the todo
-
-From `.planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md` (not re-derived):
-
-1. **Rings pulled toward the eye.** Oolite places ring `j`'s vertices at lateral radius `r * rm` and `z = -r^2 rm^2 / z_distance` in the billboard frame (`E/OOSunEntity.m:438-545`), so ring `rho` (in sun radii, eye at `d`) appears at `atan(rho d / (d^2 - rho^2))`; Wegolite's eye-facing plane shows it at `atan(rho / d)`. A ring with `rho > d` lies behind the eye; Oolite's guard for that is commented out (`:440`). Decide the behind-the-eye case.
-2. **The disc is a flat fan,** opaque with blending off, out to ring 0 (`E/OOSunEntity.m:395-409`): edge at `atan(d / (d^2 - 1))`, not the sphere's `asin(1/d)`.
-3. **Star glare.** A full-screen quad in the disc colour with alpha `0.005 * (1 - alt / corona)^2`, `alt` the eye's height above the surface and `corona = 16 * corona_flare * R` (`E/OOSunEntity.m:584-614`, drawn after `drawDirectVisionSunGlare` at `Univ:4663-4664`); in Lave below 0.456 R of altitude. It can reuse the overlay of plan 22.3-16 (`src/render/bodies/sun-glare.ts`).
-4. Measured gap today (todo tables): RMS 70-86 green levels at 1.5-2 R, 20 at 7 R; at 2 R Wegolite shows a thin faint rim where Oolite shows a bright band about 11 deg wide (Lave).
-5. Validation needs a new close-range headless-Oolite capture at 2, 3 and 4 R (on and off axis) and one inside the glare altitude (`tools/oolite-reference/run-remote.sh`), replayed by ray angle, not pixel distance. Notes for the port: build the billboard basis as `OOMatrixForBillboard` does (the `lookAt` pole flip), and keep the placement-before-update order in `src/render/sync.ts:119-121`.
-
-## 7. Quirks and pitfalls for requirements (P-1 to P-6)
-
-- **P-1 Landing exemption depends on pair order.** `OOPlanetEntity checkCloseCollisionWith:` exempts a landing ship (`E/OOPlanetEntity.m:700-711`), but when the ship is the pair's first entity `ShipEntity checkCloseCollisionWith:` answers YES for any non-ship (`E/ShipEntity.m:1996-1998`), and the region loop calls `e1`'s test only (`CR:332-342`). Which entity is `e1` follows the collision chain order. Recommend: exempt a landing ship whatever the order, with a FIDELITY row, because Wegolite's landing completes at `distance + r < R` (inside the collision sphere) and would otherwise always kill; confirm in phase research whether Oolite's own landers die (MEDIUM).
-- **P-2 Player cooling is unclamped; NPC cooling clamps at 60** (`E/PlayerEntity.m:2669-2672` against `E/ShipEntity.m:2259-2264`). Already ported for the player; keep it when the sun term is added.
-- **P-3 Heat damage is per update `dt * T`,** so the kill time depends on the update rate only through the integration; at 1/120 s the per-tick drain is about 2.1. Test at the tick, not by a per-second constant.
-- **P-4 The escape sequence skips the cabin step and collisions** (`E/PlayerEntity.m:2658`, `:2249`): the pod cannot burn up or hit the planet, even if ejected inside the atmosphere or near the sun.
-- **P-5 Two legal resets.** Legal status is set to 0 at launch and again at the end of the 10 s (`E/PlayerEntity.m:5893`, `:2682`), because a missile already in flight can still mark the player. Wegolite has no player missiles in flight yet, but the second reset is cheap and keeps the rule.
-- **P-6 Character RNG.** `basicSetUp` restores the global RNG before `castInRole` draws the insurance (`Chr:215-216`, then `Chr:234`, `:251`, `:265`), so a role's insurance is not a function of the character seed. Wegolite needs a keyed stream per ship for both draws; record the divergence (the distribution is unchanged).
+| Feature | Why tempting | Why not | Instead |
+|---|---|---|---|
+| "No target" or "pylon empty" text on **m** | Silent refusals confuse new players | Oolite is silent. The owner allows clearer texts, but each needs a FIDELITY row | Stay silent; propose texts separately |
+| A reload delay for the player | Looks like balance | Oolite has none for the player | Free fire |
+| Invented NPC missile comms | The keys exist | Oolite has no text for them | Emit nothing |
+| NPC launches at full energy, or by system danger | More action | Breaks the launch rule | The energy rule only |
+| Blast that spares the launcher or stations | Feels fairer | Removes the real risk near a station | Port as is |
+| E.C.M. that follows the ship, or a lock-on warning before launch | Common in other games | Not in Oolite | Fixed point; warn on launch |
+| Quirium Cascade Mine, energy units, shield boosters, turrets, Thargoid missiles, OXP hooks | Neighbours in the code | Out of scope by owner decision or brief | Keep the pylon type open to other keys; do not assume "pylon = missile" |
+| Weapons-offline toggle | On Oolite's key list | Not requested; adds a branch to every key | Treat as always online, FIDELITY row |
 
 ## Feature Dependencies
 
 ```
-[Planet/sun collision TS-1/TS-2]
-    └──requires──> collision stage + chain bodies (shipped, src/sim/combat/collide.ts, src/sim/npc/collision-chain.ts)
-    └──requires──> one kill path (NPC, credits nobody) and one death path (player, DEATH-01)
-    └──requires──> landing exemption (src/sim/npc/behaviours/land.ts, departure removal)
-
-[Sun heat TS-3] ──triggers──> sun-proximity tripwire ──requires──> [Close-range sun TS-7]
-    └──requires──> cabin model (src/sim/combat/shields.ts, D-05 constant)
-    └──requires──> heat death through the death path
-[Air friction TS-4] ──shares──> cabin step of TS-3
-[Heat Shielding TS-5] ──modifies──> TS-3, TS-4 (insulation) and energy-damage heat
-    └──requires──> F3 lists, damageable list, save allow-list (outfitting.ts, save format 7)
-[Sun skimming TS-6] ──requires──> Fuel Scoops (shipped, Phase 24); shares the sun distance of TS-3
-[CT hint text] ──must change with──> TS-3/TS-4
-
-[Escape Pod purchase TS-8] ──enables──> [Eject TS-9] ──ends in──> [Rescue TS-10]
-    TS-9 └──requires──> Escape double press (shipped INPUT-01), clearHyperspaceAttempt,
-                         hold-as-pods (Phase 24), legal status (LAW), clock, kill path (doppelganger explosion),
-                         HUD hide, Cobra exterior model in the scene
-    TS-10 └──requires──> docking (enterDock/docked), docked save (format 7)
-
-[NPC crew characters] ──required by──> [NPC capsules TS-11] ──required by──> [Capsule scoop and payout TS-12]
-    TS-11 └──requires──> has_escape_pod compiled (content build), escape-capsule record + vendored model (ASSETS/NOTICE),
-                          shuttle AI tree (one new configuration), hulk state, response standard_shipLaunchedEscapePod un-cut,
-                          NPC equipment view for EQ_ESCAPE_POD (view-impl.ts), snapshot fields
-    TS-12 └──requires──> cargo scoop (shipped), docking report channel (as the docking fine), contraband check order
-TS-11 ──enables (free)──> pirate salvage of capsules, capsule distress calls, hulk bounty
-
-[Burnt-out wreck explosion] [Torus live buoys] [ALT hint] [syncEconomyProbe] ── independent
+Pylon types (profile, save) ──> HUD icons ──> Multi-Targeting
+        └──> arm / lock / fire ──> Target Memory
+                     └──requires──> Missile entity ──> Blast ──> law, kills, bounty
+                                         ├──> E.C.M. ──> hardened missiles
+                                         ├──> T (target incoming), warning, alert
+                                         └──> NPC launches ──requires──> E.C.M. and responses
+Injectors (independent) ──enhances──> plumes (afterburner look)
+Free ident frame ──conflicts──> Scanner Targeting Enhancement
 ```
 
-### Dependency Notes
-
-- **TS-3 requires TS-7 (or a recorded retirement):** the tripwire `tests/guards/sun-proximity-tripwire.test.ts` fails on the first non-zero `EXTERNAL_TEMPERATURE`, a reader outside `shields.ts`, or a sun-heat token in `src`; the owner tied the corona port to the first sun gameplay.
-- **TS-1 requires the landing exemption:** `land.ts` lands a ship at `distance + collision radius < planet radius` with "no planet collision system"; with a collider, the landing ship would be killed first unless exempt (Oolite exempts `BEHAVIOUR_LAND_ON_PLANET`, `E/OOPlanetEntity.m:700-711`). Planet-launched pirates start 250 m above the surface (`Resources/Scripts/oolite-populator.js:2442-2448`, `src/sim/world/population/repop-places.ts:43-49`), above every Wegolite hull's collision radius (largest 86.3 m, anaconda), so they do not hit the planet at birth (checked against `src/content/generated/ships-npc.json`).
-- **TS-11 requires NPC crew:** a capsule's whole value (name, insurance, legal status) is the character; without crew Oolite launches no pod (`if (crew)`, `E/ShipEntity.m:10827`). The character name needs Oolite's `%R` and `nom` expansions with the character seed (`Chr:167-181`); Wegolite has no name generator yet (none found under `src/`), so this is a sub-feature with its own research.
-- **TS-12 requires the payout before the contraband check:** Oolite processes pods first, so captured slaves are in the manifest when the import check runs (they are legal to import), and the crewed pods never reach the market as Slaves.
-- **TS-9 conflicts with an in-flight save:** none exists since format 7 (docked only), so the pod ride never needs persisting; the rescued, docked state is saved as usual.
-- **NPC heat (differentiator) conflicts with nothing today** but would fire on NPC sun-skim traders if skimming were enabled later; keep it behind a tripwire.
+- **NPC launches need E.C.M. in the same step.** The tripwire says so: `tests/guards/npc-missiles-tripwire.test.ts` cases (a)-(f), including `D29_MISSILE_TERM` (`src/sim/world/view-impl.ts:247`), with FIDELITY E-194, E-341 and E-373 to retire.
+- **Stations** need their cut handlers back (`src/sim/world/station-responder.ts:299-310`).
+- **Populator draws** for the cut awards are already taken (`src/sim/world/population/traders.ts:128`, `pirates.ts:240, 300, 566, 582`), so turning them on should not shift other random streams (INFER).
+- **Already prepared:** events `missileLaunched`, `missileDetonated`, `ecmFired` (`src/sim/events.ts:279-285`) and the hostile-missile alert rule (`src/sim/combat/alert.ts:186-193`).
 
 ## MVP Definition
 
-### Launch With (v2.5)
+### Launch with (v2.6 core)
 
-- [ ] TS-1, TS-2: planet and sun contact kills player and NPCs: the most visible gap, and it is cheap.
-- [ ] TS-3, TS-4, TS-5, TS-6: one cabin-step port (sun, air, insulation), Heat Shielding at F3, sun skimming: they share one formula block and one constants ledger.
-- [ ] TS-7: close-range sun, forced by the tripwire, in the same phase as TS-3.
-- [ ] TS-8, TS-9, TS-10: the player pod loop end to end.
-- [ ] TS-11, TS-12: NPC capsules and the payout, with the police self-destruct response.
-- [ ] TS-13: the four triaged small todos.
-- [ ] CT hint text updated for sun and air heat.
+- [ ] Pylon types, keys, HUD display, hardened missiles for sale
+- [ ] Missile entity, homing, blast, law and kill credit
+- [ ] E.C.M. for player, NPCs and stations
+- [ ] NPC loads, launch rule, responses, warning and alert
 
-### Add After Validation (v2.5.x)
+### Add in the same milestone, separable
 
-- [ ] HUD fuel scoop status indicator: when the owner accepts it as a fidelity fix for both cargo and sun scooping.
-- [ ] Atmosphere sky colour and fog: when the planet's near-surface look becomes a UAT finding.
+- [ ] Player fuel injectors
+- [ ] Multi-Targeting, Target Memory, T; Scanner Targeting once the frame question is settled
+- [ ] Plumes, "Target lost.", LT bar
 
-### Future Consideration (later milestones)
+### Later
 
-- [ ] NPC heat model and NPC sun skimming: with the trader route work; needs the insulation cut E-321 undone.
-- [ ] Sparks on heat damage and low energy: with the explosion-look work.
-- [ ] Planetary shuttles: with the populator's shuttle and scavenger roles.
+- [ ] Integrated Targeting System; Cascade Mine; clearer refusal texts
 
-## Feature Prioritization Matrix
+## Prioritization Matrix
 
-| Feature | User Value | Implementation Cost | Priority |
-|---------|------------|---------------------|----------|
-| TS-1/TS-2 planet and sun collision | HIGH | LOW | P1 |
-| TS-3/TS-4 sun and air heat | HIGH | MEDIUM | P1 |
-| TS-5 Heat Shielding | MEDIUM | LOW | P1 |
-| TS-6 sun skimming | HIGH | LOW | P1 |
-| TS-7 close-range sun | MEDIUM | MEDIUM-HIGH | P1 (forced by the tripwire) |
-| TS-8/9/10 player pod | HIGH | MEDIUM-HIGH | P1 |
-| TS-11 NPC capsules | MEDIUM | HIGH | P1 (target feature) |
-| TS-12 capsule payout | MEDIUM | MEDIUM | P1 |
-| TS-13 small todos | LOW | LOW | P1 (triaged in) |
-| Police/defender self-destruct | LOW | LOW | P2 (include with TS-11) |
-| HUD scoop status | MEDIUM | LOW-MED | P2 (owner question) |
-| Sky colour and fog | MEDIUM | MEDIUM | P3 |
-| NPC heat and sun skimming | LOW | HIGH | P3 |
+| Feature | User value | Cost | Priority |
+|---|---|---|---|
+| Missile entity and blast | HIGH | HIGH | P1 |
+| Player keys, pylon types, HUD | HIGH | MEDIUM | P1 |
+| E.C.M. | HIGH | MEDIUM | P1 |
+| NPC launches and responses | HIGH | HIGH | P1 |
+| Hardened missiles | MEDIUM | LOW | P1 |
+| Player injectors | HIGH | MEDIUM | P1 |
+| Multi-Targeting, Target Memory, T | MEDIUM | LOW | P2 |
+| Scanner Targeting | MEDIUM | LOW-MEDIUM | P2 |
+| Plumes | MEDIUM | MEDIUM | P2 |
+| "Target lost.", LT bar | LOW | LOW | P2 |
+| Scanner blur | LOW | LOW | P3 |
 
-## Oolite vs Wegolite today
+The "competitor analysis" section of the template is left out: Oolite is the only reference.
 
-| Feature | Oolite | Wegolite at v2.4 close | v2.5 approach |
-|---------|--------|------------------------|---------------|
-| Planet/sun contact | Sphere test, instant kill (`E/ShipEntity.m:11006-11007`) | Flies through both | Port as is |
-| External temperature | `1250 R^2/d^2` (`E/PlayerEntity.m:2634`) | 0 (D-05) | Port, retire the tripwire with TS-7 |
-| Air friction | `0.5 * factor * speed / ins` | None | Port |
-| Heat insulation | 1.0, +1.0 per Heat Shielding | Constant 1 (`PLAYER_HEAT_INSULATION`) | Equipment-driven |
-| Sun skimming | `dt * speed * 0.010` at `R^2/d^2 > 0.75` | None | Port |
-| Escape pod | Buy, double Escape, 10 s, dock, keep ship | Key bound, does nothing; `EQ_ESCAPE_POD` compiled, not sold | Port |
-| NPC capsules | Energy-hit trigger, shuttle AI, crew characters | `has_escape_pod` not compiled; AI hooks cut (E-368, `FIDELITY.md:239-240`) | Port; crew characters are new |
-| Capsule payout | `processEscapePods` at docking | n/a | Port |
+## Places where Wegolite would diverge (each needs a FIDELITY row)
+
+1. The free ident frame, if it stays free.
+2. No weapons-offline toggle.
+3. The `launchingMissile` quirk, if not ported.
+4. Launch chance, homing and range checks run per 120 Hz tick instead of per rendered frame.
+5. The bad-signal screen effect, if only the scanner blur is ported.
+
+## Open points and measurements
+
+| Point | Status |
+|---|---|
+| How often a player faces a missile, by government | OPEN; measure in Wegolite after NPC loads are on |
+| "Target lost." cases, ident and missile | MEASURE; not done |
+| State after **T** (LOCKED then ARMED) | MEASURE |
+| Missile hit rate and flight path against a turning ship | MEASURE before freezing goldens |
+| Player's own missiles mass-locking the player | INFER; check with one launch |
+| Kill count for a missile shot down | INFER; check with one kill |
+| Whether plumes of the player's own ship show in the four cockpit views | OPEN; the todo asks the same |
+| `2026-12-22-companion-run-docked-floor`, `2026-12-22-v2.5-test-gaps` | Not read; they do not concern features |
 
 ## Sources
 
-- Oolite checkout `/home/opencode/git/oolite` at `7437f22` (= `third_party/oolite/pin.json`): `src/Core/Entities/PlayerEntity.m`, `PlayerEntity.h`, `PlayerEntityControls.m`, `PlayerEntityContracts.m`, `ShipEntity.m`, `ShipEntity.h`, `OOPlanetEntity.m`, `OOSunEntity.m`, `OOStellarBody.h`, `ProxyPlayerEntity.m`, `Entity.m`, `StationEntity.m`; `src/Core/Universe.m`, `CollisionRegion.m`, `OOCharacter.m`, `OOEquipmentType.m`, `Tables/OOShipDamageType.tbl`; `Resources/Config/equipment.plist`, `shipdata.plist`, `shipyard.plist`, `descriptions.plist`, `keyconfig.plist`, `hud.plist`, `trade-goods.plist`, `role-categories.plist`, `planetinfo.plist`; `Resources/Scripts/oolite-priorityai.js`, `oolite-equipment-control.js`, `oolite-conditions.js`, `oolite-populator.js`; `Resources/AIs/oolite-shuttleAI.js`, `oolite-policeAI.js`, `oolite-defenseShipAI.js`. All HIGH (primary source).
-- Wegolite: `.planning/PROJECT.md` (v2.5 goal, rows 246, 305, 337, 347), the four pending todos named above, `src/sim/combat/shields.ts`, `src/sim/combat/constants.ts`, `src/sim/player/outfitting.ts`, `src/sim/world/view-impl.ts`, `src/sim/world/debris.ts`, `src/sim/world/population/traders.ts`, `src/sim/npc/behaviours/land.ts`, `src/sim/npc/collision-chain.ts`, `src/sim/ai/priority/*`, `src/input/keyboard.ts`, `src/app/hints.ts`, `src/content/generated/equipment.json`, `ships-npc.json`, `FIDELITY.md`.
-- Derived arithmetic (MEDIUM): the heat timings and thresholds of section 2, the payout examples of section 5, the pod-carrier table of section 4 (resolved by a script over `shipdata.plist`'s `like_ship` chains, HIGH for the values, MEDIUM for the script's completeness).
+- Oolite checkout at pin `7437f22`: the files listed under "How to read this file", read directly.
+- Wegolite source, `.planning/PROJECT.md`, `tests/guards/npc-missiles-tripwire.test.ts`, `tools/oolite-reference/README.md`, and the todos `missiles-and-ecm`, `ship-exhaust-plumes`, `target-lost-on-destroyed-or-vanished-lock`, `lt-bar-colours`.
+- No web or library source was used; the research-plan seam has no provider for a local primary source.
 
 ---
-*Feature research for: Oolite stellar hazards and escape pods (v2.5 Sun, Planet and Pod)*
-*Researched: 2026-12-13*
+*Feature research for: Wegolite v2.6 Missiles and ECM. Researched: 2026-12-23.*
