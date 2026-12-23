@@ -79,3 +79,24 @@ These stay in `.planning/todos/pending/`: `2026-11-16-phase-14-review-followups`
 ## CI on a draft pull request
 
 Owner's answer, given on 2026-12-23 and written here before any push: yes, the v2.6 commits may go to the public branch `ci/v2.6-draft` with a draft pull request into `main`, after a scan of the whole range that finds nothing. `main` on GitHub stays untouched (34-DISCUSSION-LOG.md).
+
+- **Scan:** `origin/main` (`bf06ea64`) to `5dc3b803`: 113 commits, 340 blobs, 264 paths, read whole for key shapes, credential files, private addresses, logins, private mail and new author addresses: no hit. The scanner first found every planted case in a throwaway repository.
+- **Push:** `5dc3b803` to `ci/v2.6-draft`, by its id. Outside `.planning/` it is identical to `0d62e345`. Pull request 14 is a draft without a reviewer and stays open for the later phases.
+- **`origin/main`:** `bf06ea64` before and after.
+- **Run 51460845560 (`verify`), success** in 35.5 minutes:
+
+| Job | Time | Result |
+|---|---|---|
+| checks (release gate without the Chromium suite) | 2106 s | success; 20237 and 348 unit tests, 2 seam and 2 production smoke tests |
+| chromium shard 1/9 | 746 s | success |
+| chromium shard 2/9 | 1378 s | success |
+| chromium shard 3/9 | 660 s | success |
+| chromium shard 4/9 | 806 s | success |
+| chromium shard 5/9 | 1108 s | success |
+| chromium shard 6/9 | 361 s | success |
+| chromium shard 7/9 | 527 s | success |
+| chromium shard 8/9 | 304 s | success |
+| chromium shard 9/9 | 540 s | success |
+| verify (aggregate) | 3 s | success |
+
+The nine shards ran 236 Chromium tests, none failed or flaky. The `audit` workflow passed too (run 51460845126).

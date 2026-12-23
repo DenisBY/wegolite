@@ -16,7 +16,7 @@ requires:
 provides:
   - "Acceptance round 2 (D-07): on the finished phase the 20-seed, collisions and traffic runs equal the baseline line for line"
   - "round2/GATE.md: every check of both rounds with command, commit, snapshot, duration and result"
-affects: [34-14 Task 3, phase-35, phase-38]
+affects: [phase-35, phase-38]
 
 estimate:
   tokens: 45000
@@ -81,12 +81,12 @@ coverage:
         status: pass
     human_judgment: false
 
-# status: not set here; the orchestrator sets it after Task 3.
+status: complete
 duration: 113min
 completed: 2026-12-24
 ---
 
-# Phase 34 Plan 14: Acceptance Round 2 and Phase Gate Summary (Tasks 1 and 2)
+# Phase 34 Plan 14: Acceptance Round 2 and Phase Gate Summary
 
 **The finished phase plays as the baseline does: the three acceptance runs are equal at all 20 seeds, no golden, fixture or hash literal of the simulation moved, `verify-full` and the Oolite source check pass, and the companion run misses only its known `placedDocked` floor.**
 
@@ -95,7 +95,7 @@ completed: 2026-12-24
 - **Duration:** 113 min, mostly the remote runs
 - **Started:** 2026-12-23T21:16:53Z
 - **Completed (Task 2):** 2026-12-23T23:09:59Z
-- **Tasks:** 2 of 3; Task 3 belongs to the orchestrator
+- **Tasks:** 3 of 3; the orchestrator ran Task 3
 - **Files created:** 9 under `round2/` (no code changed)
 - **Start commit (`$START`):** `70970b864d40f3bb1c85b7eba1a1e66cc5e765f3`
 
@@ -137,6 +137,7 @@ The companion ejection run ran once, in round 2, at `21ad9c8e` (525 s): exit 1, 
 
 1. **Task 1: Static comparison, the 20-seed and the collisions run** - `21ad9c8e` (docs)
 2. **Task 2: The traffic run, the companion run, verify-full, the Oolite source check and the gate record** - `d773aea3` (docs)
+3. **Task 3: The draft pull request that runs CI** - `5dc3b803` (docs, the owner's answer before the push); the result is committed with this SUMMARY
 
 ## Decisions Made
 
@@ -157,7 +158,7 @@ No auto-fix; no code, test, pin, golden, baseline file or normalisation changed.
 
 ## Task 3
 
-Open. The orchestrator adds it.
+Run by the orchestrator from the main checkout. The owner said yes to the public branch on 2026-12-23. The scan of `origin/main..5dc3b803` (113 commits, 340 blobs, 264 paths) found nothing, the commit went to `ci/v2.6-draft`, and draft pull request 14 is open without a reviewer. CI run 51460845560 passed: 236 Chromium tests in nine shards and the checks job. `main` on GitHub did not move. The job times are in `round2/GATE.md`.
 
 ## Next Phase Readiness
 
