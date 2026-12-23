@@ -52,6 +52,7 @@ import {
   DRAW_CALL_BUDGET,
   FIRST_LOAD_BYTES_CEILING,
 } from "./helpers/budgets.js";
+import { missileAssetPaths } from "./helpers/missile-assets.js";
 import { waitForReady } from "./helpers/probe.js";
 import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
@@ -782,6 +783,17 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
   expect(
     requested.filter((path) => killPaths.has(path)),
     "debris models, debris textures and particle textures (oolite-particle-*) requested before the first in-flight frame",
+  ).toEqual([]);
+  // Phase 34 D-14 (plan 34-13): the same for the missile models, their textures
+  // and the exhaust texture; no first-load model references one of them.
+  const missilePaths = missileAssetPaths();
+  expect(
+    missilePaths.filter((path) => firstLoadTextures.has(path)),
+    "missile textures and the exhaust texture referenced by a first-load model",
+  ).toEqual([]);
+  expect(
+    requested.filter((path) => missilePaths.includes(path)),
+    "missile models, missile textures and the exhaust texture requested before the first in-flight frame (D-14: none)",
   ).toEqual([]);
   expect(total, "first-load bytes (traffic on)").toBeGreaterThan(0);
   expect(total, "first-load bytes ceiling (traffic on)").toBeLessThanOrEqual(
