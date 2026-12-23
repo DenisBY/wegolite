@@ -57,6 +57,10 @@
  * Plan 27-07 (DATA-10) adds `hasEscapePod` (see `fuzzyExtra`) and
  * `heatInsulation` (see `positiveExtra`), data only: no ordinary-play consumer
  * reads them until Phase 32 (escape capsules) and Phase 30 (NPC heat).
+ *
+ * Plan 34-12 (DATA-19) adds `hasEcm`, `missileLaunchPosition` (see
+ * `launchPositionExtra`) and `exhaust` (see `exhaustExtra`), data only: Phase
+ * 38 reads the first two and Phase 41 the plumes.
  */
 
 import { canonicalJson } from "../canonical/json.js";
@@ -70,6 +74,7 @@ import {
 } from "../../../src/content/schemas/ship-npc.js";
 import { boundingBox } from "./dat.js";
 import type { ParsedMesh } from "./dat.js";
+import { exhaustExtra } from "./exhaust.js";
 import { EMITTED_ENTRIES, MODEL_SOURCE_FILES, npcGlbFile } from "./glb.js";
 import type { EmittedShips, ShipCatalogue } from "./ships.js";
 
@@ -301,6 +306,9 @@ export const DEFAULT_HAS_FUEL_INJECTION = 0;
  */
 export const DEFAULT_HAS_ESCAPE_POD = 0;
 
+/** Oolite's `has_ecm` default, a fuzzy boolean defaulting to no (ShipEntity.m:336). */
+export const DEFAULT_HAS_ECM = 0;
+
 /**
  * `heat_insulation` when a record authors none: Oolite's default 1.0
  * (ShipEntity.m:697). Oolite's default is 2.0 only with a heat shield fitted,
@@ -437,6 +445,19 @@ export const STEERING_ASSUMED_ABSENT_KEYS: readonly string[] = [
   "starboard_weapon_type",
 ];
 
+/**
+ * The keys that would change an NPC's missile launch (DATA-19, plan 34-12), and
+ * that no compiled NPC ship authors. `missile_role` chooses which missile the
+ * ship carries (ShipEntity.m:642, 3433-3492) and `missile_load_time` holds back
+ * its first launch and every next one (ShipEntity.m:331-332, 10671). Nothing
+ * ports either, so a pin bump that authors one must fail the build and needs a
+ * new decision, not a launch that differs from Oolite's in silence.
+ */
+export const MISSILE_ASSUMED_ABSENT_KEYS: readonly string[] = [
+  "missile_role",
+  "missile_load_time",
+];
+
 function fail(key: string, detail: string): never {
   throw contentError("SCHEMA", NPC_SHIPS_PATH, key, { excerpt: detail });
 }
@@ -512,6 +533,32 @@ function positionExtra(
     return single === 0 ? 0 : single;
   });
   return [x, y, z];
+}
+
+/**
+ * `missile_launch_position` as three float32 numbers in Oolite's frame. Without
+ * the key Oolite takes a point below and ahead of the bounding box
+ * (ShipEntity.m:10534-10543), and it replaces an illegal point, on the hull's
+ * axis and not ahead of its origin, by the same one with an error in its log
+ * (ShipEntity.m:10548-10554). Every NPC ship authors a legal point, so both
+ * cases fail the build.
+ */
+function launchPositionExtra(
+  key: string,
+  extras: Record<string, unknown>,
+): [number, number, number] {
+  const field = "missile_launch_position";
+  if (extras[field] === undefined) return fail(key, `${field} is not authored`);
+  const position = positionExtra(key, extras, field);
+  const [x, y, z] = position;
+  if (x === 0 && y === 0 && z <= 0) {
+    return fail(
+      key,
+      `${field} is illegal in Oolite, on the hull's axis and not ahead of ` +
+        `its origin: ${JSON.stringify(extras[field])}`,
+    );
+  }
+  return position;
 }
 
 /**
@@ -870,6 +917,18 @@ export function compileNpcShips(
       }
     }
 
+    // The NPC missile launch relies on Oolite's default for these keys (T-34-30).
+    for (const assumed of MISSILE_ASSUMED_ABSENT_KEYS) {
+      if (Object.hasOwn(entry.extras, assumed)) {
+        return fail(
+          key,
+          `${assumed} is authored, but it would change which missile the ship ` +
+            `launches or how fast, and nothing ports that; a pin bump that ` +
+            `adds it needs a new decision`,
+        );
+      }
+    }
+
     // `Object.hasOwn`, so a model file named like a prototype key cannot
     // reach a non-mesh value.
     const mesh = Object.hasOwn(models, entry.model)
@@ -1059,6 +1118,9 @@ export function compileNpcShips(
         "heat_insulation",
         DEFAULT_HEAT_INSULATION,
       ),
+      hasEcm: fuzzyExtra(key, entry.extras, "has_ecm", DEFAULT_HAS_ECM),
+      missileLaunchPosition: launchPositionExtra(key, entry.extras),
+      exhaust: exhaustExtra(key, entry.extras),
     };
 
     const parsed = NpcShipSchema.safeParse(candidate);

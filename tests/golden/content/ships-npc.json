@@ -46,12 +46,14 @@
     "energyRechargeRate",
     "escortRoles",
     "escorts",
+    "exhaust",
     "explosionType",
     "forwardWeapon",
     "forwardWeaponPosition",
     "fragmentChance",
     "fuel",
     "glb",
+    "hasEcm",
     "hasEscapePod",
     "hasFuelInjection",
     "hasScoop",
@@ -67,6 +69,7 @@
     "maxFlightRoll",
     "maxFlightSpeed",
     "maxMissiles",
+    "missileLaunchPosition",
     "missiles",
     "model",
     "name",
@@ -119,7 +122,8 @@
     "escortRoles": null,
     "missiles": 0,
     "hasEscapePod": 0,
-    "heatInsulation": 1
+    "heatInsulation": 1,
+    "hasEcm": 0
   },
   "examples": [
     {
@@ -171,6 +175,22 @@
       "maxMissiles": 1,
       "hasEscapePod": 1,
       "heatInsulation": 1,
+      "hasEcm": 1,
+      "missileLaunchPosition": [0, -8.5, -11],
+      "exhaust": [
+        {
+          "position": [
+            11.522299766540527, -0.041600000113248825, -26.249000549316406
+          ],
+          "scale": [4, 4, 1.2000000476837158]
+        },
+        {
+          "position": [
+            -11.522299766540527, -0.041600000113248825, -26.249000549316406
+          ],
+          "scale": [4, 4, 1.2000000476837158]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -232,6 +252,14 @@
       "maxMissiles": 1,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0.009999999776482582,
+      "missileLaunchPosition": [0, -5.099999904632568, 19.23740005493164],
+      "exhaust": [
+        {
+          "position": [0, 1.0889999866485596, -20.678600311279297],
+          "scale": [3.5999999046325684, 2.4000000953674316, 0.699999988079071]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -284,6 +312,14 @@
       "maxMissiles": 0,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -8, 13.170000076293945],
+      "exhaust": [
+        {
+          "position": [0, -1.8100600242614746, -19.47410011291504],
+          "scale": [3.5999999046325684, 3.5999999046325684, 1.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -336,6 +372,22 @@
       "maxMissiles": 0,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -7.25, 15],
+      "exhaust": [
+        {
+          "position": [
+            2.2691900730133057, 3.591475009918213, -15.187999725341797
+          ],
+          "scale": [2.5, 2.299999952316284, 0.6000000238418579]
+        },
+        {
+          "position": [
+            -2.2691900730133057, 3.591475009918213, -15.187999725341797
+          ],
+          "scale": [2.5, 2.299999952316284, 0.6000000238418579]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 0
     },
@@ -396,6 +448,14 @@
       "maxMissiles": 1,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -8.079999923706055, 19.139999389648438],
+      "exhaust": [
+        {
+          "position": [0, 0.22461000084877014, -20.684099197387695],
+          "scale": [3.4000000953674316, 3.5, 1]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -461,6 +521,22 @@
       "maxMissiles": 1,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -6.400000095367432, 27.321500778198242],
+      "exhaust": [
+        {
+          "position": [
+            -6.711460113525391, -0.7337049841880798, -28.388900756835938
+          ],
+          "scale": [2.299999952316284, 2.700000047683716, 0.699999988079071]
+        },
+        {
+          "position": [
+            6.631265163421631, -0.7337049841880798, -28.388900756835938
+          ],
+          "scale": [2.299999952316284, 2.700000047683716, 0.699999988079071]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 3
     },
@@ -519,6 +595,22 @@
       "maxMissiles": 0,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -7.650000095367432, 33.34000015258789],
+      "exhaust": [
+        {
+          "position": [
+            -13.62909984588623, -0.5683000087738037, -38.82709884643555
+          ],
+          "scale": [8, 5.300000190734863, 1]
+        },
+        {
+          "position": [
+            13.62909984588623, -0.5683000087738037, -38.82709884643555
+          ],
+          "scale": [8, 5.300000190734863, 1]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -571,6 +663,22 @@
       "maxMissiles": 0,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -4.5, 21.700000762939453],
+      "exhaust": [
+        {
+          "position": [
+            8.619065284729004, 1.689808964729309, -31.685199737548828
+          ],
+          "scale": [3.299999952316284, 3.299999952316284, 1.399999976158142]
+        },
+        {
+          "position": [
+            -8.619065284729004, 1.689808964729309, -31.685199737548828
+          ],
+          "scale": [3.299999952316284, 3.299999952316284, 1.399999976158142]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1
     },
@@ -634,6 +742,14 @@
       "maxMissiles": 2,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -7.75, 0.5],
+      "exhaust": [
+        {
+          "position": [0, -2.6008551120758057, -26.999799728393555],
+          "scale": [2, 2, 0.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 15
     },
@@ -673,6 +789,14 @@
       "maxMissiles": 1,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0.8500000238418579,
+      "missileLaunchPosition": [0, -5.900000095367432, 17.5],
+      "exhaust": [
+        {
+          "position": [0, -1.1854649782180786, -39.488800048828125],
+          "scale": [5.800000190734863, 3, 1.2000000476837158]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 3,
       "missiles": 1,
@@ -761,6 +885,28 @@
       "maxMissiles": 7,
       "hasEscapePod": 0.949999988079071,
       "heatInsulation": 1,
+      "hasEcm": 0.949999988079071,
+      "missileLaunchPosition": [0, -11.199999809265137, 71],
+      "exhaust": [
+        {
+          "position": [
+            -0.01221999991685152, 19.171300888061523, -78.88999938964844
+          ],
+          "scale": [3, 3, 0.5]
+        },
+        {
+          "position": [
+            -0.01221999991685152, 9.04263973236084, -79.11949920654297
+          ],
+          "scale": [1.399999976158142, 2.200000047683716, 0.5]
+        },
+        {
+          "position": [
+            -0.01221999991685152, -1.1711499691009521, -81.1448974609375
+          ],
+          "scale": [1.399999976158142, 2.200000047683716, 0.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 15,
       "missiles": 7,
@@ -836,6 +982,22 @@
       "maxMissiles": 5,
       "hasEscapePod": 1,
       "heatInsulation": 1,
+      "hasEcm": 0.949999988079071,
+      "missileLaunchPosition": [0, -4.888734817504883, 48.67639923095703],
+      "exhaust": [
+        {
+          "position": [
+            7.166460037231445, 14.373000144958496, -52.77790069580078
+          ],
+          "scale": [6.5, 6.5, 0.5]
+        },
+        {
+          "position": [
+            -7.166460037231445, 14.373000144958496, -52.77790069580078
+          ],
+          "scale": [6.5, 6.5, 0.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 15,
       "missiles": 5,
@@ -894,6 +1056,22 @@
       "maxMissiles": 4,
       "hasEscapePod": 0.8500000238418579,
       "heatInsulation": 1,
+      "hasEcm": 0.10000000149011612,
+      "missileLaunchPosition": [0, -15.5, -24.5],
+      "exhaust": [
+        {
+          "position": [
+            10.760100364685059, 6.30079984664917, -33.858699798583984
+          ],
+          "scale": [6.300000190734863, 5.599999904632568, 1]
+        },
+        {
+          "position": [
+            -10.760100364685059, 6.30079984664917, -33.858699798583984
+          ],
+          "scale": [6.300000190734863, 5.599999904632568, 1]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 15,
       "missiles": 1,
@@ -946,6 +1124,14 @@
       "maxMissiles": 2,
       "hasEscapePod": 0,
       "heatInsulation": 1,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, -7.75, 0.5],
+      "exhaust": [
+        {
+          "position": [0, -2.6008551120758057, -26.999799728393555],
+          "scale": [2, 2, 0.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1,
       "missiles": 2,
@@ -998,6 +1184,26 @@
       "maxMissiles": 3,
       "hasEscapePod": 1,
       "heatInsulation": 1,
+      "hasEcm": 1,
+      "missileLaunchPosition": [0, -10.5, -9],
+      "exhaust": [
+        {
+          "position": [
+            11.522299766540527, -0.041600000113248825, -26.249000549316406
+          ],
+          "scale": [4, 4, 1.5]
+        },
+        {
+          "position": [0, -0.041600000113248825, -26.249000549316406],
+          "scale": [4, 4, 1.5]
+        },
+        {
+          "position": [
+            -11.522299766540527, -0.041600000113248825, -26.249000549316406
+          ],
+          "scale": [4, 4, 1.5]
+        }
+      ],
       "turretCount": 0,
       "weaponFacings": 1,
       "missiles": 3,
@@ -1066,6 +1272,22 @@
       "maxMissiles": 4,
       "aftEjectPosition": [0, -13.25, -23.799999237060547],
       "hasEscapePod": 0.949999988079071,
+      "hasEcm": 0.15000000596046448,
+      "missileLaunchPosition": [0, -15.5, -24.5],
+      "exhaust": [
+        {
+          "position": [
+            10.760100364685059, 6.30079984664917, -33.858699798583984
+          ],
+          "scale": [6.300000190734863, 5.599999904632568, 1]
+        },
+        {
+          "position": [
+            -10.760100364685059, 6.30079984664917, -33.858699798583984
+          ],
+          "scale": [6.300000190734863, 5.599999904632568, 1]
+        }
+      ],
       "heatInsulation": 1
     },
     {
@@ -1126,6 +1348,26 @@
       "maxMissiles": 0,
       "aftEjectPosition": [0, 0, -2.0],
       "hasEscapePod": 0,
+      "hasEcm": 0,
+      "missileLaunchPosition": [0, 0, 4.5],
+      "exhaust": [
+        {
+          "position": [0, 3.0252299308776855, -2.78410005569458],
+          "scale": [0.3499999940395355, 0.3499999940395355, 0.5]
+        },
+        {
+          "position": [
+            2.6032400131225586, -1.4726699590682983, -2.78410005569458
+          ],
+          "scale": [0.3499999940395355, 0.3499999940395355, 0.5]
+        },
+        {
+          "position": [
+            -2.6032400131225586, -1.4726699590682983, -2.78410005569458
+          ],
+          "scale": [0.3499999940395355, 0.3499999940395355, 0.5]
+        }
+      ],
       "heatInsulation": 1
     }
   ],
@@ -1181,12 +1423,13 @@
     "float32 note: the float32 values (the three new positions and fragmentChance) are computed with Math.fround, the same rounding the converter applies, so this golden is an independent oracle for the authored strings, the line numbers and the mask semantics but not for the rounding",
     "boundingBox (D16-23): the float32 minimum and maximum per axis of each hull's VERTEX block in third_party/oolite/Models/oolite_<key>.dat (Oolite's model axes, no subentity: none of the nine has a solid one), read by an independent scratch Node script that parses the NVERTS count and the VERTEX lines directly and rounds each component with Math.fround, not by the converter; Oolite's drawable box is the same vertex extremes (OOMesh.m:1786-1805, OOEntityWithDrawable.m:55), the box releaseCargoPodsDebris samples (OOVector.m:107-113). Adder: min [-14.0093, -5.19068, -22.2328], max [14.0093, 9.70464, 28.9523] over 1102 vertices; Krait: min [-47.2038, -11.1088, -41.3069], max [47.2038, 10.6843, 41.5081] over 1023 vertices; the other seven come from the same run",
     "laserColor (quick 261119-i9g): viper: third_party/oolite/Config/shipdata.plist line 3848 (laser_color = \"magentaColor\") of oolite_template_viper, resolved through the like_ship child viper at lines 4537-4540; magentaColor is OOColor's [1, 0, 1] RGB (OOColor.m:284-287), and brightColorWithDescription returns a colour of brightness 0.5 or more unchanged (OOColor.m:202-209, 397-401), so the stock value is [1, 0, 1]; the other eight templates (adder, sidewinder, shuttle, gecko, cobramk1, krait, mamba, moray) author no laser_color (the key appears only on oolite_template_tharglet, oolite_template_thargoid, oolite_template_viper-interceptor, ballturret and their children), so laserColor is null and the weapon_info colour applies (ShipEntity.m:421-427, 6469-6474)",
-    "DATA-17 (plan 21-05): bounty, auto_ai, auto_weapons, has_scoop, has_fuel_injection, fuel, scoop_position, counts_as_kill, escorts, escort_roles, missiles and max_missiles, transcribed from the nine oolite_template_* parents in shipdata.plist (the like_ship children add nothing): adder auto_ai 51, auto_weapons 52, fuel 120, has_scoop yes 122, max_missiles 148, missiles 150, scoop_position 154; cobramk1 auto_ai 1447, auto_weapons 1448, fuel 1520, has_scoop 0.95 1521, max_missiles 1547, missiles 1549, scoop_position 1553; gecko auto_ai 2280, auto_weapons 2281, has_scoop yes 2288, missiles 1 2324 (no max_missiles, so it defaults to missiles, ShipEntity.m:325), scoop_position 2328; krait auto_ai 2514, auto_weapons 2515, fuel 2524, has_fuel_injection 0.65 2526, has_scoop 0.95 2527, missiles 0 2555, scoop_position 2559; mamba auto_ai 2588, auto_weapons 2589, has_scoop 0.95 2600, missiles 0 2635, scoop_position 2639; moray auto_ai 2726, auto_weapons 2727, fuel 2795, has_scoop yes 2796, max_missiles 2836, missiles 2838, scoop_position 2842; shuttle authors none of the twelve keys (missiles 0 at 3537), so every field takes Oolite's default (auto_ai defaults to yes, ShipEntity.m:6915); sidewinder auto_ai 3563, auto_weapons 3564, missiles 0 3593; viper authors missiles 1 (line 3882) only. No template authors bounty, counts_as_kill, escorts or escort_roles, so those take the defaults 0, true, 0 and null (ShipEntity.m:559, 1529, 680, 1543). A fuzzy boolean `yes` is the probability 1, `no` 0, and a number its float32 (0.95 -> 0.949999988079071, 0.65 -> 0.6499999761581421). The viper authors has_escape_pod (line 3845) and the adder and others author has_ecm; neither is compiled (FIDELITY E-195; ECM is deferred with missiles, todo 2026-11-25-missiles-and-ecm).",
+    "DATA-17 (plan 21-05): bounty, auto_ai, auto_weapons, has_scoop, has_fuel_injection, fuel, scoop_position, counts_as_kill, escorts, escort_roles, missiles and max_missiles, transcribed from the nine oolite_template_* parents in shipdata.plist (the like_ship children add nothing): adder auto_ai 51, auto_weapons 52, fuel 120, has_scoop yes 122, max_missiles 148, missiles 150, scoop_position 154; cobramk1 auto_ai 1447, auto_weapons 1448, fuel 1520, has_scoop 0.95 1521, max_missiles 1547, missiles 1549, scoop_position 1553; gecko auto_ai 2280, auto_weapons 2281, has_scoop yes 2288, missiles 1 2324 (no max_missiles, so it defaults to missiles, ShipEntity.m:325), scoop_position 2328; krait auto_ai 2514, auto_weapons 2515, fuel 2524, has_fuel_injection 0.65 2526, has_scoop 0.95 2527, missiles 0 2555, scoop_position 2559; mamba auto_ai 2588, auto_weapons 2589, has_scoop 0.95 2600, missiles 0 2635, scoop_position 2639; moray auto_ai 2726, auto_weapons 2727, fuel 2795, has_scoop yes 2796, max_missiles 2836, missiles 2838, scoop_position 2842; shuttle authors none of the twelve keys (missiles 0 at 3537), so every field takes Oolite's default (auto_ai defaults to yes, ShipEntity.m:6915); sidewinder auto_ai 3563, auto_weapons 3564, missiles 0 3593; viper authors missiles 1 (line 3882) only. No template authors bounty, counts_as_kill, escorts or escort_roles, so those take the defaults 0, true, 0 and null (ShipEntity.m:559, 1529, 680, 1543). A fuzzy boolean `yes` is the probability 1, `no` 0, and a number its float32 (0.95 -> 0.949999988079071, 0.65 -> 0.6499999761581421). The viper authors has_escape_pod (line 3845; compiled since plan 27-07) and the adder and others author has_ecm (compiled since plan 34-12).",
     "DATA-17 (plan 21-08, tracer): asp, the first record beyond the nine, from oolite_template_asp (shipdata.plist lines 388-514), child asp at lines 4285-4287 through like_ship: ai_type oolite-pirateAI.js (390), auto_ai yes (391) and auto_weapons yes (392) as probability 1, fuel 70 (461), has_fuel_injection 0.5 (463), has_scoop 0.99 (464; the float32 0.9900000095367432), max_missiles 1 (497), missiles 1 (499), scoop_position \"0.0 -6.22 17.48\" (503), weapon_facings 3 (509: forward and aft open, no aft_weapon_type authored, so aft compiles to EQ_WEAPON_NONE); no bounty, counts_as_kill, escorts or escort_roles is authored, so those take 0, true, 0 and null; the hull is oolite_asp.dat with its own models/asp.glb",
     "DATA-17 (plan 21-08), the worked examples beyond the Asp: anaconda authors aft_weapon_type WEAPON_PULSE_LASER with weapon_facings 15 (its aft bit is open), so aftWeapon is EQ_WEAPON_PULSE_LASER; boa-mk2 compiles from oolite_boa-mk2.dat (the hyphen the converter's and the schema's model patterns now allow) and authors aft_weapon_type WEAPON_BEAM_LASER; cobra3-pirate is the one record that authors a bounty (50) and owns models/cobra3-pirate.glb beside the player's models/cobra3.glb; morayMED shares oolite_moray.dat with moray and owns models/moraymed.glb (the key lower-cased, so it passes the client's lower-case NPC_GLB_PATH_PATTERN); viper-interceptor authors forward_weapon_type WEAPON_MILITARY_LASER and has_fuel_injection yes. The six aft-armed records are anaconda, anaconda-pirate, boa, boa-pirate, boa-mk2 and boa-mk2-pirate; the other 23 compile aft to EQ_WEAPON_NONE, and none of the 29 authors a port or starboard type, accuracy, reaction_time or scanner_range (the build refuses those keys).",
     "plan 23-37: weaponFacings is weapon_facings masked with 15 (ShipEntity.m:298), read through like_ship from the templates in shipdata.plist: adder 1 (160), anaconda 15 (361), asp 3 (509), boa-mk2 15 (935), cobra3-pirate 15 (oolite_template_cobra3, 1348), cobramk1 3 (1559), gecko 1 (2330), krait 1 (2561), mamba 1 (2641), moray 15 (2848), morayMED 1 (2899, overriding the moray parent), shuttle 0 (3542), sidewinder 1 (3598), viper 1 (3963), viper-interceptor 1 (4102); turretCount counts the subentities with type ball_turret (OOShipRegistry.m:1419, ShipEntity.m:6076-6087): no NPC template declares one (the only authored subentity type in shipdata.plist is flasher), so every example is 0, as is the default of a hull without subentities",
     "DATA-10 (plan 27-07): hasEscapePod is has_escape_pod as a fuzzy float32 probability (yes 1, no 0, a number its Math.fround value, absent 0, the oo_fuzzyBooleanForKey default no of ShipEntity.m:340-341), read through like_ship from the templates in shipdata.plist: viper yes (line 3845 of oolite_template_viper) gives 1; viper-interceptor yes (line 3985 of oolite_template_viper-interceptor) gives 1; boa-mk2 yes (line 882 of oolite_template_boa-mk2) gives 1; anaconda 0.95 (line 296 of oolite_template_anaconda) gives Math.fround(0.95) 0.949999988079071; cobra3-pirate 0.85 (line 1404 of oolite_template_cobra3-pirate, overriding the 0.95 of oolite_template_cobra3 at line 1306) gives Math.fround(0.85) 0.8500000238418579; adder, sidewinder, shuttle, gecko, cobramk1, krait, mamba, moray, asp and morayMED (through oolite_template_moray) author none, so 0. heatInsulation is heat_insulation as a float32, default 1.0 (oo_floatForKey with default 1.0 without a heat shield, ShipEntity.m:697); shipdata.plist authors it only on the alloy 0.2 (line 181), the asteroid 5 (552), the barrel 0.3 (611), the boulder 3 (970) and the four cinder templates 10000 (1175, 1182, 1190, 1197), none of them in the NPC roster, so every example and the default carry 1",
     "plan 27-08 (D-09): cobra3-player, the doppelganger record, from the child cobra3-player (shipdata.plist lines 4379-4382, like_ship oolite_template_cobra3-player) through oolite_template_cobra3-player (lines 1437-1443: forward_weapon_type WEAPON_PULSE_LASER at 1441, roles player at 1442) and oolite_template_cobra3 (lines 1226-1352): aft_eject_position \"0.0 -13.25 -23.8\" (1228), ai_type oolite-traderAI.js (1229), auto_ai yes (1230), auto_weapons yes (1231), energy_recharge_rate 4 (1296), fuel 70 (1304), has_escape_pod 0.95 (1306), has_scoop 0.95 (1307), likely_cargo 15 (1309), max_cargo 20 (1332), max_energy 256 (1333), max_flight_pitch 1 (1334), max_flight_roll 2 (1335), max_flight_speed 350 (1336), max_missiles 4 (1337), missiles 3 (1339), model oolite_cobra3.dat (1340), name \"Cobra Mark III\" (1341), scoop_position \"0.0 -5.5 25.0\" (1342), thrust 32 (1343), weapon_facings 15 (1348) and the four weapon positions (1349-1352); no scan_class, bounty, hyperspace_motor, explosion_type or heat_insulation is authored, so CLASS_NEUTRAL, 0, true, null and 1. The mesh is the player's oolite_cobra3.dat, so mass, radius and boundingBox equal the cobra3-pirate example's; the record owns models/cobra3-player.glb beside the player's unmerged models/cobra3.glb",
-    "plan 27-08 (D-08): escape-capsule, from the child escape-capsule (shipdata.plist lines 4414-4417) through oolite_template_escape-capsule (lines 2085-2132): aft_eject_position \"0.0 0.0 -2.0\" (2086), ai_type oolite-shuttleAI.js (2087), energy_recharge_rate 2 (2089), explosion_type (oolite-builtin-slowcloud, oolite-builtin-fastspark, oolite-builtin-flash) (2096, the only explosion_type in the catalogue, copied in authored order), forward_weapon_type WEAPON_NONE (2097), hyperspace_motor no (2098), max_energy 25 (2117), max_flight_pitch 0.5 (2118), max_flight_roll 0.5 (2119), max_flight_speed 50 (2120), missiles 0 (2122, so max_missiles 0), model oolite_escape_capsule.dat (2123), name \"Escape capsule\" (2124), roles escape-capsule (2125), scan_class CLASS_CARGO (2126), thrust 5 (2127) and the four weapon positions (2128-2131); no weapon_facings, so VALID_WEAPON_FACINGS 15; no auto_ai, auto_weapons, has_scoop, has_fuel_injection, fuel, likely_cargo, max_cargo, scoop_position, has_escape_pod or heat_insulation, so 1, 0, 0, 0, 0, 0, 0, [0, 0, 0], 0 and 1. boundingBox: the float32 vertex extremes of oolite_escape_capsule.dat (1172 vertices) from an independent scratch script, min [-3.57946, -2.19937, -3.08296], max [3.57946, 5.35338, 3.08296]; radius: the farthest vertex from the origin, the same script; mass: 20 x the octree volume at the small depth 4 (span size about 7.36 < 20, OOMesh.m:597-608), cross-checked by the float64 worked example in tools/oolite-ingest/convert/ship-mass.test.ts"
+    "plan 27-08 (D-08): escape-capsule, from the child escape-capsule (shipdata.plist lines 4414-4417) through oolite_template_escape-capsule (lines 2085-2132): aft_eject_position \"0.0 0.0 -2.0\" (2086), ai_type oolite-shuttleAI.js (2087), energy_recharge_rate 2 (2089), explosion_type (oolite-builtin-slowcloud, oolite-builtin-fastspark, oolite-builtin-flash) (2096, the only explosion_type in the catalogue, copied in authored order), forward_weapon_type WEAPON_NONE (2097), hyperspace_motor no (2098), max_energy 25 (2117), max_flight_pitch 0.5 (2118), max_flight_roll 0.5 (2119), max_flight_speed 50 (2120), missiles 0 (2122, so max_missiles 0), model oolite_escape_capsule.dat (2123), name \"Escape capsule\" (2124), roles escape-capsule (2125), scan_class CLASS_CARGO (2126), thrust 5 (2127) and the four weapon positions (2128-2131); no weapon_facings, so VALID_WEAPON_FACINGS 15; no auto_ai, auto_weapons, has_scoop, has_fuel_injection, fuel, likely_cargo, max_cargo, scoop_position, has_escape_pod or heat_insulation, so 1, 0, 0, 0, 0, 0, 0, [0, 0, 0], 0 and 1. boundingBox: the float32 vertex extremes of oolite_escape_capsule.dat (1172 vertices) from an independent scratch script, min [-3.57946, -2.19937, -3.08296], max [3.57946, 5.35338, 3.08296]; radius: the farthest vertex from the origin, the same script; mass: 20 x the octree volume at the small depth 4 (span size about 7.36 < 20, OOMesh.m:597-608), cross-checked by the float64 worked example in tools/oolite-ingest/convert/ship-mass.test.ts",
+    "DATA-19 (plan 34-12): hasEcm is has_ecm as a fuzzy float32 probability (yes 1, a number its float32, absent 0, the default no of ShipEntity.m:336), missileLaunchPosition is missile_launch_position and exhaust the exhaust lines in their authored order, position first and scale last (OOExhaustPlumeEntity.m:69-83), every number as float32. Lines of shipdata.plist, has_ecm / missile_launch_position / exhaust: viper 3844 / 3881 / 3837-3841; adder 121 / 149 / 118; sidewinder none / 3592 / 3567; shuttle none / 3536 / 3506-3510; gecko none / 2323 / 2284; cobramk1 none / 1548 / 1514-1518; krait none / 2554 / 2518-2522; mamba none / 2634 / 2592-2596; moray, and morayMED through it, none / 2837 / 2793; asp 462 / 498 / 458; anaconda 295 / 350 / 286-291; boa-mk2 881 / 924 / 873-877; cobra3-pirate 1403, over the 0.15 of oolite_template_cobra3 at 1305 / 1338 / 1297-1301; cobra3-player 1305 / 1338 / 1297-1301; viper-interceptor 3984 / 4021 / 3975-3980; escape-capsule none / 2121 / 2090-2095. No record authors missile_role or missile_load_time (the build refuses both)."
   ]
 }

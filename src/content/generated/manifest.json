@@ -1131,9 +1131,9 @@
       "sha256": "ee891c283be28784536b6e330196dfa5c5da80eb8002318a8eaee476296e4a6e"
     },
     {
-      "bytes": 61700,
+      "bytes": 78438,
       "path": "src/content/generated/ships-npc.json",
-      "sha256": "aca370aef6e9b661362f9ee50f6b59fd85501979c023b1e193238d9298875362"
+      "sha256": "f463626f21fd7bc44645ef5fd9f4a60843d300832fdd28574cff3ecb3c3ace76"
     },
     {
       "bytes": 107319,
