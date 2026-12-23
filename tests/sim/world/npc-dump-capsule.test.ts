@@ -69,6 +69,18 @@ describe("a pirate that dumps a salvaged escape capsule", () => {
     expect(currentHold(world, pirate, WITH_CAPSULE)).toEqual([FOOD]);
   });
 
+  it("should give it its launch point as its destination", () => {
+    const world = createWorld(24);
+    const pirate = spawnPirate(world, [CAPSULE_ENTRY]);
+
+    dumpOne(world, pirate, WITH_CAPSULE);
+
+    // A relaunched capsule keeps its launch point (FIDELITY E-455); an
+    // abandoned ship's own capsule gets the witchpoint.
+    const capsule = onlyReleased(world, pirate);
+    expect(capsule.nav.destination).toEqual(capsule.position);
+  });
+
   it("should start it at the eject point pushed clear of the hull by the capsule's radius", () => {
     const world = createWorld(24);
     const pirate = spawnPirate(world, [CAPSULE_ENTRY]);

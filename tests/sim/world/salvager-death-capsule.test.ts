@@ -64,6 +64,23 @@ describe("a salvager destroyed with a scooped escape capsule in its hold", () =>
     ).toEqual([]);
   });
 
+  it("should give the capsule its launch point as its destination", () => {
+    const { world, salvager } = scene([CAPSULE_ENTRY, FOOD]);
+
+    killShip(world, salvager.id, PLAYER_ID, [], {
+      tick: TICK,
+      content: WITH_CAPSULE,
+    });
+
+    // A relaunched capsule keeps its launch point (FIDELITY E-455); an
+    // abandoned ship's own capsule gets the witchpoint.
+    const capsules = released(world).filter(
+      (entity) => entity.specKey === ESCAPE_CAPSULE_KEY,
+    );
+    expect(capsules).toHaveLength(1);
+    expect(capsules[0]?.nav.destination).toEqual(capsules[0]?.position);
+  });
+
   it("should put the capsule where the pod of slaves would have been, and every other piece where it was", () => {
     // Arrange: the same death with and without the capsule model.
     const asCapsule = scene([CAPSULE_ENTRY, FOOD]);
