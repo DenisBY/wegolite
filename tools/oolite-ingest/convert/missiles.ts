@@ -27,11 +27,20 @@ import {
   type MissileShipKey,
 } from "../../../src/content/schemas/ship-missile.js";
 import { exhaustExtra } from "./exhaust.js";
-import { npcGlbFile } from "./glb.js";
+import type { ParsedMesh } from "./dat.js";
+import { EMITTED_ENTRIES, MODEL_SOURCE_FILES, npcGlbFile } from "./glb.js";
+import { emitShipHulls } from "./ship-hulls.js";
 import type { EmittedShips, ShipCatalogue } from "./ships.js";
 
 /** Where the missile catalogue is written, repository-relative. */
 export const MISSILES_PATH = "src/content/generated/ships-missiles.json";
+
+/**
+ * Where the missile hulls are written, repository-relative. Not in
+ * `ships-hulls.json`, which every session start fetches.
+ */
+export const MISSILE_HULLS_PATH =
+  "src/content/generated/ships-missile-hulls.json";
 
 /** The compiled missiles, in catalogue order. */
 export const MISSILE_SHIP_KEYS = [
@@ -127,6 +136,22 @@ function compileMissile(
     return fail(key, "the entry has no model");
   }
 
+  // The GLB is built from this record's own model and owned by this key alone.
+  const file = npcGlbFile(key);
+  const owners = EMITTED_ENTRIES[file] ?? [];
+  const sources = MODEL_SOURCE_FILES[file] ?? [];
+  if (
+    owners.length !== 1 ||
+    owners[0] !== key ||
+    sources.length !== 1 ||
+    sources[0] !== entry.model
+  ) {
+    return fail(
+      key,
+      `${file} is not emitted from ${entry.model} alone for "${key}"`,
+    );
+  }
+
   const { extras } = entry;
   const scriptInfo = extras["script_info"];
   if (!isDictionary(scriptInfo)) {
@@ -154,7 +179,7 @@ function compileMissile(
     missileType,
     name: extras["name"],
     model: entry.model,
-    glb: `models/${npcGlbFile(key)}`,
+    glb: `models/${file}`,
     mass: masses.get(key),
     radius: radii.get(key),
     scanClass: extras["scan_class"],
@@ -220,4 +245,20 @@ export function emitMissiles(
       "utf8",
     ),
   };
+}
+
+/**
+ * Serialise the missiles' octrees and collision radii in the format of
+ * `ships-hulls.json`, in `MISSILE_SHIP_KEYS` order.
+ */
+export function emitMissileHulls(
+  catalogue: ShipCatalogue,
+  models: Readonly<Record<string, ParsedMesh>>,
+): EmittedShips {
+  return emitShipHulls(
+    catalogue,
+    models,
+    MISSILE_SHIP_KEYS,
+    MISSILE_HULLS_PATH,
+  );
 }

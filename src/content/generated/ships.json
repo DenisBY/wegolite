@@ -6147,7 +6147,7 @@
       "kind": "absent"
     },
     "model": "oolite_missile_hardhead.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "missile",
       "EQ_HARDENED_MISSILE"
@@ -7624,7 +7624,7 @@
       "kind": "absent"
     },
     "model": "oolite_missile.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "missile",
       "EQ_MISSILE"
@@ -17035,7 +17035,7 @@
       "kind": "absent"
     },
     "model": "oolite_missile_hardhead.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "missile",
       "EQ_HARDENED_MISSILE"
@@ -18458,7 +18458,7 @@
       "kind": "absent"
     },
     "model": "oolite_missile.dat",
-    "modelVendored": false,
+    "modelVendored": true,
     "roles": [
       "missile",
       "EQ_MISSILE"

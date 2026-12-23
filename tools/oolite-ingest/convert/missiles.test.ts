@@ -18,19 +18,26 @@ import { isContentError } from "../content-error.js";
 import type { ContentError } from "../content-error.js";
 import { parseOpenStep } from "../openstep/parser.js";
 import type { PlistValue } from "../openstep/plist-value.js";
+import { parseDat } from "./dat.js";
+import type { ParsedMesh } from "./dat.js";
 import {
-  MISSILES_PATH,
   MISSILE_SHIP_KEYS,
   compileMissiles,
   emitMissiles,
 } from "./missiles.js";
+import { computeShipMasses } from "./ship-mass.js";
+import { computeShipRadii } from "./ship-radius.js";
 import { compileShips } from "./ships.js";
 import type { ShipCatalogue } from "./ships.js";
 
 const REPO = new URL("../../../", import.meta.url);
 
+function readText(relative: string): string {
+  return readFileSync(new URL(relative, REPO), "utf8");
+}
+
 function load(relative: string): PlistValue {
-  return parseOpenStep(readFileSync(new URL(relative, REPO), "utf8"), relative);
+  return parseOpenStep(readText(relative), relative);
 }
 
 const catalogue: ShipCatalogue = compileShips(
@@ -215,15 +222,27 @@ describe("compileMissiles", () => {
     );
   });
 
-  it("should refuse the two entries swapped", () => {
+  it("should refuse a model that its own GLB is not built from", () => {
+    expectRefused(
+      changed("missile", (entry) => ({
+        ...entry,
+        model: "oolite_missile_hardhead.dat",
+      })),
+      "missile",
+      "missile.glb is not emitted from oolite_missile_hardhead.dat",
+    );
+  });
+
+  it("should refuse the two entries swapped, each keeping its own model", () => {
     const standard = entryOf("missile");
     const hardened = entryOf("ecm-proof-missile");
     const swapped: ShipCatalogue = {
       ...catalogue,
       entries: catalogue.entries.map((entry) => {
-        if (entry.key === "missile") return { ...hardened, key: entry.key };
+        if (entry.key === "missile")
+          return { ...hardened, key: entry.key, model: entry.model };
         if (entry.key === "ecm-proof-missile") {
-          return { ...standard, key: entry.key };
+          return { ...standard, key: entry.key, model: entry.model };
         }
         return entry;
       }),
@@ -399,12 +418,23 @@ describe("the exhaust of a missile", () => {
   });
 });
 
-describe("emitMissiles", () => {
-  it("should write the compiled records to the generated path", () => {
-    const emitted = emitMissiles(catalogue, masses, radii);
-    expect(emitted.path).toBe(MISSILES_PATH);
-    expect(JSON.parse(Buffer.from(emitted.bytes).toString("utf8"))).toEqual(
-      compileMissiles(catalogue, masses, radii),
+describe("the emitted files", () => {
+  const meshes: Record<string, ParsedMesh> = {};
+  for (const key of MISSILE_SHIP_KEYS) {
+    const model = entryOf(key).model ?? "";
+    const file = `third_party/oolite/Models/${model}`;
+    meshes[model] = parseDat(readText(file), file);
+  }
+
+  it("should be the committed catalogue, measured from the vendored meshes", () => {
+    const emitted = emitMissiles(
+      catalogue,
+      computeShipMasses(MISSILE_SHIP_KEYS, catalogue, meshes),
+      computeShipRadii(MISSILE_SHIP_KEYS, catalogue, meshes),
+    );
+    expect(emitted.path).toBe("src/content/generated/ships-missiles.json");
+    expect(Buffer.from(emitted.bytes).toString("utf8")).toBe(
+      readText(emitted.path),
     );
   });
 });

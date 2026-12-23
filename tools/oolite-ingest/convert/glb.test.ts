@@ -36,6 +36,7 @@ import {
   LEGACY_TEXTURED_ENTRIES,
   MODEL_SOURCE_FILES,
   MERGED_NPC_GLBS,
+  MISSILE_GLBS,
   NPC_SHIP_GLBS,
   buildCobraGlb,
   buildStationGlb,
@@ -1579,9 +1580,9 @@ describe("the police Viper flashers (plan 25-17)", () => {
     },
   );
 
-  it("leaves every other NPC ship and debris GLB without a flasher list", () => {
+  it("leaves every other NPC ship, debris and missile GLB without a flasher list", () => {
     const vipers = new Set<string>(VIPER_FILES.map(([file]) => file));
-    const others = [...NPC_SHIP_GLBS, ...DEBRIS_GLBS].filter(
+    const others = [...NPC_SHIP_GLBS, ...DEBRIS_GLBS, ...MISSILE_GLBS].filter(
       (file) => !vipers.has(file),
     );
     expect(others.length).toBeGreaterThanOrEqual(20);
@@ -1721,6 +1722,38 @@ describe("debris GLBs", () => {
     "%s is pinned by rows, bytes and geometry",
     async (file) => {
       await assertSingleMeshGlb(file, debrisGlbFile);
+    },
+  );
+});
+
+describe("missile GLBs (plan 34-11)", () => {
+  it.each([...MISSILE_GLBS])(
+    "%s is pinned by rows, bytes and geometry",
+    async (file) => {
+      await assertSingleMeshGlb(file, (_model, owner) => npcGlbFile(owner));
+    },
+    // Alone, the first case plans the merge of every NPC hull (rebuildAll).
+    300_000,
+  );
+
+  // The triangle counts are the NFACES of the two .dat files.
+  it.each([
+    ["missile.glb", 190, "oolite_missile_diffuse"],
+    ["ecm-proof-missile.glb", 358, "oolite_missile_hardhead_diffuse"],
+  ])(
+    "%s draws %i triangles with one glowing hull material",
+    (file, triangles, texture) => {
+      const { json } = readChunks(readRepoBytes(`public/models/${file}`));
+      expect(json.materials.map((material) => material.name)).toEqual(["Hull"]);
+      const hull = at(json.materials, 0);
+      expect(
+        imageUri(json, hull.pbrMetallicRoughness.baseColorTexture?.index),
+      ).toBe(`../textures/${texture}.webp`);
+      expect(imageUri(json, hull.emissiveTexture?.index)).toBe(
+        `../textures/${texture}_emissive.png`,
+      );
+      const primitive = at(at(json.meshes, 0).primitives, 0);
+      expect(at(json.accessors, primitive.indices).count).toBe(triangles * 3);
     },
   );
 });
@@ -1868,7 +1901,7 @@ describe("the NPC GLB naming rule", () => {
       "dodecahedron.glb",
       "icosahedron.glb",
     ];
-    for (const rows of [NPC_SHIP_GLBS, DEBRIS_GLBS]) {
+    for (const rows of [NPC_SHIP_GLBS, DEBRIS_GLBS, MISSILE_GLBS]) {
       expect([...rows]).toEqual(
         [...rows].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       );
@@ -1880,7 +1913,15 @@ describe("the NPC GLB naming rule", () => {
     for (const debris of DEBRIS_GLBS) {
       expect(NPC_SHIP_GLBS).not.toContain(debris);
     }
-    const expected = [...composites, ...NPC_SHIP_GLBS, ...DEBRIS_GLBS].sort();
+    for (const missile of MISSILE_GLBS) {
+      expect([...NPC_SHIP_GLBS, ...DEBRIS_GLBS]).not.toContain(missile);
+    }
+    const expected = [
+      ...composites,
+      ...NPC_SHIP_GLBS,
+      ...DEBRIS_GLBS,
+      ...MISSILE_GLBS,
+    ].sort();
     expect(Object.keys(EMITTED_ENTRIES).sort()).toEqual(expected);
     expect(Object.keys(MODEL_SOURCE_FILES).sort()).toEqual(expected);
   });

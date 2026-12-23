@@ -121,7 +121,28 @@ originals, vendored from the pinned Oolite commit and redistributed under
 CC BY-NC-SA 3.0, never GPL, with attribution to the Oolite contributors,
 non-commercial use only and share-alike terms. Each file that Wegolite's build
 derives from them is a derivative work of the original it names in `ASSETS.md`
-and remains under the same licence.
+and remains under the same licence. Those derived files are the two models
+`public/models/missile.glb` and `public/models/ecm-proof-missile.glb`, converted
+from `oolite_missile.dat` and `oolite_missile_hardhead.dat`; their textures
+`public/textures/oolite_missile_diffuse.webp` and
+`public/textures/oolite_missile_hardhead_diffuse.webp` (re-encoded to WebP) and
+`public/textures/oolite_missile_diffuse_emissive.png` and
+`public/textures/oolite_missile_hardhead_diffuse_emissive.png` (the greyscale
+emissive maps baked from the diffuse alpha channels); and
+`public/textures/oolite-exhaust-blur.png`, a byte-identical copy.
+
+The generated missile catalogue `src/content/generated/ships-missiles.json` is
+compiled at build time from the vendored Oolite `shipdata.plist` missile entries
+(with `like_ship` resolved: the standard and the hardened missile; for each, its
+equipment key, name, model, scan class, flight figures, energy, warhead figures,
+answer to an E.C.M. pulse, exhaust plume and `explosion_type`) and from the
+vendored Oolite `.dat` models: the `mass` and `radius` of each record are
+computed from its model as for `ships-npc.json`. The generated hull file
+`src/content/generated/ships-missile-hulls.json` carries the octree and the
+collision radius of each of the two models, as `ships-hulls.json` does. Both are
+derivative works of `shipdata.plist` and of those models and remain
+CC BY-NC-SA 3.0, never GPL, with attribution to the Oolite contributors,
+non-commercial use only and share-alike terms.
 
 The generated dock-port record `src/content/generated/dock-port.json` is
 measured at build time from the vendored Oolite `.dat` models (`oolite_coriolis`,
