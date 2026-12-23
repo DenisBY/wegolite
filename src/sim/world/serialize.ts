@@ -48,6 +48,7 @@ import {
 } from "./limits.js";
 import {
   sanitizeBuoyStates,
+  sanitizeEcmBlasts,
   sanitizeGroups,
   sanitizePopulator,
   sanitizeStaticHealth,
@@ -56,12 +57,14 @@ import {
 import {
   isNeverSpawned,
   isPristineBuoyStates,
+  isPristineEcmBlasts,
   isPristineGroups,
   isPristinePopulator,
   isPristineStaticHealth,
   isPristineStation,
 } from "./world.js";
 import type {
+  EcmBlast,
   GroupRecord,
   PopulatorClock,
   StationPending,
@@ -457,6 +460,21 @@ function pendingToken(entry: StationPending): string {
 }
 
 /**
+ * The E.C.M. line (FOUND-23, plan 34-04): the label `ecm:` then every running
+ * blast as `owner,x,y,z,startTick,pulsesLeft`, in the order they were fired,
+ * joined by `/`. `hashWorld` prints it only while the list is not empty, after
+ * the `station:` line and before the combat line.
+ */
+export function serializeEcmBlasts(blasts: readonly EcmBlast[]): string {
+  return `ecm:${blasts.map(serializeEcmBlast).join("/")}`;
+}
+
+function serializeEcmBlast(blast: EcmBlast): string {
+  const { x, y, z } = blast.position;
+  return `${int(blast.ownerId)},${canon(x)},${canon(y)},${canon(z)},${int(blast.startTick)},${int(blast.pulsesLeft)}`;
+}
+
+/**
  * The world's contribution to the hash text: "" while the world has never
  * spawned anything, otherwise `worldSeed=`, `nextId=`, `rng=` and `aiDropped=`
  * lines followed by one entity line per live non-dead entity in ascending id
@@ -507,14 +525,16 @@ export function entityHashes(world: World): [EntityId, string][] {
  * precedes the combat line under the same rule, printed only when
  * `world.buoys` is not pristine. The v5 world records (FOUND-20, plan 21-06)
  * follow the buoys line as `groups:`, `repop:` and `station:`, each under the
- * same rule. A hash call can mutate the world:
+ * same rule, and the running E.C.M. blasts (FOUND-23, plan 34-04) follow them
+ * as `ecm:`, still before the combat line. A hash call can mutate the world:
  * `sanitizeStaticHealth` repairs `world.staticHealth` and `sanitizeBuoyStates`
  * repairs `world.buoys` in place before printing (so a poisoned buoy can
  * neither reach `canon`, which throws on a non-finite number, nor read as
  * pristine), and `sanitizeGroups`, `sanitizePopulator` and `sanitizeStation`
  * do the same for the v5 records (a malformed or unsorted list is repaired
- * first, so equal content always prints the same text), as the existing `sanitizeCombat(combat)` call already repairs the
- * combat state. That reaches callers that read like pure reads: the `?test=1`
+ * first, so equal content always prints the same text) and `sanitizeEcmBlasts`
+ * for the blasts, as the existing `sanitizeCombat(combat)` call already repairs
+ * the combat state. That reaches callers that read like pure reads: the `?test=1`
  * probe's `worldHash` (`src/app/session/probe-publisher.ts:171-179`) and the
  * acceptance detectors (`tests/acceptance/detectors.ts`). The mutation is harmless there because it
  * changes a value only when the state is already corrupt.
@@ -533,6 +553,7 @@ export function hashWorld(
     sanitizeGroups(world);
     sanitizePopulator(world);
     sanitizeStation(world);
+    sanitizeEcmBlasts(world);
     if (!isPristineStaticHealth(world.staticHealth)) {
       text += `\n${serializeStaticHealth(world.staticHealth)}`;
     }
@@ -549,6 +570,10 @@ export function hashWorld(
     }
     if (!isPristineStation(world.station)) {
       text += `\n${serializeStation(world.station)}`;
+    }
+    // The running E.C.M. blasts (FOUND-23), the last world line.
+    if (!isPristineEcmBlasts(world.ecmBlasts)) {
+      text += `\n${serializeEcmBlasts(world.ecmBlasts)}`;
     }
   }
   if (combat !== undefined) {

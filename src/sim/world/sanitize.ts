@@ -120,6 +120,7 @@ import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   FIRST_DYNAMIC_ID,
+  MAIN_STATION_ID,
   NO_ENTITY,
   PLAYER_ID,
   SCAN_CLASSES,
@@ -129,11 +130,13 @@ import {
   BUOY_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
   COMMODITY_KEY_PATTERN,
+  ECM_BLAST_PULSES,
   MAX_ACCURACY,
   MAX_AI_PARAMS_KEYS,
   MAX_BOUNTY,
   MAX_BUOY_OFFSET,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_ECM_BLASTS,
   MAX_ENERGY_RECHARGE_RATE,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
@@ -191,6 +194,7 @@ import {
   createStationRecord,
 } from "./world.js";
 import type {
+  EcmBlast,
   GroupRecord,
   StationPending,
   StationRecord,
@@ -1787,4 +1791,61 @@ export function sanitizePopulator(world: World): number {
   const rolls = cleanUint32(populator.rolls);
   populator.rolls = rolls.value;
   return (nextTick.repaired ? 1 : 0) + (rolls.repaired ? 1 : 0);
+}
+
+/**
+ * Repair `world.ecmBlasts` in place (FOUND-23, plan 34-04); returns 1 when the
+ * list changed, else 0. A list that is not an array becomes empty. An entry
+ * the parser would refuse is dropped (`isEcmBlast`, read against the store's
+ * `nextId`; the owner need not be alive), as is a second blast of one owner
+ * and start tick (the first stays); the rest keeps its order and is cut to its
+ * first `MAX_ECM_BLASTS`. A valid list keeps its array identity. Never throws.
+ */
+export function sanitizeEcmBlasts(world: World): number {
+  const current: unknown = world.ecmBlasts;
+  if (!isUnknownArray(current)) {
+    world.ecmBlasts = [];
+    return 1;
+  }
+  if (current.length === 0) return 0;
+  const nextId = world.store.nextId;
+  const started = new Set<string>();
+  const kept: EcmBlast[] = [];
+  for (const entry of current) {
+    if (kept.length >= MAX_ECM_BLASTS) break;
+    if (!isEcmBlast(entry, nextId)) continue;
+    const start = `${String(entry.ownerId)}:${String(entry.startTick)}`;
+    if (started.has(start)) continue;
+    started.add(start);
+    kept.push(entry);
+  }
+  if (kept.length === current.length) return 0;
+  world.ecmBlasts = kept;
+  return 1;
+}
+
+/**
+ * Whether `entry` is exactly one running blast: an owner that is the main
+ * station or an issued id from the player's up, a bounded position, a uint32
+ * start tick and 1 to `ECM_BLAST_PULSES` pulses left.
+ */
+function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
+  if (
+    !isObject(entry) ||
+    !hasExactKeys(entry, ["ownerId", "position", "startTick", "pulsesLeft"])
+  ) {
+    return false;
+  }
+  const { ownerId, position } = entry;
+  return (
+    (ownerId === MAIN_STATION_ID ||
+      (isIdAtLeast(ownerId, PLAYER_ID) && ownerId < nextId)) &&
+    isObject(position) &&
+    hasExactKeys(position, ["x", "y", "z"]) &&
+    Object.values(position).every(
+      (v) => typeof v === "number" && isBounded(v),
+    ) &&
+    isIdAtLeast(entry["startTick"], 0) &&
+    isIntegerIn(entry["pulsesLeft"], 1, ECM_BLAST_PULSES)
+  );
 }

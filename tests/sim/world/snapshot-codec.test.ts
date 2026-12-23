@@ -30,6 +30,7 @@ import {
 import {
   MAX_ENERGY_RECHARGE_RATE,
   MAX_AI_PARAMS_KEYS,
+  MAX_ECM_BLASTS,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
@@ -5543,6 +5544,177 @@ describe("the next launch tick and the E.C.M. fitting in the snapshot (FOUND-23,
     // Assert
     expect(() => snapshotWorld(broken)).toThrow(SnapshotError);
     expect(Object.is(written?.nextMissileTick, 0)).toBe(true);
+  });
+});
+
+/** A legal blast of the main station in the JSON form of the snapshot. */
+const BLAST = {
+  ownerId: 3,
+  position: { x: 1.5, y: -2, z: 0 },
+  startTick: 40,
+  pulsesLeft: 4,
+};
+
+/** `count` legal blasts of ship 101, one per tick. */
+const blastRun = (count: number): (typeof BLAST)[] =>
+  Array.from({ length: count }, (_, i) => ({
+    ...BLAST,
+    ownerId: 101,
+    startTick: i,
+  }));
+
+/** Rows as in `RECORD_REJECTIONS`: `richWorld` with one list written into it. */
+const BLAST_REJECTIONS: readonly (readonly [
+  string,
+  string,
+  unknown,
+  SnapshotErrorReason,
+])[] = [
+  ["a list that is an object", "ecmBlasts", {}, "type"],
+  ["a list that is null", "ecmBlasts", null, "type"],
+  [
+    "257 blasts, before it reads one",
+    "ecmBlasts",
+    [null, ...blastRun(MAX_ECM_BLASTS)],
+    "range",
+  ],
+  ["a null entry", "ecmBlasts[1]", [BLAST, null], "not-object"],
+  [
+    "an entry with an extra key",
+    "ecmBlasts[0]",
+    [{ ...BLAST, radius: 6400 }],
+    "unknown-key",
+  ],
+  [
+    "a position with an extra key",
+    "ecmBlasts[0].position",
+    [{ ...BLAST, position: { ...BLAST.position, w: 1 } }],
+    "unknown-key",
+  ],
+  ...(
+    [
+      ["no entity", 0],
+      ["the planet", 1],
+      ["a buoy", 4],
+      ["the last reserved static id", 99],
+      ["a fraction", 101.5],
+      ["a negative id", -101],
+      ["the next id, never issued", 105],
+      ["an id above uint32", 2 ** 32],
+    ] as const
+  ).map(
+    ([name, ownerId]) =>
+      [
+        `an owner that is ${name}`,
+        "ecmBlasts[0].ownerId",
+        [{ ...BLAST, ownerId }],
+        "entity-id",
+      ] as const,
+  ),
+  [
+    "an owner that is a string",
+    "ecmBlasts[0].ownerId",
+    [{ ...BLAST, ownerId: "101" }],
+    "type",
+  ],
+  [
+    "a second blast of one owner and tick",
+    "ecmBlasts[2]",
+    [BLAST, { ...BLAST, ownerId: 101 }, { ...BLAST, pulsesLeft: 1 }],
+    "entity-id",
+  ],
+  [
+    "a missing position",
+    "ecmBlasts[0].position",
+    [{ ...BLAST, position: undefined }],
+    "not-object",
+  ],
+  [
+    "a NaN coordinate",
+    "ecmBlasts[0].position.y",
+    [{ ...BLAST, position: { x: 0, y: Number.NaN, z: 0 } }],
+    "non-finite",
+  ],
+  [
+    "a coordinate past the magnitude cap",
+    "ecmBlasts[0].position.z",
+    [{ ...BLAST, position: { x: 0, y: 0, z: 2 * MAX_ENTITY_MAGNITUDE } }],
+    "magnitude",
+  ],
+  ...[-1, 1.5, 2 ** 32, "40"].map(
+    (startTick) =>
+      [
+        `a start tick of ${JSON.stringify(startTick)}`,
+        "ecmBlasts[0].startTick",
+        [{ ...BLAST, startTick }],
+        "counter",
+      ] as const,
+  ),
+  ...[0, 5, 1.5, -1].map(
+    (pulsesLeft) =>
+      [
+        `${String(pulsesLeft)} pulses left`,
+        "ecmBlasts[0].pulsesLeft",
+        [{ ...BLAST, pulsesLeft }],
+        "range",
+      ] as const,
+  ),
+];
+
+describe("the E.C.M. blasts at the snapshot boundary (FOUND-23, D-09, T-34-08, T-34-09)", () => {
+  it.each(BLAST_REJECTIONS)(
+    "should reject %s, naming %s",
+    (_name, at, list, reason) => {
+      // Arrange: entities 101 to 103 live, 104 issued and gone, nextId 105.
+      const snapshot = jsonOf(richWorld());
+      snapshot.ecmBlasts = list;
+
+      // Act and assert
+      expect(reasonOf(snapshot)).toBe(reason);
+      expect(() => parseWorldSnapshot(snapshot)).toThrow(`snapshot.${at}`);
+    },
+  );
+
+  it("should reject an own __proto__ key in an entry", () => {
+    const snapshot = jsonOf(richWorld());
+    const entry = { ...BLAST };
+    withOwnKey(entry, "__proto__");
+    snapshot.ecmBlasts = [entry];
+
+    expect(reasonOf(snapshot)).toBe("forbidden-key");
+  });
+
+  it.each<[string, unknown]>([
+    ["256 blasts", blastRun(256)],
+    [
+      "every kind of owner, a dead ship among them, in one tick",
+      [3, 100, 101, 104].map((ownerId) => ({ ...BLAST, ownerId })),
+    ],
+    [
+      "two blasts of one owner from different ticks",
+      [BLAST, { ...BLAST, startTick: 41 }],
+    ],
+    [
+      "the bounds of the numbers",
+      [
+        { ...BLAST, startTick: 0, pulsesLeft: 1 },
+        { ...BLAST, startTick: MAX_UINT32, pulsesLeft: 4 },
+        {
+          ...BLAST,
+          position: { x: -MAX_ENTITY_MAGNITUDE, y: 0, z: MAX_ENTITY_MAGNITUDE },
+        },
+      ],
+    ],
+  ])("should accept %s and return them as they are", (_name, list) => {
+    // Arrange
+    const snapshot = jsonOf(richWorld());
+    snapshot.ecmBlasts = list;
+
+    // Act
+    const parsed = parseWorldSnapshot(snapshot);
+
+    // Assert
+    expect(parsed.ecmBlasts).toEqual(list);
   });
 });
 
