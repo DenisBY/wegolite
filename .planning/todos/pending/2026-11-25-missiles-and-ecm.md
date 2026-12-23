@@ -3,6 +3,7 @@ created: 2026-11-25T18:00:00.000Z
 title: Port missiles and ECM for the player and NPCs
 area: combat
 severity: major
+resolves_phase: 38
 files:
   - src/sim/
 audit_acknowledged:

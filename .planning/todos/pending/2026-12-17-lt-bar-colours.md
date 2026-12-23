@@ -4,6 +4,7 @@ title: Give the LT bar Oolite's colours
 source: Phase 30, plan 30-06
 area: hud
 severity: minor
+resolves_phase: 36
 files:
   - src/render/hud/draw.ts
 audit_acknowledged:

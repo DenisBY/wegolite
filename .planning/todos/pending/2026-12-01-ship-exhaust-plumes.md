@@ -4,6 +4,7 @@ title: Draw Oolite's engine exhaust plumes on the player's Cobra and on NPC ship
 source: Owner, Phase 22.3 UAT (2026-12-01), comparing a real Oolite 1.92 aft-view screenshot with the Cobra's two blue-white plumes at full speed
 area: render
 severity: minor
+resolves_phase: 41
 files:
   - src/render/ (a new plume body, wired where ship hulls are drawn)
   - src/content/generated/ships-client.json (already carries `extras.exhaust`)
