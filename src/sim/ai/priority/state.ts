@@ -12,8 +12,9 @@
  * ivars). The v5 snapshot bounds `params` to `MAX_AI_PARAMS_KEYS` (32) keys
  * and the sanitiser truncates past it (`src/sim/world/sanitize.ts:365-366`,
  * `src/sim/world/snapshot.ts:939`), so D-24 packs the state by lifetime into
- * the 30 keys of `PRIORITY_PARAM_KEYS` (a test caps the list at 30, two spare
- * for Phase 23.1):
+ * the 31 keys of `PRIORITY_PARAM_KEYS` (a test caps the list at 31, one spare
+ * under the 32; D-24's budget was 30, and plan 34-06 revised it with `msl`,
+ * PROJECT.md row "World snapshot version 7"):
  *
  * - one `__cache` key (cleared only in `_reconsider`, `:202`, so a handler
  *   between two thinks reads what the last think cached, `distance()`
@@ -25,7 +26,13 @@
  *   memo; the engine-side ticks in one `timers` array;
  * - `comm` = the constructor's controller scalars `[lastCommSent,
  *   lastCommHeard, playerRoleKnown]` (`:58-63`); no `alert` slot, because the
- *   view derives `alertCondition` (plan 23-34).
+ *   view derives `alertCondition` (plan 23-34);
+ * - `msl` = `[ecmDueTick, launchAdjust]` (plan 34-06, FOUND-23): the tick of
+ *   the ship's own E.C.M. and the missile's launch-adjust flag. It is a key of
+ *   its own, and `timers` was not lengthened, because a longer `timers` tuple
+ *   would change the stored array, and so the hash, of every ship that has
+ *   one. `msl` is stored only while one of its entries is not at its default,
+ *   so an AI that never set one has the params it had before.
  *
  * D-24's "nothing private goes into `cd`, `prole` or `crp`" reads as "no new
  * private slot": no slot added here goes into the shared keys. `cd`'s
@@ -43,7 +50,7 @@
  * | Side     | Keys and entries                                                    | Gate              | The start |
  * |----------|---------------------------------------------------------------------|-------------------|-----------|
  * | identity | `tree`                                                              | the builder       | keeps     |
- * | engine   | `fire`, `def`, `lead`, `timers`, `refs` 3-4, `gp` 1, `dock` 1-4     | `isPriorityBuilt` | keeps     |
+ * | engine   | `fire`, `def`, `lead`, `timers`, `msl`, `refs` 3-4, `gp` 1, `dock` 1-4 | `isPriorityBuilt` | keeps  |
  * | script   | `beh`, `hs`, `tgt`, `stn`, `pln`, `wpgen`, `wp`, `wpi`, `wpcur`, `ws`, `dist`, `icpt`, `lurk`, `cscd`, `ff`, `scan`, `comm`, `__cache`, `__ltcache`, `refs` 0-2 and 5, `gp` 0, `dock` 0 | `isStarted` | resets |
  * | shared   | `cd`, `prole`, `crp` (D-23, `SHARED_PARAM_KEYS`)                    | `isStarted`       | resets    |
  *
@@ -114,7 +121,7 @@ export const PARAM_STRING_LENGTH = 128;
 /** The largest entity id or tick an entry holds (uint32, as `MAX_AI_TICK`). */
 const MAX_ID = 0xffffffff;
 
-/** The `params` keys of the priority AI, frozen, in documentation order (D-24: at most 30). */
+/** The `params` keys of the priority AI, frozen, in documentation order (at most 31: D-24, revised by plan 34-06). */
 export const PRIORITY_PARAM_KEYS = Object.freeze([
   "tree",
   "beh",
@@ -146,6 +153,7 @@ export const PRIORITY_PARAM_KEYS = Object.freeze([
   "__ltcache",
   "scan",
   "timers",
+  "msl",
 ] as const);
 
 export type PriorityParamKey = (typeof PRIORITY_PARAM_KEYS)[number];
@@ -175,6 +183,13 @@ export interface PrioritySlotSource {
   readonly length?: number;
   /** For an array without an exact length: its longest legal length (64 when absent). */
   readonly maxLength?: number;
+  /**
+   * For a packed tuple whose entries have a domain of their own: the largest
+   * value of each entry, which is then an integer from 0 to it. The snapshot
+   * codec checks a params number for its size only, so a tuple with an entry
+   * outside this domain is malformed here.
+   */
+  readonly entryMax?: readonly number[];
   /** The Oolite parameter or controller state it stores (pin 7437f22). */
   readonly oolite: string;
 }
@@ -375,6 +390,14 @@ export const PRIORITY_PARAM_SOURCES = Object.freeze({
     oolite:
       "engine-side ticks, 0 for none: [the message expiry `messageTime` (ShipEntityAI.m), the launch end (the launch delay, DockEntity.m:847; plan 23-18), the expiry tick of a held wormhole target (`_primaryTarget` after `addTarget:whole`, ShipEntityAI.m:615-626, :1428-1435; plan 23-19)], then the virtual wormhole the ship was given (plan 23-19, D-02; WormholeEntity.m:146-183): [its reference (the id of the ship that opened it, 0 for none), its destination system, its `expiry_time` in clock seconds, its position x, y, z]",
   },
+  msl: {
+    shape: "numbers",
+    side: "engine",
+    length: 2,
+    entryMax: [MAX_ID, 1],
+    oolite:
+      "[the tick at which the ship's own E.C.M. fires, 0 for none (the ship's E.C.M. timer runs beside its script; written from Phase 38), oolite_flag_launchAdjustMissile as 0 or 1 (set by the missile script when the missile spawns with its target in its aft arc, Resources/AIs/oolite-missileAI.js:42-45, and cleared at the first reconsideration by configurationMissileAdjustLaunch, :4373; written from Phase 35)]; the key is absent while both entries are 0 (plan 34-06)",
+  },
 } as const satisfies Readonly<Record<PriorityParamKey, PrioritySlotSource>>);
 
 type SourceOf<K extends PriorityParamKey> = (typeof PRIORITY_PARAM_SOURCES)[K];
@@ -451,6 +474,21 @@ function arrayFits(
   return list.length <= (source.maxLength ?? PARAM_ARRAY_LENGTH);
 }
 
+/** True unless the key bounds its entries (`entryMax`) and one is outside its bound. */
+function entriesInDomain(
+  source: PrioritySlotSource,
+  list: readonly number[],
+): boolean {
+  const { entryMax } = source;
+  if (entryMax === undefined) return true;
+  return list.every((value, index) => {
+    const max = entryMax[index];
+    return (
+      max !== undefined && Number.isInteger(value) && value >= 0 && value <= max
+    );
+  });
+}
+
 type Decoded =
   string | number | boolean | readonly number[] | readonly string[] | null;
 
@@ -466,7 +504,8 @@ function decodeSlot(source: PrioritySlotSource, value: unknown): Decoded {
     case "numbers":
       return Array.isArray(value) &&
         arrayFits(source, value) &&
-        value.every(isParamNumber)
+        value.every(isParamNumber) &&
+        entriesInDomain(source, value)
         ? value
         : null;
     case "strings":
@@ -489,7 +528,33 @@ export function readSlot<K extends PriorityParamKey>(
   ) as PriorityState[K];
 }
 
-/** Write `value` under `key` as a fresh copy; null or a malformed value deletes the key. */
+/**
+ * Store `list` under `key`, on both ways a list is stored (`writeSlot`, which
+ * `writeState` uses, and `setTupleEntries`, which `writeEntry` uses). The one
+ * rule of `msl` (plan 34-06, D-02) stands here: with both entries at their
+ * defaults the key is removed, so never set, set then cleared, and cleared
+ * then restored give the same params. Every other list is stored as it is.
+ */
+function storeList(
+  params: Record<string, ParamValue>,
+  key: PriorityParamKey,
+  list: readonly (number | string)[],
+): void {
+  if (
+    key === "msl" &&
+    list.length === TUPLE_DEFAULTS.msl.length &&
+    list.every((value, index) => value === TUPLE_DEFAULTS.msl[index])
+  ) {
+    Reflect.deleteProperty(params, key);
+    return;
+  }
+  params[key] = list;
+}
+
+/**
+ * Write `value` under `key` as a fresh copy; null or a malformed value deletes
+ * the key, and so does an `msl` at its defaults (`storeList`).
+ */
 export function writeSlot<K extends PriorityParamKey>(
   params: Record<string, ParamValue>,
   key: K,
@@ -503,8 +568,12 @@ export function writeSlot<K extends PriorityParamKey>(
   } else if (typeof decoded === "string" || typeof decoded === "boolean") {
     params[key] = decoded;
   } else {
-    params[key] = decoded.map((item: number | string) =>
-      typeof item === "number" ? plain(item) : item,
+    storeList(
+      params,
+      key,
+      decoded.map((item: number | string) =>
+        typeof item === "number" ? plain(item) : item,
+      ),
     );
   }
 }
@@ -579,6 +648,7 @@ const TUPLE_DEFAULTS = Object.freeze({
   refs: Object.freeze([0, 0, 0, 0, 0, 0]),
   gp: Object.freeze([-1, 0]),
   timers: Object.freeze([0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  msl: Object.freeze([0, 0]),
   __cache: Object.freeze([-1, 0, 0, 0, -1, 0, -1, -1, -1, -1]),
   __ltcache: Object.freeze([
     0, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, 0, 0, 0,
@@ -629,6 +699,8 @@ const ENTRIES = Object.freeze({
   heldWormholeX: { key: "timers", index: 6, side: "engine", kind: "number" },
   heldWormholeY: { key: "timers", index: 7, side: "engine", kind: "number" },
   heldWormholeZ: { key: "timers", index: 8, side: "engine", kind: "number" },
+  ecmDueTick: { key: "msl", index: 0, side: "engine", kind: "id" },
+  launchAdjust: { key: "msl", index: 1, side: "engine", kind: "id" },
 } satisfies Record<string, EntrySlot>);
 
 /** The name of one packed entry (an accessor name, never a params key). */
@@ -659,7 +731,7 @@ function setTupleEntries(
 ): void {
   const next = [...tupleOf(ai, key)];
   for (const [index, value] of writes) next[index] = plain(value);
-  ai.params[key] = next;
+  storeList(ai.params, key, next);
 }
 
 function validEntry(kind: EntryKind, value: number): boolean {
@@ -693,6 +765,9 @@ export function writeEntry(
   const slot: EntrySlot = ENTRIES[name];
   if (!gate(ai, slot.side)) return;
   if (value !== entryDefault(slot) && !validEntry(slot.kind, value)) return;
+  const source: PrioritySlotSource = PRIORITY_PARAM_SOURCES[slot.key];
+  const max = source.entryMax?.[slot.index];
+  if (max !== undefined && value > max) return;
   setTupleEntries(ai, slot.key, [[slot.index, value]]);
 }
 
@@ -819,6 +894,32 @@ export function setHeldWormhole(
     "timers",
     values.map((value, i) => [HELD_WORMHOLE_FIRST + i, value] as const),
   );
+}
+
+/**
+ * The tick at which the ship's own E.C.M. fires, 0 for none (`msl` entry 0,
+ * plan 34-06). Nothing writes it before Phase 38.
+ */
+export function ecmDueTick(ai: AiComponent): number {
+  return readEntry(ai, "ecmDueTick");
+}
+export function setEcmDueTick(ai: AiComponent, tick: number): void {
+  writeEntry(ai, "ecmDueTick", tick);
+}
+
+/**
+ * `oolite_flag_launchAdjustMissile` (`msl` entry 1, plan 34-06): Oolite's
+ * missile script sets it when the missile spawns with its target in its aft
+ * arc (`Resources/AIs/oolite-missileAI.js:42-45`), before the first
+ * reconsideration, and `configurationMissileAdjustLaunch` clears it
+ * (`oolite-priorityai.js:4373`). It is engine-side so that a write at the
+ * spawn survives the start. Nothing writes it before Phase 35.
+ */
+export function launchAdjust(ai: AiComponent): boolean {
+  return readEntry(ai, "launchAdjust") === 1;
+}
+export function setLaunchAdjust(ai: AiComponent, on: boolean): void {
+  writeEntry(ai, "launchAdjust", on ? 1 : 0);
 }
 
 /** `_maxEscortCount` (ShipEntity.m:1644-1678; the AI reads ship.maxEscorts, :2392). */
