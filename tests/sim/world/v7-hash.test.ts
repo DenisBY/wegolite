@@ -27,6 +27,7 @@ import { MAX_ENTITIES } from "../../../src/sim/world/ids.js";
 import {
   MAX_ECM_BLASTS,
   MAX_ENTITY_MISSILES,
+  MAX_UINT32,
   MISSILE_KEYS,
 } from "../../../src/sim/world/limits.js";
 import type { MissileKey } from "../../../src/sim/world/limits.js";
@@ -140,6 +141,30 @@ const FIELD_CASES: readonly FieldCase[] = [
     },
     segment: `mis:${Array.from({ length: 32 }, () => "EQ_MISSILE").join(",")}`,
   },
+  {
+    name: "a next launch at tick 1",
+    label: "mnx",
+    apply: (e) => {
+      e.nextMissileTick = 1;
+    },
+    segment: "mnx:1",
+  },
+  {
+    name: "a next launch at the last tick",
+    label: "mnx",
+    apply: (e) => {
+      e.nextMissileTick = MAX_UINT32;
+    },
+    segment: "mnx:4294967295",
+  },
+  {
+    name: "an E.C.M. fitted",
+    label: "ecm",
+    apply: (e) => {
+      e.hasEcm = true;
+    },
+    segment: "ecm:1",
+  },
 ];
 
 describe("the v7 bounds (FOUND-23)", () => {
@@ -187,6 +212,44 @@ describe("a v7 world that sets no new field hashes as v6 did (FOUND-23, D-02)", 
     expect(labelsOf(oneMissile)).toContain("mis");
   });
 
+  it("should spawn with a next launch tick of 0, print no mnx: at 0 and mnx:1 at 1", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    const pristineLine = serializeEntity(target);
+
+    // Act
+    const spawned = target.nextMissileTick;
+    target.nextMissileTick = 0;
+    const atPristine = serializeEntity(target);
+    target.nextMissileTick = 1;
+    const nextTick = serializeEntity(target);
+
+    // Assert
+    expect(spawned).toBe(0);
+    expect(atPristine).toBe(pristineLine);
+    expect(nextTick).toBe(`${pristineLine};mnx:1`);
+  });
+
+  it("should spawn without an E.C.M., print no ecm: without one and ecm:1 with one", () => {
+    // Arrange
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    const pristineLine = serializeEntity(target);
+
+    // Act
+    const spawned = target.hasEcm;
+    target.hasEcm = false;
+    const atPristine = serializeEntity(target);
+    target.hasEcm = true;
+    const fitted = serializeEntity(target);
+
+    // Assert
+    expect(spawned).toBe(false);
+    expect(atPristine).toBe(pristineLine);
+    expect(fitted).toBe(`${pristineLine};ecm:1`);
+  });
+
   it("should restore a pristine ship to the pristine load and the same section", () => {
     // Arrange
     const world = twoShipWorld();
@@ -199,9 +262,15 @@ describe("a v7 world that sets no new field hashes as v6 did (FOUND-23, D-02)", 
     );
 
     // Assert
-    expect(restored.store.live.map((entity) => entity.missiles)).toEqual([
-      [],
-      [],
+    expect(
+      restored.store.live.map((entity) => [
+        entity.missiles,
+        entity.nextMissileTick,
+        entity.hasEcm,
+      ]),
+    ).toEqual([
+      [[], 0, false],
+      [[], 0, false],
     ]);
     expect(serializeWorldSection(restored)).toBe(PRISTINE_SECTION);
   });
@@ -258,6 +327,8 @@ describe("the v7 segments follow the v6 tail in V7_ORDER", () => {
     expect(facc).toBe(labelsOf(v6Line).length - 1);
     expect(v7Labels).toEqual(V7_ORDER.filter((l) => v7Labels.includes(l)));
     expect(v7Labels).toEqual(cases.map((c) => c.label));
+    // Every v7 entity field is set, so the whole V7_ORDER prints.
+    expect(v7Labels).toEqual([...V7_ORDER]);
     expect(stripAll(line)).toBe(v6Line);
   });
 
@@ -370,6 +441,126 @@ describe("the missile load segment (FOUND-23, D-10)", () => {
       ),
       { numRuns: 500 },
     );
+  });
+});
+
+describe("the next launch tick and the E.C.M. fitting segments (FOUND-23, D-09)", () => {
+  it("should print mis:, mnx: and ecm: in that order after every v6 segment", () => {
+    // Arrange: every v6 segment printed, on a hulk with a crew.
+    const world = twoShipWorld();
+    const target = world.store.live[1] as Entity;
+    target.temperature = 61;
+    target.heatInsulation = 6;
+    target.hulk = true;
+    target.selfDestructTick = 1202;
+    target.escapePodsLaunched = 2;
+    target.crew = {
+      seed: [12, 200, 7, 0, 255, 99],
+      originSystem: 7,
+      legalStatus: 64,
+      insuranceCredits: 250,
+    };
+    target.fuelAccumulator = 0.5;
+
+    // Act: the v7 fields in reverse order.
+    target.hasEcm = true;
+    target.nextMissileTick = 4800;
+    target.missiles = ["EQ_MISSILE", "EQ_HARDENED_MISSILE"];
+    const labels = labelsOf(serializeEntity(target));
+
+    // Assert
+    expect(labels.slice(-10)).toEqual([
+      "tmp",
+      "ins",
+      "hulk",
+      "sd",
+      "pods",
+      "crew",
+      "facc",
+      "mis",
+      "mnx",
+      "ecm",
+    ]);
+    expect(segmentsOf(serializeEntity(target)).slice(-3)).toEqual([
+      "mis:EQ_MISSILE,EQ_HARDENED_MISSILE",
+      "mnx:4800",
+      "ecm:1",
+    ]);
+  });
+
+  it("should leave the entity line pristine exactly when the next launch tick is 0", () => {
+    const pristineLine = serializeEntity(
+      twoShipWorld().store.live[1] as Entity,
+    );
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: MAX_UINT32 }), (tick) => {
+        // Arrange
+        const world = createWorld(0x1234abcd);
+        spawnOk(world, shipInit(0, { cargo: 3, velocity: vec(1.5, 0, -2) }));
+        const target = spawnOk(world, shipInit(1, { nextMissileTick: tick }));
+
+        // Act
+        const line = serializeEntity(target);
+
+        // Assert
+        expect(line === pristineLine).toBe(tick === 0);
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
+
+describe("a missile in flight needs no field of its own (FOUND-23, D-11)", () => {
+  it("should round-trip an entity of kind missile with its owner, target, flown distance, spawn tick and velocity", () => {
+    // Arrange: a missile three ticks after its launch by ship 101 at ship 102.
+    const world = twoShipWorld();
+    const [launcher, victim] = world.store.live as [Entity, Entity];
+    const missile = spawnOk(world, {
+      kind: "missile",
+      specKey: "missile",
+      scanClass: "CLASS_MISSILE",
+      position: vec(140, 0, 30),
+      orientation: identity(),
+      radius: 2,
+      speed: 750,
+      ownerId: launcher.id,
+      velocity: vec(0, 0, 740),
+    });
+    missile.nav.targetId = victim.id;
+    missile.odometer = 18.75;
+    missile.steer.pitchingOver = true;
+    const before = structuredClone(missile);
+
+    // Act
+    const restored = restoreWorld(
+      parseWorldSnapshot(
+        JSON.parse(JSON.stringify(snapshotWorld(world))) as unknown,
+      ),
+    );
+
+    // Assert
+    const copy = restored.store.live[2];
+    expect(copy).toEqual(before);
+    expect(copy).toMatchObject({
+      kind: "missile",
+      scanClass: "CLASS_MISSILE",
+      specKey: "missile",
+      ownerId: 101,
+      spawnTick: 3,
+      odometer: 18.75,
+      velocity: { x: 0, y: 0, z: 740 },
+      nav: { targetId: 102 },
+      steer: { pitchingOver: true },
+      missiles: [],
+      nextMissileTick: 0,
+      hasEcm: false,
+    });
+    expect(hashWorld(initFlightState(layout), restored)).toBe(
+      hashWorld(initFlightState(layout), world),
+    );
+    // The missile prints no v7 segment: it holds no load, timer or E.C.M.
+    const labels = labelsOf(serializeEntity(missile));
+    for (const label of V7_ORDER) expect(labels).not.toContain(label);
   });
 });
 

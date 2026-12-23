@@ -533,6 +533,58 @@ describe("the missiles SpawnInit member (FOUND-23, D-10)", () => {
   });
 });
 
+describe("the nextMissileTick and hasEcm SpawnInit members (FOUND-23, D-09)", () => {
+  it.each([
+    ["nextMissileTick a string", { nextMissileTick: "4800" }],
+    ["nextMissileTick null", { nextMissileTick: null }],
+    ["nextMissileTick a boolean", { nextMissileTick: true }],
+    ["hasEcm a number", { hasEcm: 1 }],
+    ["hasEcm null", { hasEcm: null }],
+    ["hasEcm a string", { hasEcm: "true" }],
+  ] as const)("should refuse %s as malformed", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "malformed");
+  });
+
+  it.each([
+    ["nextMissileTick -1", { nextMissileTick: -1 }],
+    ["nextMissileTick 1.5", { nextMissileTick: 1.5 }],
+    ["nextMissileTick 2^32", { nextMissileTick: MAX_UINT32 + 1 }],
+    ["nextMissileTick NaN", { nextMissileTick: Number.NaN }],
+    ["nextMissileTick Infinity", { nextMissileTick: Infinity }],
+  ] as const)("should refuse %s as outOfDomain", (_name, overrides) => {
+    expectRefusal(createWorld(1), init(overrides), 0, "outOfDomain");
+  });
+
+  it("should spawn with tick 0 and no E.C.M. without the members, and store the bounds as given", () => {
+    // Arrange
+    const world = createWorld(1);
+
+    // Act
+    const none = spawnEntity(world, init(), 0);
+    const first = spawnEntity(
+      world,
+      init({ nextMissileTick: 0, hasEcm: false }),
+      0,
+    );
+    const last = spawnEntity(
+      world,
+      init({ nextMissileTick: MAX_UINT32, hasEcm: true }),
+      0,
+    );
+
+    // Assert
+    expect(
+      none.ok && [none.entity.nextMissileTick, none.entity.hasEcm],
+    ).toEqual([0, false]);
+    expect(
+      first.ok && [first.entity.nextMissileTick, first.entity.hasEcm],
+    ).toEqual([0, false]);
+    expect(
+      last.ok && [last.entity.nextMissileTick, last.entity.hasEcm],
+    ).toEqual([MAX_UINT32, true]);
+  });
+});
+
 describe("the crew SpawnInit member (FOUND-21)", () => {
   const CREW = {
     seed: [12, 200, 7, 0, 255, 99],

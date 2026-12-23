@@ -877,6 +877,28 @@ const REJECTIONS: readonly (readonly [string, Mutator, SnapshotErrorReason])[] =
     ],
     ["a missile key that is a number", set(`${E0}.missiles`, [1]), "range"],
     ["a missile key that is null", set(`${E0}.missiles`, [null]), "range"],
+    // The next launch tick and the E.C.M. fitting (FOUND-23, D-09).
+    ["nextMissileTick -1", set(`${E0}.nextMissileTick`, -1), "counter"],
+    ["nextMissileTick 1.5", set(`${E0}.nextMissileTick`, 1.5), "counter"],
+    [
+      "nextMissileTick 2^32",
+      set(`${E0}.nextMissileTick`, MAX_UINT32 + 1),
+      "counter",
+    ],
+    [
+      "nextMissileTick NaN",
+      set(`${E0}.nextMissileTick`, Number.NaN),
+      "counter",
+    ],
+    [
+      "nextMissileTick as a string",
+      set(`${E0}.nextMissileTick`, "4800"),
+      "counter",
+    ],
+    ["nextMissileTick null", set(`${E0}.nextMissileTick`, null), "counter"],
+    ["hasEcm 1", set(`${E0}.hasEcm`, 1), "type"],
+    ["hasEcm null", set(`${E0}.hasEcm`, null), "type"],
+    ["hasEcm as a string", set(`${E0}.hasEcm`, "true"), "type"],
     // The lamps (plan 25-07, T-25-17): optional, a boolean.
     ["lightsActive 1", set(`${E0}.lightsActive`, 1), "type"],
     ["lightsActive null", set(`${E0}.lightsActive`, null), "type"],
@@ -3327,6 +3349,29 @@ const ENTITY_FIELDS: Record<keyof Entity, readonly Mutation[]> = {
       },
     },
   ],
+  // The next launch tick and the E.C.M. fitting (FOUND-23, D-09, snapshot v7).
+  nextMissileTick: [
+    {
+      name: "0 to a later tick",
+      apply: (e) => {
+        e.nextMissileTick = 4800;
+      },
+    },
+    {
+      name: "the last tick",
+      apply: (e) => {
+        e.nextMissileTick = MAX_UINT32;
+      },
+    },
+  ],
+  hasEcm: [
+    {
+      name: "none to fitted",
+      apply: (e) => {
+        e.hasEcm = true;
+      },
+    },
+  ],
   crew: [
     {
       name: "null to a crew record",
@@ -5418,6 +5463,86 @@ describe("the missile load in the snapshot (FOUND-23, D-10)", () => {
     expect(snapshot.entities[0]?.missiles).toEqual([]);
     expect(copy.missiles).toEqual([...given].reverse());
     expect(again.entities[0]?.missiles).toEqual([...given]);
+  });
+});
+
+describe("the next launch tick and the E.C.M. fitting in the snapshot (FOUND-23, D-09)", () => {
+  it("should keep both through snapshot, parse and restore", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[0] as Entity;
+    target.nextMissileTick = 4800;
+    target.hasEcm = true;
+
+    // Act
+    const text = JSON.stringify(snapshotWorld(world));
+    const restored = restoreWorld(
+      parseWorldSnapshot(JSON.parse(text) as unknown),
+    );
+
+    // Assert
+    const copy = restored.store.live[0] as Entity;
+    expect(copy.nextMissileTick).toBe(4800);
+    expect(copy.hasEcm).toBe(true);
+    expect(entityHashes(restored)).toEqual(entityHashes(world));
+    expect(JSON.stringify(snapshotWorld(restored))).toBe(text);
+  });
+
+  it("should write both always, at rest too", () => {
+    // Arrange
+    const world = richWorld();
+    const target = world.store.live[1] as Entity;
+    target.nextMissileTick = 1;
+    target.hasEcm = true;
+
+    // Act
+    const entities = snapshotWorld(world).entities;
+
+    // Assert
+    expect(entities.map((e) => [e.nextMissileTick, e.hasEcm])).toEqual([
+      [0, false],
+      [1, true],
+      [0, false],
+    ]);
+  });
+
+  it.each(["nextMissileTick", "hasEcm"])(
+    "should refuse a snapshot without the %s key",
+    (key) => {
+      // Arrange
+      const snapshot = jsonOf(richWorld());
+      delete (getAt(snapshot, E0) as Plain)[key];
+
+      // Act / Assert
+      expect(reasonOf(snapshot)).not.toBe("accepted");
+    },
+  );
+
+  it("should accept the bounds: tick 0 and MAX_UINT32, with and without an E.C.M.", () => {
+    for (const [tick, ecm] of [
+      [0, false],
+      [MAX_UINT32, true],
+    ] as const) {
+      const snapshot = jsonOf(richWorld());
+      setAt(snapshot, `${E0}.nextMissileTick`, tick);
+      setAt(snapshot, `${E0}.hasEcm`, ecm);
+      expect(reasonOf(snapshot)).toBe("accepted");
+    }
+  });
+
+  it("should refuse a non-finite next launch tick when snapshotting, and write -0 as 0", () => {
+    // Arrange
+    const broken = richWorld();
+    (broken.store.live[0] as Entity).nextMissileTick = Number.NaN;
+    const negativeZero = richWorld();
+    (negativeZero.store.live[0] as Entity).nextMissileTick = -0;
+
+    // Act
+    const written = snapshotWorld(negativeZero).entities[0];
+
+    // Assert
+    expect(() => snapshotWorld(broken)).toThrow(SnapshotError);
+    expect(Object.is(written?.nextMissileTick, 0)).toBe(true);
   });
 });
 
