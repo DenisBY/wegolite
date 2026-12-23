@@ -179,7 +179,8 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * a version-6 snapshot is refused. Every new hashed field is pristine-omitted
  * from the hash, so a world that sets none of them hashes as before. The
  * entity fields of plan 34-03: the ordered typed missile load `missiles`
- * (D-10). Plans 34-04 and 34-06 add their fields inside version 7 (the world's
+ * (D-10), the tick of the next missile launch `nextMissileTick` and the
+ * E.C.M. fitting `hasEcm`. Plans 34-04 and 34-06 add their fields inside version 7 (the world's
  * E.C.M. blasts and the station's E.C.M. tick; the priority AI's key and
  * vocabulary). The player's v2.6 state (plan 34-05) is hashed by `hashWorld`
  * and repaired by its sanitiser, but is not snapshotted, as in version 6. A
@@ -358,6 +359,10 @@ export interface EntitySnapshot {
    * missile load (D-10): at most `MAX_ENTITY_MISSILES` keys, in order.
    */
   missiles: MissileKey[];
+  /** The earliest tick of the next missile launch (D-09): a uint32. */
+  nextMissileTick: number;
+  /** Whether an E.C.M. is fitted (D-09). */
+  hasEcm: boolean;
 }
 
 /**
@@ -672,6 +677,7 @@ function requireFiniteEntity(entity: Entity): void {
     requireFinite(entity.selfDestructTick, `${at}.selfDestructTick`);
   }
   requireFinite(entity.escapePodsLaunched, `${at}.escapePodsLaunched`);
+  requireFinite(entity.nextMissileTick, `${at}.nextMissileTick`);
   if (entity.ai !== null) {
     requireFinite(entity.ai.wakeTick, `${at}.ai.wakeTick`);
     requireFinite(entity.ai.nextThinkTick, `${at}.ai.nextThinkTick`);
@@ -864,6 +870,8 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       : { selfDestructTick: noNegativeZero(entity.selfDestructTick) }),
     escapePodsLaunched: noNegativeZero(entity.escapePodsLaunched),
     missiles: [...entity.missiles],
+    nextMissileTick: noNegativeZero(entity.nextMissileTick),
+    hasEcm: entity.hasEcm,
   };
 }
 
@@ -2292,6 +2300,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "selfDestructTick",
     "escapePodsLaunched",
     "missiles",
+    "nextMissileTick",
+    "hasEcm",
   ]);
   const id = read(o, "id");
   if (
@@ -2488,6 +2498,12 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
   );
   // The v7 fields (FOUND-23): always present.
   const missiles = parseMissiles(read(o, "missiles"), `${path}.missiles`);
+  const nextMissileTick = uint32(
+    read(o, "nextMissileTick"),
+    `${path}.nextMissileTick`,
+    "counter",
+  );
+  const hasEcm = flag(read(o, "hasEcm"), `${path}.hasEcm`);
   return {
     id,
     kind,
@@ -2536,6 +2552,8 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     ...(selfDestructTick === undefined ? {} : { selfDestructTick }),
     escapePodsLaunched,
     missiles,
+    nextMissileTick,
+    hasEcm,
   };
 }
 
@@ -2726,6 +2744,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
       : { selfDestructTick: e.selfDestructTick }),
     escapePodsLaunched: e.escapePodsLaunched,
     missiles: [...e.missiles],
+    nextMissileTick: e.nextMissileTick,
+    hasEcm: e.hasEcm,
   }));
   return {
     worldSeed: parsed.worldSeed,

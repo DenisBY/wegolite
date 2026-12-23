@@ -829,6 +829,9 @@ const V6_NUMBER_INIT_KEYS = [
   "escapePodsLaunched",
 ] as const;
 
+/** The number-typed v7 `SpawnInit` members (FOUND-23, D-09). */
+const V7_NUMBER_INIT_KEYS = ["nextMissileTick"] as const;
+
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
 const CREW_NUMBER_KEYS = [
   "originSystem",
@@ -928,6 +931,12 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
   const hulk = init["hulk"];
   if (hulk !== undefined && typeof hulk !== "boolean") return true;
   if (isMalformedMissiles(init["missiles"])) return true;
+  for (const key of V7_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
+  }
+  const hasEcm = init["hasEcm"];
+  if (hasEcm !== undefined && typeof hasEcm !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -1121,6 +1130,10 @@ function domainRefusal(
   ) {
     return "outOfDomain";
   }
+  // The tick of the next missile launch (D-09): an absolute world tick.
+  if (init.nextMissileTick !== undefined && !isUint32(init.nextMissileTick)) {
+    return "outOfDomain";
+  }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
   }
@@ -1303,6 +1316,8 @@ export function spawnEntity(
       escapePodsLaunched: init.escapePodsLaunched ?? 0,
       // A copy, so the caller's array and the entity's never alias.
       missiles: init.missiles === undefined ? [] : [...init.missiles],
+      nextMissileTick: init.nextMissileTick ?? 0,
+      hasEcm: init.hasEcm ?? false,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

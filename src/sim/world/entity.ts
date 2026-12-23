@@ -404,6 +404,24 @@ export interface Entity {
    * the optional `;mis:` segment (empty omitted).
    */
   missiles: MissileKey[];
+  /**
+   * The earliest tick of the ship's next missile launch (FOUND-23, snapshot
+   * v7, D-09): Oolite's `missile_launch_time`, set at setup and again at each
+   * launch to the time plus the ship's load time (`ShipEntity.m:331-332`,
+   * `:10671`), before which a launch is refused (`:10573`). An absolute world
+   * tick, a uint32. Nobody sets it before Phase 38, so every ship holds the
+   * pristine 0. Hashed as the optional `;mnx:` segment (0 omitted).
+   */
+  nextMissileTick: number;
+  /**
+   * Whether the ship has an E.C.M. fitted (FOUND-23, snapshot v7, D-09).
+   * Stored on the entity, not rolled from the ship's record at each read: the
+   * populator awards `EQ_ECM` to ships whose record does not fit one
+   * (`oolite-populator.js:1832`, `:1974`, `:2007`), so the record cannot
+   * answer it. Nobody fits one before Phase 38, so every ship holds the
+   * pristine false. Hashed as the optional `;ecm:1` segment (false omitted).
+   */
+  hasEcm: boolean;
 }
 
 /**
@@ -519,6 +537,10 @@ export interface SpawnInit {
    * copy. Defaults to the empty list; no spawn path passes one before Phase 38.
    */
   missiles?: readonly MissileKey[];
+  /** The earliest tick of the next missile launch (FOUND-23, D-09): a uint32 world tick. Defaults to 0. */
+  nextMissileTick?: number;
+  /** Whether an E.C.M. is fitted (FOUND-23, D-09). Defaults to false. */
+  hasEcm?: boolean;
 }
 
 /**

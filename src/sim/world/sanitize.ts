@@ -75,7 +75,9 @@
  * The v7 fields (Phase 34, FOUND-23) follow in `cleanV7Fields`. `missiles`
  * (D-10): a value that is no array becomes the empty list, an entry that is no
  * key of `MISSILE_KEYS` is dropped, and the rest is cut to its first
- * `MAX_ENTITY_MISSILES` entries, the order kept; each a repair.
+ * `MAX_ENTITY_MISSILES` entries, the order kept; each a repair. A
+ * `nextMissileTick` that is no uint32 becomes 0 and a `hasEcm` that is not a
+ * boolean becomes false, each a repair; `-0` becomes 0 without one.
  *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
@@ -1007,6 +1009,20 @@ function cleanV7Fields(entity: Entity): boolean {
       repaired = true;
     }
   }
+
+  // The tick of the next launch (D-09): a uint32, else the pristine 0.
+  const tick: unknown = entity.nextMissileTick;
+  if (typeof tick !== "number" || !isUint32(tick)) {
+    entity.nextMissileTick = 0;
+    repaired = true;
+  } else {
+    entity.nextMissileTick = noNegativeZero(tick);
+  }
+
+  // The E.C.M. fitting (D-09): a boolean, else none.
+  const ecm = cleanFlag(entity.hasEcm);
+  entity.hasEcm = ecm.value;
+  if (ecm.repaired) repaired = true;
   return repaired;
 }
 
