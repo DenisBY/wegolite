@@ -3,20 +3,20 @@ phase: 34
 reviewers: [claude-opus, claude-fable, codex, opencode-subq, opencode-deepseek]
 reviewed_at: 2026-12-23
 plans_reviewed: [34-01-PLAN.md, 34-02-PLAN.md, 34-03-PLAN.md, 34-04-PLAN.md, 34-05-PLAN.md, 34-06-PLAN.md, 34-07-PLAN.md, 34-08-PLAN.md, 34-09-PLAN.md, 34-10-PLAN.md, 34-11-PLAN.md, 34-12-PLAN.md, 34-13-PLAN.md, 34-14-PLAN.md]
-reviewed_commit: 014b9802
-round: 1
+reviewed_commit: 944a05ee
+round: 2
 models:
   claude-opus: "opus (alias, subagent)"
   claude-fable: "fable (alias, subagent)"
-  codex: "gpt-6.3-astra (reasoning=high)"
+  codex: "gpt-6.3-astra (reasoning=high) in round 1, gpt-6.2-sol (reasoning=high) in round 2"
   opencode-subq: "opencode-go/subq-savant-1.4-free"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "BLOCKING (round 1, 12)"
-  claude-fable: "BLOCKING (round 1, 12)"
-  codex: "BLOCKING (round 1, 30)"
-  opencode-subq: "NON-BLOCKING (round 1, 25)"
-  opencode-deepseek: "BLOCKING (round 1, 5)"
+  claude-opus: "NON-BLOCKING (round 2, 1); was BLOCKING (round 1, 12)"
+  claude-fable: "NON-BLOCKING (round 2, 5); was BLOCKING (round 1, 12)"
+  codex: "BLOCKING (round 2, 7); BLOCKING (round 1, 30)"
+  opencode-subq: "NON-BLOCKING (round 2, 4); NON-BLOCKING (round 1, 25)"
+  opencode-deepseek: "NON-BLOCKING (round 2, 8); was BLOCKING (round 1, 5)"
 ---
 
 # Phase 34 plan review
@@ -101,3 +101,29 @@ A finding marked "planner checks" is plausible and cited, but the planner confir
   leave it out with a note.
 - **Codex, LOW, on V8:** outvoted 3 to 2. The cells lie in files this phase changes, and Task 3 is the only place where they are
   checked. Cells into other files stay a todo.
+
+## Round 2 (the diff `3c20d4c9..944a05ee`)
+
+Same five reviewers, brief `.review-diagnostics/20261223-round2/brief.md`. Codex ran `gpt-6.2-sol` at `high`, because the round
+is narrow; it took 22 % of the 5-hour window and 4 % of the weekly one. Verdicts: Opus, Fable, SubQ and DeepSeek NON-BLOCKING;
+Codex BLOCKING on one test assertion (R2-1), which three of the others did not see as blocking. By the majority rule nothing
+blocks; every finding is cheap and is applied.
+
+| Id | Plan | Severity | By | Finding and what has to become true |
+|---|---|---|---|---|
+| R2-1 | 34-06 | MEDIUM | Codex (HIGH), Opus | `tests/sim/ai/priority-params.test.ts:307-311` expects length 64 for every array param; `msl` has 2. The action names this assertion (exact tuple for `msl`, 64 for the others) and `read_first` covers lines 240-315. |
+| R2-2 | 34-06 | LOW | DeepSeek | The action also names `expect(MAX_PRIORITY_PARAM_KEYS).toBe(30)` at `:86`. |
+| R2-3 | 34-06 | LOW | Opus | The `WRITERS` row of `setLaunchAdjust` writes true for every generated value, because `priority-state.property.test.ts:363-383` expects each write to change the entries. |
+| R2-4 | 34-06 | MEDIUM | Codex | The omission of `msl` at its defaults holds on every write path (`writeEntry`, `writeSlot`, `writeState`, `src/sim/ai/priority/state.ts:493-524,655-697`), in one place, with the other keys as they are. |
+| R2-5 | 34-04 | LOW | Fable, Codex, SubQ, DeepSeek | The counter is `world.store.nextId` (`src/sim/world/sanitize.ts:1402`), not `world.nextId`. |
+| R2-6 | 34-05 | LOW | Fable, Codex, SubQ | "Only a load sets it to 0" is false: a missile purchase does too (`PlayerEntity.m:9307-9309`), and the first mount (`:5215`). |
+| R2-7 | 34-05, 34-06 | MEDIUM | Fable, Codex, SubQ, DeepSeek | Clearing the active pylon and a running E.C.M. at a dock diverges from Oolite; the choice stands (a docked session equals its reload). The messages of seams rule (f) say that Phase 36 (`activePylon`) and Phase 37 (`ecmTicksLeft`) owe the FIDELITY row "cleared at docking, Oolite keeps it" with their first writer, and 34-05 names both phases. |
+| R2-8 | 34-05 | LOW | Fable | The death of the player drops the locks as well: `killPlayer` clears the ident lock for that reason (`src/sim/combat/death.ts:96-99`). |
+| R2-9 | 34-05 | LOW | Fable | `pylonTargets` gets one canonical length, as the target memory has, so that one state has one hash text. |
+| R2-10 | 34-05 | LOW | DeepSeek | The jump cell of `injectorsOn` cites the key poll in `PlayerEntityControls.m`, not a jump. Cite the jump code or drop the citation. |
+| R2-11 | 34-09 | MEDIUM | Codex, SubQ, DeepSeek | The browser case waits for a new committed save revision before it reads the rack (`save-load.spec.ts:445-456`), and cites the manual-save case (`:349-430`), not `:708`. |
+| R2-12 | 34-09 | LOW | DeepSeek | Say outright that the title at `flight-start-parity.test.ts:430` is renamed. |
+| R2-13 | 34-13 | LOW | DeepSeek | `--reporter=json` stands inside the quoted `npx playwright test` command, and the JSON is cut out of the build output. |
+| R2-14 | 34-14 | LOW | Codex | The companion check asks for the proven class `trader mother` by name and for numeric floors. |
+| R2-15 | 34-14 | LOW | Codex | `goldens.check` and `fixtures.check` are compared with fresh output, as `content-goldens.check` is. |
+| R2-16 | 34-14 | LOW | DeepSeek | The `r1` rows of GATE.md are checked too. |
