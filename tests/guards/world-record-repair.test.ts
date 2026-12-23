@@ -13,10 +13,13 @@
  * repaired before the step, as the older world fields are. The guard keeps the
  * wiring from being dropped before that first writer arrives. The scan is
  * comment-stripped `src/sim/**`. Any write outside the allow-list (an
- * assignment to a record or one of its fields, or a mutation of `groups` or
- * `marks`) fails unless `repairWorldFields` in `src/sim/world/step.ts` calls
- * all three sanitizers. It is a tripwire, not a proof: it cannot see a write
- * through an alias.
+ * assignment to a record or one of its fields, or a mutation of `groups`,
+ * `marks` or `ecmBlasts`) fails unless `repairWorldFields` in `src/sim/world/step.ts` calls
+ * every sanitizer of `SANITIZERS`. It is a tripwire, not a proof: it cannot see
+ * a write through an alias.
+ *
+ * The v7 record `World.ecmBlasts` (plan 34-04) is under the same rule with
+ * `sanitizeEcmBlasts`; its first writer is Phase 37.
  */
 
 import { readFileSync } from "node:fs";
@@ -31,9 +34,14 @@ const REPO_ROOT = process.cwd();
 const WRITER_ALLOW_LIST: readonly string[] = ["src/sim/world/sanitize.ts"];
 
 const WRITE_PATTERN =
-  /\.(station|groups|populator)\b(\.\w+)*\s*(=(?!=)|\+=|-=|\+\+|--)|\.(groups|marks)\.(push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(|\.(groups|marks)\.length\s*=(?!=)/g;
+  /\.(station|groups|populator|ecmBlasts)\b(\.\w+)*\s*(=(?!=)|\+=|-=|\+\+|--)|\.(groups|marks|ecmBlasts)\.(push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(|\.(groups|marks|ecmBlasts)\.length\s*=(?!=)/g;
 
-const SANITIZERS = ["sanitizeStation", "sanitizeGroups", "sanitizePopulator"];
+const SANITIZERS = [
+  "sanitizeStation",
+  "sanitizeGroups",
+  "sanitizePopulator",
+  "sanitizeEcmBlasts",
+];
 
 /** `<path>:<line>` of each record write in `files` outside the allow-list. */
 function recordWrites(
@@ -63,8 +71,8 @@ function missingSanitizers(body: string): string[] {
   return SANITIZERS.filter((name) => !new RegExp(`\\b${name}\\(`).test(body));
 }
 
-describe("the v5 world records join repairWorldFields with their first writer", () => {
-  it("finds no unrepaired write of station, groups or populator in src/sim", () => {
+describe("the world records join repairWorldFields with their first writer", () => {
+  it("finds no unrepaired write of station, groups, populator or ecmBlasts in src/sim", () => {
     const files = listSrcFiles()
       .filter((p) => p.startsWith("src/sim/"))
       .map((path) => ({
@@ -89,7 +97,7 @@ describe("the v5 world records join repairWorldFields with their first writer", 
     }
   });
 
-  it("detects a write and accepts it once repairWorldFields calls all three", () => {
+  it("detects a write and accepts it once repairWorldFields calls every sanitizer", () => {
     const writer = [
       {
         path: "src/sim/world/populator.ts",
@@ -101,8 +109,9 @@ describe("the v5 world records join repairWorldFields with their first writer", 
       },
       { path: "src/sim/y.ts", source: "world.station.marks.push(100);" },
       { path: "src/sim/z.ts", source: "world.station.alert = 3;" },
+      { path: "src/sim/e.ts", source: "world.ecmBlasts.push(blast);" },
     ];
-    expect(recordWrites(writer)).toHaveLength(4);
+    expect(recordWrites(writer)).toHaveLength(5);
     expect(
       recordWrites([
         {
@@ -121,7 +130,7 @@ describe("the v5 world records join repairWorldFields with their first writer", 
       "function repairWorldFields(world) {\n  sanitizeBuoyStates(world);\n}\n";
     expect(missingSanitizers(repairBody(unwired))).toEqual(SANITIZERS);
     const wired =
-      "function repairWorldFields(world) {\n  sanitizeStation(world);\n  sanitizeGroups(world);\n  sanitizePopulator(world);\n}\n";
+      "function repairWorldFields(world) {\n  sanitizeStation(world);\n  sanitizeGroups(world);\n  sanitizePopulator(world);\n  sanitizeEcmBlasts(world);\n}\n";
     expect(missingSanitizers(repairBody(wired))).toEqual([]);
   });
 });

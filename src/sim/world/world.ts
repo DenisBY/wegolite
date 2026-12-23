@@ -315,6 +315,13 @@ export interface World {
    * snapshotted (`populator`) only when not pristine.
    */
   populator: PopulatorClock;
+  /**
+   * The running E.C.M. blasts in the order they were fired (FOUND-23, D-09,
+   * plan 34-04), at most `MAX_ECM_BLASTS`. Nothing writes the list before
+   * Phase 37, so it stays empty in play. Hashed (`ecm:`) and snapshotted
+   * (`ecmBlasts`) only when not empty.
+   */
+  ecmBlasts: EcmBlast[];
 }
 
 /**
@@ -414,7 +421,8 @@ export type StationPending =
  *
  * The four optional fields of plan 25-12 carry the station's state of mind for
  * 25-13's decisions; each is absent at rest, omitted from the hash and the
- * snapshot exactly when absent, so a calm world hashes as before.
+ * snapshot exactly when absent, so a calm world hashes as before. `ecmDueTick`
+ * (plan 34-04) follows the same rule.
  */
 export interface StationRecord {
   alert: number;
@@ -453,6 +461,15 @@ export interface StationRecord {
    * FIDELITY row).
    */
   launchBlockedUntil?: number;
+  /**
+   * The tick at which the station fires its own E.C.M. (FOUND-23, D-09, plan
+   * 34-04), a uint32; absent while no countermeasure is due. Phase 38 writes
+   * it. Oolite's timer is the `fireECM` that the station and the ships share
+   * (`oolite-priorityai.js:416-433`, called for the station at `:5801`): it
+   * fires `(12 - accuracy) / 4` seconds after the alarm, and an alarm while a
+   * timer runs starts no second one, so one tick holds the whole state.
+   */
+  ecmDueTick?: number;
 }
 
 /**
@@ -493,6 +510,40 @@ export interface PopulatorClock {
   rolls: number;
 }
 
+/**
+ * One running E.C.M. blast (FOUND-23, D-09, plan 34-04): Oolite's
+ * `OOECMBlastEntity`, which lives 2 s and pulses four times, 0.5 s apart
+ * (`OOECMBlastEntity.m:33-34`). Phase 37 writes the first one.
+ *
+ * The radius is not stored: it follows from the index of the pulse
+ * (`ECM_BLAST_PULSES - pulsesLeft + 1`, in quarters) and the scanner range
+ * (`:71-72`). The owner may have died since the blast was fired: Oolite's blast
+ * holds a weak reference, pulses only for a live ship and removes itself
+ * without one (`:66-69, 98-99`), so an entry with a dead owner is legal state.
+ *
+ * At `MAX_ECM_BLASTS` the launch point has to refuse the new blast and report
+ * it; the cut of `sanitizeEcmBlasts` is for corrupt state only.
+ */
+export interface EcmBlast {
+  /**
+   * The ship that fired it: `MAIN_STATION_ID` (the station fires its own
+   * E.C.M. from Phase 38 on) or an issued id from `PLAYER_ID` up. No other
+   * fixed id owns a blast. One owner starts at most one blast per tick.
+   */
+  ownerId: EntityId;
+  /** Where it was fired; a blast does not move. */
+  position: Vec3;
+  /** The tick it was fired, a uint32. */
+  startTick: number;
+  /** The pulses still to come, 1 to `ECM_BLAST_PULSES`; a spent blast is removed. */
+  pulsesLeft: number;
+}
+
+/** True when no blast is running, so the hash prints no `ecm:` line. */
+export function isPristineEcmBlasts(blasts: readonly EcmBlast[]): boolean {
+  return blasts.length === 0;
+}
+
 /** The pristine station: green alert, nothing launched, no marks. */
 export function createStationRecord(): StationRecord {
   return { alert: STATION_ALERT_GREEN, launched: 0, marks: [] };
@@ -508,6 +559,7 @@ export function isPristineStation(station: StationRecord): boolean {
     station.target === undefined &&
     station.distress === undefined &&
     station.wakeAt === undefined &&
+    station.ecmDueTick === undefined &&
     (station.pending === undefined || station.pending.length === 0)
   );
 }
@@ -620,6 +672,7 @@ export function createWorld(worldSeed: number): World {
     station: createStationRecord(),
     groups: [],
     populator: createPopulatorClock(),
+    ecmBlasts: [],
   };
 }
 

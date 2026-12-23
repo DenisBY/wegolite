@@ -106,6 +106,7 @@ import { npcHoldScoop } from "./npc-hold.js";
 import { repopulate } from "./population/repopulate.js";
 import {
   sanitizeBuoyStates,
+  sanitizeEcmBlasts,
   sanitizeEntity,
   sanitizeGroups,
   sanitizePopulator,
@@ -962,8 +963,9 @@ function hulkStatsOf(stats: NpcFlightStats): NpcFlightStats {
 /**
  * Repair the world-level hashed state: the stream state, the drop count, the
  * static health, the buoy states (a repair of the last two is counted
- * nowhere, FOUND-18, PD-01, PD-02) and the v5 world records `station`,
- * `groups` and `populator` (FOUND-20, plan 21-06; review SIM-WR-02), in the
+ * nowhere, FOUND-18, PD-01, PD-02), the v5 world records `station`,
+ * `groups` and `populator` (FOUND-20, plan 21-06; review SIM-WR-02) and the
+ * running E.C.M. blasts (`sanitizeEcmBlasts`, plan 34-04), in the
  * order `hashWorld` repairs them. A repaired record leaf becomes its pristine
  * value, not a clamp (21-06's recorded design). On a valid world every call
  * repairs nothing and keeps each array's identity, so no hash moves.
@@ -981,6 +983,7 @@ function repairWorldFields(world: World): void {
   sanitizeGroups(world);
   sanitizePopulator(world);
   sanitizeStation(world);
+  sanitizeEcmBlasts(world);
 }
 
 /**
