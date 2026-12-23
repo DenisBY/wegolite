@@ -213,6 +213,10 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       crew: 18,
       rescue: 19,
       settle: 20,
+      ecmfit: 21,
+      missilefit: 22,
+      missilelaunch: 23,
+      ecmproof: 24,
     });
     expect(Object.isFrozen(RNG_PURPOSE_CODES)).toBe(true);
     expect([...ENTITY_RNG_PURPOSES]).toEqual(["ai", "combat"]);
@@ -293,15 +297,23 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
   // podfit: an NPC's escape-pod fitting roll, abandon: a losing NPC's
   // abandonment draws, crew: a capsule crew's character (all Phase 32);
   // rescue: the player's ejection and rescue draws (Phase 31); settle: the
-  // dock settlement of rescued crews (plan 32-12).
+  // dock settlement of rescued crews (plan 32-12). The four of milestone v2.6
+  // (plan 34-06), reserved with no consumer: ecmfit, an NPC's E.C.M. fitting
+  // roll; missilefit, the type of each missile a ship starts with;
+  // missilelaunch, an NPC's launch roll and its pick from the load (all
+  // Phase 38); ecmproof, a hardened missile's answer to a pulse (Phase 35).
   it.each([
     ["podfit", 16],
     ["abandon", 17],
     ["crew", 18],
     ["rescue", 19],
     ["settle", 20],
+    ["ecmfit", 21],
+    ["missilefit", 22],
+    ["missilelaunch", 23],
+    ["ecmproof", 24],
   ] as const)(
-    "forks the reserved stateless %s purpose (code %i) apart from every other stream (plan 27-05)",
+    "forks the reserved stateless %s purpose (code %i) apart from every other stream (plans 27-05 and 34-06)",
     (purpose, code) => {
       expect(RNG_PURPOSE_CODES[purpose]).toBe(code);
       const world = worldSeedFor(LAVE_MARKET_SEED, 1);
@@ -310,7 +322,7 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
       const others = (
         Object.keys(RNG_PURPOSE_CODES) as (keyof typeof RNG_PURPOSE_CODES)[]
       ).filter((other) => other !== purpose);
-      expect(others).toHaveLength(19);
+      expect(others).toHaveLength(23);
       for (const other of others) {
         expect(roll, other).not.toBe(forkSeed(world, 100, other));
       }
