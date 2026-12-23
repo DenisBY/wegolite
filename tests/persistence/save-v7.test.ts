@@ -681,16 +681,17 @@ function goldens(): ReadonlyArray<{
     });
 }
 
-// The eleven goldens are REGRESSION snapshots of real saves (the v1 shapes of
-// Phases 4 and 5, the captured v2 writer blob, and the v2 to v4 steps generated
-// once while the chain existed). They are read, never regenerated: with the
-// chain gone they are the rejection fixtures, and each blob stays byte for byte
-// what an older release wrote.
+// The goldens are REGRESSION snapshots of real saves (the v1 shapes of Phases 4
+// and 5, the captured v2 writer blob, the v2 to v4 steps generated once while
+// the chain existed, and a docked save of the format-7 writer, captured in plan
+// 34-09). They are read, never regenerated: with the chain gone they are the
+// rejection fixtures, and each blob keeps the content an older release wrote
+// (Prettier lays the files out).
 describe("every historical save older than SAVE_VERSION is corrupt (D-11)", () => {
   const all = goldens();
 
   it("reads every golden, none is newer than the current version, and at least one is older (not vacuous)", () => {
-    expect(all.length).toBe(11);
+    expect(all.length).toBe(12);
     expect(all.every((golden) => golden.version <= SAVE_VERSION)).toBe(true);
     expect(
       all.filter((golden) => golden.version < SAVE_VERSION).length,
