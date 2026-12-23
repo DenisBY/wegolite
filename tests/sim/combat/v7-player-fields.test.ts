@@ -384,7 +384,7 @@ describe("stepPlayerCombat", () => {
     targetMemory: { ids: slots(101, 102), index: 1 },
     ecmTicksLeft: 120,
     injectorsOn: true,
-  } as const;
+  };
   const KEPT_IN_FLIGHT = {
     activePylon: 2,
     ecmTicksLeft: 120,
@@ -396,7 +396,7 @@ describe("stepPlayerCombat", () => {
       string,
       FlightState["mode"],
       readonly SimEvent[],
-      Partial<typeof ALL_SET>,
+      Record<string, unknown>,
     ]
   >([
     [

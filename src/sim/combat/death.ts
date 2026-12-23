@@ -31,6 +31,7 @@ import type { SystemLayout } from "../world/layout.js";
 import { staticIdentKey, staticTargetById } from "../world/statics.js";
 import type { World } from "../world/world.js";
 import type { HitRecord } from "./ledger.js";
+import { clearMissileState } from "./state.js";
 import type { PlayerCombatState } from "./state.js";
 
 /**
@@ -80,7 +81,9 @@ export function playerDeathCause(
 /**
  * Kill the player: mode `"dead"`, the energy bank at 0, the hyperspace attempt
  * cleared (without a cancelled event, whose HUD message would print after the
- * queue is cleared), the ident lock dropped, and one `playerDestroyed` posted
+ * queue is cleared), the ident lock dropped, the missile status, the pylon
+ * targets and the target memory cleared (`clearMissileState`: their ids name
+ * ships of the world this death ends), and one `playerDestroyed` posted
  * with a copy of the position and `cause`. A no-op unless the player is in
  * flight, so a docked or launching ship is never killed and one death posts
  * one event.
@@ -97,6 +100,7 @@ export function killPlayer(
   combat.energy = 0;
   combat.identEngaged = false;
   combat.identTarget = NO_ENTITY;
+  clearMissileState(combat);
   // A defensive clear the pod cannot reach today (only a ship in flight dies):
   // the id names a ship of the world this death ends.
   player.doppelgangerId = NO_ENTITY;

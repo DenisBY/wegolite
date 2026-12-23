@@ -8,7 +8,9 @@
  *
  * The ident target is an id of the current world only. Dock and jump clear it,
  * and no code outside `src/sim` stores it, because entity ids are unique only
- * within the world that issued them (`src/sim/world/ids.ts`).
+ * within the world that issued them (`src/sim/world/ids.ts`). The pylon targets
+ * and the target memory hold such ids too, and the player's death clears them as
+ * well (`clearMissileState`).
  *
  * Save v6 (Phase 24, D-02) persists two parts of this state: the standing and
  * the held pods (`hold`). Every other field is per-flight and is not saved:
@@ -190,12 +192,11 @@ export interface PlayerCombatState {
    * skim (Phase 30) and the later player injectors (CBT-21) share, as
    * an NPC's `Entity.fuelAccumulator` is shared by its burn and its skim. Held
    * to `0..MAX_FUEL_ACCUMULATOR` by `sanitizeCombat`. The lower bound 0 holds
-   * only while no player burn exists: Oolite's player loop can leave
-   * `fuel_accumulator` below 0 when the fuel reaches 0
-   * (`PlayerEntity.m:2775-2779` and `:2801-2808`), so CBT-21 must revisit it
-   * (see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump keeps it and
-   * `dockReset` sets it to 0, so it needs no save field: a docked state, the only
-   * one that is saved, always has it at 0 (Phase 30).
+   * with the injectors too: Oolite's burn and leak loops add 1 for each unit of
+   * fuel they take and run only with fuel above 0 (`PlayerEntity.m:2775-2780`,
+   * `:2802-2812`; see the `MAX_FUEL_ACCUMULATOR` doc). 0 is pristine. A jump
+   * keeps it and `dockReset` sets it to 0, so it needs no save field: a docked
+   * state, the only one that is saved, always has it at 0 (Phase 30).
    */
   fuelAccumulator: number;
   /**
@@ -337,6 +338,21 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
 }
 
 /**
+ * Clear what the player's missiles are armed for or locked on, and the
+ * remembered targets (FOUND-23, T-34-13): the ids are ids of the world that ends
+ * at a dock, a launch, a hyperspace arrival or the player's death, and the next
+ * world issues the same numbers again. In Oolite `safeAllMissiles` drops the
+ * status and the target of every pylon at a dock (`PlayerEntity.m:6279`) and at
+ * the start of a jump (`:6498`), and `clearTargetMemory` runs at a dock
+ * (`:6281`), a launch (`:6450`) and a witchspace exit (`:6981`).
+ */
+export function clearMissileState(state: PlayerCombatState): void {
+  delete state.missileStatus;
+  delete state.pylonTargets;
+  delete state.targetMemory;
+}
+
+/**
  * Docking (DOCK-10, F7, `PlayerEntity.m:6321-6325`): both shields and the
  * energy banks refill, the four laser temperatures go to 0 and the cabin to 60,
  * and the weapon facing returns to fore (the launch routine does the same,
@@ -355,6 +371,16 @@ export function isPristineCombat(state: PlayerCombatState): boolean {
  * which Oolite has at 0 outside the air too (`OOPlanetEntity.m:586`), and the
  * partial fuel unit, which Oolite keeps within a session and does not save. No
  * step writes either while docked.
+ *
+ * All six v7 members end here too (FOUND-23). The missile status, the pylon
+ * targets and the target memory go through `clearMissileState`, and Oolite
+ * switches the injectors off (`PlayerEntity.m:6272`). The active pylon and the
+ * running E.C.M. are cleared for the reload rule above, because neither is
+ * saved. Oolite differs in both: a dock keeps the pylon, which only a load, a
+ * missile purchase and the first mount set to 0 (`:1484`, `:9309`, `:5215`), and
+ * the E.C.M. runs out by the universe clock (`:2540-2552`). Nothing sets either
+ * yet, so the FIDELITY row comes with the first writer: Phase 36 for the pylon,
+ * Phase 37 for the E.C.M.
  */
 export function dockReset(state: PlayerCombatState): void {
   state.fwdShield = BASELINE_SHIELD_LEVEL;
@@ -368,6 +394,10 @@ export function dockReset(state: PlayerCombatState): void {
   state.fleeing = PLAYER_FLEEING_NONE;
   state.fuelAccumulator = 0;
   state.airResistanceFactor = 0;
+  clearMissileState(state);
+  delete state.activePylon;
+  delete state.ecmTicksLeft;
+  delete state.injectorsOn;
 }
 
 /**
@@ -377,6 +407,11 @@ export function dockReset(state: PlayerCombatState): void {
  * launch sets `cargo_dump_time` to 0 (`PlayerEntity.m:418`). The standing and
  * the fines mark are not touched: only a hyperspace arrival clears the mark
  * (`PlayerEntity.m:6980`).
+ *
+ * The missile status, the pylon targets and the target memory are cleared
+ * (`clearMissileState`): Oolite clears the memory here (`:6450`) and has had no
+ * armed missile and no lock since the dock. It touches neither the active pylon
+ * nor the E.C.M. nor the injectors in `leaveDock:` (`:6392-6486`), so they stay.
  */
 export function launchReset(state: PlayerCombatState): void {
   state.view = "fore";
@@ -385,6 +420,7 @@ export function launchReset(state: PlayerCombatState): void {
   state.aftShield = BASELINE_SHIELD_LEVEL;
   state.cargoDumpedSinceShot = false;
   state.cargoDumpTicks = SHOT_TIMER_SATURATION_TICKS;
+  clearMissileState(state);
 }
 
 /** A finite number clamped to `low..high`, else `fallback`; null when valid. */
