@@ -30,9 +30,20 @@ v2.5 made the planet and the sun dangerous. Both are solid: they destroy the pla
 
 Open at v2.5 close: the companion ejection run exits 1 on one floor until it is redesigned (confirmed by the owner 2026-12-22); three missing tests and a thin test timeout; a capsule from straight behind the main station is lost in the stand-in dock, kept until WORLD-13; three known differences from Oolite that nobody has chosen yet (E-460 to E-462); 67 pending todos in all, listed in STATE.md Deferred Items.
 
-## Next Milestone
+## Current Milestone: v2.6 Missiles and ECM
 
-Not started. Run `/gsd-new-milestone`; the Active list below holds the candidates.
+**Goal:** Fights gain Oolite's second weapon: the player and NPC ships lock, launch and home missiles, defeat them with E.C.M., and the player can run on fuel injectors.
+
+**Target features:**
+- Player missiles: arm, lock and fire the missiles the player already buys, and buy ECM Hardened Missiles; HUD missile display and Oolite's keys (T, Shift+T, Y, U, M)
+- Oolite's missile AI, flight and shaped blast through the existing damage ledger
+- NPC missiles: the compiled loads, the launch rules and the responses of the priority AI
+- E.C.M. for the player (F3, key E) and for NPC ships and stations
+- Player fuel injectors (F3, key I)
+- Targeting equipment: Multi-Targeting System, Scanner Targeting Enhancement, Target System Memory Expansion
+- Folded-in todos: engine exhaust plumes, "Target lost." as in Oolite, the LT bar's colours, the companion ejection run's docked floor, the v2.5 test gaps
+
+**Not in this milestone (owner, 2026-12-23):** the Quirium Cascade Mine, the energy units and shield boosters, the faithful station queue (WORLD-13).
 
 ## Requirements
 
@@ -86,10 +97,13 @@ Not started. Run `/gsd-new-milestone`; the Active list below holds the candidate
 
 ### Active
 
-<!-- Later, unscheduled (former v2.1 Phases 13-23); the next milestone re-states its scope here. -->
+<!-- v2.6 scope; REQUIREMENTS.md holds the testable list. "(later)" items are unscheduled. -->
 
+- [ ] Player and NPCs can fight with missiles and ECM (v2.6)
+- [ ] Player can escape or chase on fuel injectors (v2.6)
+- [ ] Player can fit Oolite's targeting equipment (v2.6)
+- [ ] Ships and missiles show engine exhaust plumes (v2.6)
 - [ ] (later) Scavengers and shuttles in the populator
-- [ ] (later) Player and NPCs can fight with missiles and ECM (lasers, shields, energy banks, destruction and death shipped in v2.2-v2.3)
 - [ ] (later) The game plays Oolite's sound effects and music, autoplay-safe
 - [ ] (later) Client maintains a steady frame rate on desktop hardware (QUAL-01, carried forward; deferred again on 2026-11-13)
 
@@ -483,6 +497,7 @@ Not started. Run `/gsd-new-milestone`; the Active list below holds the candidate
 | A capsule from straight behind the station is lost in the stand-in dock (Phase 33, D-01) | Owner decision 2026-12-21: keep it as a known difference until the faithful docking queue (WORLD-13) and change no code in `src/sim/world/departure.ts`. The stand-in dock ("NPC docking stand-in (Phase 23, D-01)", FIDELITY E-265) has none of Oolite's off-axis holding lanes (`DockEntity.m:405-406`, `:454-461`), so a ship from behind the dock gets the side point and then the on-axis point of stage 4, and the straight course there crosses the station. Measured on 2026-12-21 on the Node twin, no traffic, start at rest 30 km out, one run per case: at Lave a capsule that starts within 15 degrees of the axis behind the dock is destroyed (0, 5, 10 and 15 degrees), one from 20 degrees docks after a hit, one from 30 or 45 degrees docks without one; a trader docks from 0, 20 and 45 degrees; a capsule on the line to the witchpoint docks in all six systems tried. Reason: the case is rare (a capsule starts where a fight was, and the witchpoint lies 78 to 170 degrees from the dock's axis over the 256 systems of galaxy 0), and a route round the hull belongs to the docking queue. FIDELITY E-458; todo `2026-12-21-stand-in-dock-approach-from-behind.md`. Reversible: yes | ✓ Phase 33 plan 33-09 (records only) |
 | Oolite comparison result, abandonment and capsules (QUAL-16, Phase 33) | ROADMAP Phase 33 criterion 3: NPC abandonment and capsule behaviour compared with headless Oolite. **Method.** Scenarios C0 to C7 with rules frozen before any probe existed (`tests/measure/abandonment-thresholds.ts`, plan 33-01, commit `e65857f9`), judged by its functions, and eight instruments frozen before the first judged session (`551c380e`). Oolite side: 13 headless Oolite 1.93.1 sessions, all valid at the first attempt (three for C0 to C4 and C6, ten for C5), reduced to `tests/fixtures/oolite-reference/abandonment.json`. Wegolite side: `tests/measure/abandonment.measure.ts` at `5e29c36b`, run twice with identical output. **First result.** All 18 random tests agree, and so does every scenario but one: C0 which ships carry a pod, C1 the abandonment rolls (368 of 1,440 in Oolite against 359 below an eighth of the energy, 114 of 480 against 130 in the second case, none in the controls), C2 the launch (0 of 60 outside the tolerance per hull), C4 the choice of station or planet, C5 the arrival (10 of 10 docked and 30 of 30 landed on both sides), C6 the hulk (the viper explodes after 10 s, the trader stays). C3, the first 30 s of flight, differed in 2 of 24 rows: at 30 s the capsules of `cobra3-trader` were 1,353.4 m from their hulk against Oolite's 1,290.4 m (tolerance 60.6 m) and those of `python` 1,423.9 m against 1,349.7 m (tolerance 70.2 m). **D-08 applied:** a clear port error. A new capsule's destination was its launch point, in Oolite it is the witchpoint, and the shuttle AI flies to it for one second; fixed in `74933ee8` with tests that failed first and narrowed to newly launched capsules in `a81d9e29` (code review of the phase, WR-01). The whole measure on both commits agrees in every scenario (1,301.1 m and 1,370.6 m), so no divergence is established. **Readings that no rule judged:** C7, capsules in natural traffic, 2 in 20 runs in Oolite and 3 in 10 in Wegolite; and the journey times of C5, which differ far beyond chance: from 3,000 m above the surface a capsule lands after 82 s on average against 189 s in Oolite (about 74 s from the owner's landing divergence, FIDELITY E-273, about 32 s from Oolite's coarse frames in the container) and from the dock's side it docks after 102 s against 276 s (no holding lanes, E-265). Todos `2026-12-22-capsule-landing-time-differs-from-oolite.md`, `2026-12-13-world-13-faithful-station-queue.md` and, for the same default on other new ships, `2026-12-22-new-ship-destination-default.md`. The report is `33-COMPARISON.md`. Reversible: a later measurement can reclassify a difference | ✓ Phase 33 plans 33-01 and 33-04 to 33-07 |
 | Three known differences from Oolite wait with a todo (found in Phases 29, 30 and 32, recorded in Phase 33) | The phases of v2.5 found three places where Wegolite does not do what Oolite does and nobody had chosen the difference: the LT bar is green at every temperature (plan 30-06), a pod in tow (a cargo pod never gets its hauler as owner, code review of Phase 32, EX-10, the tow being older, Phase 24; and a capsule at the scoop of a full hold flies on where Oolite's tumbles, review of plan 33-09), and a comms line is lost when its sender dies on the same tick (code review of Phase 29, IN-04; older than that phase). Each had a todo but no FIDELITY row, and the fidelity rule forbids a silent difference, so plan 33-09 gave them rows E-460, E-461 and E-462. The rows state the difference only: none is judged better than Oolite, no reviewer model has agreed to keep one, and Oolite's behaviour stays the target. Todos `2026-12-17-lt-bar-colours.md`, `2026-12-21-cargo-pod-owner-during-and-after-a-tow.md` and `2026-12-16-comms-from-a-ship-that-dies-this-tick.md`. Reversible: porting one closes its row | ✓ Phase 33 plan 33-09 (recorded; the ports are pending) |
+| v2.6 scope: missiles, ECM and player injectors (owner, 2026-12-23) | The next milestone takes CBT-09, CBT-10, AI-06 and CBT-21, which the owner had placed first on 2026-11-27 and moved behind v2.5 on 2026-12-13. Added by the owner: the Multi-Targeting System, the Scanner Targeting Enhancement and the Target System Memory Expansion, and four pending todos (exhaust plumes, "Target lost.", LT bar colours, the companion run's docked floor). Deferred by the owner: the Quirium Cascade Mine (its own blast and chain reaction). Deferred on the recommendation the owner accepted: energy units and shield boosters (CBT-13b), and the station queue (WORLD-13), which changes the movement of every docking ship and should not land together with missiles | — Pending |
 
 ## Evolution
 
@@ -502,4 +517,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-22 after v2.5 milestone*
+*Last updated: 2026-12-23 after the start of milestone v2.6*

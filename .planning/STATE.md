@@ -1,37 +1,33 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.5
-milestone_name: Sun, Planet and Pod
-status: completed
-stopped_at: Phase 33 complete — all phases complete
-last_updated: "2026-12-22T13:39:50.546Z"
-last_activity: 2026-12-22
-last_activity_desc: Milestone v2.5 completed and archived
-state_head: d1f1e9ae6455b86a1b3ceeb0eabf17aa4d44c466
+milestone: v2.6
+milestone_name: Missiles and ECM
+status: planning
+last_updated: "2026-12-23T08:59:51.635Z"
+last_activity: 2026-12-23
 progress:
-  total_phases: 7
-  completed_phases: 7
-  total_plans: 64
-  completed_plans: 64
-  percent: 100
-current_phase: 33
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-22)
+See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Planning next milestone
+**Current focus:** Milestone v2.6 Missiles and ECM, defining requirements
 
 ## Current Position
 
-Phase: Milestone v2.5 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-22 — Milestone v2.5 completed and archived
+Status: Defining requirements
+Last activity: 2026-12-23 — Milestone v2.6 started
 
 
 ## Performance Metrics
