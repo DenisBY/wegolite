@@ -180,12 +180,12 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * from the hash, so a world that sets none of them hashes as before. The
  * entity fields of plan 34-03: the ordered typed missile load `missiles`
  * (D-10), the tick of the next missile launch `nextMissileTick` and the
- * E.C.M. fitting `hasEcm`. Plans 34-04 and 34-06 add their fields inside version 7 (the world's
- * E.C.M. blasts and the station's E.C.M. tick; the priority AI's key and
- * vocabulary). The player's v2.6 state (plan 34-05) is hashed by `hashWorld`
- * and repaired by its sanitiser, but is not snapshotted, as in version 6. A
- * field still missing after Phase 34 is an owner amendment (Key Decisions,
- * "World snapshot version 7").
+ * E.C.M. fitting `hasEcm`. Plans 34-04 and 34-06 add their fields inside
+ * version 7 (the world's E.C.M. blasts and the station's E.C.M. tick; the
+ * priority AI's key and vocabulary). The player's v2.6 state (plan 34-05) is
+ * hashed by `hashWorld` and repaired by its sanitiser, but is not
+ * snapshotted, as in version 6. A field still missing after Phase 34 is an
+ * owner amendment (Key Decisions, "World snapshot version 7").
  * World snapshots are not persisted to IndexedDB yet (SAVE-07 is later), so no
  * save migration exists.
  */
