@@ -21,6 +21,7 @@ import {
   MAX_ESCORT_ROLE_LENGTH,
   MAX_FLIGHT_MAGNITUDE_BOUND,
   MAX_FLIGHT_RATE_BOUND,
+  MAX_LAUNCH_POSITION_MAGNITUDE,
   MAX_RECORD_BOUNTY,
   MAX_RECORD_HEAT_INSULATION,
   MAX_TURRET_COUNT,
@@ -765,6 +766,122 @@ describe("NpcShipSchema role fields (DATA-17, plan 21-05)", () => {
     }
     for (const bad of [0, 0.1, 2e7, Number.POSITIVE_INFINITY, "1"]) {
       expect(accepts(withField("heatInsulation", bad)), String(bad)).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe("NpcShipSchema missile and exhaust data (DATA-19, plan 34-12)", () => {
+  const accepts = (records: unknown): boolean =>
+    NpcShipCatalogueSchema.safeParse(records).success;
+  const withField = (field: string, value: unknown): unknown[] => [
+    { ...firstRecord(), [field]: value },
+  ];
+
+  /**
+   * has_ecm per record, read by hand from shipdata.plist through like_ship:
+   * adder 0.01 (line 121), anaconda 0.95 (295), asp 0.85 (462), boa 0.75
+   * (720), boa-mk2 0.95 (881), cobra3 0.15 (1305), cobra3-alternate 0.95
+   * (1365), cobra3-pirate 0.1 (1403), ferdelance yes (2207), python-blackdog
+   * 0.75 (3092), viper yes (3844) and viper-interceptor yes (3984). The other
+   * records author none.
+   */
+  const HAS_ECM: Readonly<Record<string, number>> = {
+    adder: Math.fround(0.01),
+    anaconda: Math.fround(0.95),
+    "anaconda-pirate": Math.fround(0.95),
+    asp: Math.fround(0.85),
+    boa: 0.75,
+    "boa-mk2": Math.fround(0.95),
+    "boa-mk2-pirate": Math.fround(0.95),
+    "boa-pirate": 0.75,
+    "cobra3-alternate": Math.fround(0.95),
+    "cobra3-pirate": Math.fround(0.1),
+    "cobra3-player": Math.fround(0.15),
+    "cobra3-trader": Math.fround(0.15),
+    cobramk1: 0,
+    "cobramk1-alt": 0,
+    "escape-capsule": 0,
+    ferdelance: 1,
+    gecko: 0,
+    krait: 0,
+    mamba: 0,
+    "mamba-escort": 0,
+    moray: 0,
+    morayMED: 0,
+    python: 0,
+    "python-blackdog": 0.75,
+    "python-trader": 0,
+    shuttle: 0,
+    sidewinder: 0,
+    "sidewinder-escort": 0,
+    viper: 1,
+    "viper-interceptor": 1,
+    "viper-pursuit": 1,
+  };
+
+  it("carries Oolite's has_ecm chance on every generated record", () => {
+    const chances = (generated as { key: string; hasEcm: number }[]).map(
+      (record) => [record.key, record.hasEcm],
+    );
+    expect(Object.fromEntries(chances)).toEqual(HAS_ECM);
+  });
+
+  it("refuses a record without one of the three fields", () => {
+    for (const field of ["hasEcm", "missileLaunchPosition", "exhaust"]) {
+      expect(firstRecord()).toHaveProperty(field);
+      const without = { ...firstRecord() };
+      Reflect.deleteProperty(without, field);
+      expect(accepts([without]), field).toBe(false);
+    }
+  });
+
+  it("takes hasEcm in 0..1 only", () => {
+    for (const ok of [0, 0.25, 1]) {
+      expect(accepts(withField("hasEcm", ok)), String(ok)).toBe(true);
+    }
+    for (const bad of [-0.1, 1.5, Number.NaN, true]) {
+      expect(accepts(withField("hasEcm", bad)), String(bad)).toBe(false);
+    }
+  });
+
+  it("takes the launch position as three bounded finite numbers", () => {
+    const bound = MAX_LAUNCH_POSITION_MAGNITUDE;
+    expect(
+      accepts(withField("missileLaunchPosition", [0, -bound, bound])),
+    ).toBe(true);
+    for (const bad of [
+      null,
+      "0 -5 10",
+      [0, -5],
+      [0, -5, 10, 1],
+      [0, -5, bound + 1],
+      [-bound - 1, -5, 10],
+      [0, Number.NaN, 10],
+      [0, Number.NEGATIVE_INFINITY, 10],
+    ]) {
+      expect(
+        accepts(withField("missileLaunchPosition", bad)),
+        JSON.stringify(bad),
+      ).toBe(false);
+    }
+  });
+
+  it("takes one to four plumes, each a position and a scale", () => {
+    const plume = { position: [0, 1, -20], scale: [3, 3, 1] };
+    for (const count of [1, 4]) {
+      const plumes = Array.from({ length: count }, () => plume);
+      expect(accepts(withField("exhaust", plumes)), String(count)).toBe(true);
+    }
+    for (const bad of [
+      null,
+      [],
+      Array.from({ length: 5 }, () => plume),
+      [{ position: [0, 1, -20] }],
+      [{ ...plume, colour: [1, 0, 0] }],
+    ]) {
+      expect(accepts(withField("exhaust", bad)), JSON.stringify(bad)).toBe(
         false,
       );
     }
