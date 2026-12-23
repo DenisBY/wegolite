@@ -203,7 +203,7 @@ describe("sanitizeCombat", () => {
     },
   );
 
-  it.each<readonly [string, readonly unknown[], readonly number[]]>([
+  it.each<readonly [string, readonly unknown[], readonly unknown[]]>([
     ["fill a list of one", [107], [107, 0, 0, 0]],
     ["fill a list of three", [0, 107, 101], [0, 107, 101, 0]],
     ["cut a list of five", [0, 107, 0, 101, 102], [0, 107, 0, 101]],
@@ -235,7 +235,7 @@ describe("sanitizeCombat", () => {
     expect(serializeCombat(full)).toBe(`${PRISTINE_TEXT}|ptg:107,0,0,0`);
   });
 
-  it.each<readonly [string, readonly unknown[], readonly number[]]>([
+  it.each<readonly [string, readonly unknown[], readonly unknown[]]>([
     [
       "a bad id in slot 2",
       slots(101, 102, Number.NaN, 104),
@@ -373,6 +373,6 @@ function stateWith(values: Record<string, unknown>): PlayerCombatState {
 }
 
 /** The 16 slots of a target memory: `first` in order, then blanks. */
-function slots<T = number>(...first: T[]): (T | number)[] {
+function slots(...first: unknown[]): unknown[] {
   return Array.from({ length: 16 }, (_, slot) => first[slot] ?? 0);
 }
