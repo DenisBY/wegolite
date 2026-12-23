@@ -75,3 +75,7 @@ Measured in plan 34-13 at snapshot `f7065680`, before the code review fixes: 9,0
 ## Standing todos
 
 These stay in `.planning/todos/pending/`: `2026-11-16-phase-14-review-followups`, `2026-11-16-ci-e2e-timeout-margins` and `2026-11-25-missiles-and-ecm`.
+
+## CI on a draft pull request
+
+Owner's answer, given on 2026-12-23 and written here before any push: yes, the v2.6 commits may go to the public branch `ci/v2.6-draft` with a draft pull request into `main`, after a scan of the whole range that finds nothing. `main` on GitHub stays untouched (34-DISCUSSION-LOG.md).
