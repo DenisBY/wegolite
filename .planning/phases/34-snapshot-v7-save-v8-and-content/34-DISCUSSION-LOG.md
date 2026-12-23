@@ -47,6 +47,14 @@ The questions were asked in Russian and are translated here. The step "which are
 
 ---
 
+## Public push for v2.6 (asked during execution, 2026-12-23)
+
+Question: may the v2.6 commits go to the public branch `ci/v2.6-draft`, with a draft pull request into `main`, so that CI runs on them (plan 34-14, Task 3)?
+
+**User's choice:** Yes ("publish if needed"), after a scan of the whole range that finds nothing. `main` on GitHub is not touched.
+
+---
+
 ## Claude's Discretion
 
 - The populator oracle: tags of their own for the missile and E.C.M. awards (a test decision, so the model consensus decides open points).
