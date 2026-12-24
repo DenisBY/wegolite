@@ -52,7 +52,8 @@
  *   fails;
  * - (k) the missile catalogue and the new NPC record fields outside
  *   `src/content/`: `ships-missiles`, `ships-missile-hulls`,
- *   `loadMissileCatalogue` and `loadMissileHulls` (Phase 35),
+ *   `loadMissileCatalogue` and `loadMissileHulls`, also allowed in their one
+ *   importer, `src/app/session/start-session.ts` (plan 35-06) (Phase 35),
  *   `missileLaunchPosition` (Phase 35, AI-06: also allowed in its two readers,
  *   `src/sim/npc/stats.ts` and `src/sim/world/missile-launch.ts`, plan 35-02)
  *   and a property `exhaust` (Phase 41);
@@ -107,6 +108,8 @@ const FLIGHT_TABLE = "src/sim/npc/stats.ts";
 const ENTITY_MODULE = "src/sim/world/entity.ts";
 const PLAYER_STATE = "src/sim/combat/state.ts";
 const RNG = "src/sim/rng.ts";
+/** The one importer of the missile loaders, behind the traffic flag (plan 35-06). */
+const CATALOGUE_HOME = "src/app/session/start-session.ts";
 const TAGS_HOME = "src/sim/world/population/streams.ts";
 const SIM_PREFIX = "src/sim/";
 const WORLD_PREFIX = "src/sim/world/";
@@ -133,7 +136,7 @@ const ECMPROOF_RULE = `(h) forkSeed is called with the reserved v2.6 purpose "ec
 const NPC_PURPOSE_RULE = `(h) forkSeed is called with a reserved v2.6 purpose ("ecmfit", "missilefit" or "missilelaunch") outside ${RNG}: Phase 38 (CBT-26, AI-18) owes the E.C.M. fitting roll (ShipEntity.m:336), the type of each missile of a load (ShipEntity.m:3433-3487) and the launch roll with its pick (ShipEntity.m:10521-10532, :10598-10601), each as its purpose's one consumer, named in the purpose doc of ${RNG}; ${RETIRE}`;
 const TAG_RULE = `(i) the reserved population tag "missiles" or "ecm" is used (${TAGS_HOME}): Phase 38 (CBT-26) owes the populator's _setMissiles (oolite-populator.js:2301-2319) and its E.C.M. awards with the comparison against the recorded population (34-PHASE35-TABLES.md section 3); ${RETIRE}`;
 const ENTITY_FIELD_RULE = `(j) the entity's nextMissileTick or hasEcm is used outside ${ENTITY_MODULE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (CBT-26, AI-18) owes the first load, the launch rule and the E.C.M. fitting together, and retires tests/guards/npc-missiles-tripwire.test.ts with D29_MISSILE_TERM in the same change. The name hasEcm is also a fact of the threat assessment on exactly the lines of HAS_ECM_LINES; a further line there, or one in another file, is a new reader; ${RETIRE}`;
-const CATALOGUE_RULE = `(k) the missile catalogue (ships-missiles, ships-missile-hulls, loadMissileCatalogue or loadMissileHulls) is used outside ${CONTENT_PREFIX}: Phase 35 (AI-06) owes its first importer, loaded lazily (D-14), and adds both chunk names, ships-missiles and ships-missile-hulls, to the lazy-chunk pattern of tests/e2e/budget.spec.ts, so that a cold start is shown to request neither; ${RETIRE}`;
+const CATALOGUE_RULE = `(k) the missile catalogue (ships-missiles, ships-missile-hulls, loadMissileCatalogue or loadMissileHulls) is used outside ${CONTENT_PREFIX} and ${CATALOGUE_HOME}: Phase 35 (AI-06) loads it there, lazily and behind the traffic flag (D-14), with both chunk names, ships-missiles and ships-missile-hulls, in the lazy-chunk pattern of tests/e2e/budget.spec.ts; a further importer would be a second load path, which that spec may not see; ${RETIRE}`;
 const LAUNCH_POSITION_RULE = `(k) the NPC record field missileLaunchPosition is used outside ${CONTENT_PREFIX}, ${FLIGHT_TABLE} and ${LAUNCH_HOME}: Phase 35 (AI-06) computes the launch point of every missile in missileLaunchPose alone (ShipEntity.m:10534-10556), so a further reader would be a second launch point; ${RETIRE}`;
 const EXHAUST_RULE = `(k) a property exhaust is used outside ${CONTENT_PREFIX}: Phase 41 (WORLD-31) owes the exhaust plumes within the draw-call and frame-time budgets, with the lazy load of the exhaust texture (D-14); ${RETIRE}`;
 const MSL_RULE = `(l) the packed AI key msl is used outside ${MSL_HOMES.join(" and ")}: Phase 35 (AI-06) owes the writer and the reader of its launch adjust, and Phase 38 (AI-18) those of its E.C.M. tick, all through the accessors of ${AI_STATE} (rules c and g), never through the key; ${RETIRE}`;
@@ -217,7 +220,7 @@ const TOKEN_RULES: readonly TokenRule[] = [
     rule: ENTITY_FIELD_RULE,
   },
   {
-    watches: outsideContent,
+    watches: (path) => outsideContent(path) && outside(CATALOGUE_HOME)(path),
     token:
       /ships-missiles|ships-missile-hulls|\b(?:loadMissileCatalogue|loadMissileHulls)\b/g,
     rule: CATALOGUE_RULE,
@@ -401,6 +404,7 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       PLAYER_STATE,
       RNG,
       TAGS_HOME,
+      CATALOGUE_HOME,
       ...WORLD_CODEC,
       ...Object.keys(HAS_ECM_LINES),
     ]) {
@@ -432,6 +436,8 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     for (const path of [FLIGHT_TABLE, LAUNCH_HOME]) {
       expect(homeHolds(path, /\bmissileLaunchPosition\b/), path).toBe(true);
     }
+    expect(homeHolds(CATALOGUE_HOME, /\bloadMissileCatalogue\b/)).toBe(true);
+    expect(homeHolds(CATALOGUE_HOME, /\bloadMissileHulls\b/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bnextMissileTick\b/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bhasEcm\b/)).toBe(true);
     for (const member of Object.keys(PLAYER_MEMBER_RULES)) {

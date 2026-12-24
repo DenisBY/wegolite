@@ -387,6 +387,10 @@ export function createSimDriver(ctx: SessionState, deps: SimDriverDeps) {
       ...(ctx.core.npcTraffic === undefined
         ? {}
         : { npcFlight: ctx.core.npcTraffic.flight }),
+      // The compiled warhead facts (Phase 35), present only with traffic on.
+      ...(ctx.core.npcTraffic?.warheads === undefined
+        ? {}
+        : { warheads: ctx.core.npcTraffic.warheads }),
       ...(ctx.core.hulls === undefined ? {} : { hulls: ctx.core.hulls }),
       ...(ctx.core.npcTraffic === undefined
         ? {}

@@ -668,7 +668,7 @@ describe("combat and hull wiring at start-up (plan 13-11)", () => {
     expect(source.slice(closed, closed + 1500)).toContain("onBootFailure");
     expect(source).toContain("ctx.core.hulls =");
     expect(flat(source)).toContain(
-      "hullTable(hullCatalogue, staticArtifact?.hulls)",
+      "hullTable(hullCatalogue, staticArtifact?.hulls, missileHulls)",
     );
     expect(flat(source)).toMatch(
       /loadSessionContent\( ctx, SESSION_CONTENT_LOADERS, \(reason\) => \{ showBootFailure\(reason\); publishFailure\(reason\); \}/,
@@ -704,6 +704,20 @@ describe("combat and hull wiring at start-up (plan 13-11)", () => {
     expect(source.slice(closed, closed + 1500)).toContain("onBootFailure");
     expect(source).toContain("debris: debrisCatalogue");
     expect(source).toContain("explosions: explosionCatalogue");
+  });
+
+  it("loads the missile catalogue and hulls once, only behind the traffic flag, in the boot Promise.all (plan 35-06)", () => {
+    const all = source.indexOf("await Promise.all([");
+    const closed = source.indexOf("]);", all);
+    for (const call of ["loadMissileCatalogue()", "loadMissileHulls()"]) {
+      expect(source.split(call)).toHaveLength(2);
+      const load = source.indexOf(call);
+      expect(flat(source.slice(Math.max(0, load - 80), load))).toContain(
+        "ctx.runtime.testFlags.traffic ?",
+      );
+      expect(load).toBeGreaterThan(all);
+      expect(load).toBeLessThan(closed);
+    }
   });
 
   it("creates the combat state beside the flight state: pristine for a new game, the saved standing and pods for a Continue (save v6)", () => {
@@ -763,6 +777,8 @@ describe("loadSessionContent (plan 18-13)", () => {
     "loadDebrisCatalogue",
     "loadExplosionCatalogue",
     "loadStaticHulls",
+    "loadMissileCatalogue",
+    "loadMissileHulls",
   ] as const;
 
   function recording(calls: string[]): SessionContentLoaders {
@@ -815,8 +831,9 @@ describe("loadSessionContent (plan 18-13)", () => {
       "more-wreckage4",
       "more-wreckage5",
     ]);
-    // 32 ship keys (20 hulls, the rest as aliases, plans 21-08 and 27-08) and the 4 static hulls.
-    expect(ctx.core.hulls?.size).toBe(36);
+    // 32 ship keys (20 hulls, the rest as aliases, plans 21-08 and 27-08), the
+    // 4 static hulls and the 2 missiles (plan 35-06).
+    expect(ctx.core.hulls?.size).toBe(38);
     expect(ctx.core.hulls?.has("adder")).toBe(true);
     expect(ctx.core.hulls?.get("coriolis-station")?.subentities).toHaveLength(
       3,
