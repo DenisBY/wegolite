@@ -197,6 +197,8 @@ export function killShip(
   killer: EntityId,
   events: SimEvent[],
   debris?: DebrisContext,
+  /** The lethal hit's (`LethalHit.detonated`); only a missile's event reads it. */
+  detonated = false,
 ): boolean {
   const entity = world.store.get(id);
   if (entity === undefined) return false;
@@ -204,7 +206,8 @@ export function killShip(
   const kind = entity.kind;
   if (!world.store.kill(id)) return false;
   if (kind === "missile") {
-    endMissile(world, entity, creditOf(world, id, killer), events, debris);
+    const credited = creditOf(world, id, killer);
+    endMissile(world, entity, credited, events, debris, detonated);
     return true;
   }
   if (kind !== "ship") {
@@ -254,8 +257,10 @@ const LOCAL_FORWARD = vec(0, 0, -1);
 
 /**
  * The end of `missile`, already marked dead, whatever ended it (Phase 35, D-02,
- * D-06): it deals no blast here, and instead of a `shipDestroyed` it posts one
- * render-only `missileDestroyed` with copies of its position and nose. Its
+ * D-06). Instead of a `shipDestroyed` it posts one event with copies of its
+ * position and nose: `missileDetonated` when it ended by detonating, else the
+ * render-only `missileDestroyed`. The damage of a blast is not dealt here: its
+ * records went through the ledger before the kills (`../combat/step.ts`). Its
  * killer hears of the kill as of a ship's (`noteKilledBy:`,
  * `ShipEntity.m:7743-7765`). It carries nothing, so with a `debris` context it
  * leaves only wreckage, by a ship's own draws (`becomeExplosion`, `:8042-8069`),
@@ -270,12 +275,15 @@ function endMissile(
   credited: EntityId,
   events: SimEvent[],
   debris: DebrisContext | undefined,
+  detonated: boolean,
 ): void {
-  events.push({
-    kind: "missileDestroyed",
-    position: copyVec(missile.position),
-    forward: copyVec(rotate(missile.orientation, LOCAL_FORWARD)),
-  });
+  const position = copyVec(missile.position);
+  const forward = copyVec(rotate(missile.orientation, LOCAL_FORWARD));
+  events.push(
+    detonated
+      ? { kind: "missileDetonated", missile: missile.id, position, forward }
+      : { kind: "missileDestroyed", position, forward },
+  );
   notifyKill(world, missile.id, credited);
   if (debris !== undefined) releaseDebris(world, missile, [], debris);
 }

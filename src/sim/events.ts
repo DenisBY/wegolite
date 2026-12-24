@@ -292,8 +292,8 @@ export type SimEvent =
     }
   /**
    * A missile's blast (Phase 35, AI-06). `position` and `forward`, the unit
-   * vector of its nose, are value copies of its pose at the blast. The producer
-   * follows in plan 35-07.
+   * vector of its nose, are value copies of its pose at the blast. Posted once,
+   * by `killShip`, instead of a `missileDestroyed`.
    */
   | {
       kind: "missileDetonated";
@@ -483,8 +483,8 @@ export type SimEvent =
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
  * death (`playerDestroyed`, posted by `killPlayer`); later, comms
  * (`commsMessage`), spawning (`shipSpawned`) and missiles (`missileLaunched`,
- * by the launch drain of `stepWorld` since Phase 35); `missileDetonated`,
- * `ecmFired`, `energyLow` and `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
+ * by the launch drain of `stepWorld`, and `missileDetonated`, by `killShip`,
+ * since Phase 35); `ecmFired`, `energyLow` and `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
  * (Phase 24) and `legalStatusChanged` (plan 25-05) were reserved too and left
  * the list when they got their producers and their router arms.
  *
