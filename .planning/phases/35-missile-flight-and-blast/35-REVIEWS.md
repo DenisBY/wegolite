@@ -14,7 +14,7 @@ verdicts:
   claude-opus: "BLOCKING (round 1, 7)"
   claude-fable: "BLOCKING (round 1, 6)"
   codex: "BLOCKING (round 1, 35)"
-  opencode-deepseek: "pending"
+  opencode-deepseek: "BLOCKING (round 1, 9)"
 ---
 
 # Phase 35 plan review
@@ -32,16 +32,16 @@ All reviewers received the same brief (`.review-diagnostics/20261224-round1/brie
 
 ### Votes
 
-| Vote | Opus | Fable | Codex | Result |
-|---|---|---|---|---|
-| V1 D-04, the player's own blast on the player | agree | agree | agree | confirmed |
-| V2 second sprite mesh | agree | agree | agree | kept |
-| V3 depth test, fades, blue tolerance, loading at launch | agree | agree | agree | kept |
-| V4 blast poses and the order in the tick | agree | agree | agree, if collisions respect the order | kept, with R1-7 |
-| V5 missiles tripwire unchanged | agree | agree | agree | kept |
-| V6 scrape uses the two lines | agree | agree | agree | kept |
-| V7 launcher gone: nobody credited or marked | agree | agree | agree, if the offence path enforces it | kept, with R1-6 |
-| V8 21 plans, 07, 09 and 15 whole | agree | agree | object (15, 07) | kept by majority; 15 follows R1-1 |
+| Vote | Opus | Fable | Codex | DeepSeek | Result |
+|---|---|---|---|---|---|
+| V1 D-04, the player's own blast on the player | agree | agree | agree | agree | confirmed |
+| V2 second sprite mesh | agree | agree | agree | agree | kept |
+| V3 depth test, fades, blue tolerance, loading at launch | agree | agree | agree | agree | kept |
+| V4 blast poses and the order in the tick | agree | agree | agree, if collisions respect the order | agree | kept, with R1-7 |
+| V5 missiles tripwire unchanged | agree | agree | agree | agree | kept |
+| V6 scrape uses the two lines | agree | agree | agree | agree | kept |
+| V7 launcher gone: nobody credited or marked | agree | agree | agree, if the offence path enforces it | agree | kept, with R1-6 |
+| V8 21 plans, 07, 09 and 15 whole | agree | agree | object (15, 07) | agree | kept by majority, 3 to 1; 15 follows R1-1 |
 
 ### Findings to apply
 
@@ -86,3 +86,10 @@ All reviewers received the same brief (`.review-diagnostics/20261224-round1/brie
 | R1-37 | 35-09 | LOW | Fable | During the evasion the handlers are installed, but hit reactions never reach a missile (`step.ts:1179-1182`). | planner checks |
 | R1-38 | 07, 12, 14, 21 | LOW | Fable | Every scene with two or more missiles says whether it wants the salvo rule or keeps more than about 205 m between them. | planner checks |
 | R1-39 | 35-19 | LOW | Fable | Name the order in which the culprit is looked up against the kills. | planner checks |
+| R1-40 | 35-02 | HIGH | DeepSeek | The role `EQ_MISSILE` is refused by `ROLE_PATTERN` (`src/sim/world/limits.ts:230`, lower case only; `world.ts:795, 1079`), so every spawn answers `outOfDomain` and no missile ever exists. Use a legal role, or none, without widening the domain; name every reader of the role. | confirmed |
+| R1-41 | 35-02 | LOW | DeepSeek | `energyRechargeRate` is left at the default 1 instead of the compiled 0, in a hashed entity. | planner checks |
+| R1-42 | 35-03 | MEDIUM | DeepSeek; Codex as a note | A depth-tested shader needs the four logarithmic-depth chunks (`collapse.ts:169, 188, 194, 265`; `src/app/boot.ts:76`). Require them, with a check. | planner checks |
+| R1-43 | 35-05 | MEDIUM | DeepSeek | "Wrecks take no blast, as they take no other hit" may be false for Oolite: `dealEnergyDamage` selects every ship entity, wreckage included. Check what a wreck's energy does there; port it, or state the exclusion truthfully in the FIDELITY row. | planner checks |
+| R1-44 | 35-02, 04 | LOW | DeepSeek (as HIGH) | The warhead table is keyed by missile type and searched by spec key. The plan already says that `warheadFor` finds the row by its `specKey` field, so nothing breaks; say it once more plainly and test it with a spawned missile. | downgraded |
+
+DeepSeek also reported R1-1, R1-2, R1-11 and R1-16 independently.
