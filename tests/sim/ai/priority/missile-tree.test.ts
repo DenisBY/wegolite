@@ -707,6 +707,30 @@ describe("a missile flies from its launch to its end", () => {
     expect(1_000_000 - target.energy).toBeCloseTo(amount, 6);
   });
 
+  it.each([
+    ["at exactly its proximity of 25 m", 25, "still flies"],
+    ["inside it", 24.5, "detonates"],
+  ])("should judge a gap %s: %d m, it %s", (_name, gap, outcome) => {
+    const { scene, missile, target } = duel();
+    stepMissiles(scene, 1);
+    lookNow(scene, missile);
+    // Whole numbers, so that the gap between the two hulls is exact.
+    missile.radius = 10;
+    target.radius = 86;
+    missile.position = sub(target.position, vec(0, 0, 86 + 10 + gap));
+
+    const events = stepMissiles(scene, 1);
+
+    expect(
+      kindsOf(events).includes("missileDetonated")
+        ? "detonates"
+        : "still flies",
+    ).toBe(outcome);
+    expect(scene.world.store.get(missile.id) === undefined).toBe(
+      outcome === "detonates",
+    );
+  });
+
   it("should fly its evasion for 2 s, then turn to a target 2 km dead astern", () => {
     const { scene, missile, target } = duel(vec(0, 0, -2_000));
     expect(launchAdjust(aiOf(missile))).toBe(true);
