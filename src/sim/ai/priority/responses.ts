@@ -84,6 +84,7 @@ import {
   targetOf,
   threatAssessment,
 } from "./helpers.js";
+import { MISSILE_RESPONSES } from "./responses-missile.js";
 import {
   addDefenseTarget,
   cacheEntry,
@@ -483,11 +484,11 @@ function standardShipBeingAttackedUnsuccessfully(
 /**
  * `responseComponent_standard_shipAttackedWithMissile(missile, whom)`
  * (`:5250-5291`): the distress call names `whom` as the aggressor; with an
- * ECM (`fireECM` has no control: no Phase 23 ship fires missiles, so the
- * event has no producer) both become defense targets and the ship
- * reconsiders unless already in combat; without one it says so, targets the
- * missile (keeping a missile it already flees) while it asks its group for
- * help, and reconsiders.
+ * ECM (`fireECM` has no control before Phase 38; the event comes from the
+ * launch, `src/sim/world/missile-launch.ts`) both become defense targets and
+ * the ship reconsiders unless already in combat; without one it says so,
+ * targets the missile (keeping a missile it already flees) while it asks its
+ * group for help, and reconsiders.
  */
 function standardShipAttackedWithMissile(ctx: AiContext, args: Args): void {
   const self = ctx.self;
@@ -1176,4 +1177,5 @@ export const RESPONSES: Readonly<Record<ResponseId, PriorityResponse>> =
     scooping_shipAchievedDesiredRange: scoopingShipAchievedDesiredRange,
     scooping_shipScoopedFuel: scoopingShipScoopedFuel,
     expectWitchspace_shipTargetLost: cut,
+    ...MISSILE_RESPONSES,
   });

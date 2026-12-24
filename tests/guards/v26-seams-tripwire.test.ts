@@ -19,7 +19,10 @@
  *   `src/sim/ai/priority.ts`, whose `createMissileAi` builds the record of a
  *   launched missile (plan 35-02) (Phase 35);
  * - (c) `launchAdjust` or `setLaunchAdjust` outside
- *   `src/sim/ai/priority/state.ts` (Phase 35);
+ *   `src/sim/ai/priority/state.ts` and its two readers,
+ *   `src/sim/ai/priority/conditions-missile.ts` and
+ *   `src/sim/ai/priority/configurations-missile.ts`, which also clears it
+ *   (plan 35-09) (Phase 35);
  * - (d) an object literal with the kind `"missile"` under `src/sim/` outside
  *   `src/sim/world/ids.ts`, where the kind is declared, and
  *   `src/sim/world/missile-launch.ts`, the one place that spawns a missile
@@ -98,6 +101,15 @@ const TREE_HOME = "src/sim/ai/priority/trees.ts";
 /** Builds the record of a launched missile (`createMissileAi`, plan 35-02). */
 const TREE_BUILDER = "src/sim/ai/priority.ts";
 const AI_STATE = "src/sim/ai/priority/state.ts";
+/** The reader of the launch adjust, and the one that clears it (plan 35-09). */
+const ADJUST_CONDITION = "src/sim/ai/priority/conditions-missile.ts";
+const ADJUST_CONFIGURATION = "src/sim/ai/priority/configurations-missile.ts";
+/** Every file that may name the launch adjust. */
+const ADJUST_HOMES: readonly string[] = [
+  AI_STATE,
+  ADJUST_CONDITION,
+  ADJUST_CONFIGURATION,
+];
 /** The packed state and the rule that leaves the key out at its defaults. */
 const MSL_HOMES: readonly string[] = [AI_STATE, EVENT_HOME];
 const KIND_HOME = "src/sim/world/ids.ts";
@@ -128,7 +140,7 @@ const RETIRE =
 
 const EVENT_RULE = `(a) the event name "shipHitByECM" is used outside ${EVENT_HOME}: Phase 35 (AI-06) owes the missile's handler set with responseComponent_missile_shipHitByECM (oolite-priorityai.js:4967, :5669), and Phase 37 (CBT-10) the post from each pulse of a blast (OOECMBlastEntity.m:75-88); the name has no handler and no post before them; ${RETIRE}`;
 const TREE_RULE = `(b) MISSILE_TREE_ID is used outside ${TREE_HOME} and ${TREE_BUILDER}, whose createMissileAi gives a launched missile its record: Phase 35 (AI-06) owes the missile tree of oolite-missileAI.js and joins the id to TREE_IDS; no tree answers to the id before it; ${RETIRE}`;
-const LAUNCH_ADJUST_RULE = `(c) launchAdjust or setLaunchAdjust is used outside ${AI_STATE}: Phase 35 (AI-06) owes the writer at the missile's spawn (oolite-missileAI.js:42-45) and the reader with its clear (conditionMissileNeedsLaunchEvasion and configurationMissileAdjustLaunch, oolite-priorityai.js:4373) together; ${RETIRE}`;
+const LAUNCH_ADJUST_RULE = `(c) launchAdjust or setLaunchAdjust is used outside ${ADJUST_HOMES.join(", ")}: Phase 35 (AI-06) reads it in conditionMissileNeedsLaunchEvasion, clears it in configurationMissileAdjustLaunch (oolite-priorityai.js:4373) and owes the writer at the missile's spawn (oolite-missileAI.js:42-45); a further reader would be a second meaning of the evasion; ${RETIRE}`;
 const MISSILE_KIND_RULE = `(d) an object literal with the kind "missile" under ${SIM_PREFIX} outside ${KIND_HOME} and ${LAUNCH_HOME}, the one place that spawns a missile: Phase 35 (AI-06, CBT-22) owes the missile's flight, blast and kill path, and a verdict for every site of 34-PHASE35-TABLES.md section 1; a second spawn path would pass by the launch's checks; ${RETIRE}`;
 const ECM_BLASTS_RULE = `(e) ecmBlasts is read or written outside the four world modules (${WORLD_CODEC.join(", ")}): Phase 37 (CBT-10) owes the producer and the pulse step of World.ecmBlasts. At the bound of the list the launch point refuses a new blast at MAX_ECM_BLASTS and reports it, never the sanitizer, which only cuts a forged list; a spent blast is removed in the tick of its last pulse, because an entry with 0 pulses left is not legal state; and the guard tests/guards/world-record-repair.test.ts sees a push and an assignment, not a write through an index or an alias; ${RETIRE}`;
 const ECM_DUE_RULE = `(g) ecmDueTick or setEcmDueTick is read or written outside ${AI_STATE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (AI-18) owes the reaction delay of a ship's and of the station's E.C.M. with its writer and its reader together; on the station an absent tick means that no timer runs and 0 is a value; ${RETIRE}`;
@@ -189,7 +201,7 @@ const TOKEN_RULES: readonly TokenRule[] = [
     rule: TREE_RULE,
   },
   {
-    watches: outside(AI_STATE),
+    watches: outside(...ADJUST_HOMES),
     token: word("launchAdjust|setLaunchAdjust"),
     rule: LAUNCH_ADJUST_RULE,
   },
@@ -396,7 +408,7 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       EVENT_HOME,
       TREE_HOME,
       TREE_BUILDER,
-      AI_STATE,
+      ...ADJUST_HOMES,
       KIND_HOME,
       LAUNCH_HOME,
       FLIGHT_TABLE,
@@ -427,6 +439,10 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     expect(homeHolds(TREE_HOME, /\bMISSILE_TREE_ID = "missile"/)).toBe(true);
     expect(homeHolds(TREE_BUILDER, /\bMISSILE_TREE_ID\b/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetLaunchAdjust\b/)).toBe(true);
+    expect(homeHolds(ADJUST_CONDITION, /\blaunchAdjust\(/)).toBe(true);
+    expect(
+      homeHolds(ADJUST_CONFIGURATION, /\bsetLaunchAdjust\(ctx\.ai, false\)/),
+    ).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetEcmDueTick\b/)).toBe(true);
     for (const path of MSL_HOMES) {
       expect(homeHolds(path, /"msl"/), path).toBe(true);
@@ -531,7 +547,7 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     ]);
   });
 
-  it("(c) should fail on the launch adjust read or written outside the packed state", () => {
+  it("(c) should fail on the launch adjust read or written outside the packed state and the missile's two functions", () => {
     const path = "src/sim/ai/priority/conditions.ts";
     const found = violationsOf(tree, path, [
       "export const needsEvasion = (ai: never): boolean => launchAdjust(ai);",

@@ -91,6 +91,10 @@ export const RESPONSE_IDS = [
   "standard_shipKilledOther",
   // Plan 24-15: the salvage behaviour's own handler (:2886, :5602).
   "standard_shipScoopedOther",
+  // Plan 35-09: the missile's own (:5663-5770).
+  "missile_commsMessageReceived",
+  "missile_shipTargetLost",
+  "missile_shipAchievedDesiredRange",
 ] as const;
 export type ResponseId = (typeof RESPONSE_IDS)[number];
 
@@ -222,8 +226,22 @@ const STANDARD_COMPOSED = {
   ],
 } as const satisfies Readonly<Record<string, readonly HandlerSet[]>>;
 
+/** The id of a set composed with `responsesAddStandard`. */
+type StandardSetId = keyof typeof STANDARD_COMPOSED;
+
 /** The id of a handler set. */
-export type HandlerSetId = keyof typeof STANDARD_COMPOSED;
+export type HandlerSetId = StandardSetId | "missile";
+
+/**
+ * `responsesAddMissile` (`:4965-4971`) alone: the one set without the standard
+ * responses, so no message of another ship steers a missile. Its answer to an
+ * E.C.M. pulse (`:4967`) is plan 35-12's; nothing cloaks here (`:4968`).
+ */
+const MISSILE: HandlerSet = Object.freeze({
+  commsMessageReceived: "missile_commsMessageReceived", // :4966
+  shipTargetLost: "missile_shipTargetLost", // :4969
+  shipAchievedDesiredRange: "missile_shipAchievedDesiredRange", // :4970
+});
 
 function composeStandard(additions: readonly HandlerSet[]): HandlerSet {
   return Object.freeze(
@@ -247,6 +265,7 @@ export const HANDLER_SETS: Readonly<Record<HandlerSetId, HandlerSet>> =
     witchspaceJump: composeStandard(STANDARD_COMPOSED.witchspaceJump),
     sunskim: composeStandard(STANDARD_COMPOSED.sunskim),
     collectSalvage: composeStandard(STANDARD_COMPOSED.collectSalvage),
+    missile: MISSILE,
   });
 
 /**
@@ -257,10 +276,10 @@ export const HANDLER_SETS: Readonly<Record<HandlerSetId, HandlerSet>> =
  * spreads the kill-notification entry (`:4905`) into each of them.
  */
 export const STANDARD_SET_IDS: readonly HandlerSetId[] = Object.freeze(
-  Object.keys(STANDARD_COMPOSED).filter(isHandlerSetId),
+  Object.keys(STANDARD_COMPOSED).filter(isStandardSetId),
 );
 
-function isHandlerSetId(id: string): id is HandlerSetId {
+function isStandardSetId(id: string): id is StandardSetId {
   return Object.hasOwn(STANDARD_COMPOSED, id);
 }
 

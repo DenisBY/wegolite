@@ -155,6 +155,14 @@ describe("HANDLER_SETS", () => {
     }
   });
 
+  it("should give the missile no standard response (oolite-missileAI.js, responsesAddMissile :4965-4971)", () => {
+    const responses = Object.values(HANDLER_SETS.missile);
+    expect(responses.length).toBeGreaterThan(0);
+    for (const response of responses) {
+      expect(response).not.toMatch(/^standard_/);
+    }
+  });
+
   it("should be what PRIORITY_TABLES hands to the module, with plan 23-22's kill entry and frozen response table", () => {
     // Plan 23-22 spreads its kill entry into the standard-composed sets.
     expect(Object.keys(PRIORITY_TABLES.handlerSets)).toEqual(
