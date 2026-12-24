@@ -44,9 +44,17 @@ export interface BodyView {
    * Oolite's `[entity speed]`: the magnitude of the total velocity
    * (`Entity.m:713-716`), which for a ship is its drift plus its forward axis
    * times its flight speed (`ShipEntity.m:11163-11166`). 0 for a static body, a
-   * pushed buoy included.
+   * pushed buoy included. Only for that buoy does it differ from the length of
+   * `velocity`, which is the buoy's true one.
    */
   readonly totalSpeed: number;
+  /**
+   * Oolite's `[entity velocity]`: the total velocity in m/s, which a missile
+   * reads of its target to lead it (`ShipEntity.m:9380-9395`). Its length is
+   * `totalSpeed`, except for a pushed buoy. The zero vector for the station, the
+   * planet, the sun and a buoy at rest.
+   */
+  readonly velocity: Vec3;
   /**
    * The body's collision radius in metres (Oolite's `collision_radius`). For
    * the player it is the hull collision radius the caller passes to
@@ -73,6 +81,14 @@ export interface BodyView {
    * view field, not state (plan 32-10).
    */
   readonly hulk?: true;
+}
+
+/** What a live missile knows of its own warhead (`WorldView.warhead`). */
+export interface WarheadView {
+  /** The distance it flies before it gives up, in metres. */
+  readonly range: number;
+  /** The distance to the target at which it detonates, in metres. */
+  readonly proximity: number;
 }
 
 /** A dynamic entity: a body plus its navigation state. */
@@ -359,6 +375,15 @@ export interface WorldView {
    * unknown id.
    */
   distanceTravelled(id: EntityId): number;
+  /**
+   * The warhead facts of the live missile `id`, copied from the step's warhead
+   * table by its spec key (Phase 35). The missile's tree reads them (plan
+   * 35-09) where Oolite's script reads the missile's `scriptInfo`: `range` in
+   * `conditionMissileOutOfFuel` (`oolite-priorityai.js:2687-2695`) and
+   * `proximity` in `behaviourMissileInterceptTarget` (3733-3752). Undefined for
+   * any other body, an id that is gone and a step without the table.
+   */
+  warhead(id: EntityId): WarheadView | undefined;
   /**
    * Oolite's `system.locationFromCode(code)` (`OOJSSystem.m:880-903` over
    * `Universe.m:1783-1830`, `locationByCode:withSun:andPlanet:`): a random

@@ -96,6 +96,7 @@ import type {
   StandingView,
   StationAllegiance,
   SystemInfoView,
+  WarheadView,
   WorldView,
   WormholeView,
 } from "./view.js";
@@ -107,6 +108,7 @@ import {
 } from "./threat.js";
 import type { StaticThreatHull } from "./threat.js";
 import type { ThreatHull } from "./threat.js";
+import { warheadFor } from "./warheads.js";
 import { STATION_GROUP_ID, staticEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -139,11 +141,22 @@ function copyBody(body: BodyView): BodyView {
     orientation: copyQuat(body.orientation),
     speed: body.speed,
     totalSpeed: body.totalSpeed,
+    velocity: copyVec(body.velocity),
     radius: body.radius,
     ...(body.commodity === undefined ? {} : { commodity: body.commodity }),
     ...(body.escapeCapsule === true ? { escapeCapsule: true } : {}),
     ...(body.hulk === true ? { hulk: true } : {}),
   };
+}
+
+/**
+ * `BodyView.velocity` and `totalSpeed` of a body that flies, from the one
+ * vector, so that the two cannot disagree.
+ */
+function motionFacts(
+  velocity: Vec3,
+): Pick<BodyView, "velocity" | "totalSpeed"> {
+  return { velocity, totalSpeed: length(velocity) };
 }
 
 /**
@@ -535,7 +548,7 @@ export function createWorldView(
         position: player.position,
         orientation: player.orientation,
         speed: player.speed,
-        totalSpeed: length(playerVelocity(player)),
+        ...motionFacts(playerVelocity(player)),
         radius: playerRadius,
       };
     }
@@ -567,6 +580,10 @@ export function createWorldView(
         orientation,
         speed: 0,
         totalSpeed: 0,
+        velocity:
+          buoyKey === undefined
+            ? { x: 0, y: 0, z: 0 }
+            : world.buoys[buoyKey].velocity,
         radius: body.radius,
       };
     }
@@ -579,7 +596,7 @@ export function createWorldView(
       position: entity.position,
       orientation: entity.orientation,
       speed: entity.speed,
-      totalSpeed: length(shipVelocity(entity)),
+      ...motionFacts(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
       ...capsuleFact(entity),
@@ -595,7 +612,7 @@ export function createWorldView(
       position: copyVec(entity.position),
       orientation: copyQuat(entity.orientation),
       speed: entity.speed,
-      totalSpeed: length(shipVelocity(entity)),
+      ...motionFacts(shipVelocity(entity)),
       radius: entity.radius,
       ...commodityFact(entity),
       ...capsuleFact(entity),
@@ -1182,6 +1199,13 @@ export function createWorldView(
       // odometer (it stays 0).
       const entity = world.store.get(id);
       return entity === undefined || entity.dead ? 0 : entity.odometer;
+    },
+    warhead(id: EntityId): WarheadView | undefined {
+      const entity = world.store.get(id);
+      if (entity === undefined || entity.dead) return undefined;
+      const warhead = warheadFor(facts?.warheads, entity.specKey);
+      if (warhead === undefined) return undefined;
+      return { range: warhead.range, proximity: warhead.proximity };
     },
     locationFromCode(code: LocationCode, random: () => number): Vec3 {
       // Every Wegolite system has a planet and a sun (PLANET_ID and SUN_ID

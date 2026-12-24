@@ -48,7 +48,14 @@ import {
   calculateTargetPosition,
   startTrackingCurve,
 } from "../../../src/sim/npc/tracking-curve.js";
-import { length, quat, rotate, sub, vec } from "../../../src/sim/math.js";
+import {
+  length,
+  quat,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import { createShipControl } from "../../../src/sim/world/control-impl.js";
 import { shipVelocity } from "../../../src/sim/world/drift.js";
@@ -246,6 +253,7 @@ function bodyView(body: RunnerBody): BodyView {
     orientation: body.orientation,
     speed: body.speed,
     totalSpeed: body.speed,
+    velocity: scale(rotate(body.orientation, LOCAL_FORWARD), body.speed),
     radius: body.radius,
   };
 }
@@ -280,6 +288,7 @@ function entityBody(entity: Entity): BodyView {
     orientation: entity.orientation,
     speed: entity.speed,
     totalSpeed: length(shipVelocity(entity)),
+    velocity: shipVelocity(entity),
     radius: entity.radius,
   };
 }
@@ -387,6 +396,7 @@ export function createSyntheticView(
     fuel: () => 0,
     damageAssessment: () => 0,
     distanceTravelled: () => 0,
+    warhead: () => undefined,
     locationFromCode: () => {
       throw new Error(
         "the NPC oracle runner's view answers no locationFromCode",

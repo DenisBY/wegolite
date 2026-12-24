@@ -27,7 +27,7 @@ import type { AiComponent, AiModule } from "../../../src/sim/ai/types.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
-import { identity, vec } from "../../../src/sim/math.js";
+import { axisAngle, identity, length, vec } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import {
   DEFAULT_LASER_MOUNTS,
@@ -70,6 +70,7 @@ import {
   stationAccuracy,
 } from "../../../src/sim/world/threat.js";
 import { serializeWorldSection } from "../../../src/sim/world/serialize.js";
+import { stepBuoyDrift } from "../../../src/sim/world/drift.js";
 import { stepWorld } from "../../../src/sim/world/step.js";
 import {
   createWorldView,
@@ -91,6 +92,11 @@ import {
 import type { World } from "../../../src/sim/world/world.js";
 import { rowSystemFacts } from "../../helpers/ai-facts.js";
 import { laveFixture } from "../../helpers/lave.js";
+import {
+  launchAndStep,
+  missileWarheads,
+  missileWorld,
+} from "../../helpers/missile-scenario.js";
 
 const { layout } = laveFixture();
 
@@ -123,6 +129,7 @@ const VIEW_MEMBERS: Record<keyof WorldView, true> = {
   fuel: true,
   damageAssessment: true,
   distanceTravelled: true,
+  warhead: true,
   locationFromCode: true,
   heatInsulation: true,
   randomSpatial: true,
@@ -168,6 +175,7 @@ const SHIP_MEMBERS: Record<
   orientation: true,
   speed: true,
   totalSpeed: true,
+  velocity: true,
   radius: true,
   behaviour: true,
   targetId: true,
@@ -455,6 +463,7 @@ describe("isValid, body and ship across id classes", () => {
       orientation: identity(),
       speed: 3,
       totalSpeed: 3,
+      velocity: vec(0, 0, -3),
       radius: 50,
       behaviour: "IDLE",
       targetId: NO_ENTITY,
@@ -495,6 +504,7 @@ describe("isValid, body and ship across id classes", () => {
       orientation: identity(),
       speed: 9,
       totalSpeed: 9,
+      velocity: vec(0, 0, -9),
       radius: 50,
     });
   });
@@ -630,6 +640,190 @@ describe("BodyView.totalSpeed is the magnitude of the total velocity", () => {
     const view = createWorldView(world, inFlight(), layout);
 
     expect(view.body(ship.id)?.totalSpeed).toBe(4);
+  });
+});
+
+describe("BodyView.velocity is the total velocity (Oolite's [entity velocity])", () => {
+  /** Nose along -X: a quarter turn to the left. */
+  const LEFT = axisAngle(0, 1, 0, Math.PI / 2);
+
+  it("a ship moves at its drift plus its nose direction times its speed", () => {
+    const world = createWorld(1);
+    const ship = spawnOk(world, {
+      orientation: LEFT,
+      speed: 120,
+      velocity: vec(5, 50, -7),
+    });
+    const view = createWorldView(world, inFlight(), layout);
+
+    const velocity = view.body(ship.id)?.velocity;
+    expect(velocity?.x).toBeCloseTo(-115, 10);
+    expect(velocity?.y).toBeCloseTo(50, 10);
+    expect(velocity?.z).toBeCloseTo(-7, 10);
+    expect(view.ship(ship.id)?.velocity).toEqual(velocity);
+  });
+
+  it("has the length totalSpeed for the player, a ship, a pod and the station", () => {
+    const world = createWorld(1);
+    const ship = spawnOk(world, {
+      orientation: axisAngle(0.6, 0, 0.8, 1.1),
+      speed: 120.3,
+      velocity: vec(3.1, -50.7, 8.9),
+    });
+    const pod = spawnOk(world, {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+      speed: 0,
+      velocity: vec(1.3, 4.7, -2.9),
+    });
+    const player = inFlight({ orientation: LEFT, drift: vec(6.1, 8.3, 0.7) });
+    const view = createWorldView(world, player, layout);
+
+    for (const id of [PLAYER_ID, ship.id, pod.id, MAIN_STATION_ID]) {
+      const body = view.body(id);
+      if (body === undefined) throw new Error(`no body ${String(id)}`);
+      expect(length(body.velocity), `body(${String(id)})`).toBe(
+        body.totalSpeed,
+      );
+    }
+    expect(view.body(pod.id)?.velocity).toEqual(vec(1.3, 4.7, -2.9));
+    expect(view.body(PLAYER_ID)?.velocity.x).toBeCloseTo(6.1 - 123, 10);
+  });
+
+  it.each([
+    MAIN_STATION_ID,
+    PLANET_ID,
+    SUN_ID,
+    STATION_NAV_BUOY_ID,
+    WITCHPOINT_BUOY_ID,
+  ])("the static body %i at rest has the zero vector", (id) => {
+    const view = createWorldView(createWorld(1), inFlight(), layout);
+
+    expect(view.body(id)?.velocity).toEqual(vec(0, 0, 0));
+  });
+
+  it.each([
+    [STATION_NAV_BUOY_ID, "navBuoy"],
+    [WITCHPOINT_BUOY_ID, "witchpoint"],
+  ] as const)(
+    "a pushed buoy %i has its true velocity, while its totalSpeed stays 0",
+    (id, key) => {
+      const world = createWorld(1);
+      world.buoys[key].velocity = vec(0, 30, 40);
+      const view = createWorldView(world, inFlight(), layout);
+      const start = view.body(id);
+
+      expect(start?.velocity).toEqual(vec(0, 30, 40));
+      expect(start?.totalSpeed).toBe(0);
+
+      stepBuoyDrift(world, DT);
+
+      const moved = view.body(id);
+      if (start === undefined || moved === undefined) {
+        throw new Error("no buoy");
+      }
+      const { velocity, position } = moved;
+      expect(length(velocity)).toBeGreaterThan(0);
+      expect(position.y - start.position.y).toBeCloseTo(velocity.y * DT, 6);
+      expect(position.z - start.position.z).toBeCloseTo(velocity.z * DT, 6);
+      expect(moved.totalSpeed).toBe(0);
+    },
+  );
+
+  it("is a copy: changing it changes neither the world nor the next answer", () => {
+    const world = createWorld(1);
+    const pod = spawnOk(world, {
+      kind: "cargo",
+      scanClass: "CLASS_CARGO",
+      speed: 0,
+      velocity: vec(3, 4, 0),
+    });
+    world.buoys.navBuoy.velocity = vec(0, 30, 40);
+    const player = inFlight({ speed: 0, drift: vec(6, 8, 0) });
+    const view = createWorldView(world, player, layout);
+    const bodies = [
+      view.body(pod.id),
+      view.ship(pod.id),
+      view.body(PLAYER_ID),
+      view.body(STATION_NAV_BUOY_ID),
+      view.body(MAIN_STATION_ID),
+    ];
+
+    for (const body of bodies) {
+      if (body === undefined) throw new Error("expected bodies");
+      mutable(body.velocity).x = 9e9;
+    }
+
+    expect(pod.velocity).toEqual(vec(3, 4, 0));
+    expect(world.buoys.navBuoy.velocity).toEqual(vec(0, 30, 40));
+    expect(player.drift).toEqual(vec(6, 8, 0));
+    expect(view.body(PLAYER_ID)?.velocity).toEqual(vec(6, 8, 0));
+    expect(view.body(MAIN_STATION_ID)?.velocity).toEqual(vec(0, 0, 0));
+  });
+});
+
+describe("WorldView.warhead (Phase 35, plan 35-04)", () => {
+  /** A launched missile of the type `missileKey` and the ship it flies at. */
+  function launched(missileKey: "EQ_MISSILE" | "EQ_HARDENED_MISSILE") {
+    const scene = missileWorld();
+    const target = spawnOk(scene.world, {
+      position: vec(
+        scene.player.position.x,
+        scene.player.position.y,
+        scene.player.position.z - 3000,
+      ),
+    });
+    const { missile } = launchAndStep(scene, {
+      launcherId: PLAYER_ID,
+      targetId: target.id,
+      missileKey,
+    });
+    return { scene, target, missile };
+  }
+
+  function viewWith(
+    scene: ReturnType<typeof missileWorld>,
+    facts?: NpcStepFacts,
+  ): WorldView {
+    return createWorldView(
+      scene.world,
+      scene.player,
+      layout,
+      0,
+      undefined,
+      facts,
+    );
+  }
+
+  it.each(["EQ_MISSILE", "EQ_HARDENED_MISSILE"] as const)(
+    "gives the range and the proximity of a live %s",
+    (missileKey) => {
+      const { scene, missile } = launched(missileKey);
+      const warhead = viewWith(scene, { warheads: missileWarheads() }).warhead(
+        missile.id,
+      );
+
+      expect(warhead?.range).toBe(30_000);
+      expect(warhead?.proximity).toBe(25);
+    },
+  );
+
+  it("gives nothing for a ship, the player, a static or an id that is gone", () => {
+    const { scene, target, missile } = launched("EQ_MISSILE");
+    const view = viewWith(scene, { warheads: missileWarheads() });
+
+    for (const id of [target.id, PLAYER_ID, MAIN_STATION_ID, NO_ENTITY, 9999]) {
+      expect(view.warhead(id), `warhead(${String(id)})`).toBeUndefined();
+    }
+    killEntity(scene.world, missile.id);
+    expect(view.warhead(missile.id)).toBeUndefined();
+  });
+
+  it("gives nothing without the warhead table", () => {
+    const { scene, missile } = launched("EQ_MISSILE");
+
+    expect(viewWith(scene).warhead(missile.id)).toBeUndefined();
+    expect(viewWith(scene, {}).warhead(missile.id)).toBeUndefined();
   });
 });
 
