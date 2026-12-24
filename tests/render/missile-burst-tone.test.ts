@@ -203,14 +203,74 @@ describe("the missile's explosion after the game's tone map: the segments of one
   }
 
   it("shows a detonation's young flake, at the level it would have, as the mockup's warm white", () => {
-    // Young flakes are faint: full level comes at 0.5 s. Take the level out.
+    // Young flakes are faint: full level comes at 0.5 s. Take the level, which
+    // enters raised to 2.2, out.
     const t = 0.21;
-    const level = (t - 0.2) / 0.3;
+    const level = Math.pow((t - 0.2) / 0.3, 2.2);
     const [flake] = colours("detonation", t, GLINT);
     if (flake === undefined) throw new Error("no flake");
     const full: Rgb = [flake[0] / level, flake[1] / level, flake[2] / level];
     expectShown(full, warm(t));
   });
+
+  // Part way through its fade a segment shows the mockup's value within a tenth
+  // of full scale. A level that entered the tone map as it is would show the
+  // flash, the core and the flakes 0.24 to 0.53 too bright.
+  for (const { name, look, t, kind, index, red } of [
+    {
+      name: "the detonation's flash",
+      look: "detonation",
+      t: 0.08,
+      kind: FLASH,
+      index: 0,
+      red: 0.25,
+    },
+    {
+      name: "the detonation's core",
+      look: "detonation",
+      t: 0.132,
+      kind: BLUR,
+      index: 0,
+      red: 0.4 ** 1.5,
+    },
+    {
+      name: "the detonation's light",
+      look: "detonation",
+      t: 0.5,
+      kind: BLUR,
+      index: 0,
+      red: 0.42 * 0.5 ** 1.4,
+    },
+    {
+      name: "a detonation's flake",
+      look: "detonation",
+      t: 0.29,
+      kind: GLINT,
+      index: 0,
+      red: 0.3,
+    },
+    {
+      name: "the break-up's light",
+      look: "breakup",
+      t: 0.2,
+      kind: BLUR,
+      index: 0,
+      red: 0.8 * 0.5 ** 1.4,
+    },
+    {
+      name: "a break-up's flake",
+      look: "breakup",
+      t: 0.048,
+      kind: GLINT,
+      index: 0,
+      red: 0.8 * 0.4,
+    },
+  ] as const) {
+    it(`fades ${name} as the mockup does: red ${red.toFixed(2)} at ${String(t)} s`, () => {
+      const [shown] = display(colours(look, t, kind)[index] ?? [0, 0, 0]);
+      expect(Math.abs(shown - red)).toBeLessThan(0.1);
+    });
+  }
 });
 
 describe("the missile's explosion after the game's tone map: fire and streaks", () => {
@@ -273,7 +333,7 @@ describe("the missile's explosion after the game's tone map: fire and streaks", 
     );
   });
 
-  it("holds the same 18 numbers in the shader's ramp, and fades fire and streaks there by the same power", () => {
+  it("holds the same 18 numbers in the shader's ramp, and fades every shape there by the same power", () => {
     const { material } = layerAt("detonation", 0).mesh;
     if (!(material instanceof THREE.ShaderMaterial)) {
       throw new Error("not a shader material");
@@ -287,6 +347,8 @@ describe("the missile's explosion after the game's tone map: fire and streaks", 
     expect(numbers).toEqual(MISSILE_HEAT_INPUT);
     expect(numbers.flat()).toHaveLength(18);
     expect(source).toContain("#define FADE_POWER 2.2");
-    expect(source.match(/pow\([^;]*, FADE_POWER\)/g)).toHaveLength(2);
+    expect(source).toMatch(
+      /gl_FragColor = vec4\(vColour \* tint \* pow\(level, FADE_POWER\), 1\.0\);/,
+    );
   });
 });
