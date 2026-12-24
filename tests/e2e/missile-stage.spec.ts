@@ -49,12 +49,12 @@ const NOTHING: WegoliteMissileCounts = {
   breakups: 0,
 };
 
-// The test takes 1.4 min alone on the remote test machine and 2.1 min beside a
-// second worker, most of it 30 lots of ticks with their frames. CI's median
-// ratio to that machine is 2.5, about 315 s or 33 % of this bound; its slowest
-// runner so far was 4.4 times slower, about 555 s or 58 %. A correctness bound
-// under the owner's 60 % rule, not a time assertion.
-test.setTimeout(960_000);
+// The test takes 34 s beside a second worker on the remote test machine, and
+// 126 s when that machine is busy with other jobs. CI's median ratio to it is
+// 2.5, about 85 s or 28 % of this bound; its slowest runner so far was 4.4 times
+// slower, about 150 s or 50 %. A correctness bound under the owner's 60 % rule,
+// not a time assertion.
+test.setTimeout(300_000);
 
 /** Wait until the session loop has run at least `count` more frames. */
 async function waitForFrames(page: Page, count: number): Promise<void> {
@@ -77,15 +77,16 @@ async function advance(page: Page, ticks: number): Promise<void> {
   }
 }
 
-/** The missiles and bursts of the last frame, and its draw calls. */
-async function readFrame(page: Page): Promise<{
-  readonly counts: WegoliteMissileCounts | null | undefined;
-  readonly calls: number;
-}> {
-  return page.evaluate(() => ({
-    counts: window.__wegolite?.test?.missileCounts?.(),
-    calls: window.__wegolite?.calls ?? -1,
-  }));
+/** The live missiles, and the hulls and bursts of the last frame. */
+async function missileCounts(
+  page: Page,
+): Promise<WegoliteMissileCounts | null | undefined> {
+  return page.evaluate(() => window.__wegolite?.test?.missileCounts?.());
+}
+
+/** The draw calls of the last frame. */
+async function drawCalls(page: Page): Promise<number> {
+  return page.evaluate(() => window.__wegolite?.calls ?? -1);
 }
 
 test("staged missile bursts of both looks are drawn, counted and over in time, without a shader error", async ({
@@ -120,8 +121,7 @@ test("staged missile bursts of both looks are drawn, counted and over in time, w
   await page.evaluate(() => window.__wegolite?.test?.setSpeed(0));
   await waitForFrames(page, 2);
 
-  const before = await readFrame(page);
-  expect(before.counts, "before the first burst").toEqual(NOTHING);
+  expect(await missileCounts(page), "before the first burst").toEqual(NOTHING);
   expect(
     burstTextures(requested),
     "textures requested before anybody asks for them",
@@ -137,9 +137,7 @@ test("staged missile bursts of both looks are drawn, counted and over in time, w
     .poll(() => burstTextures(finished), { timeout: SLOW })
     .toEqual(BURST_TEXTURES);
   await waitForFrames(page, 2);
-  expect((await readFrame(page)).counts, "after the empty list").toEqual(
-    NOTHING,
-  );
+  expect(await missileCounts(page), "after the empty list").toEqual(NOTHING);
 
   // Four detonations side by side and one break-up above them, 600 m ahead.
   expect(
@@ -157,8 +155,8 @@ test("staged missile bursts of both looks are drawn, counted and over in time, w
     }),
   ).toEqual([true, true]);
   await waitForFrames(page, 2);
-  const staged = await readFrame(page);
-  expect(staged.counts, "the frame after the staging").toEqual({
+  const callsWithBursts = await drawCalls(page);
+  expect(await missileCounts(page), "the frame after the staging").toEqual({
     ...NOTHING,
     detonations: 4,
     breakups: 1,
@@ -166,17 +164,16 @@ test("staged missile bursts of both looks are drawn, counted and over in time, w
 
   // A break-up lasts 1.8 s, a detonation 2.3 s.
   await advance(page, 2 * TICKS_PER_SECOND);
-  expect((await readFrame(page)).counts, "2.0 s after the start").toEqual({
+  expect(await missileCounts(page), "2.0 s after the start").toEqual({
     ...NOTHING,
     detonations: 4,
   });
   await advance(page, 0.5 * TICKS_PER_SECOND);
-  const after = await readFrame(page);
-  expect(after.counts, "2.5 s after the start").toEqual(NOTHING);
+  expect(await missileCounts(page), "2.5 s after the start").toEqual(NOTHING);
   expect(
-    staged.calls,
+    callsWithBursts,
     "the bursts cost a draw call that the empty scene does not",
-  ).toBeGreaterThan(after.calls);
+  ).toBeGreaterThan(await drawCalls(page));
 
   expect(
     [...consoleWatch.errors, ...consoleWatch.pageErrors],
