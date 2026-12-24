@@ -892,7 +892,7 @@ function resolveShotHits(
     // wreck or a pod in tow (`Universe.m:5578`). A body whose spec key has no
     // hull is "not loaded" in `firstShipHit` and cannot be hit.
     for (const entity of world.store.live) {
-      if (!canCollide(entity)) continue;
+      if (!canCollide(entity, player.tick)) continue;
       if (!isCraftKind(entity.kind) && entity.kind !== "cargo") continue;
       targets.push({
         id: entity.id,

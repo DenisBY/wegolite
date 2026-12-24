@@ -517,7 +517,7 @@ function gatherColliders(
   const debris = options.combat?.debris;
   for (const entity of world.store.live) {
     // Ships, pods and plates (D-07); never a wreck or a pod in tow.
-    if (!canCollide(entity)) continue;
+    if (!canCollide(entity, player.tick)) continue;
     if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
     const hull = hulls.get(entity.specKey);
     if (hull === undefined) continue;

@@ -257,7 +257,8 @@ function firstEntityTargetedByPlayer(
     if (sphere !== undefined) consider(row.id, sphere.position, sphere.radius);
   }
   for (const entity of world.store.live) {
-    if (!isTargetableEntity(entity) || !canCollide(entity)) continue;
+    if (!isTargetableEntity(entity) || !canCollide(entity, player.tick))
+      continue;
     if (entity.scanClass === "CLASS_NO_DRAW") continue;
     consider(entity.id, entity.position, entity.radius);
   }

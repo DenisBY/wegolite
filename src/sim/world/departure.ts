@@ -714,7 +714,7 @@ function captureDockingShips(
     // a collision chain (`CollisionRegion.m:314-338`), so a ship that cannot
     // collide, a capsule in tow (`canCollide`, `ShipEntity.m:1858-1863`), is
     // never taken in.
-    if (!canCollide(entity) || !isCaptured(port, entity)) continue;
+    if (!canCollide(entity, hooks.tick) || !isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
     countDockedShip(world, entity, hooks);
     // `noteDockedShip:` into `noteDockingForShip:` (`StationEntity.m:1022-1038`,

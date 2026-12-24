@@ -91,7 +91,7 @@ export function stellarContacts(
   );
   if (world === undefined || !worldStepped) return records;
   for (const entity of world.store.live) {
-    if (!canCollide(entity)) continue;
+    if (!canCollide(entity, player.tick)) continue;
     test(entity.id, entity, isLanding(entity));
   }
   return records;
