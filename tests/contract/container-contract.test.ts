@@ -564,6 +564,22 @@ describe("the flight-start seam never reaches the deployed bundle (Phase 26.1, D
   });
 });
 
+describe("the missile test launch never reaches the deployed bundle (Phase 35, plan 35-08)", () => {
+  /** The define's value in a config file, or undefined when it is not defined. */
+  function missileLaunchOf(relativePath: string): string | undefined {
+    return /__WEGOLITE_MISSILE_LAUNCH__:\s*"([^"]*)"/.exec(
+      read(relativePath),
+    )?.[1];
+  }
+
+  it("defines the launch off in production and on only in the test configs", () => {
+    expect(missileLaunchOf("vite.config.ts")).toBe("false");
+    expect(missileLaunchOf("vite.e2e.config.ts")).toBe("true");
+    expect(missileLaunchOf("vite.seams.config.ts")).toBe("true");
+    expect(missileLaunchOf("vitest.config.ts")).toBe("true");
+  });
+});
+
 describe("FOUND-04 pinned and baked image", () => {
   it("pins the single external base image by index digest and never uses :latest", () => {
     const dockerfile = read("Dockerfile");

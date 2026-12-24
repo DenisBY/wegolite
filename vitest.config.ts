@@ -22,6 +22,9 @@ export default defineConfig({
     // The flight-start seam (Phase 26.1, D-14) is on, as in the browser-test
     // bundle; 26.1-03 reads it in start-session.ts.
     __WEGOLITE_FLIGHT_START__: "true",
+    // The missile test launch (plan 35-08) is on, as in the browser-test
+    // bundle; probe-publisher.ts and probe.ts read it.
+    __WEGOLITE_MISSILE_LAUNCH__: "true",
   },
   test: {
     // D-19: v8 coverage over the three source globs. Thresholds are set only

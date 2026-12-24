@@ -30,6 +30,7 @@ import {
 } from "../../../src/render/frame-counters.js";
 import type { ProbePublisher } from "../../../src/app/session/probe-publisher.js";
 import type {
+  WegoliteMissileLaunch,
   WegoliteProbe,
   WegoliteSaveProbe,
 } from "../../../src/app/probe.js";
@@ -61,7 +62,14 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
-import { identity, length, rotate, sub, vec } from "../../../src/sim/math.js";
+import {
+  add,
+  identity,
+  length,
+  rotate,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import {
   generateMarket,
   marketSeedForSystem,
@@ -77,8 +85,10 @@ import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture, FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { missileWarheads } from "../../helpers/missile-scenario.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
+import { spawnShip } from "../../sim/npc/world-support.js";
 
 const { system, layout, config } = laveFixture();
 
@@ -1719,6 +1729,126 @@ describe("the spawnTestPods hook (plan 24-17, CBT-11, T-24-28)", () => {
     const h = podsHarness();
 
     const result = h.hook.spawnTestPods(2);
+    h.publisher.updateProbe();
+
+    expect(typeof result).toBe("boolean");
+    expect(JSON.stringify(h.probe)).not.toMatch(/"(entityId|ids?)"\s*:/);
+  });
+});
+
+describe("the launchTestMissile hook (plan 35-08, AI-06, T-35-23 to T-35-26)", () => {
+  const REQUEST: WegoliteMissileLaunch = {
+    launcher: 0,
+    target: 1,
+    missile: "standard",
+  };
+
+  function launchHarness() {
+    const h = harness();
+    const state = flyingState();
+    const world = createWorld(7);
+    for (const x of [2_000, 4_000]) {
+      spawnShip(world, {
+        specKey: "viper",
+        position: add(state.position, vec(x, 0, 0)),
+        radius: 30,
+      });
+    }
+    h.ctx.core.state = state;
+    h.ctx.core.worldLifecycle = lifecycleOf(world);
+    h.ctx.core.npcTraffic = {
+      ...trafficContent([]),
+      warheads: missileWarheads(),
+    };
+    h.publisher.bindTestHook(state);
+    const hook = h.probe.test;
+    if (hook === undefined) throw new Error("no hook");
+    const launch = (request: WegoliteMissileLaunch) =>
+      hook.launchTestMissile?.(request);
+    return { ...h, state, world, hook, launch };
+  }
+
+  it("queues one launch from the first ship at the second and taints the session", () => {
+    const { ctx, world, hook, launch } = launchHarness();
+    expect(ctx.runtime.testTainted).toBe(false);
+
+    expect(launch(REQUEST)).toBe(true);
+
+    const [first, second] = world.store.live;
+    expect(world.missileLaunches).toEqual([
+      {
+        launcherId: first?.id,
+        targetId: second?.id,
+        missileKey: "EQ_MISSILE",
+      },
+    ]);
+    expect(ctx.runtime.testTainted).toBe(true);
+    expect(hook.tainted).toBe(true);
+  });
+
+  it("taints before it touches the world", () => {
+    const { ctx, world, launch } = launchHarness();
+    let taintedAtRead: boolean | undefined;
+    const original = world.store.live;
+    Object.defineProperty(world.store, "live", {
+      get() {
+        taintedAtRead ??= ctx.runtime.testTainted;
+        return original;
+      },
+    });
+
+    launch(REQUEST);
+
+    expect(taintedAtRead).toBe(true);
+  });
+
+  it("refuses without touching anything outside flight, a session, a world, the warheads or while disposed", () => {
+    const refusals: [string, (h: ReturnType<typeof launchHarness>) => void][] =
+      [
+        ["docked", (h) => void (h.state.mode = "docked")],
+        ["launching", (h) => void (h.state.mode = "launching")],
+        ["dead", (h) => void (h.state.mode = "dead")],
+        ["in the pod", (h) => void (h.state.mode = "escapePod")],
+        ["no state", (h) => void (h.ctx.core.state = undefined)],
+        ["no world", (h) => void (h.ctx.core.worldLifecycle = undefined)],
+        ["no traffic content", (h) => void (h.ctx.core.npcTraffic = undefined)],
+        [
+          "no warheads",
+          (h) => void (h.ctx.core.npcTraffic = trafficContent([])),
+        ],
+        ["disposed", (h) => void (h.ctx.runtime.disposed = true)],
+      ];
+    for (const [name, arrange] of refusals) {
+      const h = launchHarness();
+      arrange(h);
+
+      expect(h.launch(REQUEST), name).toBe(false);
+
+      expect(h.ctx.runtime.testTainted, name).toBe(false);
+      expect(h.hook.tainted, name).toBe(false);
+      expect(h.world.missileLaunches, name).toEqual([]);
+    }
+  });
+
+  it("queues nothing for a request the page must not make", () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    for (const request of [undefined, {}, { ...REQUEST, target: 2 }]) {
+      const { world, launch } = launchHarness();
+
+      expect(
+        launch(request as WegoliteMissileLaunch),
+        JSON.stringify(request),
+      ).toBe(false);
+
+      expect(world.missileLaunches).toEqual([]);
+    }
+    warn.mockRestore();
+  });
+
+  it("publishes no entity id: the probe and the hook's return are values only", () => {
+    const h = launchHarness();
+
+    const result = h.launch(REQUEST);
     h.publisher.updateProbe();
 
     expect(typeof result).toBe("boolean");

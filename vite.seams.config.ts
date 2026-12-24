@@ -26,6 +26,8 @@ export default mergeConfig(base, {
     __WEGOLITE_TRAFFIC_DEFAULT__: "false",
     // D-14: the in-flight seams spec starts in flight through the flight-start seam.
     __WEGOLITE_FLIGHT_START__: "true",
+    // Plan 35-08: a test bundle, so the hook has the missile test launch too.
+    __WEGOLITE_MISSILE_LAUNCH__: "true",
   },
   build: {
     outDir: "node_modules/.wegolite-seams",

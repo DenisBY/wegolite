@@ -114,7 +114,8 @@ function countComparisons(source: string): Counts {
  *   docked.
  * - `src/app/session/probe-publisher.ts:245`, `:276`, `:306`, `:342`, `:369`,
  *   `:399` stop: no test spawn hook during the ride (`:399`, the capsule hook,
- *   plan 32-04).
+ *   plan 32-04). So does the missile test launch (plan 35-08), and its own
+ *   gate in `src/sim/world/missile-launch-ordinal.ts`.
  * - `src/sim/world/departure.ts:966` passes, and so does `:1266` (a positive
  *   comparison under a negation, which this guard does not count): the pod is
  *   in the station's departure checks as any ship that is not docked, as
@@ -174,8 +175,10 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // The five `?test=1` spawn hooks (shooter, attacker, flyers, anarchy, pods)
   // each refuse unless the mode is "inFlight", so "dead" and "launching" fail
   // closed (the anarchy hook, plan 21-16, reviewed 2026-11-26; the pods hook,
-  // plan 24-17, reviewed 2026-12-08).
-  "src/app/session/probe-publisher.ts": 6,
+  // plan 24-17, reviewed 2026-12-08). The missile test launch (plan 35-08),
+  // which only the test bundles have, refuses the same modes; reviewed
+  // 2026-12-24.
+  "src/app/session/probe-publisher.ts": 7,
   "src/app/session/render-driver.ts": 0,
   // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
   // "docked" state, so "launching", "inFlight" and a later mode fail closed
@@ -243,6 +246,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // "inFlight" pass both. A later mode would pass both too: review it here.
   // New comparisons, all positive; reviewed 2026-12-24.
   "src/sim/world/missile-launch.ts": 0,
+  // The test launch by ordinals (plan 35-08) asks only when "inFlight", so
+  // every other mode and a later one fail closed: a request made while docked
+  // would stay queued, because the world is not stepped then; reviewed
+  // 2026-12-24.
+  "src/sim/world/missile-launch-ordinal.ts": 1,
   // A burnt-out wreck's blast (plan 23-29, `heatDeathBlastContext`) pushes
   // the player only when "inFlight", the kills' rule (`../combat/step.ts`):
   // "launching" is kept unpushed (FIDELITY E-147, Phase 23 D-07), and

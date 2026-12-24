@@ -36,6 +36,12 @@ import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
 
+/**
+ * Whether the bundle carries the browser tests' missile launch (plan 35-08), a
+ * literal at build time: see `./session/probe-publisher.ts`.
+ */
+declare const __WEGOLITE_MISSILE_LAUNCH__: boolean;
+
 export interface WegoliteWorldProbe {
   planet: [number, number, number];
   sun: [number, number, number];
@@ -118,9 +124,10 @@ export interface WegoliteHudProbe {
   contacts: string[];
   /**
    * The scanner kind of each entry of `contacts`, in the same order: station,
-   * buoy, beacon, ship, hostile, police, policeHostile or cargo (the HUD's
-   * `HudContact.kind`), so a spec can tell a police ship from another ship
-   * (plan 25-18). Never an entity id.
+   * buoy, beacon, ship, hostile, police, policeHostile, missile or cargo (the
+   * HUD's `HudContact.kind`), so a spec can tell a police ship from another ship
+   * (plan 25-18), and a missile, whose entry in `contacts` is `ship` (plan
+   * 35-18). Never an entity id.
    */
   contactKinds: string[];
   compass: WegoliteHudCompassProbe;
@@ -448,6 +455,17 @@ export interface WegoliteSimProbe {
   doppelganger: boolean;
 }
 
+/**
+ * One missile launch of the `?test=1` hook (plan 35-08): who fires, at whom and
+ * which missile. A number is the place of a live ship in ascending id order,
+ * from 0; hulks, pods and missiles are not counted.
+ */
+export interface WegoliteMissileLaunch {
+  launcher: number | "player";
+  target: number | "player";
+  missile: "standard" | "hardened";
+}
+
 /** The two sim members the `?test=1` hook gains (plan 08-16). */
 export interface WegoliteSimTestHook {
   /**
@@ -544,6 +562,19 @@ export interface WegoliteSimTestHook {
    * boolean only and exposes no entity id.
    */
   spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;
+  /**
+   * Launch a missile from one ship at another (plan 35-08, AI-06, CBT-22). Only
+   * the browser-test bundles have this member; the production bundle does not,
+   * `?test=1` or not. It works only in flight with a live world and traffic
+   * content; otherwise it returns false and changes nothing. It marks the
+   * session tainted before it touches the world, so no autosave can keep a
+   * missile. An ordinal without a live ship, the same ship twice or an unknown
+   * missile queues nothing, warns on the console and returns false, with the
+   * session tainted. True means that the launch is queued: the next world step
+   * makes the missile, or refuses it without a word (a target beyond the
+   * scanner range of 25,600 m, a full world). It exposes no entity id.
+   */
+  launchTestMissile?(request: WegoliteMissileLaunch): boolean;
 }
 
 export interface WegoliteTestHook
@@ -854,6 +885,13 @@ export function createTestHook(
       return true;
     },
   };
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.launchTestMissile !== undefined) {
+    hook.launchTestMissile = (request) => {
+      if (sim.launchTestMissile?.(request) !== true) return false;
+      hook.tainted = true;
+      return true;
+    };
+  }
   return hook;
 }
 

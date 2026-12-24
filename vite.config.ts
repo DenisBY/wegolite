@@ -87,5 +87,8 @@ export default defineConfig({
     // D-14: the shipped bundle compiles the flight-start seam out; only the
     // browser-test and seams bundles turn it on (Phase 26.1).
     __WEGOLITE_FLIGHT_START__: "false",
+    // Plan 35-08: the shipped bundle compiles the missile test launch out; only
+    // the browser-test and seams bundles turn it on (Phase 35).
+    __WEGOLITE_MISSILE_LAUNCH__: "false",
   },
 });
