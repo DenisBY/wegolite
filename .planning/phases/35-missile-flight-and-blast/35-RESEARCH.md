@@ -14,6 +14,8 @@ Evidence labels used below, in addition to the standard tags:
 <user_constraints>
 ## User Constraints (no CONTEXT.md yet)
 
+> Superseded: `35-CONTEXT.md` now exists and governs; see "Top-up after the owner's decisions (2026-12-24)".
+
 There is no `35-CONTEXT.md`: the owner's order is research, then discussion, then top-up research, then plan. The decisions below are already in force and are copied from ROADMAP, REQUIREMENTS and `34-CONTEXT.md`.
 
 ### Locked Decisions
@@ -273,6 +275,7 @@ The `?test=1` hook object itself is present in the production bundle. Copy the e
 - **Prefetch while docked:** the first importer of `ships-missiles.ts` must also update the importer list in `tests/content/ships-missiles.test.ts` and the chunk pattern in `tests/e2e/budget.spec.ts`.
 - **Blip:** new contact kind and a cyan constant `#00ffff`; `scannerContactColor` has no default, so the type checker finds the site.
 - **Explosion:** the pool holds 16. Oolite draws, at a detonation, one default cloud of size 97.5 plus three old bursts we do not compile. Recommend the existing default ship cloud with flash for every missile end, sized 97.5 for a detonation and by hull radius otherwise, with a FIDELITY row (owner question 3). The precedent is the escape capsule, which draws an owner-chosen effect for the same three builtins.
+  - Superseded by D-06, D-06a and D-07; see "Top-up after the owner's decisions (2026-12-24)".
 - **Measuring:** read `renderer.info.render.calls` after `render()`. It does not show overdraw, so several large transparent clouds at once also need a look at frame time.
 - **Draw calls:** measured maximum 42 of 80. Expected 44 to 48 with both missiles and their explosions [ASSUMED until measured on the remote].
 
@@ -506,12 +509,15 @@ Plans 06 and 07 share `ledger.ts` and `step.ts`, so run them one after the other
 1. **A missile whose target disappears: should it explode with full force?**
    - Facts: in Oolite it does, 4 of 4, and ships next to it are hurt. Our written requirement says the opposite; it was a misreading.
    - Recommendation: follow Oolite and correct the two sentences.
+   - Answered: D-01; see "Top-up after the owner's decisions (2026-12-24)".
 2. **Your own blast touches your own ship: does that make you a criminal?**
    - Facts: in Oolite yes, if police or the station are near, even when you fired at an outlaw and hit nobody else. It takes a target closer than about 450 m. It looks like an oversight: for computer pilots the same case is excluded.
    - Recommendation: diverge. Hitting only yourself is no offence; hitting any other clean ship stays one. One FIDELITY row.
+   - Answered: D-04; see "Top-up after the owner's decisions (2026-12-24)".
 3. **How should a missile's explosion look?**
    - Facts: Oolite mixes one modern cloud with three old-style effects that we do not have. For the escape capsule you chose your own effect.
    - Recommendation: reuse the ship explosion, larger for a detonation and small for a missile that just breaks up.
+   - Answered: D-06, recommendation not taken; see "Top-up after the owner's decisions (2026-12-24)".
 
 For information, no answer needed: a missile fired at something closer than about 600 m sometimes hits without exploding, because its guidance wakes up to a second after launch. This is Oolite's behaviour and we keep it.
 
@@ -588,6 +594,177 @@ Every file below is new unless marked.
 | Unknown missile key from a snapshot or hook | Tampering | own-key lookup; refuse the spawn |
 | Launch flood through the hook | Denial of service | store limit; one drain; define-gated |
 | Non-finite pose or zero distance in the blast | Denial of service | skip non-finite records; a zero direction gives closing speed 0 |
+
+## Top-up after the owner's decisions (2026-12-24)
+
+Added after `35-CONTEXT.md`; where this section and older text differ, CONTEXT and this section win. Code was read at `1829fca3`. "CPU twin" means numbers computed in the test container with `src/render/oolite-output.ts`; the solver first reproduced two shipped collapse gains exactly (white 3.49; afterglow 0.424, 0.472, 0.643). Nothing here was seen on a GPU.
+
+### What the decisions supersede in this file
+
+| Place | Now |
+|---|---|
+| "User Constraints (no CONTEXT.md yet)" | `35-CONTEXT.md` exists and governs |
+| Correction 1, "Amend the wording"; plan 01, "correct ROADMAP and AI-06" | D-01, D-02: Oolite is followed, the wording is already corrected. Only the dock and jump probe is left |
+| Correction 6 and its pitfall, "The player's case follows the owner's answer"; owner question 2 | D-04: the player hit by the player's own blast is no offence. D-05 for NPC launchers |
+| "Render side", bullet "Explosion"; owner question 3 | D-06, D-06a, D-07: "Fireball" in two looks, staying in place. The default ship cloud is not used |
+| A1 and "Expected 44 to 48" | One mesh for all bursts; see "Mesh" below. Still to be measured |
+| Reviewer question 1 (culprit by spec key, router looks in the missile catalogue) | D-09: no missile type is shown, so no catalogue lookup |
+| Todo `2026-12-19-explosion-designs-for-later`, "only if the owner asks" | Fireball is chosen; the todo already records it. "Decompression" stays pending |
+
+### Fireball: mesh, capacity, draw order
+
+**The collapse's mesh cannot take the missile as it is.**
+
+- It holds 144 sprites: `COLLAPSE_MAX_SPRITES = 18`, `COLLAPSE_POOL = 8`, `CAPACITY = COLLAPSE_POOL * COLLAPSE_MAX_SPRITES` [VERIFIED: src/render/bodies/collapse.ts:79, 85, 162]. A detonation is 39 at peak and 40 by construction, a break-up 16.
+- A salvo of four detonations needs 4 x 39 = 156 (160 by construction). A salvo at one target usually needs less, one detonation and up to three break-ups, 39 + 3 x 16 = 87, because the first blast destroys the others.
+- When full, `sprite()` drops the sprite silently (`count === CAPACITY`, collapse.ts:428), and a full pool replaces the earliest burst (collapse.ts:648-657).
+- Its quads are square with a roll; there is no streak axis, no fire shape and no cloud sampler.
+
+**Recommendation: a second mesh of the same kind**, in its own module (for example `src/render/bodies/missile-burst.ts`), created, updated, cleared and disposed by `createExplosionLayer` exactly as the collapse is (explosions.ts:542-546, 790-796, 921, 938).
+
+| | Second mesh (recommended) | Shared mesh |
+|---|---|---|
+| "The capsule's explosion is not touched" | provable: no diff in `collapse.ts` | shader, capacity and API of the collapse change |
+| Draw calls | 1 for all missile bursts; +1 more only while a capsule also collapses | 1 for both |
+| Cost | about 100 to 150 duplicated lines | extraction, and the collapse's tests and look re-checked |
+
+- D-08 says "drawn by the sprite mesh the capsule's collapse already uses". A second mesh reads that as "the same kind of mesh": the stated aim, about one call for all missiles together, holds. **The plan must name this reading so the reviewers can object.**
+- The largest measured scene is 44 of 80 calls, not 42 [VERIFIED: docs/PERFORMANCE.md:77].
+- **Pool:** 8 bursts x 40 = 320 sprites, 64 bytes each, 20,480 bytes uploaded per live frame (the collapse: 9,216). A ninth burst replaces the earliest. Recheck in Phase 38, when NPCs launch.
+- **Blending:** additive without depth write is independent of order, so neither draw order nor sharing changes the picture.
+- **Depth test, a choice for the reviewers:** the collapse and the mockup use `depthTest: false` (collapse.ts:364-374), so they shine through hulls, the station and planets. The ship clouds keep the test on (explosions.ts:517-525, 578-587). Recommend `depthTest: true, depthWrite: false` for the missile, because it often ends behind a hull. Side effect: puffs are cut where they enter a hull, as ship clouds are today. The collapse's show-through is only an observation; do not change it.
+
+### Fireball: shapes, textures, guards
+
+- **Shapes:** blur, flash and glint exist in the collapse. New: fire (`hash`, `valueNoise`, `heatRamp`, cloud sample) and streak (axis projected on the camera's right and up). The collapse always writes 0 to the fourth component of `iShape` (collapse.ts:449); fire's seed fits there. The mockup's lift, disc, outline, block, ring, rays, cloud and plasma are not needed.
+- **Textures:** blur, flash and `oolite-particle-cloud2.png`. All three are vendored, shipped and recorded [VERIFIED: ASSETS.md:107-109, 328-330; NOTICE:73-77; tools/oolite-ingest/convert/textures.ts:443-449]. No new asset work.
+- **Loading:** share the layer's URL cache `loadUrl` (explosions.ts:554-563). The collapse loads at its first `add` (collapse.ts:664-669). For the missile that is late: the flash lasts 0.16 s and the core 0.22 s, so the session's first detonation can lose both while the files load. **Recommend loading when the first missile is launched or first drawn**, which is still first use.
+- **First draw:** `src/` never precompiles materials, so the new shader compiles on the first burst. Read that frame separately in the measurement.
+- **Guards that notice:**
+  - `tests/render/explosion-layer.test.ts` pins two meshes before any `add`, three after it (:1051-1070) and "exactly five" with everything live (:1431). Each rises by one if the mesh is created with the layer.
+  - `tests/app/dispose.test.ts` and `tests/app/session-order.test.ts` hold doubles of the layer that need the new method.
+  - `tests/e2e/budget.spec.ts:541-562` and `traffic.spec.ts` forbid particle textures on a cold start; loading at launch passes.
+  - `tests/guards/capsule-explosion-tripwire.test.ts`: `explosionType` is read only by the schemas and the router. The missile must not read it.
+  - The first-load ceiling has room (8,933,196 of 9,437,184 bytes); only a few KB of code are added.
+
+### Fireball: colours
+
+**How the collapse did it:** each segment has one gain per channel, solved on the CPU twin so that the segment's peak shows the mockup's display value, with a full channel at 0.95 (collapse.ts:43-58, 141-155). `tests/render/collapse-tone.test.ts` checks each peak within 10 % per channel or 2/255.
+
+**The same procedure works for segments of one colour** (computed, CPU twin):
+
+| Segment | Mockup | Gain |
+|---|---|---|
+| Detonation flash | 1, 1, 0.94 | 3.496, 3.594, 3.098 |
+| Detonation core | 1, 1, 0.90 | 3.441, 3.821, 1.802 |
+| Detonation light (heat 0.42, level 0.42) | 0.420, 0.189, 0.041 | 0.634, 0.444, 0.047 |
+| Detonation flake, young | 1, 0.80, 0.50 | 2.472, 1.312, 0.305 |
+| Detonation flake, cool | 1, 0.92, 0.85 | 3.385, 2.721, 1.288 |
+| Break-up puff light (heat 0.5, level 0.8) | 0.800, 0.456, 0.136 | 1.163, 0.615, 0.094 |
+| Break-up flake | 0.800, 0.720, 0.624 | 1.244, 0.992, 0.693 |
+
+**It does not work for fire and streaks.** They cool through a range of heats, and one gain fitted at the start is wrong at the end by up to 0.33 (shards), 0.52 (sparks) and 0.21 (scraps) of full scale. Use a second heat table that holds the tone-map input, for the TypeScript and the GLSL `heatRamp` alike:
+
+| Heat | Mockup | Table value | Shown |
+|---|---|---|---|
+| 0.0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| 0.2 | 0.62, 0.14, 0.03 | 0.5297, 0.0605, 0 | 0.620, 0.140, 0.048 |
+| 0.4 | 1, 0.42, 0.08 | 1.6738, 0.1981, 0 | 0.950, 0.420, 0.136 |
+| 0.6 | 1, 0.72, 0.26 | 2.1494, 0.7249, 0 | 0.950, 0.720, 0.266 |
+| 0.8 | 1, 0.93, 0.62 | 2.9735, 3.0334, 0.0304 | 0.950, 0.930, 0.620 |
+| 1.0 | 1, 1, 1 | 3.4899, 3.4899, 3.4902 | 0.950, 0.950, 0.950 |
+
+- **The test needs its own tolerance.** Blue at heat 0.2 and 0.4 cannot reach the mockup: the tone map mixes red into blue, and the input is already 0. The 10 % rule fails there; allow 0.06 absolute on that channel. Between the stops the worst error is 0.12, at heat 0.86.
+- **Fades run brighter than in the mockup.** A level multiplies the tone-map input, not the shown value: at heat 0.6 a level of 0.25 shows red 0.64 instead of 0.25. Raising the level to the power 2.2 shows 0.21, and 0.83 for a level of 0.72 (0.72 in the mockup). Recommend that power on the levels of fire and streaks, so the tails do not hang on. The collapse's tests check peaks only, so they are no precedent for tails.
+- **Overlap differs.** Two equal puffs show 0.88, 0.71, 0.34 where the mockup clips to 1, 1, 0.37: the fire's centre is redder and less burnt out than on the page.
+- The owner approved the page, not the game. **The owner compares both looks with the mockup at UAT**; fades and overlap are what to look at.
+
+### Fireball: small sprites, allocation, seed
+
+- **Pixel floor:** the mockup's `MIN_SPRITE_PIXELS = 2.4` is not available, because `ExplosionLayer.update` gets no projection; the collapse dropped it for the same reason (collapse.ts:24-28). Do not port it. At 1920x1080 the thinnest sprite, a spark 3.4 m wide, falls below 2.4 px beyond about 2,500 m and below 1 px beyond about 6,000 m; the 110 m fire is still about 65 px at 3,000 m (computed from `viewTangents`). Check both looks at 500, 1,500 and 3,000 m. If sparks flicker, the fallback is the uniform `uMinHalfExtentPx` as in `laser-shots.ts`.
+- **Allocation:** the mockup creates about 40 objects per burst and stages through `SpriteList.data`. Port it as the collapse does: typed arrays per slot allocated once, indexed loops, values written straight into the instance arrays. Test: the same arrays over 600 updates.
+- **Seed:** as in the collapse, FNV-1a over the three `Math.fround` coordinates of the position (collapse.ts:301-314), then mulberry32 in the mockup's draw order. Never an entity id and never a simulation stream. Seed 3501 is one approved instance; every burst will differ, which is intended.
+- **Direction:** pass the missile's unit nose vector, not its velocity. The velocity can be near zero in a hard turn, and `basisAlong` of a zero vector is degenerate. Validate it like the position.
+- **Length:** a break-up flake lives up to 1.8 s in the mockup's code, although its table says 1.6 s. Free the slot after 1.8 s (detonation 2.3 s).
+
+### Fireball: the event
+
+**Today nothing suffices.** `missileDetonated` is `{ kind: "missileDetonated"; missile: EntityId; position: Vec3 }` [VERIFIED: src/sim/events.ts:284]: no direction, no producer, no route. A missile that ends without a blast posts nothing, because `killShip` posts only for ships and wreckage (src/sim/world/kill.ts:200-222).
+
+Recommendation, exactly one render event per end:
+
+| Event | Posted by | Look |
+|---|---|---|
+| `missileDetonated`, extended with `forward: Vec3` | the detonation, at the blast's pose | detonation |
+| new `missileDestroyed { position, forward }`, render only, values copied (precedent `wreckExploded`, events.ts:436-443) | the missile branch of `killShip`, only when it did not detonate | break-up |
+
+- The kind selects the look, so no flag is needed. A spent range must also end through `killShip`. A missile dropped by a jump, a dock or a restore posts nothing.
+- **Opt-out of the drift (D-06a):** ships drift because the router passes `velocity` (event-router.ts:1343-1357) and the layer adds it (explosions.ts:830-832, 865-867). Neither missile event has a velocity, and the layer's new method takes none, for example `addMissileBurst(position, forward, look, flightTime)`.
+- Do not use `shipDestroyed`: the frozen runs count it.
+- The router arm must not depend on `npcTraffic.explosion`, which the ship arm needs.
+- Events are not hashed (events.ts:265). Tests that pin the kinds: `tests/app/session-order.test.ts:245` (37 routed kinds) and `:1383-1437` (reserved kinds stay silent: exempt `missileDetonated`), `tests/sim/world/step.test.ts:1180-1196` (its shape).
+- When the player dies, the router still handles the rest of the step's events and the effect clock runs on, so the killing burst plays out.
+
+### Fireball: tests and the measurement
+
+- **Unit precedents:** `tests/render/collapse.test.ts` (timeline, sprite cap, replacement, seed, no new arrays, material flags, lazy textures) and `collapse-tone.test.ts`. Add for the missile: a position that does not move over the burst's life, and two looks that differ.
+- **Browser precedent:** `tests/e2e/capsule-collapse.spec.ts` counts draw calls and texture requests; pixel evidence is ruled out by the project. "Tell them apart at a glance" (D-07) is therefore an owner check at UAT.
+- **The collapse's frame time was never measured**, so it gives no precedent. Use the protocol of `docs/PERFORMANCE.md` (Phases 21, 25, 26 and 28): test-machine GPU, headed Chromium, 1920x1080, unpaced, 30 s windows.
+
+**To be measured on the remote, plan 11.** Write the criterion first: unpaced p95 at most 16.7 ms.
+
+1. Same pose with and without bursts; four detonations at once about 150 m away. The mockup estimates 4 x 3.2 = 12.8 screens of overdraw, about one Oolite detonation (12.2).
+2. Repeat the salvo through the window: a burst lasts 2.3 s, so a single one disappears in a 30 s p95.
+3. Report the first burst's longest frame separately (shader compile, texture upload).
+4. Read the draw calls in the full anarchy with missiles in flight.
+
+The test launch of plan 10 must be able to give four detonations at once, which means four targets: at one target the first blast destroys the others.
+
+### Cause of death (D-09)
+
+**Shape.** Add one optional field to `PlayerDeathCause`, today `damage: DamageKind` and `culprit?: string` [VERIFIED: src/sim/events.ts:80-83]:
+
+```ts
+readonly missile?: "own" | "other";
+```
+
+- For `"blast"`, decide from the record alone: `"own"` when `record.responsible` is the player, otherwise `"other"`. Do not look the missile up: `store.get` hides dead entities, and the missile dies by its own detonation.
+- For `"scrape"`, look up `record.source`; when it is a live entity of kind `"missile"`, compare its `ownerId` (entity.ts:134) with the player. This serves the discretion item: **yes, use the same two lines.**
+- Leave `culprit` out in both cases. The router's culprit lookup then needs no change, and no id leaves the simulation.
+- A launcher that is already gone gives `"other"`.
+
+**Nothing hashed or saved changes.** The cause lives in the step's result, the event and the app's runtime. No use of it was found under `src/sim/world/`, in the snapshot or in persistence.
+
+| Site | Change |
+|---|---|
+| `src/sim/events.ts:71` | `DamageKind`, today `"laser" \| "scrape" \| "stellar" \| "heat"`, gains `"blast"` |
+| `src/sim/events.ts:80-83` | the new field |
+| `src/sim/combat/death.ts:60-79` `playerDeathCause` | sets the field |
+| `src/sim/combat/ledger.ts:399-442` | a blast reaches the player branch; the first lethal record names the cause (:401-411) |
+| `src/sim/combat/step.ts:1678-1680` `killPlayer` | none |
+| `src/app/session/event-router.ts:1693-1704, 1773-1838` | none, the cause is passed on whole |
+| `src/app/session/probe-publisher.ts:547-558`, `src/app/probe.ts:601-604` | copy the field; it is copied by name and would be lost silently |
+| `src/ui/game-over.ts:82-96, 120-144` | two constants; `causeLine` tests `missile` first, then its `switch` needs a `"blast"` case to compile |
+
+**Tests.**
+
+- **Must change:** `tests/guards/v25-seams-tripwire.test.ts:190-192` pins `DamageKind` to the four kinds; this file's guard list misses it.
+- **Unmoved:** existing `toEqual` checks on causes, because the field is absent for every other death. `tests/guards/player-death-producer.test.ts` holds as long as `killPlayer` stays the only producer.
+- **Extend:** `tests/sim/combat/death.test.ts`, `ledger.test.ts`, `tests/ui/game-over.test.ts:385-440`, `tests/app/session/probe-publisher.test.ts:1865-1901`.
+- **New cases:** own and other blast, own and other scrape, launcher gone, and a missile already dead when the ledger runs.
+
+### FIDELITY rows
+
+- **E-446** (the capsule's collapse, FIDELITY.md:217): its scope sentence says the missile keeps what it drew before. That becomes wrong; amend it.
+- **E-175** (game-over view, FIDELITY.md:219): add the two missile lines (D-09).
+- **New, from E-463:** the missile's explosion with the no-drift rule (D-06, D-06a, D-08), and the player's own blast (D-04).
+
+### For the plan reviewers
+
+1. A second mesh against D-08's wording.
+2. Depth test on for the missile, unlike the collapse and the mockup.
+3. The power 2.2 on the fades, and the 0.06 tolerance on blue.
+4. Loading the textures at launch instead of at the first burst.
 
 ## Sources
 
