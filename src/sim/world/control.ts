@@ -361,4 +361,24 @@ export interface ShipControl {
    * the live actor writes nothing.
    */
   startSelfDestruct(id: EntityId): void;
+  /**
+   * End the actor, a missile, with its blast (Phase 35, AI-06): Oolite's
+   * `ship.dealEnergyDamage(...)` followed by `ship.explode()`
+   * (`oolite-priorityai.js:5733-5770`). It is carried out in the same step,
+   * from the pose the missile had before its move (`./missile-ends.ts`, with
+   * the order of the tick). The first end a missile asks for in a step stands. A
+   * call for a body that is no missile, or by anyone but the live actor, writes
+   * nothing.
+   *
+   * A request made in a drain after the ledger (`drainAiEventsNow`,
+   * `deliverAiEventNow`) is dropped. So an E.C.M. pulse (Phase 37) must reach
+   * the missiles from inside the world step.
+   */
+  detonate(id: EntityId): void;
+  /**
+   * End the actor, a missile, without a blast (Phase 35, AI-06): Oolite's
+   * `ship.explode()` alone (`behaviourMissileSelfDestruct`,
+   * `oolite-priorityai.js:3787-3789`). The rules of `detonate` hold.
+   */
+  selfDestruct(id: EntityId): void;
 }

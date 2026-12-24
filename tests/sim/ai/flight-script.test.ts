@@ -96,6 +96,8 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     dockEscorts: (...args) => void calls.push(["dockEscorts", ...args]),
     startSelfDestruct: (...args) =>
       void calls.push(["startSelfDestruct", ...args]),
+    detonate: (...args) => void calls.push(["detonate", ...args]),
+    selfDestruct: (...args) => void calls.push(["selfDestruct", ...args]),
   };
   return { ctl, calls };
 }

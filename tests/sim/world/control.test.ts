@@ -123,6 +123,8 @@ const CONTROL_MEMBERS: Record<keyof ShipControl, true> = {
   setPrimaryRole: true,
   dockEscorts: true,
   startSelfDestruct: true,
+  detonate: true,
+  selfDestruct: true,
 };
 
 function shipInit(overrides: Partial<SpawnInit> = {}): SpawnInit {
@@ -2647,6 +2649,25 @@ describe("startSelfDestruct (oolite-priorityai.js:5579-5589; plan 32-09)", () =>
 
     expect(self.selfDestructTick).toBe(MAX_UINT32);
   });
+});
+
+describe("detonate and selfDestruct (oolite-priorityai.js:3787-3789, :5733-5770; plan 35-07)", () => {
+  it.each(["detonate", "selfDestruct"] as const)(
+    "%s should write nothing for a ship or for a missile that does not act",
+    (verb) => {
+      const world = createWorld(1);
+      const ship = spawnOk(world);
+      const missile = spawnOk(world, { kind: "missile" });
+
+      createShipControl(world, ship.id, 0)[verb](ship.id);
+      createShipControl(world, ship.id, 0)[verb](missile.id);
+      createShipControl(world, missile.id, 0)[verb](NO_ENTITY);
+      missile.dead = true;
+      createShipControl(world, missile.id, 0)[verb](missile.id);
+
+      expect(world.missileEnds).toEqual([]);
+    },
+  );
 });
 
 describe("setPrimaryRole (oolite-priorityai.js:4761-4765, :4782-4788; T-25-18)", () => {

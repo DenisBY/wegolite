@@ -11,6 +11,11 @@
 
 import { readFileSync } from "node:fs";
 
+import { AI_REGISTRY } from "../../src/sim/ai/registry.js";
+import type { AiModule } from "../../src/sim/ai/types.js";
+import { applyPlayerPush, resolveShots } from "../../src/sim/combat/step.js";
+import type { ShotRequest } from "../../src/sim/combat/step.js";
+import { stellarContacts } from "../../src/sim/combat/stellar.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../src/sim/combat/state.js";
 import type { HullData, HullTable } from "../../src/sim/combat/hit.js";
@@ -20,7 +25,13 @@ import type { StepOptions } from "../../src/sim/flight/step.js";
 import { quatFromUnitVectors, vec } from "../../src/sim/math.js";
 import type { Vec3 } from "../../src/sim/math.js";
 import { flightTableFrom, statsFor } from "../../src/sim/npc/stats.js";
-import type { FlightRecord, NpcFlightStats } from "../../src/sim/npc/stats.js";
+import type {
+  FlightRecord,
+  NpcFlightStats,
+  NpcStepFacts,
+} from "../../src/sim/npc/stats.js";
+import { npcStepFactsFor } from "../../src/sim/sim.js";
+import { DT } from "../../src/sim/time.js";
 import { DEFAULT_FRAGMENT_CHANCE } from "../../src/sim/world/debris.js";
 import type {
   DebrisBox,
@@ -28,8 +39,12 @@ import type {
   DebrisHull,
 } from "../../src/sim/world/debris.js";
 import type { Entity } from "../../src/sim/world/entity.js";
+import type { EntityId } from "../../src/sim/world/ids.js";
 import { requestMissileLaunch } from "../../src/sim/world/missile-launch.js";
 import type { MissileLaunchRequest } from "../../src/sim/world/missile-launch.js";
+import { stationRandomFor } from "../../src/sim/world/station-responder.js";
+import { stepWorld } from "../../src/sim/world/step.js";
+import type { AiRegistry } from "../../src/sim/world/step.js";
 import type {
   MissileFacts,
   WarheadTable,
@@ -38,6 +53,7 @@ import { createWorld } from "../../src/sim/world/world.js";
 import type { World } from "../../src/sim/world/world.js";
 import { debrisFixtureWithBoxes } from "./debris-fixture.js";
 import { fullHullTable } from "./hull-table.js";
+import { laveFixture } from "./lave.js";
 import { realNpcFlightTable } from "./npc-flight.js";
 import { playerInFlight, scoopOptions, stepScene } from "./scoop-scenario.js";
 
@@ -161,6 +177,7 @@ function missileDebris(): DebrisContent {
   return { ...base, hulls };
 }
 
+const { layout, config } = laveFixture();
 const FLIGHT = missileFlightTable();
 const HULLS = missileHullTable();
 const DEBRIS = missileDebris();
@@ -269,4 +286,132 @@ export function placeMissile(
   missile.nav.desiredSpeed = pose.speed;
   missile.velocity = vec(0, 0, 0);
   return missile;
+}
+
+/** What `stepWorldWith` hands on to the resolution of the shots. */
+interface SteppedWorld {
+  readonly events: SimEvent[];
+  readonly facts: NpcStepFacts;
+  readonly stationRandom: () => number;
+}
+
+/** The world stage of one tick with `registry`, as `stepSim` runs it. */
+function stepWorldWith(
+  scene: MissileScene,
+  registry: AiRegistry,
+): SteppedWorld {
+  const { player, world, combat, options } = scene;
+  player.tick += 1;
+  const facts = npcStepFactsFor(
+    options,
+    combat,
+    { player, layout, world },
+    config,
+  );
+  const stationRandom = stationRandomFor(world, player.tick);
+  const push = { x: 0, y: 0, z: 0 };
+  const events = stepWorld(
+    world,
+    player,
+    layout,
+    DT,
+    registry,
+    facts,
+    push,
+    [],
+    stationRandom,
+  );
+  applyPlayerPush(player, push);
+  return { events, facts, stationRandom };
+}
+
+/**
+ * One tick of the full world with `registry` and the laser shots `shots`:
+ * `stepWorld` and then `resolveShots`, in the order and with the facts of
+ * `stepSim`. The player does not fly and fires nothing but `shots`.
+ */
+export function stepWithRegistry(
+  scene: MissileScene,
+  registry: AiRegistry,
+  shots: readonly ShotRequest[] = [],
+): SimEvent[] {
+  const { player, world, combat, options } = scene;
+  const { events, facts, stationRandom } = stepWorldWith(scene, registry);
+  const stellarRecords = stellarContacts(world, true, player, layout);
+  events.push(
+    ...resolveShots(
+      world,
+      true,
+      player,
+      combat,
+      shots,
+      options,
+      DT,
+      layout,
+      registry,
+      undefined,
+      [],
+      facts,
+      stationRandom,
+      stellarRecords,
+    ),
+  );
+  return events;
+}
+
+/** Which missiles ask for an end in a step, and for which one. */
+export type EndOrders = ReadonlyMap<EntityId, "detonate" | "selfDestruct">;
+
+/**
+ * The real registry, but the missiles of `ends` think only of their end: the
+ * priority module is a copy of the real one with its `think` wrapped. Every
+ * other think, every handler and every other module is the real one.
+ */
+function registryWithEnds(world: World, ends: EndOrders): AiRegistry {
+  const { priority } = AI_REGISTRY;
+  const think: AiModule["think"] = (ctx) => {
+    const end = ends.get(ctx.self);
+    if (end === undefined || world.store.get(ctx.self)?.kind !== "missile") {
+      return priority.think(ctx);
+    }
+    ctx.ctl[end](ctx.self);
+  };
+  return { ...AI_REGISTRY, priority: { ...priority, think } };
+}
+
+/** Make the missiles of `ends` think in the next step. */
+function wakeForEnds({ player, world }: MissileScene, ends: EndOrders): void {
+  for (const id of ends.keys()) {
+    const ai = world.store.get(id)?.ai;
+    if (ai) ai.wakeTick = player.tick + 1;
+  }
+}
+
+/**
+ * One tick of the full world (`stepWithRegistry`) in which each missile of
+ * `ends` asks for its end, through the real think and the real control, without
+ * a tree of its own.
+ *
+ * This stays the route for the tests of what an end does. What makes a missile
+ * ask for one is tested on its tree.
+ */
+export function stepWithEnds(
+  scene: MissileScene,
+  ends: EndOrders,
+  shots: readonly ShotRequest[] = [],
+): SimEvent[] {
+  wakeForEnds(scene, ends);
+  return stepWithRegistry(scene, registryWithEnds(scene.world, ends), shots);
+}
+
+/**
+ * The first half of `stepWithEnds`: the world step alone, which leaves the ends
+ * in the queue. For the tests of the queue.
+ */
+export function stepWorldWithEnds(
+  scene: MissileScene,
+  ends: EndOrders,
+): SimEvent[] {
+  wakeForEnds(scene, ends);
+  return stepWorldWith(scene, registryWithEnds(scene.world, ends)).events;
 }
