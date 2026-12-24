@@ -339,14 +339,18 @@ describe("the missile's explosion after the game's tone map: fire and streaks", 
       throw new Error("not a shader material");
     }
     const source = material.fragmentShader;
-    const start = source.indexOf("vec3 heatRamp(float h) {");
-    const body = source.slice(start, source.indexOf("}", start));
-    const numbers = [...body.matchAll(/vec3\(([^)]*)\)/g)].map((match) =>
-      (match[1] ?? "").split(",").map(Number),
+    const defines = material.defines ?? {};
+    const numbers = [0, 1, 2, 3, 4, 5].map((stop) =>
+      (
+        /^vec3\((.*)\)$/.exec(String(defines[`HEAT_${String(stop)}`]))?.[1] ??
+        ""
+      )
+        .split(",")
+        .map(Number),
     );
     expect(numbers).toEqual(MISSILE_HEAT_INPUT);
     expect(numbers.flat()).toHaveLength(18);
-    expect(source).toContain("#define FADE_POWER 2.2");
+    expect(defines["FADE_POWER"]).toBe(2.2);
     expect(source).toMatch(
       /gl_FragColor = vec4\(vColour \* tint \* pow\(level, FADE_POWER\), 1\.0\);/,
     );

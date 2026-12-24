@@ -252,13 +252,31 @@ const INPUT_FLAKE_COOL: Rgb = [3.385, 2.503, 1.095];
  */
 const FLAKE_COOLING_POWER = 1.7;
 
-/** The GLSL body of `heatRamp`, written from `MISSILE_HEAT_INPUT` so that its numbers stand once. */
-const HEAT_RAMP_GLSL = MISSILE_HEAT_INPUT.map((stop, i) => {
-  const colour = `vec3(${stop.map((value) => value.toFixed(4)).join(", ")})`;
-  return i === 0
-    ? `vec3 c = ${colour};`
-    : `c = mix(c, ${colour}, clamp(h * ${HEAT_STEPS.toFixed(1)} - ${(i - 1).toFixed(1)}, 0.0, 1.0));`;
-}).join("\n  ");
+/** A stop of `MISSILE_HEAT_INPUT` as a GLSL constant. */
+function heatStopGlsl(stop: number): string {
+  const input = MISSILE_HEAT_INPUT[stop] ?? [0, 0, 0];
+  return `vec3(${input.map((value) => value.toFixed(4)).join(", ")})`;
+}
+
+/**
+ * The numbers the fragment shader shares with this module, so that each stands
+ * once. They are the material's defines and not parts of the shader's text:
+ * `tests/guards/tone-map-coverage.test.ts` reads that text and must find it
+ * plain.
+ */
+const FRAGMENT_DEFINES = {
+  KIND_BLUR,
+  KIND_FLASH,
+  KIND_FIRE,
+  KIND_STREAK,
+  FADE_POWER,
+  HEAT_0: heatStopGlsl(0),
+  HEAT_1: heatStopGlsl(1),
+  HEAT_2: heatStopGlsl(2),
+  HEAT_3: heatStopGlsl(3),
+  HEAT_4: heatStopGlsl(4),
+  HEAT_5: heatStopGlsl(5),
+};
 
 const VERTEX_SHADER = /* glsl */ `
 #include <common>
@@ -289,12 +307,6 @@ const FRAGMENT_SHADER = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
 
-#define KIND_BLUR ${String(KIND_BLUR)}
-#define KIND_FLASH ${String(KIND_FLASH)}
-#define KIND_FIRE ${String(KIND_FIRE)}
-#define KIND_STREAK ${String(KIND_STREAK)}
-#define FADE_POWER ${String(FADE_POWER)}
-
 uniform sampler2D uBlur;
 uniform sampler2D uFlash;
 uniform sampler2D uCloud;
@@ -318,8 +330,12 @@ float streak(vec2 p, float stretch) {
 
 // The tone map inputs of something cooling, 1 white to 0 black.
 vec3 heatRamp(float h) {
-  ${HEAT_RAMP_GLSL}
-  return c;
+  float x = h * 5.0; // the six stops are evenly spaced
+  vec3 c = mix(HEAT_0, HEAT_1, clamp(x, 0.0, 1.0));
+  c = mix(c, HEAT_2, clamp(x - 1.0, 0.0, 1.0));
+  c = mix(c, HEAT_3, clamp(x - 2.0, 0.0, 1.0));
+  c = mix(c, HEAT_4, clamp(x - 3.0, 0.0, 1.0));
+  return mix(c, HEAT_5, clamp(x - 4.0, 0.0, 1.0));
 }
 
 // Value noise on an integer hash.
@@ -547,6 +563,7 @@ export function createMissileBurstLayer(
   };
   const material = new THREE.ShaderMaterial({
     name: "explosionMissileBurst",
+    defines: { ...FRAGMENT_DEFINES },
     uniforms,
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
