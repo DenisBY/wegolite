@@ -158,7 +158,10 @@ function withFile(
 }
 
 /** A hand-built hit on the player of the given kind from `source`. */
-function hitOfKind(kind: DamageKind, source: number): HitRecord {
+function hitOfKind(
+  kind: Exclude<DamageKind, "blast">,
+  source: number,
+): HitRecord {
   return {
     kind,
     target: PLAYER_ID,
@@ -187,7 +190,7 @@ describe("the v2.5 seams exist with no producer (plan 27-05)", () => {
       "manual" | "computer" | "escapePod"
     >();
     expectTypeOf<DamageKind>().toEqualTypeOf<
-      "laser" | "scrape" | "stellar" | "heat"
+      "laser" | "scrape" | "stellar" | "heat" | "blast"
     >();
   });
 });
