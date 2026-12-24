@@ -14,7 +14,7 @@ Requirements for milestone v2.6 Missiles and ECM (Phases 34 onward). CBT-09, CBT
 
 ### Missile flight and blast
 
-- [ ] **AI-06**: A launched missile homes on its target by Oolite's missile AI and tracking, and ends as in Oolite: it detonates near the target, and it destroys itself without a blast when the target is gone or its range is spent.
+- [ ] **AI-06**: A launched missile homes on its target by Oolite's missile AI and tracking, and ends as in Oolite: it detonates near the target, or when the target disappears while it homes, and it ends without a blast when the target is out of reach (beyond 32,000 m) or lost before homing starts, or when its range is spent.
 - [ ] **CBT-22**: A detonating missile deals Oolite's shaped blast (power, radius, falloff) to every ship in reach, the launcher and stations included, through the one damage ledger and kill path; a missile that is shot down or killed by E.C.M. deals none, except where Oolite's hardened missile does.
 
 ### Player missiles
