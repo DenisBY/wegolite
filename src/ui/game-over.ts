@@ -140,6 +140,9 @@ function causeLine(
       if (cause.culprit === "planet") return CAUSE_BURNED_IN_ATMOSPHERE;
       // A hot cabin carried through a jump burns far from both.
       return CAUSE_DESTROYED;
+    case "blast":
+      // The answer for a cause that names no missile.
+      return CAUSE_DESTROYED;
   }
 }
 

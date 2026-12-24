@@ -66,9 +66,12 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
  * - `"heat"`: the damage of a cabin above 256 degrees, Oolite's
  *   `kOODamageTypeHeat` (`ShipEntity.m:11693-11697`), produced since Phase 30
  *   (`./combat/heat.ts`), the culprit naming the planet or the sun the ship
- *   burns near, or nothing far from both.
+ *   burns near, or nothing far from both;
+ * - `"blast"`: a missile's detonation, Oolite's `dealEnergyDamage`
+ *   (`ShipEntity.m:7599-7658`), produced since Phase 35
+ *   (`./combat/blast.ts`), the culprit left out.
  */
-export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
+export type DamageKind = "laser" | "scrape" | "stellar" | "heat" | "blast";
 
 /**
  * What killed the player (D-04): the kind of the lethal damage record and its
@@ -80,6 +83,12 @@ export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
 export interface PlayerDeathCause {
   readonly damage: DamageKind;
   readonly culprit?: string;
+  /**
+   * Whose missile killed the player (Phase 35, D-09): the player's own or
+   * another's; absent for a death without a missile. `playerDeathCause`
+   * (`./combat/death.ts`) sets it from plan 35-19 on.
+   */
+  readonly missile?: "own" | "other";
 }
 
 /**

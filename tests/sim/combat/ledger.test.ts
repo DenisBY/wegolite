@@ -79,7 +79,7 @@ function record(
   target: number,
   source: number,
   amount: number,
-  kind: HitRecord["kind"] = "laser",
+  kind: Exclude<HitRecord["kind"], "blast"> = "laser",
 ): HitRecord {
   return { kind, target, source, amount, sourcePosition: vec(1e7, 0, -2000) };
 }
@@ -1193,7 +1193,7 @@ describe("applyLedger internal damage", () => {
 
   /** The lethal record of the two cases below, with the death outcome kept. */
   function runLethal(
-    kind: HitRecord["kind"],
+    kind: Exclude<HitRecord["kind"], "blast">,
     tick: number,
   ): { events: SimEvent[]; outcome: { playerDeath?: PlayerDeathCause } } {
     const events: SimEvent[] = [];

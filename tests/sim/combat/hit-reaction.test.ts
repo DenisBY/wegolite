@@ -107,7 +107,7 @@ function record(
   target: number,
   source: number,
   amount: number,
-  kind: HitRecord["kind"] = "laser",
+  kind: Exclude<HitRecord["kind"], "blast"> = "laser",
 ): HitRecord {
   return { kind, target, source, amount, sourcePosition: vec(1e7, 0, -2000) };
 }
@@ -600,7 +600,7 @@ describe("the reaction sink is total on malformed ledgers", () => {
         }),
         fc.array(
           fc.record({
-            kind: fc.constantFrom<HitRecord["kind"]>("laser", "scrape"),
+            kind: fc.constantFrom("laser", "scrape"),
             target: fc.integer({ min: 0, max: TARGET_CHOICES + 4 }),
             source: fc.integer({ min: 0, max: TARGET_CHOICES + 4 }),
             amount: fc.nat(AMOUNTS.length - 1),
@@ -791,7 +791,7 @@ function hitRecord(
   source: EntityId,
   target: EntityId,
   amount: number,
-  kind: HitRecord["kind"] = "laser",
+  kind: Exclude<HitRecord["kind"], "blast"> = "laser",
 ): HitRecord {
   return { kind, source, target, amount, sourcePosition: FAR };
 }

@@ -154,10 +154,13 @@ import type { PlayerCombatState } from "./state.js";
  * (`takeHeatDamage:`, `PlayerEntity.m:5755-5783`, `./heat.ts`, Phase 30), its
  * `source` the planet, the sun or `NO_ENTITY`: the place the ship burns in,
  * which only the death cause reads. An NPC ship's comes from the sun
- * (`stepShipHeat`, AI-16) and credits nobody.
+ * (`stepShipHeat`, AI-16) and credits nobody. `"blast"` is a missile's
+ * detonation (`BlastHitRecord`, `./blast.ts`, Phase 35).
  */
-export interface HitRecord {
-  readonly kind: DamageKind;
+export type HitRecord = PlainHitRecord | BlastHitRecord;
+
+/** What every record carries. */
+interface HitRecordFields {
   readonly target: EntityId;
   readonly source: EntityId;
   /** The damage; not read for a `"stellar"` record, which carries 0. */
@@ -167,6 +170,27 @@ export interface HitRecord {
    * reference), which decides the shield a hit on the player drains.
    */
   readonly sourcePosition: Vec3;
+}
+
+/** A record whose source is also the one who answers for it. */
+interface PlainHitRecord extends HitRecordFields {
+  readonly kind: Exclude<DamageKind, "blast">;
+}
+
+/**
+ * One victim of a missile's blast (`takeEnergyDamage:from:becauseOf:`,
+ * `ShipEntity.m:7639-7643`). It has two identities: `source`, Oolite's `from`,
+ * is the missile, and `responsible`, its `becauseOf`, the launcher.
+ */
+export interface BlastHitRecord extends HitRecordFields {
+  readonly kind: "blast";
+  /** The launcher, or the missile itself once the launcher is gone. */
+  readonly responsible: EntityId;
+  /**
+   * Where the victim was at the blast (a copy): with `sourcePosition` it gives
+   * the side the blast came from, whatever has moved the victim since.
+   */
+  readonly targetPosition: Vec3;
 }
 
 /**
