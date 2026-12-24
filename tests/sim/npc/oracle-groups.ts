@@ -155,3 +155,14 @@ export function fireFixtureFilesFor(testFile: string): readonly string[] {
     (group) => group.fixtureFile,
   );
 }
+
+/**
+ * Oracle test files that replay a recording of the reference Oolite
+ * (`tests/fixtures/oolite-reference/`) instead of fixtures of the two trees
+ * above. Each asserts itself how much of its recording it compared:
+ * `missile-track` the 200 steps and the six flights of `missile-flights.json`
+ * (plan 35-04).
+ */
+export const RECORDING_ORACLE_TESTS: readonly string[] = Object.freeze([
+  "tests/sim/npc/missile-track.oracle.test.ts",
+]);

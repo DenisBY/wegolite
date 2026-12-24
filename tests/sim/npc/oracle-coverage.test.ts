@@ -57,6 +57,7 @@ import type { BehaviourId } from "../../../src/sim/world/ids.js";
 import {
   FIRE_ORACLE_GROUPS,
   ORACLE_GROUPS,
+  RECORDING_ORACLE_TESTS,
   fireFixtureFilesFor,
 } from "./oracle-groups.js";
 import { loadOracleFiles } from "./oracle-runner.js";
@@ -122,7 +123,7 @@ describe("every fixture is assigned to exactly one oracle test file", () => {
     }
   });
 
-  it("every oracle test file on disk is in one of the two manifests", () => {
+  it("every oracle test file on disk is in one of the two manifests or in the list of recordings", () => {
     const onDisk = readdirSync(`${REPO_ROOT}tests/sim/npc`)
       .filter((name) => name.endsWith(".oracle.test.ts"))
       .map((name) => `tests/sim/npc/${name}`)
@@ -131,6 +132,7 @@ describe("every fixture is assigned to exactly one oracle test file", () => {
       ...new Set([
         ...ORACLE_GROUPS.map((group) => group.testFile),
         ...FIRE_ORACLE_GROUPS.map((group) => group.testFile),
+        ...RECORDING_ORACLE_TESTS,
       ]),
     ].sort();
     expect(named).toEqual(onDisk);

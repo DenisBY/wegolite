@@ -11,9 +11,16 @@
  * orientation has the ship facing -Z.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { identity, quat, rotate, vec } from "../../../src/sim/math.js";
+import {
+  axisAngle,
+  identity,
+  quat,
+  rotate,
+  vec,
+} from "../../../src/sim/math.js";
 import type { Quat, Vec3 } from "../../../src/sim/math.js";
 import type { AiEventName } from "../../../src/sim/ai/types.js";
 import { behaviourFaceDestination } from "../../../src/sim/npc/behaviours/face-destination.js";
@@ -32,6 +39,7 @@ import {
 import type { Entity } from "../../../src/sim/world/entity.js";
 import { MAX_UINT32 } from "../../../src/sim/world/limits.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
+import type { BodyView } from "../../../src/sim/world/view.js";
 import { createSyntheticView } from "./oracle-runner.js";
 
 const DT = 1 / 120;
@@ -596,5 +604,236 @@ describe("trackPrimaryTarget's missed-shot precision term (ShipEntity.m:9134-914
     // d_up 0.05 at the floor: factor = int(sqrt(0.05 / 0.001)) = int(7.07) = 7,
     // stick_pitch = -1 x 0.0625 x 7 = -0.4375.
     expect(entity.steer.stickPitch).toBeCloseTo(-0.4375, 12);
+  });
+});
+
+describe("trackPrimaryTarget of a missile (missileTrackPrimaryTarget, ShipEntity.m:9356-9448)", () => {
+  const TARGET_ID = 102;
+  /** The compiled missile's numbers. */
+  const MISSILE: NpcFlightStats = {
+    ...STATS,
+    maxFlightSpeed: 750,
+    maxFlightRoll: 10,
+    maxFlightPitch: 8,
+    thrust: 250,
+  };
+
+  interface MissileCase {
+    /** The target's position; the missile stands at the origin, nose along -Z. */
+    readonly at: Vec3;
+    readonly targetVelocity?: Vec3;
+    readonly targetOrientation?: Quat;
+    readonly orientation?: Quat;
+    readonly speed?: number;
+    readonly drift?: Vec3;
+    readonly accuracy?: number;
+    readonly flightRoll?: number;
+    readonly flightPitch?: number;
+  }
+
+  function trackMissile(c: MissileCase) {
+    const world = createWorld(1);
+    const result = spawnEntity(
+      world,
+      {
+        kind: "missile",
+        specKey: "t",
+        scanClass: "CLASS_MISSILE",
+        position: vec(0, 0, 0),
+        orientation: c.orientation ?? identity(),
+        speed: c.speed ?? 500,
+        velocity: c.drift ?? vec(0, 0, 0),
+        radius: 10,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error("spawn refused");
+    const entity = result.entity;
+    entity.nav.behaviour = "INTERCEPT_TARGET";
+    entity.nav.targetId = TARGET_ID;
+    entity.steer.accuracy = c.accuracy ?? 5;
+    entity.steer.flightRoll = c.flightRoll ?? 0;
+    entity.steer.flightPitch = c.flightPitch ?? 0;
+    const { ctx, events } = contextFor(entity, MISSILE);
+    const target: BodyView = {
+      id: TARGET_ID,
+      kind: "ship",
+      scanClass: "CLASS_NEUTRAL",
+      position: c.at,
+      orientation: c.targetOrientation ?? identity(),
+      speed: 0,
+      totalSpeed: 0,
+      velocity: c.targetVelocity ?? vec(0, 0, 0),
+      radius: 50,
+    };
+    const confidence = trackPrimaryTarget(
+      entity,
+      {
+        ...ctx,
+        view: {
+          ...ctx.view,
+          body: (id) => (id === TARGET_ID ? target : ctx.view.body(id)),
+        },
+      },
+      false,
+    );
+    return { entity, events, confidence, steer: entity.steer };
+  }
+
+  it("rolls and pitches by the two cosines at once, both at their full rate", () => {
+    // d = (0.48, 0.36, 0.8) ahead: roll -10 x 0.48, pitch -8 x 0.36.
+    const { steer, confidence } = trackMissile({ at: vec(480, 360, -800) });
+    expect(steer.stickRoll).toBeCloseTo(-4.8, 12);
+    expect(steer.stickPitch).toBeCloseTo(-2.88, 12);
+    expect(confidence).toBeCloseTo(0.8, 12);
+  });
+
+  it.each([
+    { side: "above", y: 100, pitch: -8 },
+    { side: "exactly level", y: 0, pitch: -8 },
+    { side: "below", y: -100, pitch: 8 },
+  ])(
+    "pitches over at full rate, with no roll, for a target astern and $side (9413-9418)",
+    ({ y, pitch }) => {
+      const { steer, confidence } = trackMissile({ at: vec(0, y, 1000) });
+      expect(steer.stickPitch).toBe(pitch);
+      expect(Math.abs(steer.stickRoll)).toBe(0);
+      expect(confidence).toBe(0);
+    },
+  );
+
+  it("pitches over only past the cosine -0.01 x (85 + accuracy) (1136)", () => {
+    // The cosine is -0.88: beyond -0.85 at accuracy 0, not beyond -0.9 at 5.
+    const at = vec(0, Math.sqrt(1 - 0.88 * 0.88) * 1000, 880);
+    expect(trackMissile({ at, accuracy: 0 }).steer.stickPitch).toBe(-8);
+    expect(trackMissile({ at, accuracy: 5 }).steer.stickPitch).toBeCloseTo(
+      -8 * Math.sqrt(1 - 0.88 * 0.88),
+      12,
+    );
+  });
+
+  describe("the lead (9377-9395)", () => {
+    // The target is 1000 m ahead and moves right at 100 m/s. At 500 m/s and
+    // accuracy 5 the aim point moves 1000 / 500 x 100 x 0.5 = 100 m right.
+    const crossing = { at: vec(0, 0, -1000), targetVelocity: vec(100, 0, 0) };
+    const LED = (-10 * 100) / Math.hypot(100, 1000);
+
+    it("aims ahead of the target by its velocity, the flight time and the accuracy", () => {
+      expect(trackMissile(crossing).steer.stickRoll).toBeCloseTo(LED, 12);
+    });
+
+    it("counts the missile's drift in its speed", () => {
+      const { steer } = trackMissile({
+        ...crossing,
+        speed: 300,
+        drift: vec(0, 0, -200),
+      });
+      expect(steer.stickRoll).toBeCloseTo(LED, 12);
+    });
+
+    it.each([
+      {
+        why: "the target flies toward the missile",
+        change: { targetOrientation: axisAngle(0, 1, 0, Math.PI) },
+      },
+      { why: "its accuracy is 0", change: { accuracy: 0 } },
+      { why: "the missile stands still", change: { speed: 0 } },
+      {
+        why: "the target is at rest",
+        change: { targetVelocity: vec(0, 0, 0) },
+      },
+    ])("aims at the target itself when $why", ({ change }) => {
+      const { steer, confidence } = trackMissile({ ...crossing, ...change });
+      expect(Math.abs(steer.stickRoll)).toBe(0);
+      expect(Math.abs(steer.stickPitch)).toBe(0);
+      expect(confidence).toBe(1);
+    });
+  });
+
+  it("damps both rates by half the time step, then applies the sticks (9431-9440)", () => {
+    // Dead ahead, so both sticks are 0: 0.5 dt of damping, then the stick step
+    // of 2 dt in roll and 4 dt in pitch.
+    const { steer } = trackMissile({
+      at: vec(0, 0, -1000),
+      flightRoll: 1,
+      flightPitch: -1,
+    });
+    expect(steer.flightRoll).toBeCloseTo(1 - 2.5 * DT, 12);
+    expect(steer.flightPitch).toBeCloseTo(-1 + 4.5 * DT, 12);
+  });
+
+  it("leaves pose and speed to the steering's own two steps", () => {
+    const { entity } = trackMissile({
+      at: vec(480, 360, -800),
+      flightRoll: 1,
+      flightPitch: 1,
+    });
+    expect(entity.position).toEqual(vec(0, 0, 0));
+    expect(entity.orientation).toEqual(identity());
+    expect(entity.speed).toBe(500);
+  });
+
+  it("gives no speed to a missile whose target is abeam", () => {
+    expect(trackMissile({ at: vec(1000, 0, 0) }).confidence).toBe(0);
+  });
+
+  it("takes the direction (0, 0, -1) for a target at its own position (9397-9400)", () => {
+    const { steer, confidence } = trackMissile({ at: vec(0, 0, 0) });
+    expect(confidence).toBe(1);
+    expect(Math.abs(steer.stickRoll)).toBe(0);
+    expect(Math.abs(steer.stickPitch)).toBe(0);
+  });
+
+  it("keeps a target exactly 32,000 m away and loses one beyond it (8713)", () => {
+    const edge = trackMissile({ at: vec(0, 0, -32_000) });
+    expect(edge.entity.nav.targetId).toBe(TARGET_ID);
+    expect(edge.entity.nav.behaviour).toBe("INTERCEPT_TARGET");
+    expect(edge.events).toEqual([]);
+
+    const beyond = trackMissile({ at: vec(0, 0, -32_000.01) });
+    expect(beyond.entity.nav.targetId).toBe(0);
+    expect(beyond.entity.nav.behaviour).toBe("IDLE");
+    expect(beyond.confidence).toBe(0);
+    expect(beyond.events).toEqual(["shipTargetLost"]);
+  });
+
+  it("always gives finite sticks and rates and a fraction from 0 to 1", () => {
+    const metres = fc.double({ min: -15_000, max: 15_000, noNaN: true });
+    const speeds = fc.double({ min: -1_000, max: 1_000, noNaN: true });
+    const angles = fc.double({ min: -Math.PI, max: Math.PI, noNaN: true });
+    const vector = (axis: fc.Arbitrary<number>) =>
+      fc.tuple(axis, axis, axis).map(([x, y, z]) => vec(x, y, z));
+    const attitude = fc
+      .tuple(angles, angles)
+      .map(([yaw, pitch]) =>
+        quat(
+          Math.cos(yaw / 2) * Math.cos(pitch / 2),
+          Math.cos(yaw / 2) * Math.sin(pitch / 2),
+          Math.sin(yaw / 2) * Math.cos(pitch / 2),
+          -Math.sin(yaw / 2) * Math.sin(pitch / 2),
+        ),
+      );
+    fc.assert(
+      fc.property(
+        fc.record({
+          at: vector(metres),
+          targetVelocity: vector(speeds),
+          targetOrientation: attitude,
+          orientation: attitude,
+          speed: fc.double({ min: 0, max: 750, noNaN: true }),
+          drift: vector(speeds),
+          accuracy: fc.double({ min: 0, max: 5, noNaN: true }),
+        }),
+        (c) => {
+          const { steer, confidence } = trackMissile(c);
+          expect(Number.isFinite(steer.stickRoll)).toBe(true);
+          expect(Number.isFinite(steer.stickPitch)).toBe(true);
+          expect(Number.isFinite(steer.flightRoll)).toBe(true);
+          expect(Number.isFinite(steer.flightPitch)).toBe(true);
+          expect(confidence).toBeGreaterThanOrEqual(0);
+          expect(confidence).toBeLessThanOrEqual(1);
+        },
+      ),
+    );
   });
 });

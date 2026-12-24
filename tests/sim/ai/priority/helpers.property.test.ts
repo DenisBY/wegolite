@@ -448,6 +448,7 @@ function viewOf(c: Case): WorldView {
       orientation: { w: 1, x: 0, y: 0, z: 0 },
       speed: b.speed,
       totalSpeed: b.speed,
+      velocity: { x: 0, y: 0, z: -b.speed },
       radius: 0,
     };
   };
@@ -523,6 +524,7 @@ function viewOf(c: Case): WorldView {
     fuel: (id) => byId(id)?.energy ?? 0,
     damageAssessment: (id) => (byId(id)?.bounty ?? 0) % 3,
     distanceTravelled: () => 0,
+    warhead: () => undefined,
     locationFromCode: () => {
       throw new Error("the helpers property view answers no locationFromCode");
     },
