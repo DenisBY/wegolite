@@ -302,7 +302,7 @@ Plans:
 **Pitfalls to address**: 2 (two identities of a blast), 3 (kind gates), 4 (the authored warhead, bystanders, the station), 5 (frame step and hidden state), 6 (salvo order), 7 (fuse, contact before trigger), 10 (tripwire case (e)), 12 (missiles that outlive their world)
 **Decisions to settle**: the blast position (the pose when the range event was posted, or one tick later with a FIDELITY row), after the measurement; whether the player's own blast makes the player an offender in every case Oolite's source suggests, measured before it is ported
 **Todos**: `2026-11-26-npc-variant-family-instancing.md` (its trigger, new render keys, fires: re-measure only, build only over budget, and reword the trigger), `2026-12-22-new-ship-destination-default.md` (check that the missile sets its own destination)
-**Plans:** 10/23 plans executed
+**Plans:** 12/23 plans executed
 
 Plans:
 **Wave 1**
@@ -322,8 +322,8 @@ Plans:
 - [x] 35-20-PLAN.md — a missile can be shot down: the laser's gate, the kill path, its event, wreckage and push
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 35-07-PLAN.md — a missile's own ends: the order of the tick, the queue, the pose before the move, blast records, one event each; an early 20-seed run
-- [ ] 35-08-PLAN.md — the test launch behind a build-time define, its guards and the production smoke
+- [x] 35-07-PLAN.md — a missile's own ends: the order of the tick, the queue, the pose before the move, blast records, one event each; an early 20-seed run
+- [x] 35-08-PLAN.md — the test launch behind a build-time define, its guards and the production smoke
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 35-09-PLAN.md — Oolite's missile AI as a tree, and the first flights from launch to blast
@@ -556,7 +556,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 | 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | Complete    | 2026-12-24 |
-| 35. Missile Flight and Blast | v2.6 | 10/23 | In Progress | - |
+| 35. Missile Flight and Blast | v2.6 | 12/23 | In Progress | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
 | 38. NPC Missiles and E.C.M. | v2.6 | 0/TBD | Not started | - |
