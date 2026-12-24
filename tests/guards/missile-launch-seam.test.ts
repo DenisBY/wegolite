@@ -3,11 +3,12 @@
 
 /**
  * Who may ask for a missile launch, and that the browser tests' launch folds
- * out of the shipped bundle (Phase 35, plan 35-08, D-10, T-35-23).
+ * out of the shipped bundle (Phase 35, plan 35-08, D-10, T-35-23), with the
+ * staged bursts and the counts beside it (plan 35-22, T-35-61).
  *
  * Only tests launch a missile in Phase 35. The seam
  * (`src/app/session/missile-launch-seam.ts`) is behind the build-time define
- * `__WEGOLITE_MISSILE_LAUNCH__`, false in production. Four rules over `src/**`:
+ * `__WEGOLITE_MISSILE_LAUNCH__`, false in production. Five rules over `src/**`:
  *
  * - Importers: the seam only by `probe-publisher.ts`, and
  *   `src/sim/world/missile-launch-ordinal.ts`, its simulation side, only by the
@@ -20,11 +21,13 @@
  *   launch as well as the request function does. Reading the property as a
  *   value (an alias, an argument, a destructuring) is a violation in itself, so
  *   the rule needs no data flow.
- * - The define: every use of `launchMissileForTest` and of the hook member
- *   `launchTestMissile` sits where the define is known to be true: in the
- *   then-branch of an `if`, in the first branch of a conditional expression or
- *   to the right of an `&&`, whose condition is the define or an `&&` chain
- *   with the define as a conjunct. Type declarations do not count: they are
+ * - The seam's functions: each of `SEAM_MEMBERS` is named only by the seam and
+ *   by `probe-publisher.ts`, which calls it once, for its hook member.
+ * - The define: every use of a function and of a hook member of `SEAM_MEMBERS`
+ *   sits where the define is known to be true: in the then-branch of an `if`,
+ *   in the first branch of a conditional expression or to the right of an
+ *   `&&`, whose condition is the define or an `&&` chain with the define as a
+ *   conjunct. Type declarations do not count: they are
  *   not in any bundle.
  *
  * The rules are pure functions over (path, source) pairs, driven over the tree
@@ -52,8 +55,13 @@ const HOOK = "src/app/probe.ts";
 const REQUEST_CALLERS: readonly string[] = [ORDINALS];
 
 const DEFINE = "__WEGOLITE_MISSILE_LAUNCH__";
-const SEAM_FUNCTION = "launchMissileForTest";
-const HOOK_MEMBER = "launchTestMissile";
+/** Each function of the seam with the hook member it answers. */
+const SEAM_MEMBERS = [
+  { fn: "launchMissileForTest", member: "launchTestMissile" },
+  { fn: "stageBurstsForTest", member: "stageTestBursts" },
+  { fn: "countMissilesForTest", member: "missileCounts" },
+] as const;
+const GATED_NAMES = SEAM_MEMBERS.flatMap(({ fn, member }) => [member, fn]);
 const QUEUE = "missileLaunches";
 
 const OWNERS =
@@ -62,8 +70,9 @@ const OWNERS =
 const SEAM_IMPORT_RULE = `imports the missile launch seam, which only ${SEAM_IMPORTER} may; ${OWNERS}`;
 const ORDINAL_IMPORT_RULE = `imports the launch by ordinals, which only ${SEAM} may; ${OWNERS}`;
 const REQUEST_RULE = `names requestMissileLaunch outside ${REQUEST_CALLERS.join(", ")}; ${OWNERS}`;
+const SEAM_CALL_RULE = `names a function of the missile launch seam, which only ${SEAM_IMPORTER} may`;
 const QUEUE_RULE = `touches World.${QUEUE} in a way QUEUE_USES does not allow; ${OWNERS}`;
-const DEFINE_RULE = `is not in a branch that needs ${DEFINE}, so the test launch would ship in the production bundle (T-35-23)`;
+const DEFINE_RULE = `is not in a branch that needs ${DEFINE}, so it would ship in the production bundle (T-35-23, T-35-61)`;
 
 /**
  * What one access does with the queue: read its length or a copy, add an
@@ -75,8 +84,6 @@ interface QueueUse {
   readonly path: string;
   readonly fn: string;
   readonly operations: readonly QueueOperation[];
-  /** Not in the tree yet: allowed, but not required to be found. */
-  readonly pending?: true;
 }
 
 /** Every allowed access to the queue. Only the first row may add an entry. */
@@ -115,13 +122,11 @@ const QUEUE_USES: readonly QueueUse[] = [
     fn: "deliverAiEventNow",
     operations: ["read", "shorten"],
   },
-  // Plan 35-07 empties the queue on the early return for a dead player; plan
-  // 35-22 then requires this row to be found.
+  // Plan 35-07 empties the queue on the early return for a dead player.
   {
     path: "src/sim/combat/step.ts",
     fn: "resolveShots",
-    operations: ["read", "shorten"],
-    pending: true,
+    operations: ["shorten"],
   },
 ];
 
@@ -194,6 +199,13 @@ function producerViolations(file: SourceFile): string[] {
   if (path !== LAUNCH_HOME && !REQUEST_CALLERS.includes(path)) {
     for (const line of linesNaming(file, "requestMissileLaunch")) {
       found.push(`${path}:${String(line)}: ${REQUEST_RULE}`);
+    }
+  }
+  if (path !== SEAM && path !== SEAM_IMPORTER) {
+    for (const { fn } of SEAM_MEMBERS) {
+      for (const line of linesNaming(file, fn)) {
+        found.push(`${path}:${String(line)}: ${fn} ${SEAM_CALL_RULE}`);
+      }
     }
   }
   return found;
@@ -413,15 +425,12 @@ interface GateSite {
   readonly gated: boolean;
 }
 
-/** Each use of the seam's function and of the hook member in `file`. */
+/** Each use of a function of the seam and of a hook member in `file`. */
 function gateSites(file: SourceFile): GateSite[] {
-  if (![SEAM_FUNCTION, HOOK_MEMBER].some((name) => file.source.includes(name)))
-    return [];
+  if (!GATED_NAMES.some((name) => file.source.includes(name))) return [];
   const sf = parse(file);
   return nodesOf(sf).flatMap((node) => {
-    const name = [SEAM_FUNCTION, HOOK_MEMBER].find((each) =>
-      isNamed(node, each),
-    );
+    const name = GATED_NAMES.find((each) => isNamed(node, each));
     return name === undefined || isDeclarationOnly(node)
       ? []
       : [{ name, line: lineAt(node, sf), gated: isGated(node) }];
@@ -482,16 +491,18 @@ describe("the missile test launch in the tree (plan 35-08)", () => {
     ).toEqual(REQUEST_CALLERS);
   });
 
-  it("should see the seam's one call and both registrations of the member", () => {
+  it("should see one call of each function of the seam and both registrations of its member", () => {
     const names = (path: string) =>
       gateSites(treeFile(path)).map(({ name }) => name);
 
-    expect(names(SEAM_IMPORTER)).toEqual([HOOK_MEMBER, SEAM_FUNCTION]);
-    expect(names(HOOK)).toContain(HOOK_MEMBER);
+    expect(names(SEAM_IMPORTER)).toEqual(GATED_NAMES);
+    for (const { member } of SEAM_MEMBERS) {
+      expect(names(HOOK)).toContain(member);
+    }
   });
 
   it.each(
-    QUEUE_USES.filter(({ pending }) => pending !== true).flatMap((use) =>
+    QUEUE_USES.flatMap((use) =>
       use.operations.map((operation) => ({ ...use, operation })),
     ),
   )(
@@ -634,31 +645,45 @@ describe("a second producer of a launch request", () => {
   });
 });
 
-describe("the define around the hook member", () => {
+describe("a second caller of a function of the seam", () => {
+  it.each(SEAM_MEMBERS)("should flag $fn, even behind the define", ({ fn }) => {
+    const found = violations([
+      {
+        path: "src/app/session/render-driver.ts",
+        source: `if (${DEFINE}) { seam.${fn}(world, scene); }\n`,
+      },
+    ]);
+
+    expect(found).toEqual([
+      `src/app/session/render-driver.ts:1: ${fn} ${SEAM_CALL_RULE}`,
+    ]);
+  });
+});
+
+describe.each(SEAM_MEMBERS)("the define around $member", ({ fn, member }) => {
   /** The publisher with `body` where it registers the member. */
   const publisher = (body: string): SourceFile => ({
     path: SEAM_IMPORTER,
     source: [
-      'import { launchMissileForTest } from "./missile-launch-seam.js";',
+      `import { ${fn} } from "./missile-launch-seam.js";`,
       `declare const ${DEFINE}: boolean;`,
       "export function bind(hook: Hook, on: boolean): void {",
       `  ${body}`,
       "}",
     ].join("\n"),
   });
-  const REGISTER =
-    "hook.launchTestMissile = (r) => launchMissileForTest(world, player, r);";
+  const REGISTER = `hook.${member} = (r) => ${fn}(world, player, r);`;
 
   it.each([
     ["the define's if", `if (${DEFINE}) { ${REGISTER} }`],
     ["the define as a conjunct", `if (on && (${DEFINE})) { ${REGISTER} }`],
     [
       "the define's conditional expression",
-      `use(${DEFINE} ? { launchTestMissile: launchMissileForTest } : {});`,
+      `use(${DEFINE} ? { ${member}: ${fn} } : {});`,
     ],
     [
       "the right side of an && with the define",
-      `use(${DEFINE} && { launchTestMissile: launchMissileForTest });`,
+      `use(${DEFINE} && { ${member}: ${fn} });`,
     ],
   ])("should accept a registration in %s", (_name, body) => {
     expect(violations([publisher(body)])).toEqual([]);
@@ -677,11 +702,11 @@ describe("the define around the hook member", () => {
     ["after the define's if", `if (${DEFINE}) { on; } ${REGISTER}`],
     [
       "in the second branch of a conditional expression",
-      `use(${DEFINE} ? {} : { launchTestMissile: launchMissileForTest });`,
+      `use(${DEFINE} ? {} : { ${member}: ${fn} });`,
     ],
     [
       "in a conditional expression behind its negation",
-      `use(!${DEFINE} ? { launchTestMissile: launchMissileForTest } : {});`,
+      `use(!${DEFINE} ? { ${member}: ${fn} } : {});`,
     ],
   ])("should flag a registration %s", (_name, body) => {
     const found = violations([publisher(body)]);
@@ -696,9 +721,9 @@ describe("the define around the hook member", () => {
 
   it("should flag a member whose function has nothing to do with the seam", () => {
     const found = violations([
-      { path: HOOK, source: "hook.launchTestMissile = () => true;\n" },
+      { path: HOOK, source: `hook.${member} = () => true;\n` },
     ]);
 
-    expect(found).toEqual([`${HOOK}:1: ${HOOK_MEMBER} ${DEFINE_RULE}`]);
+    expect(found).toEqual([`${HOOK}:1: ${member} ${DEFINE_RULE}`]);
   });
 });

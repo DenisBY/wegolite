@@ -323,12 +323,21 @@ test("the production bundle contains no flight-start seam", () => {
   ).toEqual([]);
 });
 
+/** The hook members of the missile tests, which only the test bundles have. */
+const MISSILE_HOOK_MEMBERS: readonly string[] = [
+  "launchTestMissile",
+  "stageTestBursts",
+  "missileCounts",
+];
+
 // Phase 35, plan 35-08: the missile test launch is compiled out the same way
 // (vite.config.ts defines __WEGOLITE_MISSILE_LAUNCH__ false). Two texts prove
 // it: the seam's warning, and the name of the hook member, which both of its
 // registrations would ship, because property names are not shortened (the name
-// of another member is the control). The positive control on the browser-test
-// bundle is in plan 35-15's spec, which launches a missile through the hook.
+// of another member is the control). The staged bursts and the counts of plan
+// 35-22 are behind the same define, so their names prove the same. The positive
+// control on the browser-test bundle is in plan 35-15's spec, which launches a
+// missile through the hook.
 test("the production bundle contains no missile test launch", () => {
   const files = readdirSync(PROD_ASSETS)
     .filter((name) => name.endsWith(".js"))
@@ -343,7 +352,7 @@ test("the production bundle contains no missile test launch", () => {
     ).toBe(true);
   }
 
-  for (const marker of [MISSILE_LAUNCH_SEAM_INVALID, "launchTestMissile"]) {
+  for (const marker of [MISSILE_LAUNCH_SEAM_INVALID, ...MISSILE_HOOK_MEMBERS]) {
     expect(
       files.filter((_, index) => code[index]?.includes(marker)),
       `JavaScript files that carry "${marker}"`,
@@ -372,5 +381,8 @@ test("the production bundle's test hook has no missile launch", async ({
   );
 
   expect(members).toContain("advanceTicks");
-  expect(members).not.toContain("launchTestMissile");
+  expect(
+    members.filter((member) => MISSILE_HOOK_MEMBERS.includes(member)),
+    "missile members of the production hook",
+  ).toEqual([]);
 });
