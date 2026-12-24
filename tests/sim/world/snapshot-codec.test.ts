@@ -25,6 +25,7 @@ import {
   ENTITY_KINDS,
   MAX_ENTITIES,
   NO_ENTITY,
+  PLAYER_ID,
   SCAN_CLASSES,
 } from "../../../src/sim/world/ids.js";
 import {
@@ -2548,6 +2549,18 @@ describe("snapshotWorld refusals", () => {
     world.fireQueue.push({ id: 101, facing: "fore" });
     expect(reasonOfSnapshot(world)).toBe("queue-not-empty");
     world.fireQueue.length = 0;
+    expect(reasonOfSnapshot(world)).toBe("ok");
+  });
+
+  it("refuses an unserved missile launch", () => {
+    const world = richWorld();
+    world.missileLaunches.push({
+      launcherId: 101,
+      targetId: PLAYER_ID,
+      missileKey: "EQ_MISSILE",
+    });
+    expect(reasonOfSnapshot(world)).toBe("queue-not-empty");
+    world.missileLaunches.length = 0;
     expect(reasonOfSnapshot(world)).toBe("ok");
   });
 

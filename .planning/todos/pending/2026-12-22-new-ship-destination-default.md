@@ -29,6 +29,9 @@ capsule takes a waypoint and flies a detour of minutes (33-REVIEW.md, WR-01), so
 
 The other trees set a destination before they fly as far as is known; they were not checked one by one.
 
+2026-12-24: Phase 35 (plan 35-17) checked the missile: its launch sets the destination to the target's position before
+the missile's first think, and a test holds that. The question stays open for the shuttles.
+
 ## Solution
 
 Give `spawnEntity` the zero vector as the default, or give it to every ship that starts to fly the shuttle tree. The

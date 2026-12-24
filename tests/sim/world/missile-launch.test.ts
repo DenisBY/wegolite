@@ -3,18 +3,32 @@
 
 /**
  * The launch of a missile through the drain of the world step (Phase 35,
- * AI-06, plan 35-02). Every case steps the whole simulation; the drain is
- * never called by itself.
+ * AI-06, plans 35-02 and 35-17). Every case steps the whole simulation or, for
+ * a player who is not in flight and for a test AI, the whole world step; the
+ * drain is never called by itself.
  */
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
+import type { FlightMode } from "../../../src/sim/flight/state.js";
 import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { flightTableFrom } from "../../../src/sim/npc/stats.js";
 import type { FlightRecord, NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { clearOfBox } from "../../../src/sim/world/eject.js";
-import { readSlot } from "../../../src/sim/ai/priority/state.js";
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import {
+  primaryAggressor,
+  readSlot,
+} from "../../../src/sim/ai/priority/state.js";
 import { MISSILE_TREE_ID } from "../../../src/sim/ai/priority/trees.js";
+import type {
+  AiComponent,
+  AiEventName,
+  AiModule,
+} from "../../../src/sim/ai/types.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { resolveShots } from "../../../src/sim/combat/step.js";
 import {
   add,
   identity,
@@ -24,14 +38,20 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import { DT } from "../../../src/sim/time.js";
+import type { SimEvent } from "../../../src/sim/events.js";
 import { isCraftKind } from "../../../src/sim/world/entity.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import {
   ENTITY_KINDS,
+  MAIN_STATION_ID,
   MAX_ENTITIES,
+  NO_ENTITY,
+  PLANET_ID,
   PLAYER_ID,
+  SUN_ID,
+  WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
-import type { EntityKind } from "../../../src/sim/world/ids.js";
+import type { EntityId, EntityKind } from "../../../src/sim/world/ids.js";
 import {
   MISSILE_SPAWN_SPEED,
   MISSILE_THROW_SPEED,
@@ -42,13 +62,22 @@ import type {
   MissileLauncher,
   MissileLaunchRequest,
 } from "../../../src/sim/world/missile-launch.js";
+import { hasRoomFor } from "../../../src/sim/world/population/repop-room.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   SnapshotError,
   snapshotWorld,
 } from "../../../src/sim/world/snapshot.js";
+import { stepWorld } from "../../../src/sim/world/step.js";
+import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { warheadFor } from "../../../src/sim/world/warheads.js";
-import { liveEntityCount } from "../../../src/sim/world/world.js";
+import {
+  killEntity,
+  liveEntityCount,
+  postAiEvent,
+  spawnEntity,
+} from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import {
   launchAndStep,
   missilesOf,
@@ -58,7 +87,13 @@ import {
 } from "../../helpers/missile-scenario.js";
 import type { MissileScene } from "../../helpers/missile-scenario.js";
 import { FAR, spawnPiece } from "../../helpers/scoop-scenario.js";
-import { FACING_PLUS_Z, hullRadius, spawnShip } from "../npc/world-support.js";
+import {
+  aiNever,
+  FACING_PLUS_Z,
+  hullRadius,
+  layout,
+  spawnShip,
+} from "../npc/world-support.js";
 
 /** Where the launcher stands: 5 km beside the player. */
 const LAUNCHER_AT = add(FAR, vec(5_000, 0, 0));
@@ -501,9 +536,7 @@ describe("the launch queue", () => {
 
   it("spawns nothing into a full store", () => {
     const { scene, viper, python } = duel();
-    for (let i = liveEntityCount(scene.world); i < MAX_ENTITIES; i += 1) {
-      spawnPiece(scene.world, vec(-10_000 - 100 * i, 0, 0));
-    }
+    fillTo(scene.world, MAX_ENTITIES);
     expect(stepWith(scene, [launchOf(viper, python)])).toEqual(NOTHING);
     expect(liveEntityCount(scene.world)).toBe(MAX_ENTITIES);
   });
@@ -540,6 +573,616 @@ describe("the launch queue", () => {
       return hashWorld(scene.player, scene.world, scene.combat);
     };
     expect(hashAfter()).toBe(hashAfter(null));
+  });
+});
+
+/** One world step with the scene's facts, whatever the player's mode. */
+function stepWorldOnce(scene: MissileScene, registry?: AiRegistry): SimEvent[] {
+  scene.player.tick += 1;
+  return stepWorld(
+    scene.world,
+    scene.player,
+    layout,
+    DT,
+    registry,
+    npcStepFactsFor(scene.options, scene.combat),
+  );
+}
+
+describe("what refuses a launch (ShipEntity.m:10563-10604)", () => {
+  const RANGE = 25_600;
+
+  /**
+   * A duel with one thing wrong: `arrange` spoils the scene and answers the
+   * request, which is served without that.
+   */
+  type Arrange = (
+    scene: MissileScene,
+    ids: { readonly viper: Entity; readonly python: Entity },
+  ) => Partial<MissileLaunchRequest> | undefined;
+
+  const playerIn =
+    (mode: FlightMode): Arrange =>
+    ({ player }) => {
+      player.mode = mode;
+      return { launcherId: PLAYER_ID };
+    };
+  const playerTargetIn =
+    (mode: FlightMode): Arrange =>
+    ({ player }) => {
+      player.mode = mode;
+      return { targetId: PLAYER_ID };
+    };
+
+  const REFUSED: readonly (readonly [string, Arrange])[] = [
+    ["the launcher's id is unknown", () => ({ launcherId: 9_999 })],
+    [
+      "the launcher is dead",
+      ({ world }, { viper }) => {
+        killEntity(world, viper.id);
+        return undefined;
+      },
+    ],
+    ["the launcher is a docked player", playerIn("docked")],
+    ["the launcher is a dead player", playerIn("dead")],
+    ["the launcher is a player in its escape pod", playerIn("escapePod")],
+    ["there is no target", () => ({ targetId: NO_ENTITY })],
+    [
+      "the target is the launcher itself",
+      (_, { viper }) => ({ targetId: viper.id }),
+    ],
+    ["the target's id is unknown", () => ({ targetId: 9_999 })],
+    [
+      "the target is dead",
+      ({ world }, { python }) => {
+        killEntity(world, python.id);
+        return undefined;
+      },
+    ],
+    [
+      "the target is a wreck",
+      ({ world }) => {
+        const wreck = spawnEntity(
+          world,
+          {
+            kind: "wreckage",
+            specKey: "wreck",
+            scanClass: "CLASS_NO_DRAW",
+            position: add(LAUNCHER_AT, scale(NOSE, 1_000)),
+            orientation: identity(),
+            radius: 5,
+          },
+          0,
+        );
+        if (!wreck.ok) throw new Error(`spawn refused: ${wreck.reason}`);
+        return { targetId: wreck.entity.id };
+      },
+    ],
+    [
+      "the target is the planet",
+      (_, { viper }) => {
+        viper.position = add(layout.planet.position, vec(0, 0, 20_000));
+        return { targetId: PLANET_ID };
+      },
+    ],
+    [
+      "the target is the sun",
+      (_, { viper }) => {
+        viper.position = add(layout.sun.position, vec(0, 0, 20_000));
+        return { targetId: SUN_ID };
+      },
+    ],
+    ["the target is a docked player", playerTargetIn("docked")],
+    ["the target is a dead player", playerTargetIn("dead")],
+    [
+      "the store holds 256 live entities",
+      ({ world }) => {
+        fillTo(world, MAX_ENTITIES);
+        return undefined;
+      },
+    ],
+    [
+      "the launcher's position is not finite",
+      (_, { viper }) => {
+        viper.position = vec(viper.position.x, Number.NaN, 0);
+        return undefined;
+      },
+    ],
+    [
+      "the launcher's orientation is not finite",
+      (_, { viper }) => {
+        viper.orientation = { ...FACING_PLUS_Z, w: Number.POSITIVE_INFINITY };
+        return undefined;
+      },
+    ],
+    [
+      "the target is 25,600.01 m away",
+      (_, { python }) => {
+        python.position = add(LAUNCHER_AT, scale(NOSE, 25_600.01));
+        return undefined;
+      },
+    ],
+  ];
+
+  /** What a step leaves of a duel that `arrange` spoiled, with or without its request. */
+  function outcome(arrange: Arrange, asks: boolean): unknown {
+    const { scene, viper, python } = duel();
+    const change = arrange(scene, { viper, python });
+    if (asks) {
+      requestMissileLaunch(scene.world, {
+        ...launchOf(viper, python),
+        ...change,
+      });
+      expect(scene.world.missileLaunches).toHaveLength(1);
+    }
+    const events = stepWorldOnce(scene);
+    return {
+      events,
+      hash: hashWorld(scene.player, scene.world, scene.combat),
+      live: scene.world.store.live.map((entity) => entity.id),
+      queued: scene.world.missileLaunches.length,
+    };
+  }
+
+  // A tick changes the hash by itself (the odometers, the player's tick), so
+  // "before" is the same step of the same world without the request.
+  it.each(REFUSED)(
+    "changes neither the hash, the store nor the events when %s",
+    (_, arrange) => {
+      const before = outcome(arrange, false);
+      const after = outcome(arrange, true);
+      expect(after).toEqual(before);
+    },
+  );
+
+  it("serves the same duel when nothing is wrong with it", () => {
+    const nothing: Arrange = () => undefined;
+    expect(outcome(nothing, true)).not.toEqual(outcome(nothing, false));
+  });
+
+  it("changes nothing when the type has no warhead row", () => {
+    const hashAfter = (asks: boolean): string => {
+      const scene = missileWorld({ warheads: new Map() });
+      const python = spawnShip(scene.world, {
+        specKey: "python",
+        position: LAUNCHER_AT,
+        radius: hullRadius("python"),
+      });
+      if (asks) {
+        requestMissileLaunch(scene.world, {
+          launcherId: PLAYER_ID,
+          targetId: python.id,
+          missileKey: "EQ_MISSILE",
+        });
+      }
+      expect(stepWorldOnce(scene)).toEqual([]);
+      return hashWorld(scene.player, scene.world, scene.combat);
+    };
+    expect(hashAfter(true)).toBe(hashAfter(false));
+  });
+
+  it("accepts a target exactly 25,600 m away", () => {
+    const { scene, viper, python } = duel();
+    python.position = add(LAUNCHER_AT, scale(NOSE, RANGE));
+    const { missile } = launchAndStep(scene, launchOf(viper, python));
+    expect(missile.nav.targetId).toBe(python.id);
+  });
+
+  it("measures the range to the player as to any ship", () => {
+    const { scene, viper } = duel();
+    const at = (distance: number): number => {
+      viper.position = add(FAR, vec(distance, 0, 0));
+      requestMissileLaunch(scene.world, {
+        launcherId: viper.id,
+        targetId: PLAYER_ID,
+        missileKey: "EQ_MISSILE",
+      });
+      stepMissiles(scene, 1);
+      return missilesOf(scene.world).length;
+    };
+    expect(at(25_600.01)).toBe(0);
+    expect(at(RANGE)).toBe(1);
+  });
+
+  it("accepts a player that rides its escape pod as a target", () => {
+    const { scene, viper } = duel();
+    scene.player.mode = "escapePod";
+    requestMissileLaunch(scene.world, {
+      launcherId: viper.id,
+      targetId: PLAYER_ID,
+      missileKey: "EQ_MISSILE",
+    });
+    stepWorldOnce(scene);
+    expect(missilesOf(scene.world)).toHaveLength(1);
+  });
+
+  it.each([
+    ["the main station", MAIN_STATION_ID, layout.station.position],
+    ["a buoy", WITCHPOINT_BUOY_ID, layout.witchpoint.position],
+  ] as const)(
+    "launches at %s, which is no entity of the store",
+    (_, targetId, at) => {
+      const { scene, viper } = duel();
+      viper.position = add(at, vec(0, 0, 10_000));
+      const { missile, events } = launchAndStep(scene, {
+        launcherId: viper.id,
+        targetId,
+        missileKey: "EQ_MISSILE",
+      });
+      expect(missile.nav.targetId).toBe(targetId);
+      expect(missile.nav.destination).toEqual(at);
+      expect(events).toContainEqual({
+        kind: "missileLaunched",
+        missile: missile.id,
+        shooter: viper.id,
+        target: targetId,
+      });
+    },
+  );
+});
+
+/** Fill `world` with pods at rest, far apart, to `count` live entities. */
+function fillTo(world: MissileScene["world"], count: number): void {
+  for (let i = liveEntityCount(world); i < count; i += 1) {
+    spawnPiece(world, vec(-10_000 - 100 * i, 0, 0));
+  }
+}
+
+describe("the order of the launches", () => {
+  /** Vipers with the ids 101 to 107 in a row, and a Python ahead of them. */
+  function row(): { scene: MissileScene; python: Entity } {
+    const scene = missileWorld();
+    for (let i = 0; i < 7; i += 1) {
+      spawnShip(scene.world, {
+        specKey: "viper",
+        position: add(LAUNCHER_AT, vec(500 * i, 0, 0)),
+        orientation: FACING_PLUS_Z,
+        radius: hullRadius("viper"),
+      });
+    }
+    const python = spawnShip(scene.world, {
+      specKey: "python",
+      position: add(LAUNCHER_AT, scale(NOSE, 5_000)),
+      radius: hullRadius("python"),
+    });
+    return { scene, python };
+  }
+
+  it("gives the launchers 107 and 103 their missiles in the order 103, 107", () => {
+    const { scene, python } = row();
+    for (const launcherId of [107, 103]) {
+      requestMissileLaunch(scene.world, {
+        launcherId,
+        targetId: python.id,
+        missileKey: "EQ_MISSILE",
+      });
+    }
+    stepMissiles(scene, 1);
+    expect(missilesOf(scene.world).map(({ ownerId }) => ownerId)).toEqual([
+      103, 107,
+    ]);
+  });
+
+  it("keeps the order in which one launcher asked", () => {
+    const { scene, python } = row();
+    const asked = [
+      [107, "EQ_HARDENED_MISSILE"],
+      [103, "EQ_HARDENED_MISSILE"],
+      [107, "EQ_MISSILE"],
+      [103, "EQ_MISSILE"],
+    ] as const;
+    for (const [launcherId, missileKey] of asked) {
+      requestMissileLaunch(scene.world, {
+        launcherId,
+        targetId: python.id,
+        missileKey,
+      });
+    }
+    stepMissiles(scene, 1);
+    expect(
+      missilesOf(scene.world).map(({ ownerId, specKey }) => [ownerId, specKey]),
+    ).toEqual([
+      [103, "ecm-proof-missile"],
+      [103, "missile"],
+      [107, "ecm-proof-missile"],
+      [107, "missile"],
+    ]);
+  });
+});
+
+describe("a live missile takes a place in the world (D-06 of Phase 34)", () => {
+  it("counts toward the repopulation's limit of 152", () => {
+    const { scene, viper, python } = duel();
+    fillTo(scene.world, 151);
+    expect(hasRoomFor(scene.world, 1)).toBe(true);
+    launchAndStep(scene, launchOf(viper, python));
+    expect(liveEntityCount(scene.world)).toBe(152);
+    expect(hasRoomFor(scene.world, 1)).toBe(false);
+  });
+});
+
+describe("any list of requests", () => {
+  it("never throws, leaves no request and never overfills the store", () => {
+    const id = fc.oneof(
+      fc.constantFrom<EntityId>(
+        ...[NO_ENTITY, PLANET_ID, SUN_ID, MAIN_STATION_ID, PLAYER_ID],
+        ...[101, 102, 103, 104, 9_999],
+      ),
+      fc.double(),
+      fc.integer(),
+    );
+    const request = fc.record({
+      launcherId: id,
+      targetId: id,
+      missileKey: fc.oneof(
+        fc.constantFrom("EQ_MISSILE", "EQ_HARDENED_MISSILE"),
+        fc.string(),
+      ),
+    });
+    fc.assert(
+      fc.property(
+        fc.array(request, { maxLength: 40 }),
+        fc.constantFrom(0, MAX_ENTITIES - 3),
+        (requests, filled) => {
+          const { scene, viper, python } = duel();
+          spawnPiece(scene.world, vec(0, 0, 2_000));
+          fillTo(scene.world, filled);
+          for (const asked of requests) {
+            requestMissileLaunch(scene.world, asked as MissileLaunchRequest);
+          }
+
+          const launched = stepMissiles(scene, 1).filter(
+            (event) => event.kind === "missileLaunched",
+          );
+
+          expect(scene.world.missileLaunches).toEqual([]);
+          expect(liveEntityCount(scene.world)).toBeLessThanOrEqual(
+            MAX_ENTITIES,
+          );
+          expect(missilesOf(scene.world)).toHaveLength(launched.length);
+          const bodies = [PLAYER_ID, viper.id, python.id, 103, 104];
+          for (const { shooter, target } of launched) {
+            expect(bodies).toContain(shooter);
+            expect(bodies).toContain(target);
+            expect(target).not.toBe(shooter);
+          }
+          const shooters = launched.map(({ shooter }) => shooter);
+          expect(shooters).toEqual([...shooters].sort((a, b) => a - b));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("both ships hear of the launch (ShipEntity.m:10677-10680)", () => {
+  type Heard = readonly [
+    self: EntityId,
+    name: AiEventName,
+    a: EntityId | undefined,
+    b: EntityId | undefined,
+  ];
+
+  /** Every AI key answers with a module that only writes down what it hears. */
+  function recorder(heard: Heard[]): AiRegistry {
+    const module: AiModule = {
+      think: () => undefined,
+      onEvent: ({ self }, { name, a, b }) => {
+        heard.push([self, name, a, b]);
+      },
+    };
+    return { "test-pilot": module, priority: module };
+  }
+
+  /** A priority AI whose first think never comes. */
+  const quietAi = (): AiComponent => createPriorityAi("pirate", 1_000_000_000);
+
+  it("tells the launcher first and then the target, and names the launcher as the aggressor", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = quietAi();
+    python.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, launchOf(viper, python));
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([
+      [viper.id, "shipFiredMissile", missile, python.id],
+      [python.id, "shipAttackedWithMissile", missile, viper.id],
+    ]);
+    expect(primaryAggressor(python.ai)).toBe(viper.id);
+    expect(primaryAggressor(viper.ai)).toBe(NO_ENTITY);
+  });
+
+  it("tells only the target of a launch by the player, its aggressor", () => {
+    const { scene, python } = duel();
+    python.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, {
+      launcherId: PLAYER_ID,
+      targetId: python.id,
+      missileKey: "EQ_MISSILE",
+    });
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([
+      [python.id, "shipAttackedWithMissile", missile, PLAYER_ID],
+    ]);
+    expect(primaryAggressor(python.ai)).toBe(PLAYER_ID);
+  });
+
+  it("tells only the launcher of a launch at the player", () => {
+    const { scene, viper } = duel();
+    viper.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, {
+      launcherId: viper.id,
+      targetId: PLAYER_ID,
+      missileKey: "EQ_MISSILE",
+    });
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([[viper.id, "shipFiredMissile", missile, PLAYER_ID]]);
+  });
+
+  it("changes nothing in the main station's record when the station is the target", () => {
+    const { scene, viper } = duel();
+    viper.position = add(layout.station.position, vec(0, 0, 10_000));
+    const before = structuredClone(scene.world.station);
+
+    launchAndStep(scene, {
+      launcherId: viper.id,
+      targetId: MAIN_STATION_ID,
+      missileKey: "EQ_MISSILE",
+    });
+
+    expect(scene.world.station).toEqual(before);
+  });
+
+  it("makes a real pilot take the missile as its target in the step of the launch", () => {
+    const { scene, viper, python } = duel();
+    python.ai = createPriorityAi("pirate", 0);
+    // Its first behaviour, about a second after its start, chooses the events
+    // it hears.
+    stepMissiles(scene, 100);
+
+    const { missile, events } = launchAndStep(scene, launchOf(viper, python));
+
+    expect(python.nav.targetId).toBe(missile.id);
+    expect(events.filter(({ kind }) => kind === "aiFaulted")).toEqual([]);
+  });
+
+  it("gives the missile its target's position as its destination, not its own", () => {
+    // Todo 2026-12-22-new-ship-destination-default: `spawnEntity` starts a
+    // ship with its own position, and the launch must overwrite it.
+    const { scene, viper, python } = duel();
+    const { missile } = launchAndStep(scene, launchOf(viper, python));
+    expect(missile.nav.destination).toEqual(python.position);
+    expect(missile.nav.destination).not.toEqual(missile.position);
+  });
+});
+
+describe("a launch asked for by an event handler", () => {
+  /**
+   * A pilot that answers every event with one more launch at `target`;
+   * `answered` lists the events that led to an open request.
+   */
+  function answering(
+    world: World,
+    target: EntityId,
+  ): { registry: AiRegistry; answered: AiEventName[] } {
+    const answered: AiEventName[] = [];
+    const onEvent: AiModule["onEvent"] = ({ self }, { name }) => {
+      requestMissileLaunch(world, {
+        launcherId: self,
+        targetId: target,
+        missileKey: "EQ_MISSILE",
+      });
+      if (world.missileLaunches.length > 0) answered.push(name);
+    };
+    return {
+      registry: { "test-pilot": { think: () => undefined, onEvent } },
+      answered,
+    };
+  }
+
+  /** The tail of a tick: `records` as its damage, then the last deliveries. */
+  function resolve(
+    scene: MissileScene,
+    registry: AiRegistry,
+    records: readonly HitRecord[],
+  ): void {
+    resolveShots(
+      scene.world,
+      true,
+      scene.player,
+      scene.combat,
+      [],
+      undefined,
+      DT,
+      layout,
+      registry,
+      undefined,
+      records,
+      npcStepFactsFor(scene.options, scene.combat),
+    );
+  }
+
+  /** The missiles live now and after one more step. */
+  function missilesNowAndNext(
+    scene: MissileScene,
+    registry: AiRegistry,
+  ): readonly [number, number] {
+    const now = missilesOf(scene.world).length;
+    stepWorldOnce(scene, registry);
+    return [now, missilesOf(scene.world).length];
+  }
+
+  it("is served in the same step when the drain of the thinks delivers the event", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    postAiEvent(scene.world, { to: viper.id, name: "shipAttackedOther" });
+    stepWorldOnce(scene, registry);
+    // Its launch is answered with a second request, which the next case drops.
+    expect(answered).toEqual(["shipAttackedOther", "shipFiredMissile"]);
+    expect(missilesOf(scene.world)).toHaveLength(1);
+  });
+
+  it("is dropped in the drain that follows the launches", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    requestMissileLaunch(scene.world, launchOf(viper, python));
+    stepWorldOnce(scene, registry);
+    expect(answered).toEqual(["shipFiredMissile"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([1, 1]);
+  });
+
+  it("is dropped in the last drain of the tick (drainAiEventsNow)", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    stepWorldOnce(scene, registry);
+    postAiEvent(scene.world, { to: viper.id, name: "shipAttackedOther" });
+    resolve(scene, registry, []);
+    expect(answered).toEqual(["shipAttackedOther"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([0, 0]);
+  });
+
+  it("is dropped when the event is delivered inside a hit (deliverAiEventNow)", () => {
+    // The Viper hits the clean Python, and the officer beside them hears of
+    // the offence at once. Neither ship has an AI, so nothing is queued and
+    // the last drain has nothing to do.
+    const { scene, viper, python } = duel();
+    const officer = spawnShip(scene.world, {
+      specKey: "viper",
+      position: add(LAUNCHER_AT, vec(2_000, 0, 0)),
+      radius: hullRadius("viper"),
+      steered: true,
+    });
+    officer.scanClass = "CLASS_POLICE";
+    const { registry, answered } = answering(scene.world, viper.id);
+    stepWorldOnce(scene, registry);
+    resolve(scene, registry, [
+      {
+        kind: "laser",
+        source: viper.id,
+        target: python.id,
+        amount: 1,
+        sourcePosition: viper.position,
+      },
+    ]);
+    expect(answered).toEqual(["offenceCommittedNearby"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([0, 0]);
   });
 });
 
