@@ -177,8 +177,9 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // closed (the anarchy hook, plan 21-16, reviewed 2026-11-26; the pods hook,
   // plan 24-17, reviewed 2026-12-08). The missile test launch (plan 35-08),
   // which only the test bundles have, refuses the same modes; reviewed
-  // 2026-12-24.
-  "src/app/session/probe-publisher.ts": 7,
+  // 2026-12-24. So do the staged missile bursts (plan 35-22), in the same
+  // bundles; reviewed 2026-12-24.
+  "src/app/session/probe-publisher.ts": 8,
   "src/app/session/render-driver.ts": 0,
   // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
   // "docked" state, so "launching", "inFlight" and a later mode fail closed

@@ -32,6 +32,7 @@ import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
 import type { DamageKind, PlayerDeathCause } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
+import type { MissileBurstLook } from "../render/bodies/missile-burst.js";
 import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
@@ -466,6 +467,18 @@ export interface WegoliteMissileLaunch {
   missile: "standard" | "hardened";
 }
 
+/**
+ * What `missileCounts` answers (plan 35-22, D-07): the live missiles of the
+ * world, and what the last rendered frame drew of them, as counts only.
+ */
+export interface WegoliteMissileCounts {
+  live: number;
+  standardHulls: number;
+  hardenedHulls: number;
+  detonations: number;
+  breakups: number;
+}
+
 /** The two sim members the `?test=1` hook gains (plan 08-16). */
 export interface WegoliteSimTestHook {
   /**
@@ -575,6 +588,29 @@ export interface WegoliteSimTestHook {
    * scanner range of 25,600 m, a full world). It exposes no entity id.
    */
   launchTestMissile?(request: WegoliteMissileLaunch): boolean;
+  /**
+   * Put up to eight missile bursts of one look before the player (plan 35-22,
+   * D-08), drawn as a missile's end draws them. Only the browser-test bundles
+   * have this member. Each place is `[right, up, ahead]` in metres along the
+   * axes of the player's ship, each number finite and at most 10,000 in size;
+   * the bursts start at the present flight time and fly the way the player's
+   * nose points. An empty list only asks for the burst's textures, as a launch
+   * does. It works only in flight with a live world and a scene; otherwise it
+   * returns false and changes nothing. It marks the session tainted, though the
+   * world does not change. An unknown look or one bad place stages nothing,
+   * warns on the console and returns false, with the session tainted.
+   */
+  stageTestBursts?(
+    look: MissileBurstLook,
+    offsets: readonly (readonly [number, number, number])[],
+  ): boolean;
+  /**
+   * How many missiles live and what the last rendered frame drew of them (plan
+   * 35-22, D-07); null without a live world or a scene. Only the browser-test
+   * bundles have this member. It only reads, so it taints nothing: step a frame
+   * after a change before you read it.
+   */
+  missileCounts?(): WegoliteMissileCounts | null;
 }
 
 export interface WegoliteTestHook
@@ -891,6 +927,16 @@ export function createTestHook(
       hook.tainted = true;
       return true;
     };
+  }
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.stageTestBursts !== undefined) {
+    hook.stageTestBursts = (look, offsets) => {
+      if (sim.stageTestBursts?.(look, offsets) !== true) return false;
+      hook.tainted = true;
+      return true;
+    };
+  }
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.missileCounts !== undefined) {
+    hook.missileCounts = () => sim.missileCounts?.() ?? null;
   }
   return hook;
 }

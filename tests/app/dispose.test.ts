@@ -947,6 +947,7 @@ describe("SystemScene owns only what it created", () => {
     const layer: NpcLayer = {
       root,
       update: () => undefined,
+      drawnCount: () => 0,
       dispose: () => {
         disposals += 1;
       },
