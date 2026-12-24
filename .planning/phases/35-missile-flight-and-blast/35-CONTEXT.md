@@ -1,7 +1,7 @@
 # Phase 35: Missile Flight and Blast - Context
 
 **Gathered:** 2026-12-24
-**Status:** Decisions captured. The missile's explosion look (D-06) waits for the owner's choice from mockups, which comes before planning.
+**Status:** Ready for planning
 
 <domain>
 ## Phase Boundary
@@ -27,7 +27,8 @@ Requirements: AI-06, CBT-22.
 - **D-05:** An NPC launcher hit by its own blast does not react to itself, is no offender for it and earns no credit, as in Oolite. Our independent ships have no owner, so the present owner filter does not cover them (RESEARCH, correction 6).
 
 ### The explosion's look (owner, 2026-12-24)
-- **D-06:** The missile gets an explosion design of its own, chosen by the owner from mockups before planning, as the escape capsule did (Phase 32, D-06). **Open until the owner chooses.** The chosen source is then kept verbatim in `35-EXPLOSION-MOCKUP.md`, and this decision is amended with the design's name and numbers.
+- **D-06:** The missile gets an explosion of its own: **"Fireball"**, both looks, chosen by the owner from eight mockups (Opus 5.6 and Fable 5.2, four each). `35-EXPLOSION-MOCKUP.md` is the approved look: `createFireballDetonation` (39 sprites at peak, 2.3 s) and `createFireballBreakup` (16, 1.6 s). The numbers there are the look; the port may change the drawing, not the picture.
+- **D-06a:** The explosion stays where the missile ended, in both looks. Oolite lets it fly on with the missile's velocity, about 750 m/s, past the target; our explosion layer does the same for ships. The scraps of the break-up still move forward as the mockup draws them. This belongs in the FIDELITY row of D-08.
 - **D-07:** Two looks are needed: a detonation, and a missile that ends without a blast (shot down, broken up, out of range). The player must be able to tell them apart at a glance. Oolite's cloud at a detonation has size 97.5 m (3 x the blast radius of 32.5 m); it is the reference for scale, shown beside the designs.
 - **D-08:** Bounds for the design and its port, carried from Phase 32 D-06b: render only (no new hashed state); drawn by the sprite mesh the capsule's collapse already uses, so about one draw call for all missiles together; no allocation per frame; textures load on first use; randomness is seeded in the renderer; no bloom. A salvo of four and its overdraw must hold the frame-time budget on the remote. One FIDELITY row, with reviewer agreement. The player's, the ships', the wrecks' and the capsule's explosions are not touched.
 
@@ -51,7 +52,7 @@ Must include, by the triage of 2026-12-24:
 - `2026-11-16-ci-e2e-timeout-margins`: Standing: the new browser spec follows the 60 % rule.
 
 Worth including:
-- `2026-12-19-explosion-designs-for-later`: the owner asked for a design of the missile's own, which is this todo's trigger. Its "Fireball" goes into the comparison. The todo stays pending for other explosions unless both designs are used up.
+- `2026-12-19-explosion-designs-for-later`: its trigger fired and its "Fireball", retuned for a warhead, was chosen for the missile. The todo stays pending for "Decompression" and for other explosions.
 
 </decisions>
 
@@ -67,12 +68,13 @@ Worth including:
 - `AGENTS.md`: Docker-only gates, acceptance reruns, frozen thresholds.
 
 ### Research
-- `.planning/phases/35-missile-flight-and-blast/35-RESEARCH.md`: measured flight, blast, salvo, identities, tolerances, probes still open, plan estimate. Its "Open Questions, for the owner" are answered by D-01, D-04 and D-06; its recommendation in question 3 was not taken.
+- `.planning/phases/35-missile-flight-and-blast/35-RESEARCH.md`: measured flight, blast, salvo, identities, tolerances, probes still open, plan estimate. Its "Open Questions, for the owner" are answered by D-01, D-04 and D-06 (with D-06a); its recommendation in question 3 was not taken.
 - `.planning/phases/34-snapshot-v7-save-v8-and-content/34-PHASE35-TABLES.md`: every `kind` site and every consumer of a hit, with verdicts. The research corrects it in seven places.
 - `.planning/research/PITFALLS.md`: pitfalls 2 to 7, 10 and 12. `.planning/research/ARCHITECTURE.md` sections 2.6 and 3.2.
 - `/home/opencode/oolite-probes/phase-35/` (dev host, outside the repository): recordings and replay tools.
 
 ### Explosion precedent
+- `.planning/phases/35-missile-flight-and-blast/35-EXPLOSION-MOCKUP.md`: **the approved look (D-06)**, its source and porting notes.
 - `.planning/milestones/v2.5-phases/32-npc-escape-capsules-and-rescue/32-CONTEXT.md` D-06 to D-09a, and `32-EXPLOSION-MOCKUP.md` beside it: the procedure, the sprite list and shaders, "Fireball" and "Collapse".
 - `src/render/bodies/collapse.ts`, `src/render/bodies/explosions.ts`; `FIDELITY.md` row "The escape capsule's explosion is the owner's Collapse"; `docs/PERFORMANCE.md` (80 draw calls).
 
@@ -105,7 +107,7 @@ Worth including:
 <specifics>
 ## Specific Ideas
 
-- The owner wants the missile's explosion handled like the capsule's: compare designs side by side, then choose.
+- The explosion must read as fire at once and must not be mistaken for the capsule's Collapse.
 - Texts are for newcomers: say what happened, and that it was the player's own missile.
 
 </specifics>

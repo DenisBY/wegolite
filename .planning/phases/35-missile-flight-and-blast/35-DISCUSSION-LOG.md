@@ -33,7 +33,22 @@ The discussion was held in Russian; the options are translated. All four questio
 | Port Oolite's effects | Closest to the original; three new effects | |
 | A design of its own from mockups | As with the capsule; a mockup step before planning | ✓ |
 
-**Notes:** the owner did not take the recommendation. The mockup round follows this log.
+**Notes:** the owner did not take the recommendation and asked for mockups from both Opus 5.6 and Fable 5.2. The two worked from one brief without seeing each other's designs.
+
+### The mockup round
+
+| Page | Design | Selected |
+|---|---|---|
+| Opus | Fireball (recommended) | ✓ both looks |
+| Opus | Lance; Shock disc; Vector | |
+| Fable | Lance; Sphere; Cluster; Vector | |
+
+### Does the explosion fly on with the missile?
+
+| Option | Selected |
+|---|---|
+| Stays where the missile ended (recommended) | ✓ |
+| Flies on at the missile's speed, as in Oolite | |
 
 ## The game-over text
 

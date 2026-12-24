@@ -5,11 +5,11 @@ milestone_name: Missiles and ECM
 current_phase: 35
 current_phase_name: Missile Flight and Blast
 status: planning
-stopped_at: Phase 35 context gathered; missile explosion mockups to be chosen before planning
-last_updated: "2026-12-24T10:55:44.218Z"
+stopped_at: Phase 35 context complete, missile explosion chosen (Fireball); ready to plan
+last_updated: "2026-12-24T11:25:12.916Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 34 complete, transitioned to Phase 35
-state_head: c17c370294dafa9d1086d1b6c2cb40efd2ff117a
+state_head: dc407d8752049486d00e5a54da463aaecc2f41b1
 progress:
   total_phases: 9
   completed_phases: 1
@@ -961,8 +961,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-24T10:55:44.068Z
-Stopped at: Phase 35 context gathered; missile explosion mockups to be chosen before planning
+Last session: 2026-12-24T11:25:12.773Z
+Stopped at: Phase 35 context complete, missile explosion chosen (Fireball); ready to plan
 Resume file: .planning/phases/35-missile-flight-and-blast/35-CONTEXT.md
 
 ## Operator Next Steps
