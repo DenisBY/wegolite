@@ -37,10 +37,12 @@ import { ESCAPE_CAPSULE_KEY } from "../../../src/sim/world/capsule.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import {
   MAIN_STATION_ID,
+  NO_ENTITY,
   PLAYER_ID,
+  WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
-import { spawnEntity } from "../../../src/sim/world/world.js";
+import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
 import {
   missileWorld,
@@ -228,7 +230,7 @@ function missileOf(
 function detonate(
   { scene }: Place,
   ...missiles: readonly Entity[]
-): readonly SimEvent[] {
+): SimEvent[] {
   heard.length = 0;
   return stepWithEnds(
     scene,
@@ -592,4 +594,442 @@ it("a missile that a blast hurts flies on as beside a missile that ends without 
   expect(hurt.told).toEqual(spared.told);
   expect(hurt.told.filter(({ name }) => name === "shipAttacked")).toEqual([]);
   expect(hurt.flight).toEqual(spared.flight);
+});
+
+/** A dying target 8 km off, taken into the blast's reach behind the missile. */
+function bringInReach({ centre, decoy }: Place): void {
+  decoy.position = inReach(centre, BEHIND, decoy.radius);
+  decoy.energy = 1;
+}
+
+describe("each consumer of a blast, with the missile behind the player and the launcher in front", () => {
+  /** The player hit from behind by the missile of an NPC ahead. */
+  function ambush() {
+    const play = place();
+    playerInReach(play);
+    const launcher = npcLauncher(play);
+    return { play, launcher, missile: missileOf(play, launcher.id) };
+  }
+
+  it("the struck shield is on the side of the missile", () => {
+    const { play, missile } = ambush();
+    const { combat } = play.scene;
+    const { fwdShield, aftShield } = combat;
+
+    detonate(play, missile);
+
+    expect(combat.aftShield).toBeLessThan(aftShield);
+    expect(combat.fwdShield).toBe(fwdShield);
+  });
+
+  it("the shipHit event names the missile as its source", () => {
+    const { play, missile } = ambush();
+
+    const events = detonate(play, missile);
+
+    expect(ofKind(events, "shipHit")).toEqual([
+      expect.objectContaining({ target: PLAYER_ID, source: missile.id }),
+    ]);
+  });
+
+  it.each([
+    { by: "the player", missile: "own" },
+    { by: "an NPC", missile: "other" },
+    { by: "a launcher that is gone", missile: "other" },
+  ] as const)(
+    "the cause of the player's death by a missile of $by is the $missile missile, by the launcher",
+    ({ by, missile: whose }) => {
+      const play = place();
+      playerInReach(play);
+      const launcher = npcLauncher(play);
+      const id = by === "the player" ? PLAYER_ID : launcher.id;
+      const missile = missileOf(play, id);
+      if (by === "a launcher that is gone") remove(play, launcher);
+      Object.assign(play.scene.combat, {
+        fwdShield: 0,
+        aftShield: 0,
+        energy: 1,
+      });
+
+      const events = detonate(play, missile);
+
+      expect(
+        ofKind(events, "playerDestroyed").map(({ cause }) => cause),
+      ).toEqual([{ damage: "blast", missile: whose }]);
+    },
+  );
+
+  it.each(["the player", "an NPC"])(
+    "the kill and the bounty go to the launcher: %s",
+    (who) => {
+      const play = place();
+      const launcher = npcLauncher(play);
+      const pirate = traderInReach(play);
+      pirate.role = "pirate";
+      pirate.bounty = 50;
+      pirate.energy = 1;
+      const killer = who === "the player" ? PLAYER_ID : launcher.id;
+      const missile = missileOf(play, killer);
+
+      const events = detonate(play, missile);
+
+      expect(ofKind(events, "shipDestroyed")).toEqual([
+        expect.objectContaining({ id: pirate.id, killer }),
+      ]);
+      const paid = who === "the player";
+      expect(ofKind(events, "killRewarded")).toEqual(
+        paid
+          ? [
+              {
+                kind: "killRewarded",
+                decicredits: 500,
+                counted: true,
+                kills: 1,
+              },
+            ]
+          : [],
+      );
+      expect(play.scene.combat.standing.kills).toBe(paid ? 1 : 0);
+      expect(heardOf("shipKilledOther").map(({ to, a }) => [to, a])).toEqual(
+        paid ? [] : [[launcher.id, pirate.id]],
+      );
+    },
+  );
+
+  it("the offence and the station's mark go to the launcher", () => {
+    const play = place({ centre: BY_THE_STATION });
+    const launcher = npcLauncher(play);
+    const trader = traderInReach(play);
+    const missile = missileOf(play, launcher.id);
+
+    detonate(play, missile);
+
+    expect(offences()).toEqual([{ by: launcher.id, on: trader.id }]);
+    expect(launcher.bounty).toBe(SEEN);
+    expect(defenceTargetsOf(play.police)).toEqual([launcher.id]);
+    expect(play.scene.world.station.marks).toEqual([launcher.id]);
+    expect(play.scene.world.station.target).toBe(launcher.id);
+  });
+
+  it("the anger (shipAttacked) and the shipAttackedOther of an NPC victim name the launcher", () => {
+    const play = place();
+    const launcher = npcLauncher(play);
+    const trader = traderInReach(play);
+    const missile = missileOf(play, launcher.id);
+
+    detonate(play, missile);
+
+    const reactions = heard.filter(({ name }) => /^shipAttacked/.test(name));
+    expect(reactions).toEqual([
+      { to: trader.id, name: "shipAttacked", a: launcher.id, b: undefined },
+      {
+        to: launcher.id,
+        name: "shipAttackedOther",
+        a: trader.id,
+        b: undefined,
+      },
+    ]);
+  });
+
+  it("the shipAttackedOther of the player as the victim is the missile's, and nobody hears it", () => {
+    const { play, missile } = ambush();
+
+    const events = detonate(play, missile);
+
+    expect(hitTargets(events)).toEqual([PLAYER_ID]);
+    expect(heardOf("shipAttackedOther")).toEqual([]);
+  });
+});
+
+/** Take a ship out of the world, as if it had been destroyed in a step before. */
+function remove({ scene: { world } }: Place, gone: Entity): void {
+  killEntity(world, gone.id);
+  world.store.commit();
+}
+
+describe("a blast whose launcher is gone", () => {
+  /** Who judges: the police alone, the main station alone, or both. */
+  const LAW = {
+    police: { centre: LANE },
+    station: { centre: BY_THE_STATION, police: false },
+    both: { centre: BY_THE_STATION },
+  } as const;
+
+  /** The bounty of every living ship. */
+  const bounties = ({ scene }: Place): ReadonlyMap<EntityId, number> =>
+    new Map(
+      scene.world.store.live
+        .filter(({ kind, dead }) => kind === "ship" && !dead)
+        .map(({ id, bounty }) => [id, bounty]),
+    );
+
+  /** `victim`, a clean pirate, fights `target`. */
+  function fights(victim: Entity, target: Entity): void {
+    victim.role = "pirate";
+    victim.nav.targetId = target.id;
+    victim.nav.behaviour = "ATTACK_TARGET";
+  }
+
+  /**
+   * One blast on `victim`; the ships whose bounty it changed, with the new
+   * one. The player is neither marked nor paid, and the next step runs.
+   */
+  function blast(
+    play: Place,
+    victim: EntityId,
+    {
+      arm,
+      launcherLives = false,
+      targetId,
+    }: {
+      /** Done when the missile is in place, so that nothing flies before. */
+      readonly arm?: () => void;
+      readonly launcherLives?: boolean;
+      readonly targetId?: EntityId;
+    } = {},
+  ) {
+    const { scene } = play;
+    const launcher = npcLauncher(play);
+    const missile = missileOf(
+      play,
+      launcher.id,
+      targetId === undefined ? {} : { targetId },
+    );
+    arm?.();
+    if (!launcherLives) remove(play, launcher);
+    const before = bounties(play);
+
+    const events = detonate(play, missile);
+
+    expect(hitTargets(events)).toContain(victim);
+    const marked = [...bounties(play)].filter(
+      ([id, bounty]) => bounty !== before.get(id),
+    );
+    const answers = {
+      marked,
+      missile,
+      launcher,
+      events,
+      police: defenceTargetsOf(play.police),
+      station: [...scene.world.station.marks],
+    };
+    events.push(...stepMissiles(scene, 1));
+    expect(ofKind(events, "aiFaulted")).toEqual([]);
+    expect(ofKind(events, "killRewarded")).toEqual([]);
+    expect(scene.combat.standing).toMatchObject({ legalStatus: 0, kills: 0 });
+    return answers;
+  }
+
+  it("on a clean trader marks and pays nobody, and the police and the station are alarmed", () => {
+    const play = place(LAW.both);
+    const { scene, police } = play;
+    const trader = traderInReach(play);
+    trader.energy = 1;
+    const later = scene.player.tick + 100_000;
+    const arm = (): void => {
+      if (police?.ai) police.ai.wakeTick = later;
+    };
+    const alert = scene.world.station.alert;
+
+    const { marked, missile, events } = blast(play, trader.id, { arm });
+
+    expect(offences()).toEqual([{ by: missile.id, on: trader.id }]);
+    expect(marked).toEqual([]);
+    expect(ofKind(events, "shipDestroyed")).toEqual([
+      expect.objectContaining({ id: trader.id, killer: NO_ENTITY }),
+    ]);
+    expect(heardOf("shipKilledOther")).toEqual([]);
+    expect(police?.ai?.wakeTick).toBeLessThan(later);
+    expect(scene.world.station.alert).toBeGreaterThan(alert);
+  });
+
+  it.each(["police", "station", "both"] as const)(
+    "on a clean pirate that fights a trader marks the pirate, seen by: %s",
+    (law) => {
+      const play = place(LAW[law]);
+      const pirate = traderInReach(play);
+
+      const { marked } = blast(play, pirate.id, {
+        arm: () => {
+          fights(pirate, play.decoy);
+        },
+      });
+
+      expect(marked).toEqual([[pirate.id, SEEN]]);
+    },
+  );
+
+  it.each(["police", "station"] as const)(
+    "and so does the blast of a clean launcher that lives, seen by: %s",
+    (law) => {
+      const play = place(LAW[law]);
+      const pirate = traderInReach(play);
+
+      const { marked } = blast(play, pirate.id, {
+        launcherLives: true,
+        arm: () => {
+          fights(pirate, play.decoy);
+        },
+      });
+
+      expect(marked).toEqual([[pirate.id, SEEN]]);
+    },
+  );
+
+  it.each(["police", "station"] as const)(
+    "on a clean pirate that fights another pirate marks nobody, and the other pirate is a defence target of: %s",
+    (law) => {
+      const play = place(LAW[law]);
+      const pirate = traderInReach(play);
+      play.decoy.role = "pirate";
+
+      const answers = blast(play, pirate.id, {
+        // The missile itself is aimed at no pirate.
+        targetId: ship(
+          play.scene,
+          "python",
+          add(play.centre, vec(8_000, 2_000, 0)),
+          "trader",
+        ).id,
+        arm: () => {
+          fights(pirate, play.decoy);
+        },
+      });
+
+      expect(answers.marked).toEqual([]);
+      expect(answers[law]).toEqual([play.decoy.id]);
+    },
+  );
+
+  it("on a clean trader is forgiven when the missile was aimed at a pirate, which becomes a defence target", () => {
+    const play = place(LAW.both);
+    play.decoy.role = "pirate";
+    const trader = traderInReach(play);
+
+    const { marked, police, station } = blast(play, trader.id);
+
+    expect(marked).toEqual([]);
+    expect(police).toEqual([play.decoy.id]);
+    expect(station).toEqual([play.decoy.id]);
+  });
+
+  it("on the main station leaves no mark on anybody", () => {
+    const { station } = layout;
+    const out = normalizeVec(sub(BY_THE_STATION, station.position));
+    const play = place({
+      centre: add(station.position, scale(out, station.radius + GAP)),
+    });
+
+    const { marked, missile } = blast(play, MAIN_STATION_ID);
+
+    expect(offences()).toEqual([{ by: missile.id, on: MAIN_STATION_ID }]);
+    expect(marked).toEqual([]);
+  });
+});
+
+it("two missiles of two launchers 100 m apart at one target give one blast and one credit", () => {
+  const play = place({ police: false });
+  const { scene, centre, decoy } = play;
+  const first = npcLauncher(play);
+  const second = ship(
+    scene,
+    "adder",
+    add(centre, vec(500, 0, -3_000)),
+    "trader",
+  );
+  // It outlives a blast, so a second one would hit it again.
+  const witness = traderInReach(play, vec(0, 1, 0));
+  const beside = add(centre, vec(100, 0, 0));
+  const missile = missileOf(play, first.id);
+  const other = missileOf(play, second.id, { position: beside });
+  missile.position = centre;
+  bringInReach(play);
+
+  const events = detonate(play, missile, other);
+
+  expect(
+    ofKind(events, "missileDetonated").map(({ missile: id }) => id),
+  ).toEqual([missile.id]);
+  expect(ofKind(events, "missileDestroyed")).toHaveLength(1);
+  const hits = ofKind(events, "shipHit").filter(
+    ({ target }) => target === witness.id,
+  );
+  expect(hits.map(({ source }) => source)).toEqual([missile.id]);
+  expect(ofKind(events, "shipDestroyed")).toEqual([
+    expect.objectContaining({ id: decoy.id, killer: first.id }),
+  ]);
+  const credits = heardOf("shipKilledOther").filter(({ a }) => a === decoy.id);
+  expect(credits.map(({ to }) => to)).toEqual([first.id]);
+});
+
+describe("bodies that are no ships in flight", () => {
+  it("a capsule, a pod, a buoy, another missile and a wreck each get their hit", () => {
+    const run = (verb: "detonate" | "selfDestruct") => {
+      const { position, radius } = layout.witchpoint;
+      const play = place({ centre: add(position, vec(0, 0, radius + GAP)) });
+      const { scene, centre } = play;
+      const burning = wreck(play, vec(0, -1, 0));
+      const bodies = [
+        WITCHPOINT_BUOY_ID,
+        burning.id,
+        capsule(play, vec(1, 0, 0)).id,
+        body(play, vec(0, 1, 0), {
+          kind: "cargo",
+          specKey: "barrel",
+          scanClass: "CLASS_CARGO",
+          maxEnergy: 1,
+        }).id,
+      ];
+      const missile = missileOf(play, PLAYER_ID);
+      const other = missileOf(play, PLAYER_ID, {
+        position: add(centre, vec(0, 0, 300)),
+      });
+      missile.position = centre;
+      const events = stepWithEnds(scene, new Map([[missile.id, verb]]));
+      return {
+        bodies: [...bodies, other.id],
+        hit: hitTargets(events).sort((a, b) => a - b),
+        left: burning.energy,
+      };
+    };
+
+    const blast = run("detonate");
+    const none = run("selfDestruct");
+
+    expect(blast.hit).toEqual(blast.bodies);
+    expect(none.hit).toEqual([]);
+    // The wreck burns out sooner.
+    expect(blast.left).toBeLessThan(none.left);
+    expect(blast.left).toBeGreaterThan(0);
+  });
+
+  it.each(["the player", "an NPC"])(
+    "a wreck that ends by a missile of %s gives nobody anything",
+    (who) => {
+      const run = (verb: "detonate" | "selfDestruct") => {
+        const play = place();
+        const launcher = npcLauncher(play);
+        const burning = wreck(play, vec(1, 0, 0));
+        const missile = missileOf(
+          play,
+          who === "the player" ? PLAYER_ID : launcher.id,
+        );
+        burning.energy = 10;
+        heard.length = 0;
+        const events = stepWithEnds(play.scene, new Map([[missile.id, verb]]));
+        return { play, launcher, events };
+      };
+
+      const { play, launcher, events } = run("detonate");
+
+      expect(ofKind(events, "wreckExploded")).toHaveLength(1);
+      expect(ofKind(events, "killRewarded")).toEqual([]);
+      expect(play.scene.combat.standing.kills).toBe(0);
+      expect(heardOf("shipKilledOther")).toEqual([]);
+      expect(offences()).toEqual([]);
+      expect([legalStatus(play), launcher.bounty]).toEqual([0, 0]);
+      // It is the blast that ended it.
+      expect(ofKind(run("selfDestruct").events, "wreckExploded")).toEqual([]);
+    },
+  );
 });
