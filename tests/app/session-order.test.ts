@@ -186,6 +186,23 @@ const EVENTS: Readonly<Record<RoutedKind, SimEvent>> = {
   },
   escapePodLaunched: { kind: "escapePodLaunched", holdCargoLost: true },
   ejectRefused: { kind: "ejectRefused", reason: "noPod" },
+  missileLaunched: {
+    kind: "missileLaunched",
+    missile: 102,
+    shooter: 101,
+    target: 103,
+  },
+  missileDetonated: {
+    kind: "missileDetonated",
+    missile: 102,
+    position: { x: 0, y: 0, z: 0 },
+    forward: { x: 0, y: 0, z: -1 },
+  },
+  missileDestroyed: {
+    kind: "missileDestroyed",
+    position: { x: 0, y: 0, z: 0 },
+    forward: { x: 0, y: 0, z: -1 },
+  },
 };
 
 describe("the pinned subscriber order and routing table", () => {
@@ -202,7 +219,7 @@ describe("the pinned subscriber order and routing table", () => {
     ]);
   });
 
-  it("maps each of the 37 routed kinds to exactly one subscriber tuple", () => {
+  it("maps each of the 40 routed kinds to exactly one subscriber tuple", () => {
     expect(EVENT_KIND_SUBSCRIBER).toEqual({
       launched: ["stationFlow", "worldLifecycle"],
       launchComplete: ["stationFlow"],
@@ -241,8 +258,11 @@ describe("the pinned subscriber order and routing table", () => {
       wreckExploded: ["dockFeedback"],
       escapePodLaunched: ["stationFlow"],
       ejectRefused: ["hudMessages"],
+      missileLaunched: ["dockFeedback"],
+      missileDetonated: ["dockFeedback"],
+      missileDestroyed: ["dockFeedback"],
     });
-    expect(ROUTED_EVENT_KINDS).toHaveLength(37);
+    expect(ROUTED_EVENT_KINDS).toHaveLength(40);
     expect(Object.keys(EVENT_KIND_SUBSCRIBER).sort()).toEqual(
       [...ROUTED_EVENT_KINDS].sort(),
     );
@@ -1442,6 +1462,10 @@ describe("an unrouted kind", () => {
       // commsMessage is routed to hudMessages (plan 23-13, D-09); its own
       // tests are tests/app/session/event-router-comms.test.ts.
       if (kind === "commsMessage") continue;
+      // missileLaunched and missileDetonated are routed to dockFeedback (Phase
+      // 35, D-07); their own tests are
+      // tests/app/session/event-router-missile.test.ts.
+      if (kind === "missileLaunched" || kind === "missileDetonated") continue;
       const { ctx, log, router } = harness();
       ctx.core.marketSeed = 7;
       const real = createWorldLifecycle({ traffic: false });
