@@ -3,18 +3,18 @@ phase: 35
 reviewers: [claude-opus, claude-fable, codex, opencode-deepseek]
 reviewed_at: 2026-12-24
 plans_reviewed: [35-01 to 35-23]
-reviewed_commit: 9cd95696
-round: 2
+reviewed_commit: c5fafb29
+round: 3
 models:
   claude-opus: "opus (alias, subagent)"
   claude-fable: "fable (alias, subagent)"
   codex: "gpt-6.3-astra (reasoning=high) in round 1, gpt-6.2-sol (reasoning=high) in round 2"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "NON-BLOCKING (round 2, 5)"
-  claude-fable: "BLOCKING (round 2, 3)"
-  codex: "BLOCKING (round 2, 19)"
-  opencode-deepseek: "NON-BLOCKING (round 2, 3)"
+  claude-opus: "NON-BLOCKING (round 3, 4)"
+  claude-fable: "NON-BLOCKING (round 3, 1)"
+  codex: "BLOCKING (round 2, 19); not asked in round 3 (weekly window at 95 %)"
+  opencode-deepseek: "NON-BLOCKING (round 3, 5)"
 ---
 
 # Phase 35 plan review
@@ -127,3 +127,15 @@ The reviewers judged the diff `e181143f..9cd95696`. Codex ran `gpt-6.2-sol` at `
 | R2-25 | 35-20 | LOW | DeepSeek (as MEDIUM) | The player's own missile without a kill is already carried by `byOwner` (`ledger.ts:571-575`, `combat/step.ts:1662`). Name that mechanism; nothing else. | downgraded |
 
 Accepted: the size of the seven plans over the budget (checker), as before; the stronger model runs them.
+
+## Round 3 (revision at `c5fafb29`, narrow)
+
+Opus, Fable and DeepSeek judged the diff `ae06331b..c5fafb29`: all three NON-BLOCKING, and all of R2-1 to R2-25 settled. Codex was not asked, because its weekly window stood at 95 %. The orchestrator applied the remaining findings as single sentences; they close the review.
+
+| Id | Plan | Severity | By | Finding | Applied |
+|---|---|---|---|---|---|
+| R3-1 | 35-10 | MEDIUM | Opus, DeepSeek | "Unchanged for 60 steps" fails after the merge with 35-09, whose tree may take its first look inside them. | comparison with a twin world |
+| R3-2 | 35-09 | MEDIUM | DeepSeek; Opus as LOW | The moving target drifts 4.2 m before the release reads the cosine. | placed that much back |
+| R3-3 | 35-05 | LOW | Opus, DeepSeek | `HitReaction["kind"]` needs an import, so the diff is not one line. | literal union |
+| R3-4 | 35-23 | MEDIUM | DeepSeek; Opus and Fable as LOW | The gate adds up intervals and reads the count as digits; the action said neither. | both stated |
+| R3-5 | 35-01 | LOW | DeepSeek | The poses of launcher and bystanders are not on the `F` line. | own rule, as in `tool/damage.py` |
