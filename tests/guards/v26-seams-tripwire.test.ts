@@ -14,7 +14,8 @@
  * fails, naming the phase that owes the work, on
  *
  * - (a) the event name `shipHitByECM`, a handler's key or a posted name,
- *   outside `src/sim/ai/types.ts` (Phase 35);
+ *   outside `src/sim/ai/types.ts` and `src/sim/ai/priority/handlers.ts`, whose
+ *   missile set answers it, once (plan 35-12); the post is Phase 37's;
  * - (b) `MISSILE_TREE_ID` outside `src/sim/ai/priority/trees.ts` and
  *   `src/sim/ai/priority.ts`, whose `createMissileAi` builds the record of a
  *   launched missile (plan 35-02) (Phase 35);
@@ -39,8 +40,9 @@
  *   (Phase 38);
  * - (h) a `forkSeed(` call whose argument list, read to its balancing
  *   parenthesis, holds `"ecmfit"`, `"missilefit"`, `"missilelaunch"` or
- *   `"ecmproof"`, outside `src/sim/rng.ts` (Phase 35 for `ecmproof`, Phase 38
- *   for the others);
+ *   `"ecmproof"`, outside `src/sim/rng.ts` (Phase 38; `ecmproof`, Phase 35, is
+ *   also allowed in its one consumer, `src/sim/world/ecm-proof.ts`, plan
+ *   35-12);
  * - (i) the population tag `"missiles"` or `"ecm"`, in quotes: in the arguments
  *   of a draw or a stream (`next`, `nextU32` and every name that ends in
  *   `stream`: `stream`, `populationStream`, `repopStream`) in any file, and
@@ -97,6 +99,8 @@ import {
 const REPO_ROOT = process.cwd();
 
 const EVENT_HOME = "src/sim/ai/types.ts";
+/** Holds the missile's handler set, the one that answers a pulse (plan 35-12). */
+const EVENT_HANDLERS = "src/sim/ai/priority/handlers.ts";
 const TREE_HOME = "src/sim/ai/priority/trees.ts";
 /** Builds the record of a launched missile (`createMissileAi`, plan 35-02). */
 const TREE_BUILDER = "src/sim/ai/priority.ts";
@@ -121,6 +125,8 @@ const FLIGHT_TABLE = "src/sim/npc/stats.ts";
 const ENTITY_MODULE = "src/sim/world/entity.ts";
 const PLAYER_STATE = "src/sim/combat/state.ts";
 const RNG = "src/sim/rng.ts";
+/** The one consumer of the purpose "ecmproof" (plan 35-12). */
+const ECMPROOF_HOME = "src/sim/world/ecm-proof.ts";
 /** The one importer of the missile loaders, behind the traffic flag (plan 35-06). */
 const CATALOGUE_HOME = "src/app/session/start-session.ts";
 const TAGS_HOME = "src/sim/world/population/streams.ts";
@@ -139,13 +145,13 @@ const WORLD_CODEC: readonly string[] = [
 const RETIRE =
   "the phase that adds the producer or the reader removes or narrows this rule in the same commit (tests/guards/v26-seams-tripwire.test.ts)";
 
-const EVENT_RULE = `(a) the event name "shipHitByECM" is used outside ${EVENT_HOME}: Phase 35 (AI-06) owes the missile's handler set with responseComponent_missile_shipHitByECM (oolite-priorityai.js:4967, :5669), and Phase 37 (CBT-10) the post from each pulse of a blast (OOECMBlastEntity.m:75-88); the name has no handler and no post before them; ${RETIRE}`;
+const EVENT_RULE = `(a) the event name "shipHitByECM" is used outside ${EVENT_HOME} and ${EVENT_HANDLERS}: Phase 35 (AI-06) answers it in the missile's handler set alone, with responseComponent_missile_shipHitByECM (oolite-priorityai.js:4967, :5669), and Phase 37 (CBT-10) owes the post from each pulse of a blast (OOECMBlastEntity.m:75-88); the name has no post before it; ${RETIRE}`;
 const TREE_RULE = `(b) MISSILE_TREE_ID is used outside ${TREE_HOME} and ${TREE_BUILDER}, whose createMissileAi gives a launched missile its record: Phase 35 (AI-06) ports oolite-missileAI.js under the id there, and only a launched missile flies the tree; a further use would be a second way to a missile's record or a question that belongs to the entity's kind; ${RETIRE}`;
 const LAUNCH_ADJUST_RULE = `(c) launchAdjust or setLaunchAdjust is used outside ${ADJUST_HOMES.join(", ")}: Phase 35 (AI-06) sets it at the missile's launch alone (oolite-missileAI.js:42-45), reads it in conditionMissileNeedsLaunchEvasion and clears it in configurationMissileAdjustLaunch (oolite-priorityai.js:4373); the first think comes one move after the launch, so a second writer there would read another cosine; ${RETIRE}`;
 const MISSILE_KIND_RULE = `(d) an object literal with the kind "missile" under ${SIM_PREFIX} outside ${KIND_HOME} and ${LAUNCH_HOME}, the one place that spawns a missile: Phase 35 (AI-06, CBT-22) owes the missile's flight, blast and kill path, and a verdict for every site of 34-PHASE35-TABLES.md section 1; a second spawn path would pass by the launch's checks; ${RETIRE}`;
 const ECM_BLASTS_RULE = `(e) ecmBlasts is read or written outside the four world modules (${WORLD_CODEC.join(", ")}): Phase 37 (CBT-10) owes the producer and the pulse step of World.ecmBlasts. At the bound of the list the launch point refuses a new blast at MAX_ECM_BLASTS and reports it, never the sanitizer, which only cuts a forged list; a spent blast is removed in the tick of its last pulse, because an entry with 0 pulses left is not legal state; and the guard tests/guards/world-record-repair.test.ts sees a push and an assignment, not a write through an index or an alias; ${RETIRE}`;
 const ECM_DUE_RULE = `(g) ecmDueTick or setEcmDueTick is read or written outside ${AI_STATE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (AI-18) owes the reaction delay of a ship's and of the station's E.C.M. with its writer and its reader together; on the station an absent tick means that no timer runs and 0 is a value; ${RETIRE}`;
-const ECMPROOF_RULE = `(h) forkSeed is called with the reserved v2.6 purpose "ecmproof" outside ${RNG}: Phase 35 (CBT-22) owes the hardened missile's answer to a pulse (_ecmProofMissileResponse, oolite-missileAI.js:88-105) as the purpose's one consumer, and names it in the purpose doc of ${RNG}; ${RETIRE}`;
+const ECMPROOF_RULE = `(h) forkSeed is called with the v2.6 purpose "ecmproof" outside ${RNG} and ${ECMPROOF_HOME}, its one consumer: Phase 35 (CBT-22) draws the hardened missile's answer to a pulse there (_ecmProofMissileResponse, oolite-missileAI.js:88-105); a second consumer would draw the same number for another question; ${RETIRE}`;
 const NPC_PURPOSE_RULE = `(h) forkSeed is called with a reserved v2.6 purpose ("ecmfit", "missilefit" or "missilelaunch") outside ${RNG}: Phase 38 (CBT-26, AI-18) owes the E.C.M. fitting roll (ShipEntity.m:336), the type of each missile of a load (ShipEntity.m:3433-3487) and the launch roll with its pick (ShipEntity.m:10521-10532, :10598-10601), each as its purpose's one consumer, named in the purpose doc of ${RNG}; ${RETIRE}`;
 const TAG_RULE = `(i) the reserved population tag "missiles" or "ecm" is used (${TAGS_HOME}): Phase 38 (CBT-26) owes the populator's _setMissiles (oolite-populator.js:2301-2319) and its E.C.M. awards with the comparison against the recorded population (34-PHASE35-TABLES.md section 3); ${RETIRE}`;
 const ENTITY_FIELD_RULE = `(j) the entity's nextMissileTick or hasEcm is used outside ${ENTITY_MODULE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (CBT-26, AI-18) owes the first load, the launch rule and the E.C.M. fitting together, and retires tests/guards/npc-missiles-tripwire.test.ts with D29_MISSILE_TERM in the same change. The name hasEcm is also a fact of the threat assessment on exactly the lines of HAS_ECM_LINES; a further line there, or one in another file, is a new reader; ${RETIRE}`;
@@ -192,7 +198,7 @@ const EXHAUST_PROPERTY = new RegExp(
 
 const TOKEN_RULES: readonly TokenRule[] = [
   {
-    watches: outside(EVENT_HOME),
+    watches: outside(EVENT_HOME, EVENT_HANDLERS),
     token: word("shipHitByECM"),
     rule: EVENT_RULE,
   },
@@ -350,7 +356,7 @@ function seamScan(files: readonly SourceFile[]): SeamScan {
     if (path === RNG) continue;
     for (const { offset, args } of callSites(code, "forkSeed")) {
       const at = `${path}:${String(lineOf(code, offset))}`;
-      if (ECMPROOF_PURPOSE.test(args))
+      if (path !== ECMPROOF_HOME && ECMPROOF_PURPOSE.test(args))
         violations.push(`${at}: ${ECMPROOF_RULE}`);
       if (NPC_PURPOSE.test(args)) violations.push(`${at}: ${NPC_PURPOSE_RULE}`);
     }
@@ -407,6 +413,7 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     const paths = tree.map((file) => file.path);
     for (const path of [
       EVENT_HOME,
+      EVENT_HANDLERS,
       TREE_HOME,
       TREE_BUILDER,
       ...ADJUST_HOMES,
@@ -416,6 +423,7 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       ENTITY_MODULE,
       PLAYER_STATE,
       RNG,
+      ECMPROOF_HOME,
       TAGS_HOME,
       CATALOGUE_HOME,
       ...WORLD_CODEC,
@@ -437,6 +445,12 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     const homeHolds = (path: string, token: RegExp): boolean =>
       token.test(withoutComments(sourceOf(tree, path)));
     expect(homeHolds(EVENT_HOME, /"shipHitByECM"/)).toBe(true);
+    expect(
+      homeHolds(EVENT_HANDLERS, /\bshipHitByECM: "missile_shipHitByECM"/),
+    ).toBe(true);
+    expect(homeHolds(ECMPROOF_HOME, /\bforkSeed\([^)]*"ecmproof"\)/)).toBe(
+      true,
+    );
     expect(homeHolds(TREE_HOME, /\bMISSILE_TREE_ID = "missile"/)).toBe(true);
     expect(homeHolds(TREE_BUILDER, /\bMISSILE_TREE_ID\b/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetLaunchAdjust\b/)).toBe(true);
@@ -520,8 +534,13 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     expect(CATALOGUE_RULE).toContain("tests/e2e/budget.spec.ts");
   });
 
-  it("(a) should fail on shipHitByECM as a handler's key and as a posted name outside the event names", () => {
-    for (const path of [PROBE, "src/sim/ai/priority/handlers.ts"]) {
+  it("(a) should find shipHitByECM once beside the handler sets: the missile's entry, and no post", () => {
+    const code = withoutComments(sourceOf(tree, EVENT_HANDLERS));
+    expect(matchLines(code, word("shipHitByECM"))).toHaveLength(1);
+  });
+
+  it("(a) should fail on shipHitByECM as a handler's key and as a posted name outside the event names and the handler sets", () => {
+    for (const path of [PROBE, "src/sim/ai/priority/responses-missile.ts"]) {
       const found = violationsOf(tree, path, [
         "export const missile = {",
         '  shipHitByECM: "missile_shipHitByECM",',
@@ -718,6 +737,15 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       `${path}:3: ${NPC_PURPOSE_RULE}`,
       `${path}:5: ${ECMPROOF_RULE}`,
     ]);
+  });
+
+  it("(h) should allow ecmproof in its consumer, and no other purpose there", () => {
+    const found = violationsOf(tree, ECMPROOF_HOME, [
+      'import { forkSeed } from "../rng.js";',
+      'export const proof = forkSeed(1, 2, "ecmproof");',
+      'export const fit = forkSeed(1, 2, "ecmfit");',
+    ]);
+    expect(found).toEqual([`${ECMPROOF_HOME}:3: ${NPC_PURPOSE_RULE}`]);
   });
 
   it("(h) should allow the purposes in rng.ts, and any other purpose and the bare names anywhere", () => {

@@ -83,12 +83,17 @@ export interface BodyView {
   readonly hulk?: true;
 }
 
+/** What a missile does on an E.C.M. pulse: nothing, detonate, or end without a blast. */
+export type EcmAnswer = "none" | "detonate" | "destroy";
+
 /** What a live missile knows of its own warhead (`WorldView.warhead`). */
 export interface WarheadView {
   /** The distance it flies before it gives up, in metres. */
   readonly range: number;
   /** The distance to the target at which it detonates, in metres. */
   readonly proximity: number;
+  /** Its answer to the E.C.M. pulse that `source` sends in this tick. */
+  ecmAnswer(source: EntityId): EcmAnswer;
 }
 
 /** A dynamic entity: a body plus its navigation state. */
@@ -379,9 +384,11 @@ export interface WorldView {
    * The warhead facts of the live missile `id`, copied from the step's warhead
    * table by its spec key (Phase 35). The missile's tree reads them (plan
    * 35-09) where Oolite's script reads the missile's `scriptInfo`: `range` in
-   * `conditionMissileOutOfFuel` (`oolite-priorityai.js:2687-2695`) and
-   * `proximity` in `behaviourMissileInterceptTarget` (3733-3752). Undefined for
-   * any other body, an id that is gone and a step without the table.
+   * `conditionMissileOutOfFuel` (`oolite-priorityai.js:2687-2695`),
+   * `proximity` in `behaviourMissileInterceptTarget` (3733-3752) and
+   * `ecmAnswer` in `responseComponent_missile_shipHitByECM` (5669-5715).
+   * Undefined for any other body, an id that is gone and a step without the
+   * table.
    */
   warhead(id: EntityId): WarheadView | undefined;
   /**

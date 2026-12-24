@@ -298,10 +298,10 @@ describe("worldSeedFor and forkSeed vectors (D-02, D-04)", () => {
   // abandonment draws, crew: a capsule crew's character (all Phase 32);
   // rescue: the player's ejection and rescue draws (Phase 31); settle: the
   // dock settlement of rescued crews (plan 32-12). The four of milestone v2.6
-  // (plan 34-06), reserved with no consumer: ecmfit, an NPC's E.C.M. fitting
-  // roll; missilefit, the type of each missile a ship starts with;
-  // missilelaunch, an NPC's launch roll and its pick from the load (all
-  // Phase 38); ecmproof, a hardened missile's answer to a pulse (Phase 35).
+  // (plan 34-06): ecmfit, an NPC's E.C.M. fitting roll; missilefit, the type
+  // of each missile a ship starts with; missilelaunch, an NPC's launch roll
+  // and its pick from the load (all Phase 38, with no consumer yet); ecmproof,
+  // a hardened missile's answer to a pulse (Phase 35).
   it.each([
     ["podfit", 16],
     ["abandon", 17],

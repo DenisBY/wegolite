@@ -62,6 +62,7 @@ import type {
 } from "../npc/stats.js";
 import { isEscapeCapsule } from "./capsule.js";
 import type { Entity } from "./entity.js";
+import { ecmProofAnswer } from "./ecm-proof.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import { playerVelocity, shipVelocity } from "./drift.js";
 import {
@@ -1205,7 +1206,14 @@ export function createWorldView(
       if (entity === undefined || entity.dead) return undefined;
       const warhead = warheadFor(facts?.warheads, entity.specKey);
       if (warhead === undefined) return undefined;
-      return { range: warhead.range, proximity: warhead.proximity };
+      return {
+        range: warhead.range,
+        proximity: warhead.proximity,
+        ecmAnswer: (source) =>
+          warhead.ecmResponse === "hardened"
+            ? ecmProofAnswer(world.worldSeed, id, player.tick, source)
+            : "destroy",
+      };
     },
     locationFromCode(code: LocationCode, random: () => number): Vec3 {
       // Every Wegolite system has a planet and a sun (PLANET_ID and SUN_ID

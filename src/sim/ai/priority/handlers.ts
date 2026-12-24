@@ -93,6 +93,8 @@ export const RESPONSE_IDS = [
   "standard_shipScoopedOther",
   // Plan 35-09: the missile's own (:5663-5770).
   "missile_commsMessageReceived",
+  // Plan 35-12 (:5669).
+  "missile_shipHitByECM",
   "missile_shipTargetLost",
   "missile_shipAchievedDesiredRange",
 ] as const;
@@ -234,11 +236,12 @@ export type HandlerSetId = StandardSetId | "missile";
 
 /**
  * `responsesAddMissile` (`:4965-4971`) alone: the one set without the standard
- * responses, so no message of another ship steers a missile. Its answer to an
- * E.C.M. pulse (`:4967`) is plan 35-12's; nothing cloaks here (`:4968`).
+ * responses, so no message of another ship steers a missile. Nothing cloaks
+ * here (`:4968`).
  */
 const MISSILE: HandlerSet = Object.freeze({
   commsMessageReceived: "missile_commsMessageReceived", // :4966
+  shipHitByECM: "missile_shipHitByECM", // :4967
   shipTargetLost: "missile_shipTargetLost", // :4969
   shipAchievedDesiredRange: "missile_shipAchievedDesiredRange", // :4970
 });
