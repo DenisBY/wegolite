@@ -26,6 +26,10 @@
  * the "no NPC asset before the first in-flight frame" rule of plans 12-11 and
  * 16-09 became "no NPC asset before the prefetch trigger" for traffic on; it is
  * unchanged for traffic off (tests/e2e/budget.spec.ts).
+ *
+ * Plan 35-06 (Phase 34 D-14): the two missile GLBs and their textures join that
+ * background download, behind the ship hulls, and sit outside the ceiling with
+ * it. The exhaust texture is requested nowhere in the cold start (Phase 41).
  */
 
 import { readFileSync } from "node:fs";
@@ -52,7 +56,10 @@ import {
   DRAW_CALL_BUDGET,
   FIRST_LOAD_BYTES_CEILING,
 } from "./helpers/budgets.js";
-import { missileAssetPaths } from "./helpers/missile-assets.js";
+import {
+  EXHAUST_TEXTURE,
+  missileAssetPaths,
+} from "./helpers/missile-assets.js";
 import { waitForReady } from "./helpers/probe.js";
 import { flightStartAt, flightStartUrl } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
@@ -650,6 +657,19 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
     "/textures/oolite-particle-fragments.png",
     "/textures/oolite-particle-fragments2.png",
   ]);
+  // Phase 34 D-14: the missile models and their textures follow the background
+  // prefetch while docked; no first-load model references one of them, or the
+  // exhaust texture. `missileAssetPaths` throws unless it finds all seven.
+  const missilePaths = missileAssetPaths();
+  expect(
+    missilePaths.filter((path) => firstLoadTextures.has(path)),
+    "missile textures and the exhaust texture referenced by a first-load model",
+  ).toEqual([]);
+  const missileHullPaths = new Set(
+    missilePaths.filter((path) => path !== EXHAUST_TEXTURE),
+  );
+  // Everything the background prefetch downloads.
+  const prefetchPaths = new Set([...npcPaths, ...missileHullPaths]);
 
   await bootDocked(page, TRAFFIC_URL);
   expect(
@@ -737,9 +757,10 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
   ).toBeLessThan(firstNpcRequest);
 
   // Bytes to the first in-flight frame, the same measure as budget.spec.ts,
-  // minus the bytes of the NPC asset set, identified by path: the background
-  // prefetch is outside the ceiling (D-07), whether or not it has finished.
-  const coldStart = finished.filter((entry) => !npcPaths.has(entry.path));
+  // minus the bytes of the prefetched assets (NPC and missile), identified by
+  // path: the background prefetch is outside the ceiling (D-07), whether or not
+  // it has finished.
+  const coldStart = finished.filter((entry) => !prefetchPaths.has(entry.path));
   const total = (
     await Promise.all(coldStart.map((entry) => entry.bytes))
   ).reduce((sum, bytes) => sum + bytes, 0);
@@ -784,17 +805,6 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
     requested.filter((path) => killPaths.has(path)),
     "debris models, debris textures and particle textures (oolite-particle-*) requested before the first in-flight frame",
   ).toEqual([]);
-  // Phase 34 D-14 (plan 34-13): the same for the missile models, their textures
-  // and the exhaust texture; no first-load model references one of them.
-  const missilePaths = missileAssetPaths();
-  expect(
-    missilePaths.filter((path) => firstLoadTextures.has(path)),
-    "missile textures and the exhaust texture referenced by a first-load model",
-  ).toEqual([]);
-  expect(
-    requested.filter((path) => missilePaths.includes(path)),
-    "missile models, missile textures and the exhaust texture requested before the first in-flight frame (D-14: none)",
-  ).toEqual([]);
   expect(total, "first-load bytes (traffic on)").toBeGreaterThan(0);
   expect(total, "first-load bytes ceiling (traffic on)").toBeLessThanOrEqual(
     FIRST_LOAD_BYTES_CEILING,
@@ -818,7 +828,7 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
     .poll(
       () => {
         const done = new Set(finished.map((entry) => entry.path));
-        return [...npcPaths].filter((path) => !done.has(path));
+        return [...prefetchPaths].filter((path) => !done.has(path));
       },
       { timeout: 240_000 },
     )
@@ -869,9 +879,22 @@ test("a traffic-on cold start requests no NPC model before the prefetch trigger,
     Math.max(...npcEvents.map((event) => event.at)) -
     Math.min(...npcEvents.map((event) => event.at));
   expect(
-    failed.filter((path) => npcPaths.has(path)),
-    "failed NPC requests",
+    failed.filter((path) => prefetchPaths.has(path)),
+    "failed prefetch requests",
   ).toEqual([]);
+
+  // Phase 34 D-14: the ships a player meets first load first, so no missile
+  // asset is requested before the first NPC asset.
+  expect(
+    events
+      .slice(0, firstNpcRequest)
+      .filter((event) => missileHullPaths.has(event.path)),
+    "missile assets requested before the first NPC asset",
+  ).toEqual([]);
+  expect(
+    requested,
+    "the exhaust texture requested in the cold start (Phase 41: none)",
+  ).not.toContain(EXHAUST_TEXTURE);
 
   // Ordering: every NPC request in the Playwright log has a page-side stamp,
   // and the first stamp is the prefetch trigger, made from a docked frame (the

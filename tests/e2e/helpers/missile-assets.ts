@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Oolite's exhaust texture; no compiled record names it. */
-const EXHAUST_TEXTURE = "/textures/oolite-exhaust-blur.png";
+export const EXHAUST_TEXTURE = "/textures/oolite-exhaust-blur.png";
 
 /** What the compiled catalogue and its GLBs must give, sorted. */
 const EXPECTED_PATHS: readonly string[] = [
