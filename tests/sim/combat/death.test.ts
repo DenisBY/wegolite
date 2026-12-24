@@ -26,7 +26,11 @@ import {
 } from "../../../src/sim/combat/constants.js";
 import { killPlayer, playerDeathCause } from "../../../src/sim/combat/death.js";
 import type { HullTable } from "../../../src/sim/combat/hit.js";
-import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { applyLedger } from "../../../src/sim/combat/ledger.js";
+import type {
+  BlastHitRecord,
+  HitRecord,
+} from "../../../src/sim/combat/ledger.js";
 import {
   DEFAULT_LASER_MOUNTS,
   NO_LASER,
@@ -36,7 +40,7 @@ import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
 import type { ShotRequest } from "../../../src/sim/combat/step.js";
-import type { SimEvent } from "../../../src/sim/events.js";
+import type { PlayerDeathCause, SimEvent } from "../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
@@ -55,6 +59,7 @@ import {
   PLAYER_ID,
   STATION_NAV_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
@@ -1419,6 +1424,147 @@ describe("a lethal record from the main station names its kind (D-04)", () => {
     expect(died[0]?.cause).toEqual({
       damage: "scrape",
       culprit: "coriolis-station",
+    });
+  });
+});
+
+/**
+ * A death by a missile says whose missile it was and nothing else (CBT-22,
+ * Phase 35, D-09): no culprit, so no type or launcher can reach the screen.
+ */
+describe("a death by a missile names its side (D-09)", () => {
+  /** A live missile of `ownerId` in `world`; no flight is needed. */
+  function placeMissile(world: World, ownerId: EntityId): EntityId {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "missile",
+        specKey: "missile",
+        scanClass: "CLASS_MISSILE",
+        position: aheadOf(20),
+        orientation: FACING_PLUS_Z,
+        radius: 9,
+        maxEnergy: 5,
+        ownerId,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    return result.entity.id;
+  }
+
+  function blastOnPlayer(
+    missile: EntityId,
+    responsible: EntityId,
+  ): BlastHitRecord {
+    return {
+      kind: "blast",
+      target: PLAYER_ID,
+      source: missile,
+      responsible,
+      amount: 500,
+      sourcePosition: aheadOf(20),
+      targetPosition: FAR,
+    };
+  }
+
+  function scrapeOnPlayer(source: EntityId): HitRecord {
+    return {
+      kind: "scrape",
+      target: PLAYER_ID,
+      source,
+      amount: 500,
+      sourcePosition: aheadOf(20),
+    };
+  }
+
+  it.each([
+    { launcher: "the player", byPlayer: true, side: "own" },
+    { launcher: "another ship", byPlayer: false, side: "other" },
+  ] as const)(
+    "gives a blast of $launcher the side $side and no culprit",
+    ({ byPlayer, side }) => {
+      const world = createWorld(7);
+      const launcher = byPlayer ? PLAYER_ID : viperAhead(world);
+      const missile = placeMissile(world, launcher);
+
+      const cause = playerDeathCause(world, blastOnPlayer(missile, launcher));
+
+      expect(cause).toStrictEqual({ damage: "blast", missile: side });
+    },
+  );
+
+  it("reads another's blast once the launcher is gone, without a lookup of the missile", () => {
+    const world = createWorld(7);
+    const missile = placeMissile(world, NO_ENTITY);
+    // The launcher is gone, so the missile answers for itself.
+    const record = blastOnPlayer(missile, missile);
+
+    for (const looked of [world, createWorld(7), undefined]) {
+      expect(playerDeathCause(looked, record)).toStrictEqual({
+        damage: "blast",
+        missile: "other",
+      });
+    }
+  });
+
+  it.each([
+    { owner: "the player", ownerOf: () => PLAYER_ID, side: "own" },
+    { owner: "another ship", ownerOf: viperAhead, side: "other" },
+    { owner: "nobody", ownerOf: () => NO_ENTITY, side: "other" },
+  ] as const)(
+    "gives a scrape by a live missile of $owner the side $side and no culprit",
+    ({ ownerOf, side }) => {
+      const world = createWorld(7);
+      const missile = placeMissile(world, ownerOf(world));
+
+      const cause = playerDeathCause(world, scrapeOnPlayer(missile));
+
+      expect(cause).toStrictEqual({ damage: "scrape", missile: side });
+    },
+  );
+
+  it("keeps the culprit of a scrape by a ship and names no missile", () => {
+    const world = createWorld(7);
+    const viper = viperAhead(world);
+
+    expect(playerDeathCause(world, scrapeOnPlayer(viper))).toStrictEqual({
+      damage: "scrape",
+      culprit: "viper",
+    });
+  });
+
+  it("still says whose missile it was when an earlier record of the call destroyed it", () => {
+    const world = createWorld(7);
+    const viper = viperAhead(world);
+    const missile = placeMissile(world, viper);
+    const outcome: { playerDeath?: PlayerDeathCause } = {};
+
+    const lethal = applyLedger(
+      world,
+      true,
+      flyingPlayer(),
+      bareCombat(3),
+      [
+        {
+          kind: "laser",
+          target: missile,
+          source: viper,
+          amount: 5,
+          sourcePosition: aheadOf(1500),
+        },
+        scrapeOnPlayer(missile),
+      ],
+      [],
+      undefined,
+      outcome,
+    );
+
+    // The missile was lethal in this ledger before the player's record.
+    expect(lethal.map((hit) => hit.victim)).toEqual([missile]);
+    expect(outcome.playerDeath).toStrictEqual({
+      damage: "scrape",
+      missile: "other",
     });
   });
 });

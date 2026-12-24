@@ -18,14 +18,15 @@
  * spec key of an NPC ship, the ident key of a static (a buoy, or the main
  * station's kind), or `planet` or `sun` for a body. It never carries an
  * entity id (an id is valid only in the world that issued it), and it reads no
- * credit of the kill path (D-04).
+ * credit of the kill path (D-04). A death by a missile says only whose missile
+ * it was and names no culprit (Phase 35, D-09).
  */
 
 import type { PlayerDeathCause, SimEvent } from "../events.js";
 import { clearHyperspaceAttempt } from "../flight/state.js";
 import type { FlightState } from "../flight/state.js";
 import { playerVelocity } from "../world/drift.js";
-import { NO_ENTITY, PLANET_ID, SUN_ID } from "../world/ids.js";
+import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import { staticIdentKey, staticTargetById } from "../world/statics.js";
@@ -56,12 +57,30 @@ const BODY_CULPRITS: ReadonlyMap<EntityId, string> = new Map([
  * 22.2), so `resolveShots` passes its layout down; a caller with no layout
  * leaves the station unnamed rather than guessing a kind. The culprit is the
  * static source's key and never an entity id.
+ *
+ * A missile's death is `"own"` or `"other"` instead, with no culprit, so no
+ * type or launcher reaches the screen (D-09). A blast is decided by its
+ * `responsible` alone, with no lookup of the missile; a scrape by a live
+ * missile by that missile's owner. `applyLedger` calls this at the record that
+ * kills the player, before any kill of the step (`killShip` runs after the
+ * ledger has returned): a missile that is lethal in the same ledger is still in
+ * the store with its kind and owner, and a ship that an earlier record
+ * destroyed still gives its culprit.
  */
 export function playerDeathCause(
   world: World | undefined,
   record: HitRecord,
   layout?: SystemLayout,
 ): PlayerDeathCause {
+  if (record.kind === "blast") {
+    return { damage: record.kind, missile: missileSide(record.responsible) };
+  }
+  if (record.kind === "scrape") {
+    const source = world?.store.get(record.source);
+    if (source?.kind === "missile") {
+      return { damage: record.kind, missile: missileSide(source.ownerId) };
+    }
+  }
   const staticRow = staticTargetById(record.source);
   let staticKey: string | undefined;
   if (staticRow !== undefined) {
@@ -76,6 +95,13 @@ export function playerDeathCause(
   return culprit === undefined
     ? { damage: record.kind }
     : { damage: record.kind, culprit };
+}
+
+/** Whose missile it was, from the id of the one who answers for it. */
+function missileSide(
+  launcher: EntityId,
+): NonNullable<PlayerDeathCause["missile"]> {
+  return launcher === PLAYER_ID ? "own" : "other";
 }
 
 /**
