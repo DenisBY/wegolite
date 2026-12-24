@@ -17,6 +17,8 @@ import type { HullData, HullTable } from "../../src/sim/combat/hit.js";
 import type { SimEvent } from "../../src/sim/events.js";
 import type { FlightState } from "../../src/sim/flight/state.js";
 import type { StepOptions } from "../../src/sim/flight/step.js";
+import { quatFromUnitVectors, vec } from "../../src/sim/math.js";
+import type { Vec3 } from "../../src/sim/math.js";
 import { flightTableFrom, statsFor } from "../../src/sim/npc/stats.js";
 import type { FlightRecord, NpcFlightStats } from "../../src/sim/npc/stats.js";
 import { DEFAULT_FRAGMENT_CHANCE } from "../../src/sim/world/debris.js";
@@ -237,4 +239,34 @@ export function launchAndStep(
   }
   events.push(...stepMissiles(scene, ticks - 1));
   return { missile, events };
+}
+
+/** Where a test puts a missile that is already in flight. */
+export interface MissilePlacement {
+  readonly position: Vec3;
+  /** The unit vector it flies along. */
+  readonly nose: Vec3;
+  /** Its flight speed in m/s; it is also the speed the missile then keeps. */
+  readonly speed: number;
+}
+
+/**
+ * Launch a missile through the real drain, step the world 31 ticks and then set
+ * the live missile down at `pose`, without what is left of the launch's drift.
+ *
+ * It flies first because of the fuse of plan 35-13: a missile younger than 30
+ * ticks cannot collide, so nothing could hit it where it is put.
+ */
+export function placeMissile(
+  scene: MissileScene,
+  pose: MissilePlacement,
+  request: MissileLaunchRequest,
+): Entity {
+  const { missile } = launchAndStep(scene, request, 31);
+  missile.position = { ...pose.position };
+  missile.orientation = quatFromUnitVectors(vec(0, 0, -1), pose.nose);
+  missile.speed = pose.speed;
+  missile.nav.desiredSpeed = pose.speed;
+  missile.velocity = vec(0, 0, 0);
+  return missile;
 }

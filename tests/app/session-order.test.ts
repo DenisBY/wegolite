@@ -1418,6 +1418,7 @@ describe("an unrouted kind", () => {
         kind: "missileDetonated",
         missile: 102,
         position: { x: 0, y: 0, z: 0 },
+        forward: { x: 0, y: 0, z: -1 },
       },
       ecmFired: {
         kind: "ecmFired",
