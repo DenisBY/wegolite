@@ -310,17 +310,26 @@ describe("the offence of a blast", () => {
     expect(heardOf("shipAttackedOther")).toEqual([]);
   });
 
-  it("the player's blast on a clean trader in front of the police marks the player", () => {
-    const play = place();
-    const trader = traderInReach(play);
-    const missile = missileOf(play, PLAYER_ID);
+  it.each(["trader", "police"])(
+    "the player's blast on a clean ship in front of the police marks the player: %s",
+    (role) => {
+      const play = place();
+      const victim = traderInReach(play);
+      if (role === "police") {
+        victim.role = role;
+        victim.scanClass = "CLASS_POLICE";
+        // It would hear its own case and ignore it.
+        victim.ai = null;
+      }
+      const missile = missileOf(play, PLAYER_ID);
 
-    detonate(play, missile);
+      detonate(play, missile);
 
-    expect(offences()).toEqual([{ by: PLAYER_ID, on: trader.id }]);
-    expect(legalStatus(play)).toBe(SEEN);
-    expect(defenceTargetsOf(play.police)).toEqual([PLAYER_ID]);
-  });
+      expect(offences()).toEqual([{ by: PLAYER_ID, on: victim.id }]);
+      expect(legalStatus(play)).toBe(SEEN);
+      expect(defenceTargetsOf(play.police)).toEqual([PLAYER_ID]);
+    },
+  );
 
   it.each(["the player", "an NPC"])(
     "%s is marked by the main station with 64, and with 96 for a second blast",
@@ -739,6 +748,23 @@ describe("each consumer of a blast, with the missile behind the player and the l
     expect(hitTargets(events)).toEqual([PLAYER_ID]);
     expect(heardOf("shipAttackedOther")).toEqual([]);
   });
+});
+
+it("an NPC that dies by its own blast is nobody's kill", () => {
+  const play = place();
+  const at = inReach(play.centre, AHEAD, hullRadius("adder"));
+  const launcher = ship(play.scene, "adder", at, "trader");
+  const missile = missileOf(play, launcher.id);
+  launcher.energy = 1;
+
+  const events = detonate(play, missile);
+
+  expect(ofKind(events, "shipDestroyed")).toEqual([
+    expect.objectContaining({ id: launcher.id, killer: NO_ENTITY }),
+  ]);
+  expect(ofKind(events, "killRewarded")).toEqual([]);
+  expect(heardOf("shipKilledOther")).toEqual([]);
+  expect(offences()).toEqual([]);
 });
 
 /** Take a ship out of the world, as if it had been destroyed in a step before. */
