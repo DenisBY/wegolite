@@ -290,7 +290,17 @@ export type SimEvent =
       shooter: EntityId;
       target: EntityId;
     }
-  | { kind: "missileDetonated"; missile: EntityId; position: Vec3 }
+  /**
+   * A missile's blast (Phase 35, AI-06). `position` and `forward`, the unit
+   * vector of its nose, are value copies of its pose at the blast. The producer
+   * follows in plan 35-07.
+   */
+  | {
+      kind: "missileDetonated";
+      missile: EntityId;
+      position: Vec3;
+      forward: Vec3;
+    }
   | { kind: "ecmFired"; source: EntityId; position: Vec3 }
   /**
    * Phase 24, CBT-11: the player's scoop put one pod into the hold (`stepSim`,
@@ -449,6 +459,19 @@ export type SimEvent =
       /** The wreck model's spec key, for the render's fragments (D-08). */
       specKey: string;
       velocity: Vec3;
+    }
+  /**
+   * A missile ended without a blast (Phase 35, D-02, D-06): posted once, by
+   * `killShip`. Render-only: the break-up it asks the app to draw stays where
+   * the missile ended, so the event carries no velocity (D-06a). It carries no
+   * entity id, nobody to credit and no UI text. `position` and `forward`, the
+   * unit vector of the missile's nose, are value copies of its pose at that
+   * moment, never aliases. Not a reserved kind.
+   */
+  | {
+      kind: "missileDestroyed";
+      position: Vec3;
+      forward: Vec3;
     };
 
 /**
@@ -459,9 +482,9 @@ export type SimEvent =
  * destruction (`shipDestroyed`, through `killShip`, and a second group of
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
  * death (`playerDestroyed`, posted by `killPlayer`); later, comms
- * (`commsMessage`), spawning (`shipSpawned`) and missiles and ECM
- * (`missileLaunched`, `missileDetonated`, `ecmFired`); `energyLow` and
- * `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
+ * (`commsMessage`), spawning (`shipSpawned`) and missiles (`missileLaunched`,
+ * by the launch drain of `stepWorld` since Phase 35); `missileDetonated`,
+ * `ecmFired`, `energyLow` and `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
  * (Phase 24) and `legalStatusChanged` (plan 25-05) were reserved too and left
  * the list when they got their producers and their router arms.
  *

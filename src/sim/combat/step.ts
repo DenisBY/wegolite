@@ -78,7 +78,7 @@ import { abandonShip, shouldAbandon } from "../world/abandon.js";
 import type { EjectionFacts } from "../world/abandon.js";
 import type { CapsuleModel } from "../world/capsule.js";
 import { liveDoppelgangerId } from "../world/doppelganger.js";
-import { canCollide } from "../world/entity.js";
+import { canCollide, isCraftKind } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -748,7 +748,7 @@ function shipMassOf(
  * and tumble, unless destroyed, D-05; Oolite lists every entity that `isShip`
  * and `canCollide`, `Universe.m:5575-5585`), the player
  * (id 100, the Cobra's hull) when a combat state is passed and the player is
- * launching or in flight, and the live, non-dead dynamic ships of the world
+ * launching or in flight, and the live, non-dead ships and missiles of the world
  * together with its pods and plates (kind `cargo`, D-07, plan 18-15; candidates
  * only when their `barrel` or `alloy` hull is in the table), in one ascending
  * pass; a wreck or a pod in tow never (`canCollide`). A
@@ -882,12 +882,12 @@ function resolveShotHits(
     });
   }
   if (world !== undefined && worldStepped) {
-    // Ships, and pods and plates (D-07); never a wreck or a pod in tow
-    // (`Universe.m:5578`). A piece whose spec key has no hull is "not loaded"
-    // in `firstShipHit` and cannot be hit.
+    // Ships, missiles (Phase 35, AI-06), and pods and plates (D-07); never a
+    // wreck or a pod in tow (`Universe.m:5578`). A body whose spec key has no
+    // hull is "not loaded" in `firstShipHit` and cannot be hit.
     for (const entity of world.store.live) {
       if (!canCollide(entity)) continue;
-      if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+      if (!isCraftKind(entity.kind) && entity.kind !== "cargo") continue;
       targets.push({
         id: entity.id,
         specKey: entity.specKey,

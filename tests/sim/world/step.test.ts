@@ -1178,7 +1178,12 @@ describe("entityRemoved and the reserved event kinds", () => {
       { kind: "entityRemoved", id: 101 },
       { kind: "commsMessage", from: 101, key: "greeting", params: {} },
       { kind: "missileLaunched", missile: 103, shooter: 101, target: 102 },
-      { kind: "missileDetonated", missile: 103, position: origin },
+      {
+        kind: "missileDetonated",
+        missile: 103,
+        position: origin,
+        forward: vec(0, 0, -1),
+      },
       { kind: "ecmFired", source: 101, position: origin },
       { kind: "shipSpawned", id: 101, specKey: "viper" },
       {

@@ -109,7 +109,7 @@ import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
 import type { Commodity } from "../../content/types.js";
 import type { HoldPod } from "../economy/cargo.js";
-import { CARGO_KINDS } from "./entity.js";
+import { CARGO_KINDS, isCraftKind } from "./entity.js";
 import type { Entity } from "./entity.js";
 import { MAX_ENTITIES } from "./ids.js";
 import type { EntityId } from "./ids.js";
@@ -1099,8 +1099,8 @@ function isZeroVec(dv: Vec3): boolean {
  *   launching player is never pushed, the launching case a recorded
  *   divergence because Oolite's `isInSpace` lists `STATUS_LAUNCHING`,
  *   `Entity.m:1038`);
- * - every live ship whose spec key has a finite positive mass in the
- *   content's hull table (a ship without one is not pushed), and every live
+ * - every live ship or missile whose spec key has a finite positive mass in the
+ *   content's hull table (one without it is not pushed), and every live
  *   pod, plate and wreck with its `debrisMassOf` mass.
  *
  * The station is never a receiver. In Oolite it is one (`isInSpace` lists
@@ -1159,12 +1159,11 @@ export function blastFrom(
   }
   for (const body of world.store.live) {
     if (body.dead) continue;
-    const mass =
-      body.kind === "ship"
-        ? hullMassOf(hullOf(ctx.content, body.specKey))
-        : body.kind === "cargo" || body.kind === "wreckage"
-          ? debrisMassOf(body, ctx.content)
-          : undefined;
+    const mass = isCraftKind(body.kind)
+      ? hullMassOf(hullOf(ctx.content, body.specKey))
+      : body.kind === "cargo" || body.kind === "wreckage"
+        ? debrisMassOf(body, ctx.content)
+        : undefined;
     if (mass === undefined) continue;
     const position: unknown = body.position;
     const velocity: unknown = body.velocity;
@@ -1289,7 +1288,7 @@ export type CapsuleRelaunch = (
 ) => Entity | undefined;
 
 /**
- * Release the debris of the ship `victim`, already marked dead by `killShip`,
+ * Release the debris of the ship or missile `victim`, marked dead by `killShip`,
  * into `world` on tick `ctx.tick`. `hold` is what the victim held, in eject
  * order (`currentHold`), a parameter because `./npc-hold.ts` imports this
  * module. Total; see the module doc for the rule, the draw order and the cap.

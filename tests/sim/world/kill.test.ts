@@ -72,6 +72,7 @@ import type { AiRegistry } from "../../../src/sim/world/step.js";
 import { realHullTable } from "../../helpers/hull-table.js";
 import { debrisFixture } from "../../helpers/debris-fixture.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { missileWorld } from "../../helpers/missile-scenario.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
 import {
@@ -1341,6 +1342,85 @@ describe("killShip with a debris context: totality and idempotence (D-15, plan 1
  * announced once with its live position and stays in `world.statics`; it never
  * enters the store.
  */
+describe("the wreckage of a missile (Phase 35, AI-06)", () => {
+  const content = missileWorld().options.combat?.debris;
+  if (content === undefined) throw new Error("the scene has no debris");
+
+  function missile(world: World, specKey: string, position: Vec3): Entity {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "missile",
+        specKey,
+        scanClass: "CLASS_MISSILE",
+        position,
+        orientation: identity(),
+        radius: 10.5,
+        maxEnergy: 5,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    return result.entity;
+  }
+
+  // Oolite's draws give 0.739 pieces for the standard missile and 0.777 for the
+  // hardened one: canFragment 0.9, then floor(u * (n + 2)) for
+  // n = (mass / 6000)^(1/4), under 1, so no plate (ShipEntity.m:7916, 8044-8074).
+  it.each(["missile", "ecm-proof-missile"])(
+    "leaves 0.5 to 0.9 pieces of wreckage on average, and no pod and no plate: %s",
+    (specKey) => {
+      let ends = 0;
+      let wrecks = 0;
+      for (let seed = 1; seed <= 20; seed += 1) {
+        const world = createWorld(seed);
+        const missiles = Array.from({ length: 20 }, (_, i) =>
+          missile(world, specKey, vec(1_000 * i, 0, 0)),
+        );
+        for (const { id } of missiles) {
+          if (killShip(world, id, NO_ENTITY, [], { tick: 0, content })) {
+            ends += 1;
+          }
+        }
+        commitWorld(world);
+        const left = world.store.live;
+        expect(left.filter(({ kind }) => kind !== "wreckage")).toEqual([]);
+        wrecks += left.length;
+      }
+      expect(ends).toBe(400);
+      expect(wrecks / ends).toBeGreaterThan(0.5);
+      expect(wrecks / ends).toBeLessThan(0.9);
+    },
+  );
+
+  it("ends without its hull row too: its event, no wreckage and no push (T-35-49)", () => {
+    const hulls = new Map(content.hulls);
+    hulls.delete("missile");
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const world = createWorld(seed);
+      const { id } = missile(world, "missile", vec(0, 0, 0));
+      const near = missile(world, "ecm-proof-missile", vec(20, 0, 0));
+      const events: SimEvent[] = [];
+      expect(
+        killShip(world, id, NO_ENTITY, events, {
+          tick: 0,
+          content: { ...content, hulls },
+        }),
+      ).toBe(true);
+      expect(events).toEqual([
+        {
+          kind: "missileDestroyed",
+          position: { x: 0, y: 0, z: 0 },
+          forward: { x: 0, y: 0, z: -1 },
+        },
+      ]);
+      commitWorld(world);
+      expect(world.store.live).toEqual([near]);
+      expect(near.velocity).toEqual(vec(0, 0, 0));
+    }
+  });
+});
+
 describe("destroyBuoy (D-04, D-13)", () => {
   function buoyRow(id: number): StaticTarget {
     const row = staticTargetById(id);
