@@ -369,8 +369,14 @@ export function stepWorld(
   releasePending(world, port, player, npc?.launch, tick, npc?.repopulation);
   // The missile launches asked for since the last step (Phase 35, AI-06), at
   // the same point for the same reasons: a new missile neither moved nor
-  // thought in this step, and its tracking curve starts below.
+  // thought in this step, and its tracking curve starts below. Launcher and
+  // target hear of the launch at once, as in Oolite (`ShipEntity.m:10678-10680`):
+  // the events are delivered from the watermark on. A launch that a handler asks
+  // for here is dropped: like fire, a launch is a think-time action.
+  const launchMark = world.aiQueue.length;
   releaseMissiles(world, player, npc, tick, events, getView);
+  drainAiEvents(scope, launchMark);
+  world.missileLaunches.length = 0;
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and
   // it runs here, after the final drain and before anything moves, so it samples
@@ -1142,6 +1148,8 @@ function drainAiEvents(scope: DrainScope, from = 0): void {
  * `ctl.fire` request made by an `onEvent` handler during this drain is
  * discarded (fire is a think-time action; inside `resolveShots` the length on
  * entry is 0, and a later in-step caller keeps the think phase's requests).
+ * `world.missileLaunches` is cut back the same way, so a launch that a handler
+ * asks for here is dropped too (Phase 35).
  *
  * Handlers here run after `stepWorld`'s sanitise pass, `startPendingTrackingCurves`
  * and `runProximityPass`, so two rules follow:
@@ -1188,6 +1196,7 @@ export function drainAiEventsNow(
   const getView = (): WorldView =>
     (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   const fireLength = world.fireQueue.length;
+  const launchLength = world.missileLaunches.length;
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);
   drainAiEvents(
@@ -1204,6 +1213,10 @@ export function drainAiEventsNow(
     ),
   );
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
+  world.missileLaunches.length = Math.min(
+    world.missileLaunches.length,
+    launchLength,
+  );
   // A handler here may have sent comms the player received (plan 23-15),
   // jumped out (D-12) or dumped a pod (Phase 24, D-03).
   flushPlayerComms(world, events);
@@ -1244,7 +1257,8 @@ export interface ImmediateDelivery {
  *   events, and runs in the same contained `invoke` (a throw faults that
  *   entity with one `aiFaulted` and nothing else);
  * - a fire request the handler makes is discarded (`world.fireQueue` is cut
- *   back to its length on entry): fire is a think-time action;
+ *   back to its length on entry): fire is a think-time action; so is a launch
+ *   request (`world.missileLaunches`, Phase 35);
  * - every live entity is sanitised after it, as after `drainAiEventsNow`,
  *   because the drain that follows skips that pass when its queue is empty.
  *
@@ -1262,6 +1276,7 @@ export function deliverAiEventNow(
   }
   world.aiTickBudget -= 1;
   const fireLength = world.fireQueue.length;
+  const launchLength = world.missileLaunches.length;
   deliverAiEvent(
     {
       world,
@@ -1276,6 +1291,10 @@ export function deliverAiEventNow(
     event,
   );
   world.fireQueue.length = Math.min(world.fireQueue.length, fireLength);
+  world.missileLaunches.length = Math.min(
+    world.missileLaunches.length,
+    launchLength,
+  );
   for (let i = 0; i < world.store.live.length; i += 1) {
     const entity = world.store.live[i];
     if (entity !== undefined && !entity.dead) sanitizeEntity(entity);

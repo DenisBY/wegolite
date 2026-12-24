@@ -1426,8 +1426,10 @@
         "responseComponent_standard_shipAttackedWithMissile",
         "responseComponent_station_shipAttackedWithMissile"
       ],
-      "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
-      "producer": "none",
+      "owner": "Phase 35 (AI-06): the launch of a missile; launches come only from tests until Phases 36 and 38",
+      "producer": [
+        "src/sim/world/missile-launch.ts"
+      ],
       "roles": [
         "trader",
         "escort",
@@ -1520,8 +1522,10 @@
         "responseComponent_standard_shipFiredMissile",
         "responseComponent_station_shipFiredMissile"
       ],
-      "owner": "cut: NPCs carry no missiles and fire no ECM (zero NPC missiles, FIDELITY E-194)",
-      "producer": "none",
+      "owner": "Phase 35 (AI-06): the launch of a missile; launches come only from tests until Phases 36 and 38",
+      "producer": [
+        "src/sim/world/missile-launch.ts"
+      ],
       "roles": [
         "trader",
         "escort",

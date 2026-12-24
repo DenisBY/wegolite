@@ -721,12 +721,17 @@ const EVENT_SEEDS: Readonly<Record<string, EventSeed>> = {
   shipBeingAttacked: { producer: "none", owner: PLAN("21") },
   shipAttackedOther: { producer: "none", owner: PLAN("21") },
   shipAttackedWithMissile: {
-    producer: "none",
-    owner: `cut: ${MISSILES.reason}`,
+    producer: ["src/sim/world/missile-launch.ts"],
+    owner:
+      "Phase 35 (AI-06): the launch of a missile; launches come only from tests until Phases 36 and 38",
   },
   shipAttackerDistracted: { producer: "none", owner: PLAN("06") },
   shipBeingAttackedUnsuccessfully: { producer: "none", owner: PLAN("21") },
-  shipFiredMissile: { producer: "none", owner: `cut: ${MISSILES.reason}` },
+  shipFiredMissile: {
+    producer: ["src/sim/world/missile-launch.ts"],
+    owner:
+      "Phase 35 (AI-06): the launch of a missile; launches come only from tests until Phases 36 and 38",
+  },
   shipKilledOther: {
     producer: ["src/sim/world/kill.ts"],
     owner: "Phase 15 (kill credit; D-13 narrowing in plan 23-05)",

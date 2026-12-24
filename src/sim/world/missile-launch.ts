@@ -20,6 +20,9 @@
  *   (`missileLaunchPose`).
  * - Its owner is the launcher and it joins no group (`:10640-10661`).
  * - Its AI is the missile's tree, first due on the next tick.
+ * - Both ships hear of it in the same step (`:10678-10680`): the launcher
+ *   `shipFiredMissile`, the target `shipAttackedWithMissile`, with the launcher
+ *   as its primary aggressor. The player has no AI to tell.
  *
  * Requests are served by ascending launcher id, then in the order in which one
  * launcher made them, so the ids of the new missiles do not depend on the
@@ -40,6 +43,7 @@
  */
 
 import { createMissileAi } from "../ai/priority.js";
+import { setPrimaryAggressor } from "../ai/priority/state.js";
 import { wegoliteShipBox } from "../dock/corridor.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
@@ -51,12 +55,12 @@ import type { NpcStepFacts } from "../npc/stats.js";
 import { hullOf } from "./debris.js";
 import { DOPPELGANGER_SPEC_KEY } from "./doppelganger.js";
 import { clearOfBox } from "./eject.js";
-import { MAX_ENTITIES, PLAYER_ID } from "./ids.js";
+import { MAIN_STATION_ID, MAX_ENTITIES, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import { isMissileKey } from "./limits.js";
 import type { MissileKey } from "./limits.js";
 import type { BodyView, WorldView } from "./view.js";
-import { spawnEntity } from "./world.js";
+import { postAiEvent, spawnEntity } from "./world.js";
 import type { World } from "./world.js";
 
 /** The flight speed of a new missile, m/s (`setSpeed:150.0f`, `ShipEntity.m:10668`). */
@@ -288,4 +292,38 @@ function releaseMissile(
     shooter: launcherId,
     target: targetId,
   });
+  tellBothShips(world, id, launcherId, targetId);
+}
+
+/**
+ * The events of a launch, in Oolite's order (`ShipEntity.m:10678-10680`), for
+ * the drain that `stepWorld` runs after the launches. Only a ship with an AI
+ * and the main station can hear one; the station has no handler for it today
+ * (`deliverStationEvent`).
+ */
+function tellBothShips(
+  world: World,
+  missile: EntityId,
+  launcherId: EntityId,
+  targetId: EntityId,
+): void {
+  const launcherAi = world.store.get(launcherId)?.ai ?? null;
+  if (launcherAi !== null) {
+    postAiEvent(world, {
+      to: launcherId,
+      name: "shipFiredMissile",
+      a: missile,
+      b: targetId,
+    });
+  }
+  const targetAi = world.store.get(targetId)?.ai ?? null;
+  if (targetAi !== null) setPrimaryAggressor(targetAi, launcherId);
+  if (targetAi !== null || targetId === MAIN_STATION_ID) {
+    postAiEvent(world, {
+      to: targetId,
+      name: "shipAttackedWithMissile",
+      a: missile,
+      b: launcherId,
+    });
+  }
 }

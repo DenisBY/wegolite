@@ -16,8 +16,19 @@ import { npcStepFactsFor } from "../../../src/sim/sim.js";
 import { flightTableFrom } from "../../../src/sim/npc/stats.js";
 import type { FlightRecord, NpcStepFacts } from "../../../src/sim/npc/stats.js";
 import { clearOfBox } from "../../../src/sim/world/eject.js";
-import { readSlot } from "../../../src/sim/ai/priority/state.js";
+import { createPriorityAi } from "../../../src/sim/ai/priority.js";
+import {
+  primaryAggressor,
+  readSlot,
+} from "../../../src/sim/ai/priority/state.js";
 import { MISSILE_TREE_ID } from "../../../src/sim/ai/priority/trees.js";
+import type {
+  AiComponent,
+  AiEventName,
+  AiModule,
+} from "../../../src/sim/ai/types.js";
+import type { HitRecord } from "../../../src/sim/combat/ledger.js";
+import { resolveShots } from "../../../src/sim/combat/step.js";
 import {
   add,
   identity,
@@ -63,8 +74,10 @@ import { warheadFor } from "../../../src/sim/world/warheads.js";
 import {
   killEntity,
   liveEntityCount,
+  postAiEvent,
   spawnEntity,
 } from "../../../src/sim/world/world.js";
+import type { World } from "../../../src/sim/world/world.js";
 import {
   launchAndStep,
   missilesOf,
@@ -75,6 +88,7 @@ import {
 import type { MissileScene } from "../../helpers/missile-scenario.js";
 import { FAR, spawnPiece } from "../../helpers/scoop-scenario.js";
 import {
+  aiNever,
   FACING_PLUS_Z,
   hullRadius,
   layout,
@@ -938,6 +952,237 @@ describe("any list of requests", () => {
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe("both ships hear of the launch (ShipEntity.m:10677-10680)", () => {
+  type Heard = readonly [
+    self: EntityId,
+    name: AiEventName,
+    a: EntityId | undefined,
+    b: EntityId | undefined,
+  ];
+
+  /** Every AI key answers with a module that only writes down what it hears. */
+  function recorder(heard: Heard[]): AiRegistry {
+    const module: AiModule = {
+      think: () => undefined,
+      onEvent: ({ self }, { name, a, b }) => {
+        heard.push([self, name, a, b]);
+      },
+    };
+    return { "test-pilot": module, priority: module };
+  }
+
+  /** A priority AI whose first think never comes. */
+  const quietAi = (): AiComponent => createPriorityAi("pirate", 1_000_000_000);
+
+  it("tells the launcher first and then the target, and names the launcher as the aggressor", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = quietAi();
+    python.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, launchOf(viper, python));
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([
+      [viper.id, "shipFiredMissile", missile, python.id],
+      [python.id, "shipAttackedWithMissile", missile, viper.id],
+    ]);
+    expect(primaryAggressor(python.ai)).toBe(viper.id);
+    expect(primaryAggressor(viper.ai)).toBe(NO_ENTITY);
+  });
+
+  it("tells only the target of a launch by the player, its aggressor", () => {
+    const { scene, python } = duel();
+    python.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, {
+      launcherId: PLAYER_ID,
+      targetId: python.id,
+      missileKey: "EQ_MISSILE",
+    });
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([
+      [python.id, "shipAttackedWithMissile", missile, PLAYER_ID],
+    ]);
+    expect(primaryAggressor(python.ai)).toBe(PLAYER_ID);
+  });
+
+  it("tells only the launcher of a launch at the player", () => {
+    const { scene, viper } = duel();
+    viper.ai = quietAi();
+    const heard: Heard[] = [];
+
+    requestMissileLaunch(scene.world, {
+      launcherId: viper.id,
+      targetId: PLAYER_ID,
+      missileKey: "EQ_MISSILE",
+    });
+    stepWorldOnce(scene, recorder(heard));
+
+    const missile = missilesOf(scene.world)[0]?.id;
+    expect(heard).toEqual([[viper.id, "shipFiredMissile", missile, PLAYER_ID]]);
+  });
+
+  it("changes nothing in the main station's record when the station is the target", () => {
+    const { scene, viper } = duel();
+    viper.position = add(layout.station.position, vec(0, 0, 10_000));
+    const before = structuredClone(scene.world.station);
+
+    launchAndStep(scene, {
+      launcherId: viper.id,
+      targetId: MAIN_STATION_ID,
+      missileKey: "EQ_MISSILE",
+    });
+
+    expect(scene.world.station).toEqual(before);
+  });
+
+  it("makes a real pilot take the missile as its target in the step of the launch", () => {
+    const { scene, viper, python } = duel();
+    python.ai = createPriorityAi("pirate", 0);
+    // Its first behaviour, about a second after its start, chooses the events
+    // it hears.
+    stepMissiles(scene, 100);
+
+    const { missile, events } = launchAndStep(scene, launchOf(viper, python));
+
+    expect(python.nav.targetId).toBe(missile.id);
+    expect(events.filter(({ kind }) => kind === "aiFaulted")).toEqual([]);
+  });
+
+  it("gives the missile its target's position as its destination, not its own", () => {
+    // Todo 2026-12-22-new-ship-destination-default: `spawnEntity` starts a
+    // ship with its own position, and the launch must overwrite it.
+    const { scene, viper, python } = duel();
+    const { missile } = launchAndStep(scene, launchOf(viper, python));
+    expect(missile.nav.destination).toEqual(python.position);
+    expect(missile.nav.destination).not.toEqual(missile.position);
+  });
+});
+
+describe("a launch asked for by an event handler", () => {
+  /**
+   * A pilot that answers every event with one more launch at `target`;
+   * `answered` lists the events that led to an open request.
+   */
+  function answering(
+    world: World,
+    target: EntityId,
+  ): { registry: AiRegistry; answered: AiEventName[] } {
+    const answered: AiEventName[] = [];
+    const onEvent: AiModule["onEvent"] = ({ self }, { name }) => {
+      requestMissileLaunch(world, {
+        launcherId: self,
+        targetId: target,
+        missileKey: "EQ_MISSILE",
+      });
+      if (world.missileLaunches.length > 0) answered.push(name);
+    };
+    return {
+      registry: { "test-pilot": { think: () => undefined, onEvent } },
+      answered,
+    };
+  }
+
+  /** The tail of a tick: `records` as its damage, then the last deliveries. */
+  function resolve(
+    scene: MissileScene,
+    registry: AiRegistry,
+    records: readonly HitRecord[],
+  ): void {
+    resolveShots(
+      scene.world,
+      true,
+      scene.player,
+      scene.combat,
+      [],
+      undefined,
+      DT,
+      layout,
+      registry,
+      undefined,
+      records,
+      npcStepFactsFor(scene.options, scene.combat),
+    );
+  }
+
+  /** The missiles live now and after one more step. */
+  function missilesNowAndNext(
+    scene: MissileScene,
+    registry: AiRegistry,
+  ): readonly [number, number] {
+    const now = missilesOf(scene.world).length;
+    stepWorldOnce(scene, registry);
+    return [now, missilesOf(scene.world).length];
+  }
+
+  it("is served in the same step when the drain of the thinks delivers the event", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    postAiEvent(scene.world, { to: viper.id, name: "shipAttackedOther" });
+    stepWorldOnce(scene, registry);
+    // Its launch is answered with a second request, which the next case drops.
+    expect(answered).toEqual(["shipAttackedOther", "shipFiredMissile"]);
+    expect(missilesOf(scene.world)).toHaveLength(1);
+  });
+
+  it("is dropped in the drain that follows the launches", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    requestMissileLaunch(scene.world, launchOf(viper, python));
+    stepWorldOnce(scene, registry);
+    expect(answered).toEqual(["shipFiredMissile"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([1, 1]);
+  });
+
+  it("is dropped in the last drain of the tick (drainAiEventsNow)", () => {
+    const { scene, viper, python } = duel();
+    viper.ai = aiNever();
+    const { registry, answered } = answering(scene.world, python.id);
+    stepWorldOnce(scene, registry);
+    postAiEvent(scene.world, { to: viper.id, name: "shipAttackedOther" });
+    resolve(scene, registry, []);
+    expect(answered).toEqual(["shipAttackedOther"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([0, 0]);
+  });
+
+  it("is dropped when the event is delivered inside a hit (deliverAiEventNow)", () => {
+    // The Viper hits the clean Python, and the officer beside them hears of
+    // the offence at once. Neither ship has an AI, so nothing is queued and
+    // the last drain has nothing to do.
+    const { scene, viper, python } = duel();
+    const officer = spawnShip(scene.world, {
+      specKey: "viper",
+      position: add(LAUNCHER_AT, vec(2_000, 0, 0)),
+      radius: hullRadius("viper"),
+      steered: true,
+    });
+    officer.scanClass = "CLASS_POLICE";
+    const { registry, answered } = answering(scene.world, viper.id);
+    stepWorldOnce(scene, registry);
+    resolve(scene, registry, [
+      {
+        kind: "laser",
+        source: viper.id,
+        target: python.id,
+        amount: 1,
+        sourcePosition: viper.position,
+      },
+    ]);
+    expect(answered).toEqual(["offenceCommittedNearby"]);
+    expect(scene.world.missileLaunches).toEqual([]);
+    expect(missilesNowAndNext(scene, registry)).toEqual([0, 0]);
   });
 });
 
