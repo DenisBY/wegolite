@@ -194,6 +194,11 @@ export const ROUTED_EVENT_KINDS = [
   "escapePodLaunched",
   // Phase 31 (D-09): a double press without a working pod, to the HUD.
   "ejectRefused",
+  // Phase 35 (D-07): a missile's launch and its two ends, to the explosion
+  // layer: the detonation look, or the break-up look for any other end.
+  "missileLaunched",
+  "missileDetonated",
+  "missileDestroyed",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -243,6 +248,9 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   wreckExploded: ["dockFeedback"],
   escapePodLaunched: ["stationFlow"],
   ejectRefused: ["hudMessages"],
+  missileLaunched: ["dockFeedback"],
+  missileDetonated: ["dockFeedback"],
+  missileDestroyed: ["dockFeedback"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -1299,7 +1307,9 @@ export interface DockFeedbackDeps {
  * the drift: the arm never reads the destroyed ship's id or its killer, and
  * writes nothing to the world. A burnt-out wreck's clouds go there too, with
  * the settings its model lists in Oolite (Phase 32, D-08) and no flash, as the
- * event holds no id and nobody to credit.
+ * event holds no id and nobody to credit. A missile's burst goes to the same
+ * layer as the position and the nose of its end, with no velocity, so it stays
+ * where the missile ended (D-06a), and no id is read.
  */
 export function createDockFeedbackFlow(
   ctx: SessionState,
@@ -1401,6 +1411,20 @@ export function createDockFeedbackFlow(
         });
         break;
       }
+      case "missileLaunched":
+        // D-08: asked for while the missile flies, because the detonation's
+        // flash lasts 0.16 s. The layer asks once.
+        ctx.core.scene?.explosions.loadMissileBurst();
+        break;
+      case "missileDetonated":
+      case "missileDestroyed":
+        ctx.core.scene?.explosions.addMissileBurst(
+          event.position,
+          event.forward,
+          event.kind === "missileDetonated" ? "detonation" : "breakup",
+          ctx.core.state?.flightTime ?? 0,
+        );
+        break;
       case "bounce":
         ctx.core.dockFeedback.trigger(
           "bounce",
