@@ -202,6 +202,14 @@ describe("a requested missile leaves through the drain of the step", () => {
     });
   });
 
+  it("neither asks nor changes the launcher's own missile load", () => {
+    const { scene, viper, python } = duel();
+    viper.missiles = ["EQ_HARDENED_MISSILE"];
+    const { missile } = launchAndStep(scene, launchOf(viper, python));
+    expect(missile.specKey).toBe("missile");
+    expect(viper.missiles).toEqual(["EQ_HARDENED_MISSILE"]);
+  });
+
   it("takes the player as a target", () => {
     const { scene, viper } = duel();
     const { missile } = launchAndStep(scene, {
