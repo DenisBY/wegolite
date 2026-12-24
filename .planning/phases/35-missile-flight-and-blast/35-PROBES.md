@@ -42,12 +42,12 @@ Batch `m4`, input for Phases 36 and 38:
 
 ## Results
 
-Counted run: `m3` (20 cases with the two controls, no fault, no timeout, mean frame time 4.2 ms). A case counts only
+Counted run for the first five rows: `m3` (20 cases with the two controls, no fault, no timeout, mean frame time 4.2 ms). A case counts only
 with an `INTERCEPT` line, written by a wrapper around the missile's own `behaviourMissileInterceptTarget`, at an earlier
 frame than the loss or the contact, and with steering in between. "Homing" gives, for each run, the frame of that `INTERCEPT` line, the frame of the loss or the
 contact, and in brackets the frames between them with a roll or pitch rate other than 0. "Bystander" is the ship at rest
 that was nearest to the missile's last position, read on the last frame before the end and the first frame after it; it
-was alive on both in every run.
+was alive on both in every run. Counted for the last three rows: `m4b`, and for `volley` also `m4a` and `m4`.
 
 | Probe | Setup | Valid runs | Result | Decides |
 |---|---|---|---|---|
@@ -56,6 +56,9 @@ was alive on both in every run.
 | far | As `jump`, but the target is moved in one step to 33,000 m from the missile, still valid | 4 of 4 | **0 blasts.** The missile loses the target on the same frame, coasts, and is destroyed plainly at its next think 0.84, 0.74, 1.10, 0.74 s later. Homing: far0: 8567 / 9048 (480/481), bystander at 239 m, energy 256.0 before and 256.0 after; far1: 9752 / 10211 (458/459), bystander at 250 m, energy 256.0 before and 256.0 after; far2: 10929 / 11348 (418/419), bystander at 214 m, energy 256.0 before and 256.0 after; far3: 12038 / 12572 (533/534), bystander at 245 m, energy 256.0 before and 256.0 after | D-02: a target beyond 32,000 m |
 | planet | Lave (radius 41,160 m). Launcher and target stand 16 km apart, 432 m above the ground, so the line between them passes through the planet; 9 bystanders placed 150 m outside the expected point of contact and along the path | 3 of 3 | **0 blasts.** End type `hit a planet`, missile's centre 10.3 to 10.4 m above the surface (its radius is 10.5 m). Homing: planet0: 13313 / 13955 (641/642), bystander at 166 m, energy 256.0 before and 256.0 after; planet1: 14426 / 15210 (783/784), bystander at 178 m, energy 256.0 before and 256.0 after; planet2: 15742 / 16452 (709/710), bystander at 167 m, energy 256.0 before and 256.0 after. Every nearest bystander alive before and after | D-02: contact with the planet |
 | sun | Lave's sun (radius 84,449 m), the same scene at 209 m | 3 of 3 | **0 blasts.** End type `hit a sun`, 10.4 to 10.5 m above the surface. Homing: sun0: 16968 / 17666 (697/698), bystander at 169 m, energy 256.0 before and 256.0 after; sun1: 18218 / 18862 (643/644), bystander at 166 m, energy 256.0 before and 256.0 after; sun2: 19324 / 20114 (789/790), bystander at 180 m, energy 256.0 before and 256.0 after. Every nearest bystander alive before and after; its temperature rose from 0.23 to 0.27 of the limit, so neither place nor energy had to be changed | D-02: contact with the sun |
+| volley | 36 pirates (Cobra Mk III) in fights 60 km apart, each against a healed Anaconda at 6 km that stays at rest; energy held every frame at 75, 50 or 25 % of the maximum; 2, 3 or 4 missiles carried, 4 ships each; 75 s of fight, lasers firing | 3 of 3 runs, 108 ships | **At 75 %: 0 launches** (36 ships, 75 s each). **At 50 %: 72 launches**; every ship fired all its missiles but one (1 of 2, 2 of 3, 3 of 4) and kept the last. **At 25 %: 108 launches**; every ship emptied its rack. Same counts in each run (0, 24, 36). Mean wait before a shot without a load time, by missiles left before it: at 50 %, 1.41 s with 4, 1.87 s with 3, 4.07 s with 2 (longest 12.7 s); at 25 %, 0.03 to 0.14 s (longest 0.48 s). Pilots with accuracy 0 or more had a load time of 2 s: their next shots came 2.0 to 2.7 s apart at 25 % | Phase 38: launch rate and volley |
+| lock | The player at rest locks a ship, once with an armed missile and once with the ident system; then the ship is lost. Two cases for each way and each system | 28 of 28 cases | With an armed missile: **destroyed**, target gone two frames later, no message; **removed**, the same; **jumped**, gone on the next frame, no message; **docked**, no "Target lost.", and on the next frame the seeker locked what stood in the sights ("Missile locked onto Coriolis Station.", or the navigation buoy when the player had turned away); **moved beyond 25,600 m**, "Target lost." on that frame, target gone on the next. No missile was lost from the rack | Phase 36: lock loss and its message |
+| friendly | The player's missile hits an outlaw (bounty 50) with a clean trader 180 m from it, inside the blast; fresh police ship (Viper) at 2.9 to 3.0 km; player 1,180 m from the detonation, bounty 0 | 6 of 6, and 2 with two traders | **Hunter role in all eight slots: `FORGIVE yes`, bounty 0 before and 0 after** (3 of 3), police parameter from null to true. **Role `player-unknown`: `FORGIVE no`, bounty 0 before and 7 after** (3 of 3, reason "seen by police"), parameter null on both sides. **Two clean traders in one blast, hunter role: `yes` for the first, `no` for the second, bounty 0 to 7** (2 of 2). The trader lost 6.8 energy | Phase 38: friendly fire of a blast |
 
 Notes on these runs:
 
@@ -73,9 +76,31 @@ Notes on these runs:
 - Not counted: `m3a` (about 6 frames per second, and one shared place whose old wormhole took later targets) and `m3b`
   (in `sun0` the nearest bystander was 562 m away, out of reach). Every end in them agrees with the table.
 
+Notes on the last three rows:
+
+- **All three match the predictions**, the waits within the scatter of so few shots (1.07, 1.6 and 3.2 s were expected at
+  50 %).
+- **One hit forgiven, not one blast (Phase 38).** The police ship judges every clean ship in a blast on its own. In `m4a`
+  and `m4` escorts of the trader stood near the outlaw too: with the hunter role the first clean victim was forgiven,
+  the second was not, and the bounty was 7 in all 10 cases. Those two runs do not count for `friendly`; in `m4b` a
+  script removed the escorts before the launch. The outlaw itself was never reported.
+- **A ship that crosses 25,600 m on its own engine (Phase 36), seen in the same run:** with an armed missile "Target
+  lost." on that frame; with the ident system alone the target is dropped without a message. When the player flies away
+  from the ship, both print it. Two of two cases each, and the same in `m4a` and `m4`. This is what the source reading
+  in the lock-loss todo expects for the ident system.
+- **With the ident system** the five ways of the `lock` row gave the same answers as with the armed missile.
+- The player's ship script got `shipTargetLost` only with a "Target lost." message, never for a destroyed, removed,
+  docked or jumped ship.
+- In `m4a` and `m4` the lock cases with a vanished ship ran to their time limit of 40 s because of a slip in the probe
+  script; no message came in that time either.
+
 Evidence, relative to the probe directory: script `probes/m3/`, log `out/m3/logs/Latest.log`, events `out/m3.ev`, one line
 per case `out/m3-ends.txt` (made by `out/m3-ends.py`). Runner: `P35_ARGS="-detailLevel 0" tool/run.sh m3 probes/m3
 steps/done.steps 900`.
+For the last three rows: script `probes/m4/`, steps `steps/m4.steps`, logs `out/m4b/logs/Latest.log`,
+`out/m4/logs/Latest.log` and `out/m4a/logs/Latest.log`, events `out/m4b.ev`, `out/m4.ev` and `out/m4a.ev`, one line per
+case `out/m4b-sum.txt` (made by `out/m4-sum.py`). `m4a` and `m4` ran an earlier state of the same script, without the
+removal of the escorts and without the player turning away.
 
 ## Verdicts
 
