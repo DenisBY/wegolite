@@ -993,8 +993,10 @@ describe("renderFrame NPC models (WORLD-15, DATA-13)", () => {
 describe("renderFrame NPC model prefetch (plan 21-11, D-07)", () => {
   const CATALOGUE = [{ key: "viper" }, { key: "adder" }, { key: "mamba" }];
 
+  const MISSILE_MODELS = [{ key: "missile" }, { key: "ecm-proof-missile" }];
+
   /** A session whose loader records the order of prefetch, open and request. */
-  function prefetching(withTraffic: boolean) {
+  function prefetching(withTraffic: boolean, withMissiles = false) {
     const log: string[] = [];
     const prefetched: string[][] = [];
     const real = idleLoader();
@@ -1022,6 +1024,7 @@ describe("renderFrame NPC model prefetch (plan 21-11, D-07)", () => {
     if (withTraffic) {
       h.ctx.core.npcTraffic = {
         catalogue: CATALOGUE,
+        ...(withMissiles ? { missileModels: MISSILE_MODELS } : {}),
       } as unknown as TrafficContent;
     }
     const lifecycle = createWorldLifecycle({
@@ -1054,6 +1057,16 @@ describe("renderFrame NPC model prefetch (plan 21-11, D-07)", () => {
     expect(prefetched).toHaveLength(1);
     expect(log.indexOf("prefetch")).toBeLessThan(log.indexOf("open"));
     expect(log.filter((entry) => entry === "open")).toHaveLength(2);
+  });
+
+  it("queues the missile keys once, behind the catalogue's keys (plan 35-06)", () => {
+    const { h, prefetched } = prefetching(true, true);
+    setMode(h, "docked");
+    h.driver.renderFrame(0);
+    h.driver.renderFrame(0);
+    expect(prefetched).toEqual([
+      ["viper", "adder", "mamba", "missile", "ecm-proof-missile"],
+    ]);
   });
 
   it("never prefetches with no traffic content", () => {

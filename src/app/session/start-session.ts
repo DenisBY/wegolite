@@ -34,6 +34,10 @@ import type { StaticName } from "../../content/ships-static-hulls.js";
 import { loadNpcCatalogue } from "../../content/ships-npc.js";
 import { loadDebrisCatalogue } from "../../content/ships-debris.js";
 import { loadExplosionCatalogue } from "../../content/explosions.js";
+import {
+  loadMissileCatalogue,
+  loadMissileHulls,
+} from "../../content/ships-missiles.js";
 import { loadAutoAiMap } from "../../content/auto-ai-map.js";
 import { loadRoleCategories } from "../../content/role-categories.js";
 import type { StationSpec, System } from "../../content/types.js";
@@ -244,6 +248,9 @@ export interface SessionContentLoaders {
   readonly loadDebrisCatalogue: typeof loadDebrisCatalogue;
   readonly loadExplosionCatalogue: typeof loadExplosionCatalogue;
   readonly loadStaticHulls: typeof loadStaticHulls;
+  /** The two missiles and their hulls (Phase 35, D-14); only with traffic on. */
+  readonly loadMissileCatalogue: typeof loadMissileCatalogue;
+  readonly loadMissileHulls: typeof loadMissileHulls;
   /** The role-to-AI table; called only with traffic and the AI flag on (D-19). */
   readonly loadAutoAiMap: typeof loadAutoAiMap;
   /** The role categories; called only with traffic and the AI flag on (D-19). */
@@ -261,6 +268,8 @@ export const SESSION_CONTENT_LOADERS: SessionContentLoaders = {
   loadDebrisCatalogue,
   loadExplosionCatalogue,
   loadStaticHulls,
+  loadMissileCatalogue,
+  loadMissileHulls,
   loadAutoAiMap,
   loadRoleCategories,
 };
@@ -289,11 +298,12 @@ export function targetNameMap(
  * The boot content load (plans 13-11, 16-06, 18-13). The equipment catalogue
  * is the only source of a price and a tech level, the commodity catalogue the
  * only source of the market coefficients (D-10/T-04-43). The NPC catalogue, the
- * ship hulls, the debris records, the explosion settings and the static hulls
- * join the same `Promise.all` and the same failure surface, and only with
- * traffic on: a traffic-off session fetches none of these chunks (WORLD-16,
- * D-01). The ship and static hulls are the hit rule's one merged table, so both
- * are in place before the first flight or neither is (PITFALLS 5). A missing or
+ * ship hulls, the debris records, the explosion settings, the static hulls, the
+ * missile records and the missile hulls join the same `Promise.all` and the
+ * same failure surface, and only with traffic on: a traffic-off session fetches
+ * none of these chunks (WORLD-16, D-01). The ship, static and missile hulls are
+ * the hit rule's one merged table, so all are in place before the first flight
+ * or none is (PITFALLS 5). A missing or
  * malformed chunk is a broken build and fails the boot visibly, never a
  * silently partial session (T-16-19, T-18-50): `onBootFailure` is called once
  * with the reason and nothing is installed.
@@ -318,6 +328,8 @@ export async function loadSessionContent(
       debrisCatalogue,
       explosionCatalogue,
       staticArtifact,
+      missileCatalogue,
+      missileHulls,
       autoAiMap,
       roleCategories,
     ] = await Promise.all([
@@ -339,6 +351,12 @@ export async function loadSessionContent(
         : Promise.resolve(undefined),
       ctx.runtime.testFlags.traffic
         ? loaders.loadStaticHulls()
+        : Promise.resolve(undefined),
+      ctx.runtime.testFlags.traffic
+        ? loaders.loadMissileCatalogue()
+        : Promise.resolve(undefined),
+      ctx.runtime.testFlags.traffic
+        ? loaders.loadMissileHulls()
         : Promise.resolve(undefined),
       // D-19: the AI's tables load only with traffic and the AI flag on: in
       // ordinary play since the switch-on (CBT-19, plan 23.1-20), and in a
@@ -364,11 +382,13 @@ export async function loadSessionContent(
             // The priority AI's tables (plan 23-24), only with the AI flag on.
             autoAi: autoAiMap,
             roleCategories,
+            // The two missiles (Phase 35, AI-06, CBT-22).
+            missileCatalogue,
           });
     const hulls =
       hullCatalogue === undefined
         ? undefined
-        : hullTable(hullCatalogue, staticArtifact?.hulls);
+        : hullTable(hullCatalogue, staticArtifact?.hulls, missileHulls);
     ctx.core.npcTraffic = npcTraffic;
     ctx.core.hulls = hulls;
     ctx.core.equipmentCatalogue = equipment;

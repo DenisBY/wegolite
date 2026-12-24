@@ -334,6 +334,22 @@ describe("trafficModelGlb (WORLD-15, WORLD-17)", () => {
     expect(trafficModelGlb(traffic, "wreck1")).toBe("models/wreck1.glb");
   });
 
+  it("resolves both missile keys from the missile models (plan 35-06)", () => {
+    const armed = {
+      ...traffic,
+      missileModels: [
+        { key: "missile", glb: "models/missile.glb" },
+        { key: "ecm-proof-missile", glb: "models/ecm-proof-missile.glb" },
+      ],
+    } as const;
+    expect(trafficModelGlb(armed, "missile")).toBe("models/missile.glb");
+    expect(trafficModelGlb(armed, "ecm-proof-missile")).toBe(
+      "models/ecm-proof-missile.glb",
+    );
+    expect(trafficModelGlb(undefined, "missile")).toBeUndefined();
+    expect(trafficModelGlb(traffic, "missile")).toBeUndefined();
+  });
+
   it("is undefined for an unknown key, no traffic or no debris catalogue", () => {
     expect(trafficModelGlb(traffic, "adder")).toBeUndefined();
     expect(trafficModelGlb(undefined, "viper")).toBeUndefined();

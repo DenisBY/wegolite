@@ -72,17 +72,21 @@ export interface NpcModelLoader {
  * The GLB path of a model key in the session's traffic content: an NPC ship's
  * from the ship catalogue, else a debris piece's from the debris catalogue
  * (WORLD-17, plan 16-08: pods, plates and wrecks ride this loader and its
- * latch). Undefined with no traffic content or for an unknown key, so the
+ * latch), else a missile's from the missile models (Phase 35). Undefined with
+ * no traffic content or for an unknown key, so the
  * loader ignores the request until the catalogue is there.
  */
 export function trafficModelGlb(
-  traffic: Pick<TrafficContent, "catalogue" | "debrisModels"> | undefined,
+  traffic:
+    | Pick<TrafficContent, "catalogue" | "debrisModels" | "missileModels">
+    | undefined,
   key: string,
 ): string | undefined {
   if (traffic === undefined) return undefined;
   return (
     traffic.catalogue.find((ship) => ship.key === key)?.glb ??
-    traffic.debrisModels?.find((record) => record.key === key)?.glb
+    traffic.debrisModels?.find((record) => record.key === key)?.glb ??
+    traffic.missileModels?.find((record) => record.key === key)?.glb
   );
 }
 

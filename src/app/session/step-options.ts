@@ -58,6 +58,7 @@ import {
 import type { LaneBodies } from "../../sim/world/population/plan.js";
 import type { AutoAiTable } from "../../sim/world/population/spawn.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
+import type { WarheadTable } from "../../sim/world/warheads.js";
 
 /**
  * The static content the priority AI's system facts are derived from (Phase
@@ -148,6 +149,12 @@ export interface StepOptionsInput {
    * to the step.
    */
   readonly npcFlight?: readonly NpcFlightStats[];
+  /**
+   * The compiled warhead facts of each missile type (Phase 35, AI-06, CBT-22),
+   * from `warheadTableFrom`; absent with traffic off, and absent means no
+   * missile is launched.
+   */
+  readonly warheads?: WarheadTable;
   /**
    * The compiled debris content (WORLD-17, plan 16-06), from
    * `debrisContentFrom`. Absent with traffic off, and absent means a kill
@@ -455,7 +462,7 @@ export function repopulationFactsFor(
  * Optional keys are omitted rather than set to
  * `undefined` (`exactOptionalPropertyTypes`): `target` only when a target is
  * committed, `shipMasses` only when the caller has them, `dock` only when the
- * geometry exists, `npcFlight` only when the caller has the table, and
+ * geometry exists, `npcFlight` and `warheads` only when the caller has them, and
  * `combat.hulls`, `combat.npcWeapons`, `combat.debris`,
  * `combat.internalDamage`, `combat.scoop` and `combat.heatInsulation` only when the caller has them, and
  * `escapePod` likewise. `combat.skim`
@@ -483,6 +490,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     hulls,
     npcWeapons,
     npcFlight,
+    warheads,
     debris,
     internalDamage,
     scoop,
@@ -543,6 +551,7 @@ export function buildStepOptions(input: StepOptionsInput): StepOptions {
     government: system.government,
     ...(escapePod === undefined ? {} : { escapePod }),
     ...(npcFlight === undefined ? {} : { npcFlight }),
+    ...(warheads === undefined ? {} : { warheads }),
     ...(ai === undefined ? {} : { aiSystem: aiSystemFactsFor(system, ai) }),
     ...(ai?.launchRecords === undefined
       ? {}

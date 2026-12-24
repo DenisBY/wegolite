@@ -467,12 +467,17 @@ export function createRenderDriver(ctx: SessionState, deps: RenderDriverDeps) {
     // background download of every catalogue hull, once, so the models are
     // ready before launch. It is a second entry beside the in-flight latch below
     // (which is unchanged) and the simulation never reads it; with traffic off
-    // there is no catalogue and nothing is requested.
+    // there is no catalogue and nothing is requested. The two missile hulls
+    // (Phase 35, D-14) follow the catalogue's, so that the ships a player meets
+    // first load first.
     if (!prefetchStarted && currentState.mode === "docked") {
       const catalogue = ctx.core.npcTraffic?.catalogue;
       if (catalogue !== undefined && catalogue.length > 0) {
         prefetchStarted = true;
-        npcModels.prefetch(catalogue.map((ship) => ship.key));
+        const missileModels = ctx.core.npcTraffic?.missileModels ?? [];
+        npcModels.prefetch(
+          [...catalogue, ...missileModels].map((record) => record.key),
+        );
       }
     }
 

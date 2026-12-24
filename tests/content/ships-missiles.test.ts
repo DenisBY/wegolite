@@ -90,17 +90,16 @@ describe("the missile loaders", () => {
     ]);
   });
 
-  it("should have no importer yet", () => {
-    // Phase 35 adds the first one (D-14) and changes this list. It then also
-    // adds the two chunk names, ships-missiles and ships-missile-hulls, to the
-    // lazy-chunk pattern of tests/e2e/budget.spec.ts, as rule (k) of
-    // tests/guards/v26-seams-tripwire.test.ts asks.
+  it("should have the session's boot load as its one importer", () => {
+    // The loaders run behind the traffic flag there (D-14), and
+    // tests/e2e/budget.spec.ts shows that a traffic-off cold start requests
+    // neither chunk. A second importer would be a second load path.
     const files = listSrcFiles();
     expect(files).toContain("src/content/ships-missiles.ts");
     const importers = files.filter((file) =>
       /["'][^"'\n]*\/ships-missiles(?:\.js)?["']/.test(readText(file)),
     );
-    expect(importers).toEqual([]);
+    expect(importers).toEqual(["src/app/session/start-session.ts"]);
   });
 });
 
