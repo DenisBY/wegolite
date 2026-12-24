@@ -101,7 +101,7 @@ status: complete
 2. **Task 2: colours after the tone map** - `6eece5f3` (feat), `1f92c573` (fix, see deviation 1)
 3. **Task 3: the explosion layer owns the bursts** - `573872f6` (feat)
 
-**Four commits do not leave the full suite green.** From `0819432a` to `1f92c573` the guard `tests/guards/tone-map-coverage.test.ts` fails (19 tests of that one file, all from one cause); `d598e705` repairs it. The tasks' `<automated>` commands do not run that guard, so I saw it only in the first full run, after Task 3. The commits were not rewritten. A bisect across this plan meets that failure.
+**Four commits do not leave the full suite green.** From `0819432a` to `1f92c573` the guard `tests/guards/tone-map-coverage.test.ts` fails (19 tests of that one file, all from one cause); `d598e705` repairs it. The full suite ran only at `1f92c573`; the three commits before it have the same interpolated fragment, so the guard must reject them too. The tasks' `<automated>` commands do not run that guard, so I saw it only in the first full run, after Task 3. The commits were not rewritten. A bisect across this plan meets that failure.
 
 There is no separate commit of a failing test, because the plan wanted every commit green. The failing runs were made:
 
@@ -147,7 +147,7 @@ Mean brightness of the frame (red/green/blue of 255), mockup against port at `d5
 | Break-up | 0.05 s | 4.7/3.2/1.2 | 4.5/2.7/1.1 |
 | Break-up | 0.2 s | 6.4/2.9/0.8 | 5.7/2.1/0.6 |
 
-After the flash the port is somewhat dimmer than the mockup, and most of all in green, so its fire is redder.
+After the flash the port is somewhat dimmer than the mockup, and most of all in green, so its fire is redder. In the pictures the flash's halo is still a little brighter than the mockup's, the streaks are a little thinner and the flakes' four arms a little shorter.
 
 ## Tone map values
 
