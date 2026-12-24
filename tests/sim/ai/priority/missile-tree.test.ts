@@ -31,6 +31,7 @@ import {
 } from "../../../../src/sim/ai/priority/state.js";
 import { TICKS_PER_SECOND } from "../../../../src/sim/ai/time.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
+import { missileBlastDamage } from "../../../../src/sim/combat/blast.js";
 import type { SimEvent } from "../../../../src/sim/events.js";
 import {
   add,
@@ -43,14 +44,22 @@ import {
   vec,
 } from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
+import { escortCoordinates } from "../../../../src/sim/npc/escort.js";
 import { npcStepFactsFor } from "../../../../src/sim/sim.js";
 import { DT } from "../../../../src/sim/time.js";
 import { createShipControl } from "../../../../src/sim/world/control-impl.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
+import { missilePoseOf } from "../../../../src/sim/world/missile-ends.js";
+import type { MissilePose } from "../../../../src/sim/world/missile-ends.js";
 import { stepView } from "../../../../src/sim/world/view-impl.js";
-import type { WarheadTable } from "../../../../src/sim/world/warheads.js";
+import type {
+  MissileFacts,
+  WarheadTable,
+} from "../../../../src/sim/world/warheads.js";
 import { killEntity, postAiEvent } from "../../../../src/sim/world/world.js";
+import { fullHullTable } from "../../../helpers/hull-table.js";
+import { missileFlights } from "../../../helpers/missile-fixtures.js";
 import {
   launchAndStep,
   missileWarheads,
@@ -61,6 +70,7 @@ import type { MissileScene } from "../../../helpers/missile-scenario.js";
 import { FAR } from "../../../helpers/scoop-scenario.js";
 import {
   FACING_PLUS_Z,
+  flyTo,
   hullRadius,
   layout,
   spawnShip,
@@ -80,8 +90,15 @@ interface Duel {
 }
 
 /** A Viper facing +Z has fired at a Python that stands at `offset` from it. */
-function duel(offset: Vec3 = vec(0, 0, 3_000), warheads?: WarheadTable): Duel {
-  const scene = missileWorld(warheads === undefined ? {} : { warheads });
+function duel(
+  offset: Vec3 = vec(0, 0, 3_000),
+  warheads?: WarheadTable,
+  worldSeed = 1,
+): Duel {
+  const scene = missileWorld({
+    worldSeed,
+    ...(warheads === undefined ? {} : { warheads }),
+  });
   const launcher = spawnShip(scene.world, {
     specKey: "viper",
     position: LAUNCHER_AT,
@@ -135,17 +152,14 @@ function contextOf(
 
 /** The real warhead table with another range for the standard missile. */
 function withRange(range: number): WarheadTable {
-  const table = new Map(missileWarheads());
-  const facts = table.get("EQ_MISSILE");
-  if (facts === undefined) throw new Error("no standard missile");
-  return table.set("EQ_MISSILE", { ...facts, range });
+  return new Map(missileWarheads()).set("EQ_MISSILE", {
+    ...standardFacts(),
+    range,
+  });
 }
 
-/** The range and the proximity the compiled standard missile carries. */
-function standardFacts(): {
-  readonly range: number;
-  readonly proximity: number;
-} {
+/** The facts of the compiled standard missile. */
+function standardFacts(): MissileFacts {
   const facts = missileWarheads().get("EQ_MISSILE");
   if (facts === undefined) throw new Error("no standard missile");
   return facts;
@@ -240,10 +254,8 @@ describe("configurationMissileAdjustLaunch (oolite-priorityai.js:4370-4380)", ()
 
 describe("the behaviours of the missile", () => {
   it("should fly at its target until the proximity of its type (oolite-priorityai.js:3733-3755)", () => {
-    const facts = missileWarheads().get("EQ_MISSILE");
-    if (facts === undefined) throw new Error("no standard missile");
     const warheads = new Map(missileWarheads()).set("EQ_MISSILE", {
-      ...facts,
+      ...standardFacts(),
       proximity: 40,
     });
     const { scene, missile } = duel(undefined, warheads);
@@ -339,10 +351,13 @@ describe("the handler set of the missile", () => {
 // ---------------------------------------------------------------------------
 // The tree and its start
 
+const noseOf = ({ orientation }: Pick<Entity, "orientation">): Vec3 =>
+  rotate(orientation, vec(0, 0, -1));
+
 /** The cosine between `missile`'s nose and the way to `target`, both as they are now. */
 function cosineTo(missile: Entity, target: Entity): number {
-  const nose = rotate(missile.orientation, vec(0, 0, -1));
-  return dot(normalizeVec(sub(target.position, missile.position)), nose);
+  const way = normalizeVec(sub(target.position, missile.position));
+  return dot(way, noseOf(missile));
 }
 
 /** The point at `distance` from `from` whose direction has `cosine` to +Z, to the +X side. */
@@ -496,9 +511,9 @@ describe("the start of the missile's tree (oolite-missileAI.js:31-50)", () => {
 describe("the missile's priorities (oolite-missileAI.js:50-83)", () => {
   /** A missile past its start, with a target ahead and nothing else to do. */
   function started(): Duel {
-    const scene = duel();
-    stepMissiles(scene.scene, 1);
-    return scene;
+    const flight = duel();
+    stepMissiles(flight.scene, 1);
+    return flight;
   }
 
   it("should end first when its range is spent, evasion and target or not", () => {
@@ -606,5 +621,245 @@ describe("what a missile hears of other ships", () => {
     hearOthers(flight);
 
     expect(courseOf(scene, missile)).toEqual(course);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// From the launch to the end, in the whole world
+
+/** The desired range of the evasion, which no other behaviour of a missile sets. */
+const EVASION_RANGE = 100_000;
+
+/** What a flight did: its ticks from the launch on, and how it ended. */
+interface Flight {
+  readonly ticks: number;
+  /** The missile before its move of the last tick, where its end takes place. */
+  readonly before: MissilePose;
+  readonly events: readonly SimEvent[];
+}
+
+/** Step until `missile` is gone, `onTick` seeing the scene after every tick it is alive. */
+function flyToEnd(
+  scene: MissileScene,
+  missile: Entity,
+  seconds: number,
+  onTick: () => void = () => undefined,
+): Flight {
+  for (let ticks = 1; ticks <= seconds * TICKS_PER_SECOND; ticks += 1) {
+    const before = missilePoseOf(missile);
+    const events = stepMissiles(scene, 1);
+    if (scene.world.store.get(missile.id) === undefined) {
+      return { ticks, before, events };
+    }
+    onTick();
+  }
+  throw new Error(`the missile still flies after ${String(seconds)} s`);
+}
+
+/** `flight` ended in a blast, within the proximity of `target`'s hull. */
+function expectBlastAt(
+  { before, events }: Flight,
+  missile: Entity,
+  target: Entity,
+): void {
+  const blasts = events.filter((event) => event.kind === "missileDetonated");
+  expect(blasts).toEqual([
+    {
+      kind: "missileDetonated",
+      missile: missile.id,
+      position: before.position,
+      forward: noseOf(before),
+    },
+  ]);
+  const gap =
+    length(sub(target.position, before.position)) -
+    target.radius -
+    missile.radius;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(standardFacts().proximity);
+}
+
+/** `flight` ended without a blast. */
+function expectPlainEnd({ events }: Flight): void {
+  expect(kindsOf(events)).toContain("missileDestroyed");
+  expect(kindsOf(events)).not.toContain("missileDetonated");
+  expect(kindsOf(events)).not.toContain("shipHit");
+}
+
+describe("a missile flies from its launch to its end", () => {
+  it("should home on a parked Python 3 km ahead and hurt it by the blast of its pose", () => {
+    const { scene, missile, target } = duel();
+    target.maxEnergy = 1_000_000;
+    target.energy = 1_000_000;
+
+    const flight = flyToEnd(scene, missile, 30);
+
+    expectBlastAt(flight, missile, target);
+    const { position, speed, drift } = flight.before;
+    const amount = missileBlastDamage(
+      standardFacts(),
+      add(drift, scale(noseOf(flight.before), speed)),
+      sub(target.position, position),
+      target.radius,
+      vec(0, 0, 0),
+    );
+    expect(amount).toBeGreaterThan(0);
+    expect(1_000_000 - target.energy).toBeCloseTo(amount, 6);
+  });
+
+  it("should fly its evasion for 2 s, then turn to a target 2 km dead astern", () => {
+    const { scene, missile, target } = duel(vec(0, 0, -2_000));
+    expect(launchAdjust(aiOf(missile))).toBe(true);
+    let evading = 0;
+
+    const flight = flyToEnd(scene, missile, 60, () => {
+      if (missile.nav.desiredRange === EVASION_RANGE) evading += 1;
+    });
+
+    expect(evading).toBeGreaterThanOrEqual(2 * TICKS_PER_SECOND);
+    expect(evading).toBeLessThanOrEqual(2 * TICKS_PER_SECOND + 1);
+    expectBlastAt(flight, missile, target);
+  });
+
+  it("should evade the same way when its launcher flies on with an escort of its own", () => {
+    // A launcher that is steered hands its escorts their slots every tick, and
+    // the missile is its child too.
+    const scene = missileWorld();
+    const { world } = scene;
+    const launcher = spawnShip(world, {
+      specKey: "viper",
+      position: LAUNCHER_AT,
+      orientation: FACING_PLUS_Z,
+      radius: hullRadius("viper"),
+      speed: 200,
+      steered: true,
+    });
+    flyTo(launcher, add(LAUNCHER_AT, vec(0, 0, 100_000)), 200);
+    const escort = spawnShip(world, {
+      specKey: "viper",
+      position: add(LAUNCHER_AT, vec(-600, 0, -300)),
+      orientation: FACING_PLUS_Z,
+      radius: hullRadius("viper"),
+      speed: 200,
+      steered: true,
+      ownerId: launcher.id,
+      escortSlot: 0,
+    });
+    escort.nav.behaviour = "FORMATION_FORM_UP";
+    const target = spawnShip(world, {
+      specKey: "python",
+      position: add(LAUNCHER_AT, vec(0, 0, -2_000)),
+      radius: hullRadius("python"),
+    });
+    const { missile } = launchAndStep(scene, {
+      launcherId: launcher.id,
+      targetId: target.id,
+      missileKey: "EQ_MISSILE",
+    });
+    let evading = 0;
+    let above: Vec3 | undefined;
+
+    const flight = flyToEnd(scene, missile, 60, () => {
+      expect(escort.steer.escortSlot).toBe(0);
+      const slot = escortCoordinates(launcher, launcher.radius, 0);
+      expect(length(sub(escort.nav.destination, slot))).toBeLessThan(1e-6);
+      if (missile.nav.desiredRange !== EVASION_RANGE) return;
+      evading += 1;
+      // The configuration runs after the move of its tick, so this is the pose
+      // it saw.
+      above ??= add(
+        missile.position,
+        rotate(missile.orientation, vec(0, 1, 0)),
+      );
+      expect(missile.nav.destination).toEqual(above);
+    });
+
+    expect(evading).toBeGreaterThanOrEqual(2 * TICKS_PER_SECOND);
+    expect(evading).toBeLessThanOrEqual(2 * TICKS_PER_SECOND + 1);
+    expectBlastAt(flight, missile, target);
+  });
+
+  it("should take the recorded time over 8 km from a Cobra Mk III", () => {
+    const recorded = missileFlights().find(({ name }) => name === "ahead0");
+    if (recorded === undefined) throw new Error("no recorded flight ahead0");
+    const cobra = fullHullTable().get("cobra3-trader");
+    if (cobra === undefined) throw new Error("no hull of a Cobra Mk III");
+    const scene = missileWorld();
+    const launcher = spawnShip(scene.world, {
+      specKey: "cobra3-trader",
+      position: LAUNCHER_AT,
+      orientation: FACING_PLUS_Z,
+      radius: cobra.collisionRadius,
+    });
+    const target = spawnShip(scene.world, {
+      specKey: "python",
+      position: add(LAUNCHER_AT, vec(0, 0, 8_000)),
+      // The recorded target's.
+      radius: 86.342445,
+    });
+    const { missile } = launchAndStep(scene, {
+      launcherId: launcher.id,
+      targetId: target.id,
+      missileKey: "EQ_MISSILE",
+    });
+    // The recorded missile starts here too: behind the middle of its launcher.
+    expect(missile.position.z - LAUNCHER_AT.z).toBeCloseTo(-42.25, 1);
+
+    const flight = flyToEnd(scene, missile, 20);
+
+    expectBlastAt(flight, missile, target);
+    expect(
+      Math.abs(flight.ticks / TICKS_PER_SECOND - recorded.flightSeconds),
+    ).toBeLessThan(0.05);
+  });
+
+  it("should look at its priorities within the first second after its start, and fly straight until then", () => {
+    const looks = new Set<number>();
+    for (let worldSeed = 1; worldSeed <= 50; worldSeed += 1) {
+      const { scene, missile } = duel(vec(4_000, 0, 0), undefined, worldSeed);
+      const nose = noseOf(missile);
+      stepMissiles(scene, 1);
+      expect(isStarted(aiOf(missile))).toBe(true);
+      let ticks = 0;
+      while (readSlot(aiOf(missile).params, "hs") === null) {
+        expect(noseOf(missile)).toEqual(nose);
+        stepMissiles(scene, 1);
+        ticks += 1;
+        expect(ticks).toBeLessThanOrEqual(TICKS_PER_SECOND + 1);
+      }
+      looks.add(ticks);
+      // It does turn once it homes.
+      stepMissiles(scene, 10);
+      expect(noseOf(missile)).not.toEqual(nose);
+    }
+    expect(looks.size).toBeGreaterThanOrEqual(10);
+  });
+
+  it("should end without a blast at its first look when its target is gone by then", () => {
+    const { scene, missile, target } = duel();
+    stepMissiles(scene, 1);
+    const firstLook = aiOf(missile).wakeTick;
+    expect(firstLook).toBeGreaterThan(scene.player.tick + 1);
+    killEntity(scene.world, target.id);
+
+    const flight = flyToEnd(scene, missile, 2);
+
+    expectPlainEnd(flight);
+    expect(scene.player.tick).toBe(firstLook);
+  });
+
+  it("should end without a blast at the first look after its range is spent", () => {
+    const { scene, missile } = duel(vec(0, 0, 20_000));
+    stepMissiles(scene, TICKS_PER_SECOND + 2);
+    expect(missile.nav.behaviour).toBe("INTERCEPT_TARGET");
+    missile.odometer = 29_990;
+    const nextLook = aiOf(missile).wakeTick;
+
+    const flight = flyToEnd(scene, missile, 6);
+
+    expect(missile.odometer).toBeGreaterThan(30_000);
+    expectPlainEnd(flight);
+    expect(scene.player.tick).toBe(nextLook);
+    expect(flight.ticks).toBeLessThanOrEqual(5 * TICKS_PER_SECOND + 1);
   });
 });

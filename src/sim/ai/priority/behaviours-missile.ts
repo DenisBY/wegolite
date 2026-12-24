@@ -7,6 +7,12 @@
  * `MISSILE_BEHAVIOURS` and with its source lines in its doc. The homing itself
  * is the steering's (`../../npc/missile-track.ts`), and what an end does is
  * `../../world/missile-ends.ts`'s. Nothing here draws.
+ *
+ * The evasion after a launch is `behaviourApproachDestination`
+ * (`./behaviours.ts`), which any ship flies, so for its two seconds a missile
+ * has a handler set with the standard responses. A hit still tells it nothing,
+ * in the evasion or later: `hasAi` in `src/sim/combat/step.ts` answers yes for a
+ * ship only, so no `shipAttacked` is posted to a missile.
  */
 
 import type { AiContext } from "../types.js";
