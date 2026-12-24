@@ -2,19 +2,19 @@
 phase: 35
 reviewers: [claude-opus, claude-fable, codex, opencode-deepseek]
 reviewed_at: 2026-12-24
-plans_reviewed: [35-01 to 35-21]
-reviewed_commit: e3637a7d
-round: 1
+plans_reviewed: [35-01 to 35-23]
+reviewed_commit: 9cd95696
+round: 2
 models:
   claude-opus: "opus (alias, subagent)"
   claude-fable: "fable (alias, subagent)"
-  codex: "gpt-6.3-astra (reasoning=high)"
+  codex: "gpt-6.3-astra (reasoning=high) in round 1, gpt-6.2-sol (reasoning=high) in round 2"
   opencode-deepseek: "opencode-go/deepseek-v4.1-flash"
 verdicts:
-  claude-opus: "BLOCKING (round 1, 7)"
-  claude-fable: "BLOCKING (round 1, 6)"
-  codex: "BLOCKING (round 1, 35)"
-  opencode-deepseek: "BLOCKING (round 1, 9)"
+  claude-opus: "NON-BLOCKING (round 2, 5)"
+  claude-fable: "BLOCKING (round 2, 3)"
+  codex: "BLOCKING (round 2, 19)"
+  opencode-deepseek: "NON-BLOCKING (round 2, 3)"
 ---
 
 # Phase 35 plan review
@@ -93,3 +93,37 @@ All reviewers received the same brief (`.review-diagnostics/20261224-round1/brie
 | R1-44 | 35-02, 04 | LOW | DeepSeek (as HIGH) | The warhead table is keyed by missile type and searched by spec key. The plan already says that `warheadFor` finds the row by its `specKey` field, so nothing breaks; say it once more plainly and test it with a spawned missile. | downgraded |
 
 DeepSeek also reported R1-1, R1-2, R1-11 and R1-16 independently.
+
+## Round 2 (revision at `9cd95696`, narrow)
+
+The reviewers judged the diff `e181143f..9cd95696`. Codex ran `gpt-6.2-sol` at `high`: a narrow round, with the weekly Codex window at 89 % (95 % after it). The plan checker (Fable) ran beside them: 0 blockers, 4 warnings, 6 notes. All 44 findings of round 1 are carried out; Codex holds that some of them are not finished, which stands below.
+
+| Id | Plan | Severity | By | Finding and what has to become true | Checked |
+|---|---|---|---|---|---|
+| R2-1 | 35-05, 07, 16 | HIGH | Fable | The wider type of `HitReaction.kind` breaks the typecheck of `tests/measure/ejection-staging.measure.ts:136`, which no plan lists and `phase-start.sha256` covers. Change that one type there in the same commit (no threshold, not pinned by `frozen-harness.test.ts`) and name the file as an allowed difference in 35-07 and 35-16. | confirmed |
+| R2-2 | 35-09, 01 | HIGH | Codex | 11.224 s of `ahead0` counts from the setup of the case; the recorded frames from the launch to the blast sum to 10.7216 s. Store the elapsed flight time in the fixture and compare with that. | confirmed, summed again |
+| R2-3 | 35-09 | HIGH | Codex | The mirrored boundary case (-0.81 at the launch, above -0.8 after the first move) cannot happen with a target at rest. Use a moving target and assert both cosines. | confirmed by geometry |
+| R2-4 | 35-02 | HIGH | Codex | `isCraftKind` names four kinds; `ENTITY_KINDS` has five (`src/sim/world/ids.ts:151-157`). `station` is false; test all five. | confirmed |
+| R2-5 | 35-04 | HIGH | Codex | The replay's step names attitude and thrust, not the drift brake and the drift's displacement, which the recorded replay applies (`tool/replay2.py:54-59`). Use our real order of the step and assert on a pair with drift; if the first 200 pairs of `cross5` have none, say where drift is covered. | confirmed |
+| R2-6 | 35-15 | MEDIUM | checker; Codex as HIGH | The clip comparison contradicts the recorded decision against pixel evidence (PROJECT.md:170). Drop it. The depth chunks are held by the unit check of 35-03 and the compiled shader of 35-22; add two pictures for the eye (a burst behind and one before a hull), which assert nothing about pixels. | confirmed |
+| R2-7 | 35-07, 10 | MEDIUM | Codex | Step 12 says all laser hits, then near misses. The code merges them by shooter (`combat/step.ts:1112-1124`). State: that merge as today, then the blasts. | confirmed |
+| R2-8 | 35-07, 13 | MEDIUM | Codex | Step 10 mixes sampling and ledger order: `stellarContacts` samples before `resolveShots` (`sim.ts:404-408`); only the records are appended there. The same for the slot's scrapes and the cabin. | confirmed |
+| R2-9 | 35-07, 13, 20, 05 | MEDIUM | Codex; Opus as LOW | "Nothing else sees this pose" is false: the proximity pass and the launch cone see the moved pose before step 8, other blasts see the kept one, and the explosion of a victim with a lower id can push the ending missile and change its wreckage. State it truthfully (E-463 included), decide per reader whether it matters, and make wreckage and push start from the kept values. | confirmed |
+| R2-10 | 35-10 | MEDIUM | Codex, Opus, Fable | The swap row leaves out the forgiveness after the swap (`responses.ts:683-696`): a victim whose own target is police-disliked is forgiven. The case for 7 needs a target outside that category; add the forgiven case for both authorities. | confirmed |
+| R2-11 | 35-10 | MEDIUM | DeepSeek | Line 104 says that the station marks the missile; `station-responder.ts:258` marks ships only, and Task 2 rightly expects no mark. | confirmed |
+| R2-12 | 35-10 | MEDIUM | Codex | A missile that survives a hit "flies on to its target": homing comes from 35-09 in the same wave. Check straight flight here, homing after the merge in a later plan. | confirmed |
+| R2-13 | 35-05, 10 | MEDIUM | Codex | In Oolite an NPC that destroys a wreck still hears `shipKilledOther` (SE:7757-7772). Port it or record it; check what a cargo pod does today and keep the two alike. | confirmed |
+| R2-14 | 35-01, 12, 21 | MEDIUM | Codex | Exactly one verdict line per case. Say what a contradicted departure does when the missile already has an open end in that step. | confirmed |
+| R2-15 | 35-01, 05 | MEDIUM | Codex | The row `stern5` needs its own rule: the last `F` pose of the missile and the target's pose of the following `GONE` line (172.5318 against 172.5317 measured). | planner checks |
+| R2-16 | 35-01 | MEDIUM | Opus | "One row has d above 10" is false for the recordings; the largest is 9.618. Use above 9. | planner checks |
+| R2-17 | 35-12 | MEDIUM | Codex | "No answer changes the hash" contradicts the new look, which changes the stored wake. Limit it to the draw. | confirmed |
+| R2-18 | 35-15 | MEDIUM | Codex | The separations are wrong: the slots 0, 8, 16 and 23 stand 1,560 to 2,400 m apart. Assert the minimum. | confirmed |
+| R2-19 | 35-23 | MEDIUM | checker, Codex | The precondition starts the dev server, which has no hook: name the build of the browser-test bundle and how the GPU browser reaches it, and require `missileCounts` on the page. Task 1's gate passes with a heading and a commit subject. Task 2 must derive duration, counts and the first burst from the recorded frames. | confirmed |
+| R2-20 | 35-06 | MEDIUM | DeepSeek | "Unchanged to the byte" with traffic off cannot hold, because bundled code changes. Assert that nothing of the missile is requested with traffic off, record the delta, keep the ceiling. | confirmed |
+| R2-21 | 35-02 | LOW | Codex, Fable | Role: Oolite's primary role is the equipment key; ours is lower case by the domain. Record it as our representation and name the readers left out (`abandon.ts`, `station-launch.ts`, `configurations-law.ts`). Pass `speed` = 150 explicitly. | confirmed |
+| R2-22 | 35-14 | LOW | Opus | The lower launcher id is served first, not the first in the queue (35-17). | confirmed |
+| R2-23 | 35-01 | LOW | Opus | 400 KB do not hold named fields (471 KB); prescribe positional arrays or raise the limit. | planner checks |
+| R2-24 | 35-03, 15, 07, VALIDATION | LOW | checker | Skill for 35-03 Task 3; the burst's Vitest file in the gate of 35-15 Task 2; the comparison of 35-07 Task 3 runs in the plan's own worktree; four test files missing in VALIDATION. | planner checks |
+| R2-25 | 35-20 | LOW | DeepSeek (as MEDIUM) | The player's own missile without a kill is already carried by `byOwner` (`ledger.ts:571-575`, `combat/step.ts:1662`). Name that mechanism; nothing else. | downgraded |
+
+Accepted: the size of the seven plans over the budget (checker), as before; the stronger model runs them.
