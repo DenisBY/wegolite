@@ -332,6 +332,33 @@ describe("buildHudModel NPC contacts (WORLD-15)", () => {
     ]);
   });
 
+  it("gives a missile contact the missile kind, where it is among the ships (plan 35-18)", () => {
+    const fixture = laveFixture();
+    const state = initFlightState(fixture.layout);
+
+    const model = buildHudModel(
+      state,
+      fixture.layout,
+      fixture.config,
+      "",
+      70,
+      0,
+      "",
+      [
+        contactAt(state.position, 10_000, "neutral"),
+        contactAt(state.position, 11_000, "missile"),
+        contactAt(state.position, 12_000, "police"),
+      ],
+    );
+
+    expect(model.contacts.slice(3).map(({ id, kind }) => [id, kind])).toEqual([
+      ["ship", "ship"],
+      ["ship", "missile"],
+      ["ship", "police"],
+    ]);
+    expect(model.contacts[4]?.visible).toBe(true);
+  });
+
   it("keeps a ship beyond the scanner range and its radius in the list, not visible", () => {
     const fixture = laveFixture();
     const state = initFlightState(fixture.layout);

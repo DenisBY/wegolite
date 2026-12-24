@@ -87,6 +87,8 @@ export const HUD_SCANNER_HOSTILE_COLOR = "#ff4000";
 export const HUD_SCANNER_POLICE_HOSTILE_COLOR = "#ff0080";
 /** Oolite's cargo scanner colour (`ShipEntity.m:5580`, `cargo_color` = 0.9 grey). */
 export const HUD_SCANNER_CARGO_COLOR = "#e6e6e6";
+/** Oolite's missile scanner colour (`ShipEntity.m:5584`, `missile_color` = cyan). */
+export const HUD_SCANNER_MISSILE_COLOR = "#00ffff";
 /** `hud.plist` `message_gui` `text_color = "yellowColor"` (D-08). */
 export const HUD_MESSAGE_COLOR = "rgb(255, 255, 0)";
 /**
@@ -286,7 +288,8 @@ export interface HudContact extends ScannerBlip {
     | "hostile"
     | "police"
     | "policeHostile"
-    | "cargo";
+    | "cargo"
+    | "missile";
 }
 
 export interface HudCompass extends CompassBlip {
@@ -495,6 +498,8 @@ export function scannerContactColor(
         : HUD_SCANNER_POLICE_COLOR;
     case "cargo":
       return HUD_SCANNER_CARGO_COLOR;
+    case "missile":
+      return HUD_SCANNER_MISSILE_COLOR;
   }
 }
 
