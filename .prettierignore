@@ -24,3 +24,6 @@ tests/oracles/population/repop-fixtures
 tests/oracles/npc/injector/fixtures
 # Recorded priority-AI oracle fixtures: compact one-line JSON with sorted keys (tools/ai-harness/ai-record.ts), byte-compared by the OOLITE_SRC rerun; Prettier would multiply their size.
 tests/oracles/ai/fixtures
+# Recorded missile fixtures: one frame, step or row per line as an array of number strings (tests/helpers/missile-fixtures.ts); Prettier would put one string per line.
+tests/fixtures/oolite-reference/missile-flights.json
+tests/fixtures/oolite-reference/missile-blast.json
