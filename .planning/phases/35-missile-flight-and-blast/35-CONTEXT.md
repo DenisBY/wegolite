@@ -32,6 +32,16 @@ Requirements: AI-06, CBT-22.
 - **D-07:** Two looks are needed: a detonation, and a missile that ends without a blast (shot down, broken up, out of range). The player must be able to tell them apart at a glance. Oolite's cloud at a detonation has size 97.5 m (3 x the blast radius of 32.5 m); it is the reference for scale, shown beside the designs.
 - **D-08:** Bounds for the design and its port, carried from Phase 32 D-06b: render only (no new hashed state); drawn by the sprite mesh the capsule's collapse already uses, so about one draw call for all missiles together; no allocation per frame; textures load on first use; randomness is seeded in the renderer; no bloom. A salvo of four and its overdraw must hold the frame-time budget on the remote. One FIDELITY row, with reviewer agreement. The player's, the ships', the wrecks' and the capsule's explosions are not touched.
 
+### How D-06 and D-08 are read (orchestrator, 2026-12-24; technical, not a new owner decision)
+- **A second mesh of the same kind.** The collapse's mesh holds 144 sprites and drops the rest silently; a salvo of four needs up to 160. The missile bursts therefore get their own mesh of the same kind, with one draw call for all of them, and the capsule's collapse is not edited. This keeps the aim of D-08.
+- **The mockup's code is the look.** Its break-up flakes live up to 1.8 s, although its table and D-06 say 1.6 s; the code wins.
+- **Depth test on**, so a burst behind a hull does not shine through it. The mockup has no hulls, so its picture is unchanged.
+- **Textures load at the first launch**, which is still first use; at the first burst the 0.16 s flash could be lost.
+- The reviewer models may object to any of these. The owner compares both looks with the mockup at UAT.
+
+### Publishing for CI (owner, 2026-12-23, standing for v2.6)
+- The v2.6 commits may go to the public branch `ci/v2.6-draft` with a draft pull request, after a scan of the whole range that finds nothing; `main` on GitHub stays untouched. Recorded in Phase 34's `round2/GATE.md`. No new question is needed.
+
 ### The game-over screen (owner, 2026-12-24)
 - **D-09:** A player killed by a missile reads "Destroyed by a missile", or "Destroyed by your own missile" when the player launched it. The type of missile and the launcher's name are not shown. Wegolite's own text, beside the other cause lines (`src/ui/game-over.ts`); it extends the FIDELITY row of the game-over view. The cause carries no entity id, as today.
 

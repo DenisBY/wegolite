@@ -185,7 +185,7 @@ Total: 64 of 64 plans complete. Requirements 19/19. Phase directories now live i
 **Recorded decisions this milestone changes**, each amended in the phase named, in the same commit as the rule it changes:
 
 - Phase 34: the world snapshot moves from v6 to v7 and the save from format 7 to 8; the missiles tripwire (`tests/guards/npc-missiles-tripwire.test.ts`) is amended where the new fields trip it: (b) and (f), and (a) if the snapshot or hash code reads the load by that name. The lower bound of the player's fuel accumulator (`src/sim/world/limits.ts`) is revisited for the injectors.
-- Phase 35: the tripwire's case (e) allows the missile tree's own calls by name. `canCollide` gains Oolite's 0.25 s fuse.
+- Phase 35: the missiles tripwire stays unchanged. The missile's own calls are named `detonate` and `selfDestruct`, and a launch request carries the type of the missile and reads no rack, so none of its cases matches; the v2.6 seams guard (`tests/guards/v26-seams-tripwire.test.ts`) is narrowed rule by rule, by name. `canCollide` gains Oolite's 0.25 s fuse.
 - Phase 36: the HUD's fixed "three loaded" rack is removed; the two cases of `tests/sim/combat/ident.test.ts` that name the "Target lost." todo change with the measurement.
 - Phase 38: the tripwire and `D29_MISSILE_TERM` are retired; FIDELITY E-194 and E-341 are rewritten, and E-373 keeps only its cascade part.
 - Phase 40: the PROJECT.md row "The ident frame is a recorded non-element drawing" (D-03 of Phase 13) is revised by S5.
@@ -302,7 +302,45 @@ Plans:
 **Pitfalls to address**: 2 (two identities of a blast), 3 (kind gates), 4 (the authored warhead, bystanders, the station), 5 (frame step and hidden state), 6 (salvo order), 7 (fuse, contact before trigger), 10 (tripwire case (e)), 12 (missiles that outlive their world)
 **Decisions to settle**: the blast position (the pose when the range event was posted, or one tick later with a FIDELITY row), after the measurement; whether the player's own blast makes the player an offender in every case Oolite's source suggests, measured before it is ported
 **Todos**: `2026-11-26-npc-variant-family-instancing.md` (its trigger, new render keys, fires: re-measure only, build only over budget, and reword the trigger), `2026-12-22-new-ship-destination-default.md` (check that the missile sets its own destination)
-**Plans**: TBD
+**Plans:** 21 plans
+
+Plans:
+**Wave 1**
+- [ ] 35-01-PLAN.md — headless-Oolite probes (dock, jump, far, planet, sun; volley, lock, friendly fire) and the number fixtures with their tolerances
+- [ ] 35-02-PLAN.md — tracer: a requested missile leaves through the one launch point, at Oolite's place for every hull
+- [ ] 35-03-PLAN.md — the owner's "Fireball" in both looks, as one instanced sprite mesh of its own
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 35-04-PLAN.md — the homing, judged by the recorded flights, and the view's facts for the missile's AI
+- [ ] 35-05-PLAN.md — the shaped blast, two identities and the salvo rule in the damage ledger
+- [ ] 35-06-PLAN.md — the missile's facts and hulls loaded with the traffic, and its model
+- [ ] 35-17-PLAN.md — the launch point's refusals, order, events and queue rules
+- [ ] 35-18-PLAN.md — the missile among the contacts, and its scanner blip
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 35-19-PLAN.md — the cause of death by a missile: the two lines of the game-over screen and the probe (D-09)
+- [ ] 35-20-PLAN.md — a missile can be shot down: the laser's gate, the kill path, its event, wreckage and push
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 35-07-PLAN.md — a missile's own ends: the queue, the pose before the move, blast records, one event each; an early 20-seed run
+- [ ] 35-08-PLAN.md — the test launch behind a build-time define, its guards and the production smoke
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 35-09-PLAN.md — Oolite's missile AI as a tree, and the first flights from launch to blast
+- [ ] 35-10-PLAN.md — every consumer of a blast reads the right identity; the player's own blast (D-04) and an NPC's (D-05)
+- [ ] 35-11-PLAN.md — the event router draws both looks and loads their textures at the first launch
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 35-12-PLAN.md — the answer to an E.C.M. pulse, and every end the missile decides, in a full world
+- [ ] 35-13-PLAN.md — the fuse, and the gates for hulls, ident, heat, docking and jumps, in a full world
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 35-14-PLAN.md — equal hashes at 30, 60 and 144 Hz and after a restore at every tick; restored ids; the world's boundaries
+- [ ] 35-15-PLAN.md — hull, blip and explosion in the browser, the anarchy with missiles, the frame time of a salvo, FIDELITY
+- [ ] 35-21-PLAN.md — the ends decided from outside, with every gate open; the seven named gates; the collisions run
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 35-16-PLAN.md — the acceptance reruns, the phase gate and CI on the milestone's draft branch
 
 ### Phase 36: Player Missiles
 
@@ -514,7 +552,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 | 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | Complete    | 2026-12-24 |
-| 35. Missile Flight and Blast | v2.6 | 0/TBD | Not started | - |
+| 35. Missile Flight and Blast | v2.6 | 0/21 | Not started | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
 | 38. NPC Missiles and E.C.M. | v2.6 | 0/TBD | Not started | - |

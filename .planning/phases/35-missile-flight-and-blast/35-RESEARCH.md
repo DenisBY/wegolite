@@ -502,7 +502,7 @@ Plans 06 and 07 share `ledger.ts` and `step.ts`, so run them one after the other
 | A3 | The guards named as "likely" need one entry each | Guards | Low: the guards fail loudly |
 | A4 | 12 plans | Plan estimate | Medium: plan 06 may need two |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 ### For the owner
 
@@ -523,8 +523,8 @@ For information, no answer needed: a missile fired at something closer than abou
 
 ### For the reviewers
 
-1. **Cause of death:** `playerDeathCause` names the culprit by the spec key of `source`, which would be `missile` ("Missile", "ECM Hardened Missile"). The router must look in the missile catalogue too. What Oolite's own screen prints was not checked.
-2. **Wreckage rate:** 0.61 pieces per end was measured against 0.74 from the source, about 1.7 standard errors. Read as consistent, not proven.
+1. **Cause of death:** `playerDeathCause` names the culprit by the spec key of `source`, which would be `missile` ("Missile", "ECM Hardened Missile"). The router must look in the missile catalogue too. What Oolite's own screen prints was not checked. **Resolved by D-09:** no missile type is shown, so there is no catalogue lookup.
+2. **Wreckage rate:** 0.61 pieces per end was measured against 0.74 from the source, about 1.7 standard errors. Read as consistent, not proven. **Resolved:** the source rule is ported; plan 07 checks the rate within a band of 0.5 to 0.9.
 
 ## Environment Availability
 
