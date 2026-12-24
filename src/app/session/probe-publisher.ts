@@ -548,10 +548,15 @@ export function createProbePublisher(
     if (ctx.runtime.gameOver && deathCause !== undefined) {
       probe.death = {
         dead: true,
-        cause:
-          deathCause.culprit === undefined
-            ? { damage: deathCause.damage }
-            : { damage: deathCause.damage, culprit: deathCause.culprit },
+        cause: {
+          damage: deathCause.damage,
+          ...(deathCause.culprit === undefined
+            ? {}
+            : { culprit: deathCause.culprit }),
+          ...(deathCause.missile === undefined
+            ? {}
+            : { missile: deathCause.missile }),
+        },
       };
     } else {
       delete probe.death;

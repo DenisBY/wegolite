@@ -30,7 +30,7 @@ import type { SaveStatus } from "../persistence/store.js";
 import type { Facing } from "../sim/combat/mounts.js";
 import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
-import type { DamageKind } from "../sim/events.js";
+import type { DamageKind, PlayerDeathCause } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
 import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
@@ -596,11 +596,16 @@ export interface WegoliteRecoveryProbe {
  * Phase 20, DEATH-01: the game-over latch as the probe shows it. Published only
  * while the session is latched game over (`updateProbe`), so the browser specs
  * can wait for it. The culprit is a spec or ident key, or `planet` or `sun`,
- * never an entity id.
+ * never an entity id. A death by a missile has `missile` instead: whose it was
+ * (Phase 35, D-09).
  */
 export interface WegoliteDeathProbe {
   dead: true;
-  cause: { damage: DamageKind; culprit?: string };
+  cause: {
+    damage: DamageKind;
+    culprit?: string;
+    missile?: NonNullable<PlayerDeathCause["missile"]>;
+  };
 }
 
 export interface WegoliteProbe {

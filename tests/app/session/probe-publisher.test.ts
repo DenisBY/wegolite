@@ -1883,6 +1883,22 @@ describe("the death key (Phase 20, DEATH-01, D-01)", () => {
     expect(Object.keys(probe.death?.cause ?? {})).toEqual(["damage"]);
   });
 
+  it.each(["own", "other"] as const)(
+    "publishes the %s side of a missile's death and no further key (D-09)",
+    (missile) => {
+      const { ctx, probe, publisher } = harness();
+      ctx.runtime.gameOver = true;
+      ctx.runtime.gameOverCause = { damage: "blast", missile };
+
+      publisher.updateProbe();
+
+      expect(probe.death).toStrictEqual({
+        dead: true,
+        cause: { damage: "blast", missile },
+      });
+    },
+  );
+
   it("leaves the key absent, not undefined, while not latched", () => {
     const { ctx, probe, publisher } = harness();
     ctx.core.layout = layout;
