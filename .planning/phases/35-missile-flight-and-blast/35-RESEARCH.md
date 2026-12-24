@@ -59,7 +59,7 @@ There is no `35-CONTEXT.md`: the owner's order is research, then discussion, the
 
 Five of the six open questions of the milestone research are now measured, most of them exactly. The homing law is fully determined: a replay of `missileTrackPrimaryTarget` with the ordinary stick, attitude and thrust steps reproduces every recorded homing frame to 0.0002 m and 0.000001 rad. The blast formula matches all 30 victims compared, provided it uses the missile's position at the **start** of the frame. A salvo of four at one target gave exactly one detonation in 6 of 6 trials.
 
-Three findings change the plan or the written requirements. First, a missile that loses its target while homing **does** blast in Oolite (4 of 4), against ROADMAP criterion 1 and AI-06. Second, contact duds are real at close range: the missile's AI wakes 0 to 1 s after launch, so a target closer than about 600 m can be rammed before the fuse works (5 of 24 NPC shots at gaps of 223 m and 373 m, 9 of 19 player shots at about 320 m). Third, the player's own blast touching the player's own ship makes the player an offender when a police ship or the main station is near, even if the only other victim is an outlaw.
+Three findings change the plan or the written requirements. First, a missile that loses its target while homing **does** blast in Oolite (4 of 4), against ROADMAP criterion 1 and AI-06. Second, contact duds are real at close range: the missile's AI wakes 0 to 1 s after launch, so a target closer than about 600 m can be rammed before the fuse works (5 of 24 NPC shots with the missile starting 266 m and 416 m from the target's hull, 9 of 19 player shots at about 367 m). Third, the player's own blast touching the player's own ship makes the player an offender when a police ship or the main station is near, even if the only other victim is an outlaw.
 
 The code is well prepared. The two new pieces are the tracker with its AI tree and a blast record with two identities. The rest is opening about 20 `kind` gates, each with a full-world test, then the render side, which should cost about 2 to 6 draw calls against a margin of 38.
 
@@ -70,7 +70,7 @@ The code is well prepared. The two new pieces are the tracker with its AI tree a
 | # | Document says | Measured or read | Action |
 |---|---|---|---|
 | 1 | ROADMAP Phase 35 criterion 1 and AI-06: no blast when the target is gone | A target removed or destroyed while the missile homes gives a full blast, 4 of 4. `rangeToPrimaryTarget` returns 0 for no target, 0 < 25, so `shipAchievedDesiredRange` is posted before the target loss is noticed [MEASURED: m2 gone0-3] [SOURCE: SE:3817-3825, 9718-9733] | Amend the wording (owner question 1). No blast only when the target is beyond 32,000 m, or is lost before homing starts |
-| 2 | Milestone research and my own first reading: contact duds are practically nil | 5 of 36 NPC shots (4 of 12, 1 of 12 and 0 of 12 at gaps of 223, 373 and 523 m) and 9 of 19 player shots at about 320 m were duds [MEASURED: m2] | Port the 0 to 1 s first wake; it is Oolite's behaviour |
+| 2 | Milestone research and my own first reading: contact duds are practically nil | 5 of 36 NPC shots (4 of 12, 1 of 12 and 0 of 12 with the launcher's centre 320, 470 and 620 m from the target's; hull gap from the missile's start 266, 416 and 566 m) and 9 of 19 player shots (centre 422 m, missile's gap about 367 m) were duds [MEASURED: m2] | Port the 0 to 1 s first wake; it is Oolite's behaviour |
 | 3 | `34-PHASE35-TABLES.md`, gap: value of `missile_color` | `{0.0, 1.0, 1.0, 1.0}`, cyan [SOURCE: SE:5584] | New HUD constant |
 | 4 | Tables, gap: does a missile throw wreckage | Yes: 62 pieces from 102 ends near the player, about 0.61 per end, whatever the end. Never alloys [MEASURED: m1, m2] | The missile's branch of `killShip` calls the ordinary debris path |
 | 5 | Tables, gap: laser against detonation in one frame | Order is by distance to the player, so there is no fixed order [SOURCE: `Universe.m:6421-6620`] | Fix our own order, one FIDELITY row |
@@ -110,6 +110,7 @@ No external package is installed in this phase.
 |---|---|---|
 | Refusals | before `missile_launch_time`, empty load, no target or `CLASS_NO_DRAW`, cloaked target, target beyond scanner range, jamming | [SOURCE: SE:10563-10691] |
 | Launch | orientation of the launcher; speed 150; drift = forward x (launcher speed + 250); owner = launcher; `distanceTravelled` 0; no group. Then `shipFiredMissile` to the launcher, `setPrimaryAggressor` and `shipAttackedWithMissile(missile, launcher)` to the target | [SOURCE: same]; velocity 400 at rest and 600 at launcher speed 200 [MEASURED: m1] |
+| Start point | `missile_launch_position`, or by default 4 m below and 1 m ahead of the bounding box. While the point lies inside the box grown by the missile's radius, it is pushed out along its own direction by one missile radius at a time. For the Cobra Mk III `(0, -15.5, -24.5)` becomes `(0, -26.73, -42.25)`: the missile starts 42 m **behind** the launcher's centre and flies under it, inside its 0.25 s fuse for part of the way | [SOURCE: SE:10534-10556, 10627-10630] [MEASURED: m2, every `LAUNCH` line] |
 | Accuracy | `rand * 10 - 5` clamped to 0..10: half the missiles get 0, the rest 0 to 5 | [SOURCE: SE:662-676] |
 | First 0.2 s | the drift is braked at 1250 m/s2; speed climbs from 150 to 750 in 0.48 s; drift does not count as distance travelled | [MEASURED: m1] |
 | First 0.25 s | `canCollide` is NO: cannot hit, be shot, or be locked | [SOURCE: SE:1858-1876] |
@@ -121,7 +122,7 @@ Ends:
 
 | End | Blast? | Evidence |
 |---|---|---|
-| Hull gap below 25 m while homing | **Yes** | gaps 21.96 to 25.00 m at the blast; negative gaps down to -12 m when the AI wakes beside the target [MEASURED: m1, m2] |
+| Hull gap below 25 m while homing | **Yes** | gaps 21.96 to 25.00 m at the blast; negative gaps, -6 to -80 m, when the AI wakes inside the target's bounding sphere [MEASURED: m1, m2] |
 | Target removed or destroyed while homing | **Yes** | 4 of 4 [MEASURED: m2] |
 | Target docked, in a hold or entering witchspace while homing | **Yes** | same code path [SOURCE: SE:8638-8656, 8718-8733]; not run |
 | Target beyond 32,000 m (1.25 x scanner range) | No | [SOURCE: SE:8696-8716, 9043-9047]; not run |
@@ -241,7 +242,7 @@ The third row is the surprise. The player is a clean ship hit by an attacker, an
 | Tracker | new `src/sim/npc/missile-track.ts`, called from `trackPrimaryTarget` right after `canStillTrackPrimaryTarget` | same place as Oolite (SE:9049-9055) |
 | Tree | `src/sim/ai/priority/` with `MISSILE_TREE_ID` | six priorities; add to `TREE_IDS` and `ODOMETER_TREES` |
 | AI factory | `createMissileAi(dueTick)` beside `createShuttleAi` | `createPriorityAi` writes `fire: true`; harmless without a weapon, but leave it out |
-| Launch | new `src/sim/world/missile-launch.ts` | reads `missileLaunchPosition`; sets its own `nav.destination` |
+| Launch | new `src/sim/world/missile-launch.ts` | reads `missileLaunchPosition` and pushes it out of the grown bounding box (see "Start point"); sets its own `nav.destination` |
 | Fuse | `canCollide(entity, tick)` | 30 ticks from `spawnTick`; six callers |
 | Blast | new `src/sim/combat/blast.ts` | pure: poses in, records out, victims ordered by distance to the player then id, as `collide.ts` does |
 | Ledger | `DamageKind` gains `"blast"`; `HitRecord` gains `responsible` | the four `kind === "laser"` tests (hit heat, `react`, `HitReaction.kind`, `byOwner`) admit it |
