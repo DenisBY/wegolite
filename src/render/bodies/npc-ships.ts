@@ -54,6 +54,12 @@ export interface NpcLayer {
     cameraWorld: Vec3,
     models: ReadonlyMap<string, GLTF>,
   ): void;
+  /**
+   * How many hulls of `specKey` the last `update` drew; 0 for a key without a
+   * loaded model. Its one reader is the browser tests' count of missiles
+   * (`countMissilesForTest`, `src/app/session/missile-launch-seam.ts`).
+   */
+  drawnCount(specKey: string): number;
   /** Free the instance buffers; never the shared geometry or material. */
   dispose(): void;
 }
@@ -151,6 +157,10 @@ export function createNpcLayer(): NpcLayer {
           mesh.instanceMatrix.needsUpdate = true;
         }
       }
+    },
+    drawnCount(specKey): number {
+      // Every primitive of a key carries the count `update` gave the key.
+      return byKey.get(specKey)?.[0]?.mesh.count ?? 0;
     },
     dispose(): void {
       if (disposed) return;

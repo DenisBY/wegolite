@@ -29,6 +29,7 @@
  * Plan 24-17 adds `spawnTestPods` (cargo pods at rest ahead of the scoop).
  * Plan 32-04 adds `spawnTestCapsules` (escape capsules at rest ahead of the player).
  * Plan 35-08 adds `launchTestMissile` (a missile launch), in the test bundles only.
+ * Plan 35-22 adds `stageTestBursts` and `missileCounts` beside it, there only too.
  */
 
 import type * as THREE from "three";
@@ -70,7 +71,11 @@ import type { LaunchSequence } from "../launch-sequence.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SceneManager } from "../scene-manager.js";
 import type { SessionState } from "./context.js";
-import { launchMissileForTest } from "./missile-launch-seam.js";
+import {
+  countMissilesForTest,
+  launchMissileForTest,
+  stageBurstsForTest,
+} from "./missile-launch-seam.js";
 import { testFlyerRecords } from "./traffic.js";
 
 /**
@@ -462,6 +467,34 @@ export function createProbePublisher(
       }
       markHookMutation();
       return launchMissileForTest(world, liveState, request);
+    };
+    // Missile bursts before the player (plan 35-22), through the scene's own
+    // layer. The world is only required, never touched; the taint and the
+    // redraw are the ones of every other member that changes something.
+    simHook.stageTestBursts = (look, offsets) => {
+      const liveState = ctx.core.state;
+      if (
+        liveState === undefined ||
+        ctx.runtime.disposed ||
+        liveState.mode !== "inFlight"
+      ) {
+        return false;
+      }
+      const scene = ctx.core.scene;
+      if (ctx.core.worldLifecycle?.world === undefined || scene === undefined) {
+        return false;
+      }
+      markHookMutation();
+      return stageBurstsForTest(scene, liveState, look, offsets);
+    };
+    // A read, like the world hash: no taint, no redraw request.
+    simHook.missileCounts = () => {
+      const world = ctx.core.worldLifecycle?.world;
+      const scene = ctx.core.scene;
+      if (world === undefined || scene === undefined || ctx.runtime.disposed) {
+        return null;
+      }
+      return countMissilesForTest(world, scene);
     };
   }
 

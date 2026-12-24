@@ -1262,6 +1262,7 @@
       "disposeSystem": "function",
       "grantEquipment": "function",
       "launchTestMissile": "function",
+      "missileCounts": "function",
       "renderFrames": "function",
       "setCredits": "function",
       "setOrientation": "function",
@@ -1275,6 +1276,7 @@
       "spawnTestFlyers": "function",
       "spawnTestPods": "function",
       "spawnTestShooter": "function",
+      "stageTestBursts": "function",
       "swapSystem": "function",
       "tainted": "boolean",
       "worldHash": "function"
@@ -1522,6 +1524,7 @@
       "disposeSystem": "function",
       "grantEquipment": "function",
       "launchTestMissile": "function",
+      "missileCounts": "function",
       "renderFrames": "function",
       "setCredits": "function",
       "setOrientation": "function",
@@ -1535,6 +1538,7 @@
       "spawnTestFlyers": "function",
       "spawnTestPods": "function",
       "spawnTestShooter": "function",
+      "stageTestBursts": "function",
       "swapSystem": "function",
       "tainted": "boolean",
       "worldHash": "function"
