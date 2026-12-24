@@ -48,6 +48,24 @@
  * and colour space chunks: a sprite's colour, already multiplied by its alpha,
  * reaches the tone map in RGB with alpha 1 (rule P, `src/render/exposure.ts`).
  *
+ * **Colours after the tone map.** The mockup's colours are display values: its
+ * fragment shader writes them straight to the screen. The game sends every
+ * sprite through Oolite's `ACESFilm` and `pow(1/2.2)` encode, so the inputs
+ * here were solved on the CPU twin of that curve
+ * (`src/render/oolite-output.ts`), as the collapse's gains were, a full
+ * channel on 0.95. A segment of one colour is multiplied by one gain triple
+ * (`GAIN_*`); a detonation's flake mixes between two inputs
+ * (`INPUT_FLAKE_*`); fire and streaks cool through a range of heats that no
+ * single gain fits, so they read a heat table of tone map inputs
+ * (`MISSILE_HEAT_INPUT`), in TypeScript and in GLSL. A level multiplies the
+ * input and not the shown value, so the levels of fire and streaks are raised
+ * to `FADE_POWER`; without it their tails would hang on.
+ * `tests/render/missile-burst-tone.test.ts` holds every segment within 10% of
+ * the mockup, except the blue of heat 0.2 and 0.4, where the curve mixes red
+ * into blue (0.06). Between two stops of the table the worst error is 0.12, at
+ * heat 0.86. All this touches colours only: the sizes, times and shapes are
+ * the mockup's, and the `DARK` cut-off reads the mockup's colour before it.
+ *
  * **Presentation only.** The random values come from mulberry32 (the mockup's
  * `createRandom`, drawn in its order) seeded with a 32-bit FNV-1a hash of the
  * event position's three `Math.fround` coordinates, never from a sim stream or
@@ -131,7 +149,11 @@ const KIND_FIRE = 3;
 const KIND_STREAK = 4;
 const KIND_GLINT = 8;
 
-/** Colours below this are not worth a sprite (the mockup's `DARK`). */
+/**
+ * Colours below this are not worth a sprite (the mockup's `DARK`), compared
+ * with the mockup's own colour before any gain, so the gains move no segment's
+ * end.
+ */
 const DARK = 1 / 512;
 
 const TAU = Math.PI * 2;
@@ -160,6 +182,9 @@ const SPARK_FLOATS = 5;
 // Per flake: direction (3), speed, life, size, spin, twinkle rate, phase.
 const FLAKE_FLOATS = 9;
 
+/** A colour or one gain per channel (red, green, blue). */
+type Rgb = readonly [number, number, number];
+
 /** How quickly a spark is slowed, per second. */
 const SPARK_DRAG = 4.6;
 
@@ -168,7 +193,7 @@ const SPARK_DRAG = 4.6;
  * mockup's display values (`HEAT_STOPS`): black, deep red, orange, yellow,
  * cream, white. Red is the brightest channel at every heat.
  */
-const HEAT_STOPS: readonly (readonly [number, number, number])[] = [
+const HEAT_STOPS: readonly Rgb[] = [
   [0, 0, 0],
   [0.62, 0.14, 0.03],
   [1, 0.42, 0.08],
@@ -177,11 +202,56 @@ const HEAT_STOPS: readonly (readonly [number, number, number])[] = [
   [1, 1, 1],
 ];
 
-/** The heat table's intervals. */
+/** The tone map inputs that show the colours of `HEAT_STOPS`, row by row. */
+export const MISSILE_HEAT_INPUT: readonly Rgb[] = [
+  [0, 0, 0],
+  [0.5297, 0.0605, 0],
+  [1.6738, 0.1981, 0],
+  [2.1494, 0.7249, 0],
+  [2.9735, 3.0334, 0.0304],
+  [3.4899, 3.4899, 3.4902],
+];
+
+/** The heat tables' intervals. */
 const HEAT_STEPS = HEAT_STOPS.length - 1;
 
-/** The GLSL body of `heatRamp`, written from `HEAT_STOPS` so that its numbers stand once. */
-const HEAT_RAMP_GLSL = HEAT_STOPS.map((stop, i) => {
+/**
+ * The power that a level of fire and streaks is raised to before it multiplies
+ * a tone map input, so that it dims the shown value about as the mockup's
+ * level does (0.25 shows 0.21 of red at heat 0.6, 0.72 shows 0.83).
+ */
+const FADE_POWER = 2.2;
+
+// The mockup's colours of the segments of one colour, at level 1 (the two
+// lights' follow `heatColour`).
+const FLASH_COLOUR: Rgb = [1, 1, 0.94];
+const CORE_COLOUR: Rgb = [1, 1, 0.9];
+const BREAKUP_FLAKE_COLOUR: Rgb = [1, 0.9, 0.78];
+
+/** The tone gain of the detonation's flash. */
+const GAIN_DETONATION_FLASH: Rgb = [3.496, 3.594, 3.098];
+/** The tone gain of the detonation's core. */
+const GAIN_DETONATION_CORE: Rgb = [3.441, 3.821, 1.802];
+/** The tone gain of the detonation's light. */
+const GAIN_DETONATION_LIGHT: Rgb = [0.634, 0.444, 0.047];
+/** The tone gain of the break-up's light. */
+const GAIN_BREAKUP_LIGHT: Rgb = [1.163, 0.615, 0.094];
+/** The tone gain of a break-up's flake. */
+const GAIN_BREAKUP_FLAKE: Rgb = [1.244, 0.992, 0.693];
+
+/** The tone map input of a detonation's flake at the start, the mockup's 1, 0.80, 0.50. */
+const INPUT_FLAKE_YOUNG: Rgb = [2.472, 1.05, 0.152];
+/** The tone map input of a detonation's flake from 0.9 s on, the mockup's 1, 0.92, 0.85. */
+const INPUT_FLAKE_COOL: Rgb = [3.385, 2.503, 1.095];
+/**
+ * The power of the mix between the two inputs. The mockup mixes the shown
+ * colours evenly; an even mix of the inputs shows up to 14% too much blue on
+ * the way, this one at most 4%.
+ */
+const FLAKE_COOLING_POWER = 1.7;
+
+/** The GLSL body of `heatRamp`, written from `MISSILE_HEAT_INPUT` so that its numbers stand once. */
+const HEAT_RAMP_GLSL = MISSILE_HEAT_INPUT.map((stop, i) => {
   const colour = `vec3(${stop.map((value) => value.toFixed(4)).join(", ")})`;
   return i === 0
     ? `vec3 c = ${colour};`
@@ -221,6 +291,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 #define KIND_FLASH ${String(KIND_FLASH)}
 #define KIND_FIRE ${String(KIND_FIRE)}
 #define KIND_STREAK ${String(KIND_STREAK)}
+#define FADE_POWER ${String(FADE_POWER)}
 
 uniform sampler2D uBlur;
 uniform sampler2D uFlash;
@@ -243,7 +314,7 @@ float streak(vec2 p, float stretch) {
   return mix(point * point, line * line * tail * tail, clamp(stretch - 1.0, 0.0, 1.0));
 }
 
-// The colours of something cooling, 1 white to 0 black.
+// The tone map inputs of something cooling, 1 white to 0 black.
 vec3 heatRamp(float h) {
   ${HEAT_RAMP_GLSL}
   return c;
@@ -268,13 +339,15 @@ float valueNoise(vec2 p) {
 
 // Fire: Oolite's cloud texture gives the shape and the veins; noise decides
 // which parts have already burnt away; brightness times heat picks the colour.
+// What is left of it is a level, so it takes the fade's power.
 vec3 fire(vec2 p, float cloud, float erosion, float heatLevel, float seed) {
   vec2 q = p * 2.4 + seed * 61.0;
   float noise = 0.6 * valueNoise(q) + 0.4 * valueNoise(q * 2.13 + 7.7);
   float left = smoothstep(erosion, erosion + 0.3, noise);
   float temperature = heatLevel * (0.3 + 1.6 * cloud) * (0.55 + 0.45 * noise);
   float edge = 1.0 - smoothstep(0.8, 1.0, length(p));
-  return heatRamp(temperature) * left * smoothstep(0.0, 0.22, cloud) * edge;
+  float level = left * smoothstep(0.0, 0.22, cloud) * edge;
+  return heatRamp(temperature) * pow(level, FADE_POWER);
 }
 
 // A tumbling flake of hull: a small point, and a four-armed glint that "flash"
@@ -303,7 +376,7 @@ void main() {
     float cloud = textureGrad(uCloud, vPoint * 0.24 + 0.5, dx * 0.48, dy * 0.48).r;
     colour = vColour * fire(vPoint, cloud, vShape.y, vShape.z, vShape.w);
   } else if (kind == KIND_STREAK) {
-    colour = vColour * streak(vPoint, vShape.y);
+    colour = vColour * pow(streak(vPoint, vShape.y), FADE_POWER);
   } else {
     colour = vColour * glint(vPoint, vShape.y);
   }
@@ -337,7 +410,7 @@ function fadeOut(t: number, life: number, power: number): number {
 
 /** One channel of a heat table at heat `h`. */
 function heatChannel(
-  table: readonly (readonly [number, number, number])[],
+  table: readonly Rgb[],
   h: number,
   channel: 0 | 1 | 2,
 ): number {
@@ -347,6 +420,34 @@ function heatChannel(
     table[index]?.[channel] ?? 0,
     table[index + 1]?.[channel] ?? 0,
     position - index,
+  );
+}
+
+/** The mockup's display colour of something at heat `h` (its `heatColour` at level 1). */
+function heatColour(h: number): Rgb {
+  return [
+    heatChannel(HEAT_STOPS, h, 0),
+    heatChannel(HEAT_STOPS, h, 1),
+    heatChannel(HEAT_STOPS, h, 2),
+  ];
+}
+
+/** The colour of the fire's own light in a detonation. */
+const DETONATION_LIGHT_COLOUR = heatColour(0.42);
+/** The colour of a break-up's light. */
+const BREAKUP_LIGHT_COLOUR = heatColour(0.5);
+
+/**
+ * The tone map input, on one channel, of a streak of heat `h` that the mockup
+ * draws at `level`.
+ */
+export function missileHeatLight(
+  h: number,
+  level: number,
+  channel: 0 | 1 | 2,
+): number {
+  return (
+    heatChannel(MISSILE_HEAT_INPUT, h, channel) * Math.pow(level, FADE_POWER)
   );
 }
 
@@ -658,16 +759,18 @@ export function createMissileBurstLayer(
     count += 1;
   }
 
-  /** A camera-facing square on the burst's centre, sampling one texture; a level below DARK is no sprite. */
+  /**
+   * A camera-facing square on the burst's centre, sampling one texture, of the
+   * mockup's `colour` at `level`; below DARK it is no sprite.
+   */
   function glow(
     kind: number,
     size: number,
     level: number,
-    r: number,
-    g: number,
-    b: number,
+    colour: Rgb,
+    gain: Rgb,
   ): void {
-    if (level * Math.max(r, g, b) < DARK) return;
+    if (level * Math.max(colour[0], colour[1], colour[2]) < DARK) return;
     quad(
       kind,
       0,
@@ -677,9 +780,9 @@ export function createMissileBurstLayer(
       size / 2,
       1,
       0,
-      r * level,
-      g * level,
-      b * level,
+      colour[0] * level * gain[0],
+      colour[1] * level * gain[1],
+      colour[2] * level * gain[2],
       0,
       0,
       0,
@@ -701,6 +804,7 @@ export function createMissileBurstLayer(
     noiseSeed: number,
     level: number,
   ): void {
+    const light = Math.pow(level, FADE_POWER);
     quad(
       KIND_FIRE,
       ox,
@@ -710,9 +814,9 @@ export function createMissileBurstLayer(
       size / 2,
       Math.cos(roll),
       Math.sin(roll),
-      level,
-      level,
-      level,
+      light,
+      light,
+      light,
       erosion,
       heat,
       noiseSeed,
@@ -750,16 +854,20 @@ export function createMissileBurstLayer(
       halfWidth,
       seen > 1e-4 ? alongRight / seen : 1,
       seen > 1e-4 ? alongUp / seen : 0,
-      heatChannel(HEAT_STOPS, heat, 0) * level,
-      heatChannel(HEAT_STOPS, heat, 1) * level,
-      heatChannel(HEAT_STOPS, heat, 2) * level,
+      missileHeatLight(heat, level, 0),
+      missileHeatLight(heat, level, 1),
+      missileHeatLight(heat, level, 2),
       halfLength / halfWidth, // the "stretch" the shader's streak reads
       0,
       0,
     );
   }
 
-  /** The flake at `at`, `distance` metres out, t seconds old; its colour is (r, g, b) at `level`. */
+  /**
+   * The flake at `at`, `distance` metres out, t seconds old. (r, g, b) is its
+   * tone map input at full level; the mockup's red is 1 for every flake, so
+   * the level alone is compared with DARK.
+   */
   function flake(
     at: number,
     distance: number,
@@ -769,7 +877,7 @@ export function createMissileBurstLayer(
     g: number,
     b: number,
   ): void {
-    if (level * Math.max(r, g, b) < DARK) return;
+    if (level < DARK) return;
     const half = (flakes[at + 5] ?? 0) / 2;
     const roll = (flakes[at + 6] ?? 0) * t;
     const wave = Math.sin((flakes[at + 7] ?? 0) * t + (flakes[at + 8] ?? 0));
@@ -795,11 +903,22 @@ export function createMissileBurstLayer(
   function emitDetonation(slot: number, t: number): void {
     if (t < 0.16) {
       const u = t / 0.16;
-      glow(KIND_FLASH, 190 + 110 * easeOut(u), (1 - u) * (1 - u), 1, 1, 0.94);
+      glow(
+        KIND_FLASH,
+        190 + 110 * easeOut(u),
+        (1 - u) * (1 - u),
+        FLASH_COLOUR,
+        GAIN_DETONATION_FLASH,
+      );
     }
     if (t < 0.22) {
-      const size = 64 + 36 * easeOut(t / 0.22);
-      glow(KIND_BLUR, size, fadeOut(t, 0.22, 1.5), 1, 1, 0.9);
+      glow(
+        KIND_BLUR,
+        64 + 36 * easeOut(t / 0.22),
+        fadeOut(t, 0.22, 1.5),
+        CORE_COLOUR,
+        GAIN_DETONATION_CORE,
+      );
     }
     // The fire's own light, filling the gaps between the tatters.
     if (t < 1) {
@@ -807,9 +926,8 @@ export function createMissileBurstLayer(
         KIND_BLUR,
         92 + 26 * easeOut(t),
         0.42 * fadeOut(t, 1, 1.4),
-        heatChannel(HEAT_STOPS, 0.42, 0),
-        heatChannel(HEAT_STOPS, 0.42, 1),
-        heatChannel(HEAT_STOPS, 0.42, 2),
+        DETONATION_LIGHT_COLOUR,
+        GAIN_DETONATION_LIGHT,
       );
     }
     // The whole fire leans the way the missile flew.
@@ -877,7 +995,7 @@ export function createMissileBurstLayer(
         Math.pow(1 - u, 0.7),
       );
     }
-    const cool = clamp01(t / 0.9);
+    const cool = Math.pow(clamp01(t / 0.9), FLAKE_COOLING_POWER);
     for (let i = 0; i < DETONATION_FLAKES; i += 1) {
       const at = (slot * DETONATION_FLAKES + i) * FLAKE_FLOATS;
       const life = flakes[at + 4] ?? 0;
@@ -887,9 +1005,9 @@ export function createMissileBurstLayer(
         8 + (flakes[at + 3] ?? 0) * t,
         t,
         clamp01((t - 0.2) / 0.3) * Math.min(1, (life - t) / 0.4),
-        1,
-        mix(0.8, 0.92, cool),
-        mix(0.5, 0.85, cool),
+        mix(INPUT_FLAKE_YOUNG[0], INPUT_FLAKE_COOL[0], cool),
+        mix(INPUT_FLAKE_YOUNG[1], INPUT_FLAKE_COOL[1], cool),
+        mix(INPUT_FLAKE_YOUNG[2], INPUT_FLAKE_COOL[2], cool),
       );
     }
   }
@@ -901,9 +1019,8 @@ export function createMissileBurstLayer(
         KIND_BLUR,
         24 + 10 * easeOut(t / 0.4),
         0.8 * fadeOut(t, 0.4, 1.4),
-        heatChannel(HEAT_STOPS, 0.5, 0),
-        heatChannel(HEAT_STOPS, 0.5, 1),
-        heatChannel(HEAT_STOPS, 0.5, 2),
+        BREAKUP_LIGHT_COLOUR,
+        GAIN_BREAKUP_LIGHT,
       );
     }
     for (let i = 0; i < BREAKUP_PUFFS; i += 1) {
@@ -956,9 +1073,9 @@ export function createMissileBurstLayer(
         3 + (flakes[at + 3] ?? 0) * t,
         t,
         0.8 * clamp01(t / 0.12) * Math.min(1, (life - t) / 0.4),
-        1,
-        0.9,
-        0.78,
+        BREAKUP_FLAKE_COLOUR[0] * GAIN_BREAKUP_FLAKE[0],
+        BREAKUP_FLAKE_COLOUR[1] * GAIN_BREAKUP_FLAKE[1],
+        BREAKUP_FLAKE_COLOUR[2] * GAIN_BREAKUP_FLAKE[2],
       );
     }
   }
