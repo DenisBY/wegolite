@@ -22,21 +22,35 @@ import {
 } from "../../../../src/sim/ai/priority/handlers.js";
 import { MISSILE_RESPONSES } from "../../../../src/sim/ai/priority/responses-missile.js";
 import {
+  foundTarget,
+  isStarted,
   launchAdjust,
+  primaryAggressor,
   readSlot,
   setLaunchAdjust,
 } from "../../../../src/sim/ai/priority/state.js";
 import { TICKS_PER_SECOND } from "../../../../src/sim/ai/time.js";
 import type { AiComponent, AiContext } from "../../../../src/sim/ai/types.js";
-import { add, length, rotate, sub, vec } from "../../../../src/sim/math.js";
+import type { SimEvent } from "../../../../src/sim/events.js";
+import {
+  add,
+  dot,
+  length,
+  normalizeVec,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import { npcStepFactsFor } from "../../../../src/sim/sim.js";
+import { DT } from "../../../../src/sim/time.js";
 import { createShipControl } from "../../../../src/sim/world/control-impl.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
 import { stepView } from "../../../../src/sim/world/view-impl.js";
 import type { WarheadTable } from "../../../../src/sim/world/warheads.js";
-import { killEntity } from "../../../../src/sim/world/world.js";
+import { killEntity, postAiEvent } from "../../../../src/sim/world/world.js";
 import {
   launchAndStep,
   missileWarheads,
@@ -53,7 +67,7 @@ import {
 } from "../../npc/world-support.js";
 
 /** The launcher of a duel stands here, clear of the player at `FAR`. */
-const LAUNCHER_AT = add(FAR, vec(5_000, 0, 0));
+const LAUNCHER_AT = add(FAR, vec(5_000, 0, 1_000));
 
 /** The top speed of both missiles (`shipdata.plist`, `max_flight_speed`). */
 const TOP_SPEED = 750;
@@ -319,5 +333,278 @@ describe("the handler set of the missile", () => {
 
   it("should have its responses in the table the AI runs with", () => {
     expect(PRIORITY_TABLES.responses).toMatchObject(MISSILE_RESPONSES);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The tree and its start
+
+/** The cosine between `missile`'s nose and the way to `target`, both as they are now. */
+function cosineTo(missile: Entity, target: Entity): number {
+  const nose = rotate(missile.orientation, vec(0, 0, -1));
+  return dot(normalizeVec(sub(target.position, missile.position)), nose);
+}
+
+/** The point at `distance` from `from` whose direction has `cosine` to +Z, to the +X side. */
+function pointAt(from: Vec3, distance: number, cosine: number): Vec3 {
+  const across = Math.sqrt(1 - cosine * cosine);
+  return add(from, scale(vec(across, 0, cosine), distance));
+}
+
+/** Where a missile of a Viper that faces +Z at `LAUNCHER_AT` starts. */
+const LAUNCH_POINT = duel().missile.position;
+
+/** A small target at `position`, so that it touches nobody, drifting at `velocity`. */
+function duelAt(position: Vec3, velocity = vec(0, 0, 0)): Duel {
+  const scene = missileWorld();
+  const launcher = spawnShip(scene.world, {
+    specKey: "viper",
+    position: LAUNCHER_AT,
+    orientation: FACING_PLUS_Z,
+    radius: hullRadius("viper"),
+  });
+  const target = spawnShip(scene.world, {
+    specKey: "viper",
+    position,
+    radius: 1,
+  });
+  target.velocity = velocity;
+  const { missile } = launchAndStep(scene, {
+    launcherId: launcher.id,
+    targetId: target.id,
+    missileKey: "EQ_MISSILE",
+  });
+  return { scene, launcher, target, missile };
+}
+
+/** Let `missile` look at its priorities in the next step, whatever its wake. */
+function lookNow(scene: MissileScene, missile: Entity): SimEvent[] {
+  aiOf(missile).wakeTick = scene.player.tick + 1;
+  return stepMissiles(scene, 1);
+}
+
+const kindsOf = (events: readonly SimEvent[]): readonly string[] =>
+  events.map((event) => event.kind);
+
+/** What the missile's own AI and its end own of it: no engine write is in here. */
+function courseOf({ world }: MissileScene, missile: Entity): unknown {
+  return {
+    live: world.store.get(missile.id) === missile,
+    target: missile.nav.targetId,
+    behaviour: missile.nav.behaviour,
+    handlerSet: readSlot(aiOf(missile).params, "hs"),
+    wake: aiOf(missile).wakeTick,
+    ends: world.missileEnds.length,
+  };
+}
+
+describe("the launch adjust is the launch's (oolite-missileAI.js:42-45)", () => {
+  it.each([
+    ["ahead", 1, false],
+    ["abeam", 0, false],
+    ["at exactly -0.8", -0.8, false],
+    ["just beyond", -0.801, true],
+    ["dead astern", -1, true],
+  ])(
+    "should ask for the evasion of a target %s: cosine %d, %s",
+    (_name, cosine, evades) => {
+      const { missile, target } = duelAt(pointAt(LAUNCH_POINT, 100, cosine));
+
+      // The scene, before the rule: the launch point does not depend on the
+      // target, and at the edge the direction is exact.
+      expect(missile.position).toEqual(LAUNCH_POINT);
+      if (cosine === -0.8) expect(cosineTo(missile, target)).toBe(-0.8);
+      else expect(cosineTo(missile, target)).toBeCloseTo(cosine, 6);
+      expect(launchAdjust(aiOf(missile))).toBe(evades);
+    },
+  );
+
+  it("should ask for no evasion of a target at the missile's own place", () => {
+    const { missile, target } = duelAt(LAUNCH_POINT);
+
+    expect(target.position).toEqual(missile.position);
+    expect(launchAdjust(aiOf(missile))).toBe(false);
+  });
+
+  it("should judge a target at rest at the launch, not after the missile's first move", () => {
+    const { scene, missile, target } = duelAt(
+      pointAt(LAUNCH_POINT, 100, -0.79),
+    );
+    const atLaunch = cosineTo(missile, target);
+    stepMissiles(scene, 1);
+    const moved = cosineTo(missile, target);
+
+    expect(atLaunch).toBeGreaterThan(-0.8);
+    expect(moved).toBeLessThan(-0.8);
+    expect(launchAdjust(aiOf(missile))).toBe(false);
+  });
+
+  it("should judge a drifting target at the launch, not after its next move", () => {
+    // It drifts before the launch of the same step reads its place.
+    const drift = vec(500, 0, 0);
+    const { scene, missile, target } = duelAt(
+      sub(pointAt(LAUNCH_POINT, 100, -0.802), scale(drift, DT)),
+      drift,
+    );
+    const atLaunch = cosineTo(missile, target);
+    stepMissiles(scene, 1);
+    const moved = cosineTo(missile, target);
+
+    expect(atLaunch).toBeLessThan(-0.8);
+    expect(moved).toBeGreaterThan(-0.8);
+    expect(launchAdjust(aiOf(missile))).toBe(true);
+  });
+});
+
+describe("the start of the missile's tree (oolite-missileAI.js:31-50)", () => {
+  it.each([false, true])(
+    "should fly at full speed and set its priorities, and leave the launch adjust %s",
+    (adjust) => {
+      const { scene, missile } = duel();
+      missile.nav.desiredSpeed = 150;
+      setLaunchAdjust(aiOf(missile), adjust);
+      expect(isStarted(aiOf(missile))).toBe(false);
+
+      stepMissiles(scene, 1);
+
+      expect(isStarted(aiOf(missile))).toBe(true);
+      expect(readSlot(aiOf(missile).params, "tree")).toBe("missile");
+      expect(missile.nav.desiredSpeed).toBe(TOP_SPEED);
+      expect(launchAdjust(aiOf(missile))).toBe(adjust);
+      // The engine's own delay before the first look: up to a second (:578).
+      const { tick } = scene.player;
+      expect(aiOf(missile).wakeTick).toBeGreaterThan(tick);
+      expect(aiOf(missile).wakeTick).toBeLessThanOrEqual(
+        tick + TICKS_PER_SECOND,
+      );
+    },
+  );
+
+  it("should count the metres the missile flies", () => {
+    const { scene, missile } = duel();
+    let flown = 0;
+    for (let i = 0; i < 20; i += 1) {
+      stepMissiles(scene, 1);
+      flown += missile.speed * DT;
+    }
+
+    expect(flown).toBeGreaterThan(20);
+    expect(missile.odometer).toBeCloseTo(flown, 3);
+  });
+});
+
+describe("the missile's priorities (oolite-missileAI.js:50-83)", () => {
+  /** A missile past its start, with a target ahead and nothing else to do. */
+  function started(): Duel {
+    const scene = duel();
+    stepMissiles(scene.scene, 1);
+    return scene;
+  }
+
+  it("should end first when its range is spent, evasion and target or not", () => {
+    const { scene, missile } = started();
+    setLaunchAdjust(aiOf(missile), true);
+    missile.odometer = 30_001;
+
+    const events = lookNow(scene, missile);
+
+    expect(kindsOf(events)).toContain("missileDestroyed");
+    expect(kindsOf(events)).not.toContain("missileDetonated");
+    expect(scene.world.store.get(missile.id)).toBeUndefined();
+  });
+
+  it("should fly the evasion before it homes, and look again after 2 s", () => {
+    const { scene, missile } = started();
+    setLaunchAdjust(aiOf(missile), true);
+
+    lookNow(scene, missile);
+
+    expect(missile.nav.desiredRange).toBe(100_000);
+    expect(missile.nav.behaviour).toBe("FLY_RANGE_FROM_DESTINATION");
+    expect(launchAdjust(aiOf(missile))).toBe(false);
+    // A wake that falls on a tick fires on the next one (`wakeTickAfter`).
+    const wait = aiOf(missile).wakeTick - scene.player.tick;
+    expect(wait).toBeGreaterThanOrEqual(2 * TICKS_PER_SECOND);
+    expect(wait).toBeLessThanOrEqual(2 * TICKS_PER_SECOND + 1);
+  });
+
+  it("should home on its target, and look again after 5 s", () => {
+    const { scene, missile } = started();
+
+    lookNow(scene, missile);
+
+    expect(missile.nav.behaviour).toBe("INTERCEPT_TARGET");
+    expect(readSlot(aiOf(missile).params, "hs")).toBe("missile");
+    const wait = aiOf(missile).wakeTick - scene.player.tick;
+    expect(wait).toBeGreaterThanOrEqual(5 * TICKS_PER_SECOND);
+    expect(wait).toBeLessThanOrEqual(5 * TICKS_PER_SECOND + 1);
+  });
+
+  it("should end without a blast when it has no target", () => {
+    const { scene, missile, target } = started();
+    killEntity(scene.world, target.id);
+
+    const events = lookNow(scene, missile);
+
+    expect(kindsOf(events)).toContain("missileDestroyed");
+    expect(kindsOf(events)).not.toContain("missileDetonated");
+  });
+});
+
+describe("what a missile hears of other ships", () => {
+  /** An attack on the missile, a call for help and an offence beside it. */
+  function hearOthers({ scene, launcher, target, missile }: Duel): void {
+    const { world } = scene;
+    const to = missile.id;
+    postAiEvent(world, { to, name: "shipAttacked", a: launcher.id });
+    postAiEvent(world, {
+      to,
+      name: "helpRequestReceived",
+      a: target.id,
+      b: launcher.id,
+    });
+    postAiEvent(world, {
+      to,
+      name: "offenceCommittedNearby",
+      a: launcher.id,
+      b: target.id,
+    });
+    stepMissiles(scene, 1);
+  }
+
+  it("should change nothing of its course before its first look", () => {
+    const flight = duel();
+    const { scene, missile, launcher } = flight;
+    stepMissiles(scene, 1);
+    aiOf(missile).wakeTick = scene.player.tick + 60;
+    const course = courseOf(scene, missile);
+    expect(course).toMatchObject({ live: true, handlerSet: null });
+
+    hearOthers(flight);
+
+    expect(courseOf(scene, missile)).toEqual(course);
+    // The engine's own writes (`ENGINE_EFFECTS`) are made all the same: the
+    // primary aggressor and the found target.
+    expect(primaryAggressor(aiOf(missile))).toBe(launcher.id);
+    expect(foundTarget(aiOf(missile))).toBe(launcher.id);
+  });
+
+  it("should change nothing of its course while it homes", () => {
+    const flight = duel();
+    const { scene, missile, target } = flight;
+    stepMissiles(scene, 1);
+    lookNow(scene, missile);
+    const course = courseOf(scene, missile);
+    expect(course).toMatchObject({
+      live: true,
+      target: target.id,
+      behaviour: "INTERCEPT_TARGET",
+      handlerSet: "missile",
+      ends: 0,
+    });
+
+    hearOthers(flight);
+
+    expect(courseOf(scene, missile)).toEqual(course);
   });
 });

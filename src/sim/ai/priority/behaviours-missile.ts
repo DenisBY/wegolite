@@ -31,7 +31,8 @@ export function behaviourMissileInterceptTarget(ctx: AiContext): void {
     self,
     ctx.view.warhead(self)?.proximity ?? DEFAULT_PROXIMITY,
   );
-  ctx.ctl.perform(self, conditionHasTarget(ctx) ? "INTERCEPT_TARGET" : "IDLE");
+  if (conditionHasTarget(ctx)) ctx.ctl.perform(self, "INTERCEPT_TARGET");
+  else ctx.ctl.perform(self, "IDLE");
 }
 
 /** `behaviourMissileSelfDestruct` (`:3787-3789`): the end without a blast. */
