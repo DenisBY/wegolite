@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (c) 2026 Wegolite contributors
+
+/**
+ * The missile scenes (Phase 35, AI-06, CBT-22, plan 35-02): the player in free
+ * flight far from every body, the real NPC flight stats, hulls and bounding
+ * boxes, each with rows for the two missiles, and the warhead table of the
+ * compiled missile catalogue. A missile enters a scene only as it does in play,
+ * through a request and the drain of the world step.
+ */
+
+import { readFileSync } from "node:fs";
+
+import { createPlayerCombatState } from "../../src/sim/combat/state.js";
+import type { PlayerCombatState } from "../../src/sim/combat/state.js";
+import type { HullData, HullTable } from "../../src/sim/combat/hit.js";
+import type { SimEvent } from "../../src/sim/events.js";
+import type { FlightState } from "../../src/sim/flight/state.js";
+import type { StepOptions } from "../../src/sim/flight/step.js";
+import { flightTableFrom, statsFor } from "../../src/sim/npc/stats.js";
+import type { FlightRecord, NpcFlightStats } from "../../src/sim/npc/stats.js";
+import { DEFAULT_FRAGMENT_CHANCE } from "../../src/sim/world/debris.js";
+import type {
+  DebrisBox,
+  DebrisContent,
+  DebrisHull,
+} from "../../src/sim/world/debris.js";
+import type { Entity } from "../../src/sim/world/entity.js";
+import { requestMissileLaunch } from "../../src/sim/world/missile-launch.js";
+import type { MissileLaunchRequest } from "../../src/sim/world/missile-launch.js";
+import type {
+  MissileFacts,
+  WarheadTable,
+} from "../../src/sim/world/warheads.js";
+import { createWorld } from "../../src/sim/world/world.js";
+import type { World } from "../../src/sim/world/world.js";
+import { debrisFixtureWithBoxes } from "./debris-fixture.js";
+import { fullHullTable } from "./hull-table.js";
+import { realNpcFlightTable } from "./npc-flight.js";
+import { playerInFlight, scoopOptions, stepScene } from "./scoop-scenario.js";
+
+/** The fields of a compiled missile record the scenes read. */
+interface MissileCatalogueRecord extends Omit<MissileFacts, "specKey"> {
+  readonly key: string;
+  readonly maxFlightSpeed: number;
+  readonly maxFlightRoll: number;
+  readonly maxFlightPitch: number;
+  readonly thrust: number;
+}
+
+function readGenerated(file: string): unknown {
+  return JSON.parse(
+    readFileSync(
+      new URL(`../../src/content/generated/${file}`, import.meta.url),
+      "utf8",
+    ),
+  );
+}
+
+const RECORDS = readGenerated(
+  "ships-missiles.json",
+) as readonly MissileCatalogueRecord[];
+
+/**
+ * The extremes of the vendored models in Oolite's axes, `oolite_missile.dat`
+ * and `oolite_missile_hardhead.dat` under `third_party/oolite/Models/`: the
+ * compiled missile record carries no bounding box.
+ */
+const MISSILE_BOXES: ReadonlyMap<string, DebrisBox> = new Map([
+  [
+    "missile",
+    {
+      min: { x: -1.59019, y: -1.4583, z: -10.4474 },
+      max: { x: 1.59019, y: 1.4583, z: 10.4474 },
+    },
+  ],
+  [
+    "ecm-proof-missile",
+    {
+      min: { x: -2.1372, y: -2.1372, z: -9.69881 },
+      max: { x: 2.1372, y: 2.1372, z: 9.0355 },
+    },
+  ],
+]);
+
+/** The warhead table of the compiled missile catalogue, by missile type. */
+export function missileWarheads(): WarheadTable {
+  return new Map(
+    RECORDS.map((record): [MissileFacts["missileType"], MissileFacts] => [
+      record.missileType,
+      {
+        specKey: record.key,
+        missileType: record.missileType,
+        blastPower: record.blastPower,
+        blastRadius: record.blastRadius,
+        blastShaping: record.blastShaping,
+        proximity: record.proximity,
+        range: record.range,
+        ecmResponse: record.ecmResponse,
+        radius: record.radius,
+        mass: record.mass,
+        maxEnergy: record.maxEnergy,
+        energyRechargeRate: record.energyRechargeRate,
+      },
+    ]),
+  );
+}
+
+/**
+ * The real flight table with a row for each missile. Throws when a row is
+ * missing or unusable, because `statsFor` answers Oolite's defaults then
+ * without a word.
+ */
+function missileFlightTable(): readonly NpcFlightStats[] {
+  const records: FlightRecord[] = RECORDS.map((record) => ({
+    key: record.key,
+    maxFlightSpeed: record.maxFlightSpeed,
+    maxFlightRoll: record.maxFlightRoll,
+    maxFlightPitch: record.maxFlightPitch,
+    thrust: record.thrust,
+    mass: record.mass,
+    forwardWeapon: "EQ_WEAPON_NONE",
+  }));
+  const table = [...realNpcFlightTable(), ...flightTableFrom(records)];
+  for (const key of ["missile", "ecm-proof-missile"]) {
+    if (statsFor(table, key).specKey !== key) {
+      throw new Error(`the flight table has no usable row for ${key}`);
+    }
+  }
+  return table;
+}
+
+function missileHullTable(): HullTable {
+  const table = new Map<string, HullData>(fullHullTable());
+  const hulls = readGenerated("ships-missile-hulls.json") as readonly (Pick<
+    HullData,
+    "collisionRadius" | "octree"
+  > & { readonly key: string })[];
+  for (const { key, collisionRadius, octree } of hulls) {
+    table.set(key, { collisionRadius, octree });
+  }
+  return table;
+}
+
+function missileDebris(): DebrisContent {
+  const base = debrisFixtureWithBoxes();
+  const hulls = new Map<string, DebrisHull>(base.hulls);
+  for (const record of RECORDS) {
+    const boundingBox = MISSILE_BOXES.get(record.key);
+    if (boundingBox === undefined) {
+      throw new Error(`no bounding box for ${record.key}`);
+    }
+    hulls.set(record.key, {
+      mass: record.mass,
+      fragmentChance: DEFAULT_FRAGMENT_CHANCE,
+      boundingBox,
+    });
+  }
+  return { ...base, hulls };
+}
+
+const FLIGHT = missileFlightTable();
+const HULLS = missileHullTable();
+const DEBRIS = missileDebris();
+const WARHEADS = missileWarheads();
+
+/** A world with the player in flight and what `stepSim` needs to step it. */
+export interface MissileScene {
+  readonly player: FlightState;
+  readonly world: World;
+  readonly combat: PlayerCombatState;
+  readonly options: StepOptions;
+}
+
+export interface MissileWorldOptions {
+  readonly worldSeed?: number;
+  /** The player's flight speed in m/s; 0 by default. */
+  readonly playerSpeed?: number;
+  /** Replaces the real warhead table; null steps the world without one. */
+  readonly warheads?: WarheadTable | null;
+}
+
+/** An empty world: the player at `FAR` (`./scoop-scenario.ts`), facing -Z. */
+export function missileWorld(options: MissileWorldOptions = {}): MissileScene {
+  const { worldSeed = 1, playerSpeed = 0, warheads = WARHEADS } = options;
+  const base = scoopOptions();
+  if (base.combat === undefined) throw new Error("the scene has no combat");
+  return {
+    player: playerInFlight(playerSpeed),
+    world: createWorld(worldSeed),
+    combat: createPlayerCombatState(),
+    options: {
+      ...base,
+      npcFlight: FLIGHT,
+      ...(warheads === null ? {} : { warheads }),
+      combat: { ...base.combat, hulls: HULLS, debris: DEBRIS },
+    },
+  };
+}
+
+/** `ticks` steps of the whole simulation with no input, and their events. */
+export function stepMissiles(scene: MissileScene, ticks: number): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let i = 0; i < ticks; i += 1) {
+    events.push(
+      ...stepScene(scene.player, scene.world, scene.combat, scene.options),
+    );
+  }
+  return events;
+}
+
+/** The live missiles, ascending by id. */
+export function missilesOf(world: World): Entity[] {
+  return world.store.live.filter((entity) => entity.kind === "missile");
+}
+
+/**
+ * Request a launch and step the scene `ticks` times, the step of the launch
+ * included. Throws when the drain spawned no missile, or more than one: a
+ * request that must be refused is pushed and stepped by the test itself.
+ */
+export function launchAndStep(
+  scene: MissileScene,
+  request: MissileLaunchRequest,
+  ticks = 1,
+): { readonly missile: Entity; readonly events: readonly SimEvent[] } {
+  const before = new Set(missilesOf(scene.world).map((entity) => entity.id));
+  requestMissileLaunch(scene.world, request);
+  const events = stepMissiles(scene, 1);
+  const [missile, ...others] = missilesOf(scene.world).filter(
+    (entity) => !before.has(entity.id),
+  );
+  if (missile === undefined || others.length > 0) {
+    throw new Error(
+      `the drain spawned ${String(missile === undefined ? 0 : others.length + 1)} missiles for one request`,
+    );
+  }
+  events.push(...stepMissiles(scene, ticks - 1));
+  return { missile, events };
+}

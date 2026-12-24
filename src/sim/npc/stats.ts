@@ -42,6 +42,7 @@ import type {
 } from "../world/population/plan.js";
 import type { AutoAiTable } from "../world/population/spawn.js";
 import type { ShipMass } from "../world/ship-field.js";
+import type { WarheadTable } from "../world/warheads.js";
 import {
   DEFAULT_MAX_FLIGHT_PITCH,
   DEFAULT_MAX_FLIGHT_ROLL,
@@ -484,6 +485,11 @@ export interface NpcStepFacts {
   readonly flight?: readonly NpcFlightStats[];
   /** The Phase 12 compiled masses, the fallback of `massFor`. */
   readonly masses?: readonly ShipMass[];
+  /**
+   * The compiled missile facts by type (Phase 35, `StepOptions.warheads`);
+   * absent with traffic off, and then no missile is launched.
+   */
+  readonly warheads?: WarheadTable;
   /** The priority AI's system facts; absent until the app supplies them (plan 23-24). */
   readonly system?: AiSystemFacts;
   /** The player's locked ident target; absent when none is locked. */

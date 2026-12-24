@@ -440,6 +440,23 @@ export function canCollide(entity: Entity): boolean {
   );
 }
 
+/**
+ * Whether a body of `kind` flies on its own thrust and is braked, hit and
+ * tracked as a ship: a ship and a missile, which Oolite makes of the one class
+ * `ShipEntity`. A station never flies here, and cargo and wreckage drift.
+ */
+export function isCraftKind(kind: EntityKind): boolean {
+  switch (kind) {
+    case "ship":
+    case "missile":
+      return true;
+    case "station":
+    case "cargo":
+    case "wreckage":
+      return false;
+  }
+}
+
 /** What a caller supplies to spawn an entity. */
 export interface SpawnInit {
   kind: EntityKind;

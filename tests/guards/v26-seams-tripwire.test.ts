@@ -15,11 +15,15 @@
  *
  * - (a) the event name `shipHitByECM`, a handler's key or a posted name,
  *   outside `src/sim/ai/types.ts` (Phase 35);
- * - (b) `MISSILE_TREE_ID` outside `src/sim/ai/priority/trees.ts` (Phase 35);
+ * - (b) `MISSILE_TREE_ID` outside `src/sim/ai/priority/trees.ts` and
+ *   `src/sim/ai/priority.ts`, whose `createMissileAi` builds the record of a
+ *   launched missile (plan 35-02) (Phase 35);
  * - (c) `launchAdjust` or `setLaunchAdjust` outside
  *   `src/sim/ai/priority/state.ts` (Phase 35);
  * - (d) an object literal with the kind `"missile"` under `src/sim/` outside
- *   `src/sim/world/ids.ts`, where the kind is declared (Phase 35);
+ *   `src/sim/world/ids.ts`, where the kind is declared, and
+ *   `src/sim/world/missile-launch.ts`, the one place that spawns a missile
+ *   (plan 35-02) (Phase 35);
  * - (e) `ecmBlasts`, read or written, outside the four world modules
  *   (`WORLD_CODEC`: `world.ts`, `serialize.ts`, `snapshot.ts` and
  *   `sanitize.ts` of `src/sim/world/`) (Phase 37);
@@ -88,10 +92,14 @@ const REPO_ROOT = process.cwd();
 
 const EVENT_HOME = "src/sim/ai/types.ts";
 const TREE_HOME = "src/sim/ai/priority/trees.ts";
+/** Builds the record of a launched missile (`createMissileAi`, plan 35-02). */
+const TREE_BUILDER = "src/sim/ai/priority.ts";
 const AI_STATE = "src/sim/ai/priority/state.ts";
 /** The packed state and the rule that leaves the key out at its defaults. */
 const MSL_HOMES: readonly string[] = [AI_STATE, EVENT_HOME];
 const KIND_HOME = "src/sim/world/ids.ts";
+/** The one place that spawns a missile (plan 35-02). */
+const LAUNCH_HOME = "src/sim/world/missile-launch.ts";
 const ENTITY_MODULE = "src/sim/world/entity.ts";
 const PLAYER_STATE = "src/sim/combat/state.ts";
 const RNG = "src/sim/rng.ts";
@@ -112,9 +120,9 @@ const RETIRE =
   "the phase that adds the producer or the reader removes or narrows this rule in the same commit (tests/guards/v26-seams-tripwire.test.ts)";
 
 const EVENT_RULE = `(a) the event name "shipHitByECM" is used outside ${EVENT_HOME}: Phase 35 (AI-06) owes the missile's handler set with responseComponent_missile_shipHitByECM (oolite-priorityai.js:4967, :5669), and Phase 37 (CBT-10) the post from each pulse of a blast (OOECMBlastEntity.m:75-88); the name has no handler and no post before them; ${RETIRE}`;
-const TREE_RULE = `(b) MISSILE_TREE_ID is used outside ${TREE_HOME}: Phase 35 (AI-06) owes the missile tree of oolite-missileAI.js and joins the id to TREE_IDS; no tree answers to the id before it; ${RETIRE}`;
+const TREE_RULE = `(b) MISSILE_TREE_ID is used outside ${TREE_HOME} and ${TREE_BUILDER}, whose createMissileAi gives a launched missile its record: Phase 35 (AI-06) owes the missile tree of oolite-missileAI.js and joins the id to TREE_IDS; no tree answers to the id before it; ${RETIRE}`;
 const LAUNCH_ADJUST_RULE = `(c) launchAdjust or setLaunchAdjust is used outside ${AI_STATE}: Phase 35 (AI-06) owes the writer at the missile's spawn (oolite-missileAI.js:42-45) and the reader with its clear (conditionMissileNeedsLaunchEvasion and configurationMissileAdjustLaunch, oolite-priorityai.js:4373) together; ${RETIRE}`;
-const MISSILE_KIND_RULE = `(d) an object literal with the kind "missile" under ${SIM_PREFIX} outside ${KIND_HOME}: Phase 35 (AI-06, CBT-22) owes the missile's flight, blast and kill path with the first spawn of one, and a verdict for every site of 34-PHASE35-TABLES.md section 1; nothing spawns a missile before it; ${RETIRE}`;
+const MISSILE_KIND_RULE = `(d) an object literal with the kind "missile" under ${SIM_PREFIX} outside ${KIND_HOME} and ${LAUNCH_HOME}, the one place that spawns a missile: Phase 35 (AI-06, CBT-22) owes the missile's flight, blast and kill path, and a verdict for every site of 34-PHASE35-TABLES.md section 1; a second spawn path would pass by the launch's checks; ${RETIRE}`;
 const ECM_BLASTS_RULE = `(e) ecmBlasts is read or written outside the four world modules (${WORLD_CODEC.join(", ")}): Phase 37 (CBT-10) owes the producer and the pulse step of World.ecmBlasts. At the bound of the list the launch point refuses a new blast at MAX_ECM_BLASTS and reports it, never the sanitizer, which only cuts a forged list; a spent blast is removed in the tick of its last pulse, because an entry with 0 pulses left is not legal state; and the guard tests/guards/world-record-repair.test.ts sees a push and an assignment, not a write through an index or an alias; ${RETIRE}`;
 const ECM_DUE_RULE = `(g) ecmDueTick or setEcmDueTick is read or written outside ${AI_STATE} and the four world modules (${WORLD_CODEC.join(", ")}): Phase 38 (AI-18) owes the reaction delay of a ship's and of the station's E.C.M. with its writer and its reader together; on the station an absent tick means that no timer runs and 0 is a value; ${RETIRE}`;
 const ECMPROOF_RULE = `(h) forkSeed is called with the reserved v2.6 purpose "ecmproof" outside ${RNG}: Phase 35 (CBT-22) owes the hardened missile's answer to a pulse (_ecmProofMissileResponse, oolite-missileAI.js:88-105) as the purpose's one consumer, and names it in the purpose doc of ${RNG}; ${RETIRE}`;
@@ -169,7 +177,7 @@ const TOKEN_RULES: readonly TokenRule[] = [
     rule: EVENT_RULE,
   },
   {
-    watches: outside(TREE_HOME),
+    watches: outside(TREE_HOME, TREE_BUILDER),
     token: word("MISSILE_TREE_ID"),
     rule: TREE_RULE,
   },
@@ -179,7 +187,8 @@ const TOKEN_RULES: readonly TokenRule[] = [
     rule: LAUNCH_ADJUST_RULE,
   },
   {
-    watches: (path) => path.startsWith(SIM_PREFIX) && path !== KIND_HOME,
+    watches: (path) =>
+      path.startsWith(SIM_PREFIX) && outside(KIND_HOME, LAUNCH_HOME)(path),
     token: /\bkind\b["'`]?\??\s*:\s*["'`]missile["'`]/g,
     rule: MISSILE_KIND_RULE,
   },
@@ -378,8 +387,10 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     for (const path of [
       EVENT_HOME,
       TREE_HOME,
+      TREE_BUILDER,
       AI_STATE,
       KIND_HOME,
+      LAUNCH_HOME,
       ENTITY_MODULE,
       PLAYER_STATE,
       RNG,
@@ -404,12 +415,14 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
       token.test(withoutComments(sourceOf(tree, path)));
     expect(homeHolds(EVENT_HOME, /"shipHitByECM"/)).toBe(true);
     expect(homeHolds(TREE_HOME, /\bMISSILE_TREE_ID = "missile"/)).toBe(true);
+    expect(homeHolds(TREE_BUILDER, /\bMISSILE_TREE_ID\b/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetLaunchAdjust\b/)).toBe(true);
     expect(homeHolds(AI_STATE, /\bsetEcmDueTick\b/)).toBe(true);
     for (const path of MSL_HOMES) {
       expect(homeHolds(path, /"msl"/), path).toBe(true);
     }
     expect(homeHolds(KIND_HOME, /"missile"/)).toBe(true);
+    expect(homeHolds(LAUNCH_HOME, /\bkind: "missile"/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bnextMissileTick\b/)).toBe(true);
     expect(homeHolds(ENTITY_MODULE, /\bhasEcm\b/)).toBe(true);
     for (const member of Object.keys(PLAYER_MEMBER_RULES)) {
@@ -491,8 +504,8 @@ describe("the v2.6 seams wait for their producers and readers (tripwire, plan 34
     }
   });
 
-  it("(b) should fail on MISSILE_TREE_ID outside the tree ids", () => {
-    const path = "src/sim/ai/priority.ts";
+  it("(b) should fail on MISSILE_TREE_ID outside the tree ids and the record's builder", () => {
+    const path = "src/sim/ai/registry.ts";
     const found = violationsOf(tree, path, [
       'import { MISSILE_TREE_ID } from "./priority/trees.js";',
       "export const tree = MISSILE_TREE_ID;",

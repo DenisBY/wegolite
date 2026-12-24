@@ -31,7 +31,12 @@ import { HANDLER_SETS, STANDARD_SET_IDS } from "./priority/handlers.js";
 import type { HandlerSet } from "./priority/handlers.js";
 import { RESPONSES, STANDARD_KILL_ENTRY } from "./priority/responses.js";
 import { writeEntry, writeSlot } from "./priority/state.js";
-import { SHUTTLE_TREE_ID, TREE_STARTS, TREES } from "./priority/trees.js";
+import {
+  MISSILE_TREE_ID,
+  SHUTTLE_TREE_ID,
+  TREE_STARTS,
+  TREES,
+} from "./priority/trees.js";
 
 export {
   priorityOnEvent,
@@ -93,12 +98,14 @@ export const priorityAi = makePriorityAi(PRIORITY_TABLES);
  * gate's draw for an unarmed ship with energy and a target in aim
  * (`ShipEntity.m:9944-9966`; the fire oracle case
  * `gate-unarmed-positive-energy-takes-the-draw-and-never-fires`). Written at
- * creation, a ship spawned or launched later carries it too.
+ * creation, a ship spawned or launched later carries it too. Only a missile is
+ * built without it (`mayFire` false, `createMissileAi`).
  */
 export function createPriorityAi(
   tree: string,
   dueTick: number,
   maxEscorts = 0,
+  mayFire = true,
 ): AiComponent {
   const ai: AiComponent = {
     aiKey: "priority",
@@ -106,7 +113,7 @@ export function createPriorityAi(
     wakeTick: 0,
     nextThinkTick: dueTick,
   };
-  writeSlot(ai.params, "fire", true);
+  if (mayFire) writeSlot(ai.params, "fire", true);
   if (maxEscorts !== 0) writeEntry(ai, "maxEscorts", maxEscorts);
   return ai;
 }
@@ -126,4 +133,16 @@ export function createPriorityAi(
  */
 export function createShuttleAi(dueTick: number): AiComponent {
   return createPriorityAi(SHUTTLE_TREE_ID, dueTick);
+}
+
+/**
+ * A priority AI record for the missile's tree (`oolite-missileAI.js`, AI-06),
+ * its initialisation think due at `dueTick`. It carries no `fire` param: a
+ * missile has no weapon, so its steering asks for no shot.
+ *
+ * Its one caller is the launch, `src/sim/world/missile-launch.ts`, listed with
+ * its flag story in `tests/guards/priority-ai-unspawned.test.ts`.
+ */
+export function createMissileAi(dueTick: number): AiComponent {
+  return createPriorityAi(MISSILE_TREE_ID, dueTick, 0, false);
 }

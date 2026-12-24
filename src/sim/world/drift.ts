@@ -42,6 +42,7 @@ import type { Quat, Vec3 } from "../math.js";
 import { hasCutThrustToLand } from "../npc/behaviours/land.js";
 import { statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
+import { isCraftKind } from "./entity.js";
 import type { BuoyState, Entity } from "./entity.js";
 import { NO_ENTITY } from "./ids.js";
 import type { EntityId } from "./ids.js";
@@ -198,10 +199,10 @@ export function brakeShipDrift(
 
 /**
  * The ship drift pass: one ascending pass over a length snapshot of the live
- * store. Every live, non-dead `ship` with a non-zero velocity is braked with its
- * kind's thrust (`statsFor`, Oolite's default for a kind with no row) and then
- * moved by the braked velocity. A ship at rest is never written; cargo and
- * wreckage keep their own debris drift (`stepDebris`).
+ * store. Every live, non-dead ship or missile (`isCraftKind`) with a non-zero
+ * velocity is braked with its kind's thrust (`statsFor`, Oolite's default for a
+ * kind with no row) and then moved by the braked velocity. A ship at rest is
+ * never written; cargo and wreckage keep their own debris drift (`stepDebris`).
  *
  * A ship in tow (an escape capsule, `TRACTORED`, plan 32-08) is moved but not
  * braked: Oolite's tractor leaves its thrust at 0 (`ShipEntity.m:3799-3802`).
@@ -227,7 +228,8 @@ export function stepShipDrift(
   const n = live.length;
   for (let i = 0; i < n; i += 1) {
     const entity = live[i];
-    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    if (entity === undefined || entity.dead) continue;
+    if (!isCraftKind(entity.kind)) continue;
     const v: unknown = entity.velocity;
     if (typeof v !== "object" || v === null) continue;
     if (isZero(entity.velocity)) continue;
