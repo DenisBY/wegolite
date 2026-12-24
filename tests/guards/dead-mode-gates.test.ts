@@ -232,6 +232,12 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // waiting launch), never toward a launch into the player; reviewed
   // 2026-12-02.
   "src/sim/world/departure.ts": 1,
+  // A missile launch (plan 35-17). As the launcher, a "docked", "dead" or
+  // "escapePod" player is refused; as the target, a "docked" or "dead" one, the
+  // scanner's rule (`view-impl.ts`), so a pod can be aimed at. "launching" and
+  // "inFlight" pass both. A later mode would pass both too: review it here.
+  // New comparisons, all positive; reviewed 2026-12-24.
+  "src/sim/world/missile-launch.ts": 0,
   // A burnt-out wreck's blast (plan 23-29, `heatDeathBlastContext`) pushes
   // the player only when "inFlight", the kills' rule (`../combat/step.ts`):
   // "launching" is kept unpushed (FIDELITY E-147, Phase 23 D-07), and

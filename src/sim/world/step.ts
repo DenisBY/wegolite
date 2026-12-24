@@ -370,7 +370,7 @@ export function stepWorld(
   // The missile launches asked for since the last step (Phase 35, AI-06), at
   // the same point for the same reasons: a new missile neither moved nor
   // thought in this step, and its tracking curve starts below.
-  releaseMissiles(world, player, npc, tick, events);
+  releaseMissiles(world, player, npc, tick, events, getView);
   // Oolite's `addTarget:` restarts the target's tracking curve when the target
   // is set (ShipEntity.m:8659-8665). `setTarget` leaves the start pending, and
   // it runs here, after the final drain and before anything moves, so it samples

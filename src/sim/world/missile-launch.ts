@@ -21,10 +21,21 @@
  * - Its owner is the launcher and it joins no group (`:10640-10661`).
  * - Its AI is the missile's tree, first due on the next tick.
  *
- * The launcher's load is not touched and not asked here: a request is a
- * missile that has already left its owner's list.
+ * Requests are served by ascending launcher id, then in the order in which one
+ * launcher made them, so the ids of the new missiles do not depend on the
+ * order of the thinks.
  *
- * Total: a request that cannot be served spawns nothing and changes nothing;
+ * What refuses a launch here (`:10580-10596`, in Oolite's order): no target or
+ * one without a presence in space (`:10580`) and a target beyond the scanner
+ * range (`:10589`); then a missile type without a warhead row (Oolite's
+ * unknown role, `:10613-10614`) and a full store. The caller owns the rest:
+ * the time between two launches (`missile_launch_time`, `:10573`), an empty
+ * load (`missiles <= 0`, `:10580`), a target that jams the scanner (`:10592`)
+ * and the missile's removal from the load (`:10618`), in Phases 36 and 38.
+ * Cloaks (`:10585`) do not exist here. So the launcher's load is neither asked
+ * nor changed, and the caller learns the outcome from the store.
+ *
+ * Total: a refused request spawns nothing and changes nothing, without a word;
  * no function here throws.
  */
 
@@ -32,7 +43,8 @@ import { createMissileAi } from "../ai/priority.js";
 import { wegoliteShipBox } from "../dock/corridor.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
-import { add, rotate, scale, vec } from "../math.js";
+import { SCANNER_MAX_RANGE } from "../flight/torus.js";
+import { add, lengthSquared, rotate, scale, sub, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { playerCollisionRadius, statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
@@ -43,6 +55,7 @@ import { MAX_ENTITIES, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import { isMissileKey } from "./limits.js";
 import type { MissileKey } from "./limits.js";
+import type { BodyView, WorldView } from "./view.js";
 import { spawnEntity } from "./world.js";
 import type { World } from "./world.js";
 
@@ -91,29 +104,60 @@ export interface MissileLauncher {
   readonly radius: number;
 }
 
-/** The launcher `id`: the player, or a live entity of the store. */
+/**
+ * The launcher `id`: a live entity of the store, or the player, but not one
+ * that is docked, dead or in its escape pod.
+ */
 function launcherOf(
   world: World,
   player: FlightState,
   id: EntityId,
 ): (MissileLauncher & { readonly speed: number }) | undefined {
   if (id !== PLAYER_ID) return world.store.get(id);
+  const { mode } = player;
+  if (mode === "docked" || mode === "dead" || mode === "escapePod") {
+    return undefined;
+  }
   return {
     specKey: DOPPELGANGER_SPEC_KEY,
     position: player.position,
     orientation: player.orientation,
     speed: player.speed,
-    radius: playerCollisionRadius(player.mode),
+    radius: playerCollisionRadius(mode),
   };
 }
 
-/** The position of the target `id`: the player's, or a live entity's. */
-function targetPositionOf(
-  world: World,
+/**
+ * The target `id` of a launch by `launcherId`: a body in space other than the
+ * launcher. The planet, the sun and a wreck are `CLASS_NO_DRAW`
+ * (`ShipEntity.m:10580`); a docked or dead player is no valid target
+ * (`isValidTarget`, `:8638-8656`).
+ */
+function targetOf(
+  view: WorldView,
   player: FlightState,
+  launcherId: EntityId,
   id: EntityId,
-): Vec3 | undefined {
-  return id === PLAYER_ID ? player.position : world.store.get(id)?.position;
+): BodyView | undefined {
+  if (id === launcherId) return undefined;
+  if (
+    id === PLAYER_ID &&
+    (player.mode === "docked" || player.mode === "dead")
+  ) {
+    return undefined;
+  }
+  const body = view.body(id);
+  return body?.scanClass === "CLASS_NO_DRAW" ? undefined : body;
+}
+
+/**
+ * Whether `target` is in scanner range of `launcher`, the edge included:
+ * Oolite refuses with a strict greater-than (`ShipEntity.m:10589`). False for a
+ * distance that is not a number.
+ */
+function inScannerRange(launcher: Vec3, target: Vec3): boolean {
+  const range = SCANNER_MAX_RANGE;
+  return lengthSquared(sub(target, launcher)) <= range * range;
 }
 
 /** `launcher`'s bounding box in Wegolite's axes; without a hull row its collision sphere's. */
@@ -162,9 +206,10 @@ export function missileLaunchPose(
 }
 
 /**
- * Serve and empty the launch queue: one missile per request that can be
- * served, in the order of the requests. A launcher or a target that is gone, a
- * missile type without a warhead row and a full store refuse the launch.
+ * Serve and empty the launch queue: one missile per request that nothing
+ * refuses, by ascending launcher id and then in the order of the requests. The
+ * module doc lists the refusals. `getView` is the step's view, which also knows
+ * the main station and the buoys as targets.
  */
 export function releaseMissiles(
   world: World,
@@ -172,12 +217,16 @@ export function releaseMissiles(
   npc: NpcStepFacts | undefined,
   tick: number,
   events: SimEvent[],
+  getView: () => WorldView,
 ): void {
   if (world.missileLaunches.length === 0) return;
-  const requests = world.missileLaunches.slice();
+  // The sort is stable, so one launcher's requests keep their order.
+  const requests = world.missileLaunches
+    .slice()
+    .sort((a, b) => a.launcherId - b.launcherId);
   world.missileLaunches.length = 0;
   for (const request of requests) {
-    releaseMissile(world, player, npc, tick, events, request);
+    releaseMissile(world, player, npc, tick, events, getView(), request);
   }
 }
 
@@ -187,14 +236,17 @@ function releaseMissile(
   npc: NpcStepFacts | undefined,
   tick: number,
   events: SimEvent[],
+  view: WorldView,
   { launcherId, targetId, missileKey }: MissileLaunchRequest,
 ): void {
-  const facts = npc?.warheads?.get(missileKey);
   const launcher = launcherOf(world, player, launcherId);
-  const aim = targetPositionOf(world, player, targetId);
-  if (facts === undefined || launcher === undefined || aim === undefined) {
-    return;
-  }
+  if (launcher === undefined) return;
+  const target = targetOf(view, player, launcherId, targetId);
+  if (target === undefined) return;
+  const aim = target.position;
+  if (!inScannerRange(launcher.position, aim)) return;
+  const facts = npc?.warheads?.get(missileKey);
+  if (facts === undefined) return;
   const nose = rotate(launcher.orientation, LOCAL_FORWARD);
   const spawned = spawnEntity(
     world,
@@ -221,6 +273,7 @@ function releaseMissile(
     },
     tick,
   );
+  // A full store, or a launcher whose pose is not finite.
   if (!spawned.ok) return;
   const { id, nav } = spawned.entity;
   // `addTarget:` (`ShipEntity.m:10664`). It restarts the tracking curve, which
