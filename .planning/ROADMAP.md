@@ -291,7 +291,7 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. A missile launched by a test, for the player or for an NPC, homes on its target as recorded in headless Oolite, within a tolerance fixed first, and ends in each of Oolite's ways: a blast when the gap between the hulls falls below 25 m or the target disappears while the missile homes, and no blast when the target is beyond 32,000 m or lost before homing starts, its 30,000 m are spent, it is shot down, it touches a hull before its trigger or it meets the planet or the sun.
   2. A detonation hurts every ship in reach by Oolite's shaped formula, the launcher, the main station, pods, capsules and other missiles included; a standard missile hit by an E.C.M. event ends without a blast and a hardened one responds by Oolite's chance; in a salvo, a missile destroyed by an earlier blast of the same tick does not detonate.
-  3. The struck shield and the cause of death come from the missile, while the kill, the bounty, the offence and the AI's anger go to the launcher; when the launcher is already gone nobody is credited or marked, as in Oolite; each consumer has its own test, and each included `kind` gate (laser, ident, collision, drift, ledger, kill, contacts) has a test that steps a full world.
+  3. The struck shield and the cause of death come from the missile, while the kill, the bounty, the offence and the AI's anger go to the launcher; when the launcher is already gone no launcher is credited or marked, because the missile itself then counts as the attacker, as in Oolite; each consumer has its own test, and each included `kind` gate (laser, ident, collision, drift, ledger, kill, contacts) has a test that steps a full world.
   4. The world hash is equal at 30, 60 and 144 Hz and after a snapshot and restore with a missile in flight, and the 20-seed, collisions and traffic runs are unmoved.
   5. The missile's hull, its scanner blip in Oolite's missile colour and its explosion are visible in the browser, and the full anarchy with missiles in flight, measured on the remote, stays within 80 draw calls.
 
@@ -302,11 +302,11 @@ Plans:
 **Pitfalls to address**: 2 (two identities of a blast), 3 (kind gates), 4 (the authored warhead, bystanders, the station), 5 (frame step and hidden state), 6 (salvo order), 7 (fuse, contact before trigger), 10 (tripwire case (e)), 12 (missiles that outlive their world)
 **Decisions to settle**: the blast position (the pose when the range event was posted, or one tick later with a FIDELITY row), after the measurement; whether the player's own blast makes the player an offender in every case Oolite's source suggests, measured before it is ported
 **Todos**: `2026-11-26-npc-variant-family-instancing.md` (its trigger, new render keys, fires: re-measure only, build only over budget, and reword the trigger), `2026-12-22-new-ship-destination-default.md` (check that the missile sets its own destination)
-**Plans:** 21 plans
+**Plans:** 23 plans
 
 Plans:
 **Wave 1**
-- [ ] 35-01-PLAN.md — headless-Oolite probes (dock, jump, far, planet, sun; volley, lock, friendly fire) and the number fixtures with their tolerances
+- [ ] 35-01-PLAN.md — the starting state on record, headless-Oolite probes (dock, jump, far, planet, sun; volley, lock, friendly fire) and the number fixtures with their tolerances
 - [ ] 35-02-PLAN.md — tracer: a requested missile leaves through the one launch point, at Oolite's place for every hull
 - [ ] 35-03-PLAN.md — the owner's "Fireball" in both looks, as one instanced sprite mesh of its own
 
@@ -322,13 +322,14 @@ Plans:
 - [ ] 35-20-PLAN.md — a missile can be shot down: the laser's gate, the kill path, its event, wreckage and push
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 35-07-PLAN.md — a missile's own ends: the queue, the pose before the move, blast records, one event each; an early 20-seed run
+- [ ] 35-07-PLAN.md — a missile's own ends: the order of the tick, the queue, the pose before the move, blast records, one event each; an early 20-seed run
 - [ ] 35-08-PLAN.md — the test launch behind a build-time define, its guards and the production smoke
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 35-09-PLAN.md — Oolite's missile AI as a tree, and the first flights from launch to blast
 - [ ] 35-10-PLAN.md — every consumer of a blast reads the right identity; the player's own blast (D-04) and an NPC's (D-05)
 - [ ] 35-11-PLAN.md — the event router draws both looks and loads their textures at the first launch
+- [ ] 35-22-PLAN.md — staged bursts and counts of missiles, hulls and bursts on the test hook; the burst's shader in a first real browser
 
 **Wave 6** *(blocked on Wave 5 completion)*
 - [ ] 35-12-PLAN.md — the answer to an E.C.M. pulse, and every end the missile decides, in a full world
@@ -336,10 +337,13 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 35-14-PLAN.md — equal hashes at 30, 60 and 144 Hz and after a restore at every tick; restored ids; the world's boundaries
-- [ ] 35-15-PLAN.md — hull, blip and explosion in the browser, the anarchy with missiles, the frame time of a salvo, FIDELITY
+- [ ] 35-15-PLAN.md — hull, blip and explosion in the browser, the anarchy with missiles, FIDELITY
 - [ ] 35-21-PLAN.md — the ends decided from outside, with every gate open; the seven named gates; the collisions run
 
 **Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 35-23-PLAN.md — the frame time of four detonations and of the first burst on the GPU
+
+**Wave 9** *(blocked on Wave 8 completion)*
 - [ ] 35-16-PLAN.md — the acceptance reruns, the phase gate and CI on the milestone's draft branch
 
 ### Phase 36: Player Missiles

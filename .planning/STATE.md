@@ -5,7 +5,7 @@ milestone_name: Missiles and ECM
 current_phase: 35
 current_phase_name: Missile Flight and Blast
 status: executing
-stopped_at: Phase 35 planned (21 plans, 8 waves), plan checker passed; cross-AI plan review before execution
+stopped_at: Phase 35 replanned after review round 1 (23 plans, 9 waves); narrow review of the revision before execution
 last_updated: "2026-12-24T13:09:48.719Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 34 complete, transitioned to Phase 35

@@ -260,7 +260,7 @@ From the tables, rechecked: `combat/step.ts:890`, `collide.ts:521/525/724`, `ide
 
 - **AI faulted:** a missile without a working AI would coast forever. Remove it on the next tick as an end without a blast.
 - **Store full:** `spawnEntity` answers `storeFull`; the drain then posts no events and the load keeps its missile.
-- **Launcher gone:** `creditedKiller` and `isAttacker` already answer "nobody" for a missing id [VERIFIED: src/sim/world/offence.ts:161-165]. Oolite makes the missile responsible; the visible effect is the same: no bounty, no offence.
+- **Launcher gone:** `creditedKiller` and `isAttacker` already answer "nobody" for a missing id [VERIFIED: src/sim/world/offence.ts:161-165]. Oolite makes the missile responsible. Corrected in review round 1 (R1-6): the missile is still alive while the reactions run, so `isAttacker` accepts it, police and the station do hear the offence, and a clean victim can be marked by the role swap; no launcher is credited or marked. The table in 35-10-PLAN.md is the reference.
 - **World boundaries:** jump, docking, ejection, death and new game discard the world, so a missile in flight ends with it (pitfall 12). Assert it once per boundary.
 - **Restored ids:** `targetId` and `ownerId` are not checked against `nextId`. Recommend adding the check for kind `"missile"` only, as `ecmBlastOwner` has it.
 - **`nav.destination`** defaults to the spawn point in our code. The missile reads a destination only during launch evasion, and the tree sets it first. A test asserts it (todo `new-ship-destination-default`).
