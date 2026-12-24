@@ -3193,6 +3193,13 @@ export function replayTimeline(
       startSelfDestruct: (id) => {
         if (id === s.id) log.calls.push("startSelfDestruct");
       },
+      // Phase 35: the ends of a missile; no recorded oracle has one.
+      detonate: (id) => {
+        if (id === s.id) log.calls.push("detonate");
+      },
+      selfDestruct: (id) => {
+        if (id === s.id) log.calls.push("selfDestruct");
+      },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };
   };

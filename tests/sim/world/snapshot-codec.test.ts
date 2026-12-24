@@ -2552,6 +2552,23 @@ describe("snapshotWorld refusals", () => {
     expect(reasonOfSnapshot(world)).toBe("ok");
   });
 
+  it("refuses a missile's end that is not carried out", () => {
+    const world = richWorld();
+    world.missileEnds.push({
+      id: 101,
+      blast: true,
+      pose: {
+        position: vec(0, 0, 0),
+        orientation: identity(),
+        speed: 0,
+        drift: vec(0, 0, 0),
+      },
+    });
+    expect(reasonOfSnapshot(world)).toBe("queue-not-empty");
+    world.missileEnds.length = 0;
+    expect(reasonOfSnapshot(world)).toBe("ok");
+  });
+
   it("refuses an unserved missile launch", () => {
     const world = richWorld();
     world.missileLaunches.push({

@@ -1393,6 +1393,21 @@ describe("the wreckage of a missile (Phase 35, AI-06)", () => {
     },
   );
 
+  it("posts missileDetonated instead of missileDestroyed for a missile that detonated", () => {
+    const world = createWorld(1);
+    const { id } = missile(world, "missile", vec(1, 2, 3));
+    const events: SimEvent[] = [];
+    expect(killShip(world, id, NO_ENTITY, events, undefined, true)).toBe(true);
+    expect(events).toEqual([
+      {
+        kind: "missileDetonated",
+        missile: id,
+        position: vec(1, 2, 3),
+        forward: vec(0, 0, -1),
+      },
+    ]);
+  });
+
   it("ends without its hull row too: its event, no wreckage and no push (T-35-49)", () => {
     const hulls = new Map(content.hulls);
     hulls.delete("missile");

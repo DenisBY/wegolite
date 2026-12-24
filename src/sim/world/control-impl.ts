@@ -78,6 +78,8 @@ import {
   exitSystemFor,
 } from "./departure.js";
 import type { DockingPort, ExitFacts } from "./departure.js";
+import { missilePoseOf, requestMissileEnd } from "./missile-ends.js";
+import type { MissilePose } from "./missile-ends.js";
 import { scheduleNpcDump } from "./npc-dump.js";
 import {
   dockEscortsFor,
@@ -272,7 +274,9 @@ function escortGroupShips(world: World, self: Entity): Entity[] {
  * 23-19), which the witchspace exit reads, whose debris content and flight
  * table a cargo dump reads (plan 24-13), and whose `playerLaw` the law writes
  * on the player change (plan 25-03); a control built without it refuses every
- * exit, every dump and every law write on the player.
+ * exit, every dump and every law write on the player. `startPoses` holds the
+ * missiles' poses from before their move of this step (Phase 35,
+ * `./missile-ends.ts`); a missile it does not know ends where it is now.
  */
 export function createShipControl(
   world: World,
@@ -281,12 +285,21 @@ export function createShipControl(
   view?: WorldView,
   port?: DockingPort,
   exit?: ExitFacts,
+  startPoses?: ReadonlyMap<EntityId, MissilePose>,
 ): ShipControl {
   const actorView = view;
 
   /** The actor when `id` names it and it is live; otherwise undefined. */
   function actor(id: EntityId): Entity | undefined {
     return id === actorId ? world.store.get(id) : undefined;
+  }
+
+  /** Ask for the end of the actor `id`, a missile (`ShipControl.detonate`). */
+  function endActor(id: EntityId, blast: boolean): void {
+    const self = actor(id);
+    if (self === undefined) return;
+    const pose = startPoses?.get(id) ?? missilePoseOf(self);
+    requestMissileEnd(world, self, blast, pose);
   }
 
   /** The player's law, unless the player is dead or the step has none. */
@@ -697,6 +710,12 @@ export function createShipControl(
       // (`blockLaunches`, `./departure.ts`): a wrapped uint32 would be a
       // moment already past.
       self.selfDestructTick = Math.min(MAX_UINT32, tick + SELF_DESTRUCT_TICKS);
+    },
+    detonate(id: EntityId): void {
+      endActor(id, true);
+    },
+    selfDestruct(id: EntityId): void {
+      endActor(id, false);
     },
   };
 }

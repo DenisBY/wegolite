@@ -97,10 +97,13 @@ import { hulkThrust, stepBuoyDrift, stepShipDrift } from "./drift.js";
 import { flushPodEjections } from "./eject.js";
 import type { Entity } from "./entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "./ids.js";
+import type { EntityId } from "./ids.js";
 import { killShip } from "./kill.js";
 import type { SystemLayout } from "./layout.js";
 import { MAX_AI_EVENTS_PER_TICK, MAX_UINT32 } from "./limits.js";
 import { noteLostTarget } from "./lost-target.js";
+import { missilePoseOf, requestMissileEnd } from "./missile-ends.js";
+import type { MissilePose } from "./missile-ends.js";
 import { releaseMissiles } from "./missile-launch.js";
 import { stepNpcDumps } from "./npc-dump.js";
 import { npcHoldScoop } from "./npc-hold.js";
@@ -238,6 +241,10 @@ export function stepWorld(
   // port or ship boxes, and then nothing docks.
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);
+  // The missiles' poses before their move of this step (Phase 35,
+  // `./missile-ends.ts`, step 1 of the order of the tick), for an end that
+  // their AI asks for below. No missile, no map.
+  let startPoses: Map<EntityId, MissilePose> | undefined;
   const scope = drainScope(
     world,
     registry,
@@ -248,11 +255,23 @@ export function stepWorld(
     exit,
     npc,
     stationRandom ?? stationRandomFor(world, tick),
+    () => startPoses,
   );
   for (let i = 0; i < n; i += 1) {
     const entity = world.store.live[i];
     if (entity === undefined || entity.dead) continue;
     keepPoliceClean(world, entity);
+    if (entity.kind === "missile") {
+      const pose = missilePoseOf(entity);
+      if (entity.ai === null) {
+        // Its module faulted, so nobody would ever end it and it would coast
+        // for ever: it ends without a blast.
+        requestMissileEnd(world, entity, false, pose);
+      } else {
+        startPoses ??= new Map();
+        startPoses.set(entity.id, pose);
+      }
+    }
     // A ship with no AI is not steered, except a hulk, which coasts on IDLE
     // at its reduced thrust (`ShipEntity.m:11597-11603`, `steerEntity`).
     if (entity.ai === null && !entity.hulk) continue;
@@ -414,7 +433,8 @@ export function stepWorld(
  * entity with no AI, or whose key names no module, does nothing.
  */
 function thinkNow(scope: DrainScope, entity: Entity): void {
-  const { world, registry, tick, getView, events, port, exit } = scope;
+  const { world, registry, tick, getView, events, port, exit, startPoses } =
+    scope;
   if (entity.ai === null) return;
   const module = aiModuleFor(registry, entity.ai.aiKey);
   if (module === undefined) return;
@@ -428,6 +448,7 @@ function thinkNow(scope: DrainScope, entity: Entity): void {
     events,
     port,
     exit,
+    startPoses?.(),
     "think",
     (ctx) => module.think(ctx),
   );
@@ -449,6 +470,9 @@ interface DrainScope {
   readonly events: SimEvent[];
   readonly port: DockingPort | undefined;
   readonly exit: ExitFacts | undefined;
+  /** The missiles' poses before their move; undefined outside `stepWorld`. */
+  readonly startPoses:
+    (() => ReadonlyMap<EntityId, MissilePose> | undefined) | undefined;
   readonly station: () => StationContext;
 }
 
@@ -463,6 +487,7 @@ function drainScope(
   exit: ExitFacts | undefined,
   npc: NpcStepFacts | undefined,
   stationRandom: () => number,
+  startPoses?: DrainScope["startPoses"],
 ): DrainScope {
   let station: StationContext | undefined;
   return {
@@ -473,6 +498,7 @@ function drainScope(
     events,
     port,
     exit,
+    startPoses,
     station: () =>
       (station ??= worldStationContext(
         world,
@@ -1045,6 +1071,7 @@ function invoke(
   events: SimEvent[],
   port: DockingPort | undefined,
   exit: ExitFacts | undefined,
+  startPoses: ReadonlyMap<EntityId, MissilePose> | undefined,
   site: AiFaultSite,
   call: (ctx: AiContext) => void | AiThinkOutcome,
 ): void {
@@ -1055,7 +1082,15 @@ function invoke(
   const ctx: AiContext = {
     self: entity.id,
     view,
-    ctl: createShipControl(world, entity.id, tick, view, port, exit),
+    ctl: createShipControl(
+      world,
+      entity.id,
+      tick,
+      view,
+      port,
+      exit,
+      startPoses,
+    ),
     ai: entity.ai,
     random: () => rngNext(stream),
   };
@@ -1148,8 +1183,9 @@ function drainAiEvents(scope: DrainScope, from = 0): void {
  * `ctl.fire` request made by an `onEvent` handler during this drain is
  * discarded (fire is a think-time action; inside `resolveShots` the length on
  * entry is 0, and a later in-step caller keeps the think phase's requests).
- * `world.missileLaunches` is cut back the same way, so a launch that a handler
- * asks for here is dropped too (Phase 35).
+ * `world.missileLaunches` and `world.missileEnds` are cut back the same way, so
+ * a launch or a missile's end that a handler asks for here is dropped too
+ * (Phase 35).
  *
  * Handlers here run after `stepWorld`'s sanitise pass, `startPendingTrackingCurves`
  * and `runProximityPass`, so two rules follow:
@@ -1197,6 +1233,7 @@ export function drainAiEventsNow(
     (view ??= stepView(world, player, layout, npc?.playerLaw, npc));
   const fireLength = world.fireQueue.length;
   const launchLength = world.missileLaunches.length;
+  const endLength = world.missileEnds.length;
   const port = dockingPortOf(layout, player.stationAngle, npc);
   const exit = exitFactsOf(layout, player, npc);
   drainAiEvents(
@@ -1217,6 +1254,7 @@ export function drainAiEventsNow(
     world.missileLaunches.length,
     launchLength,
   );
+  world.missileEnds.length = Math.min(world.missileEnds.length, endLength);
   // A handler here may have sent comms the player received (plan 23-15),
   // jumped out (D-12) or dumped a pod (Phase 24, D-03).
   flushPlayerComms(world, events);
@@ -1257,8 +1295,9 @@ export interface ImmediateDelivery {
  *   events, and runs in the same contained `invoke` (a throw faults that
  *   entity with one `aiFaulted` and nothing else);
  * - a fire request the handler makes is discarded (`world.fireQueue` is cut
- *   back to its length on entry): fire is a think-time action; so is a launch
- *   request (`world.missileLaunches`, Phase 35);
+ *   back to its length on entry): fire is a think-time action; so are a launch
+ *   request (`world.missileLaunches`, Phase 35) and a missile's end
+ *   (`world.missileEnds`);
  * - every live entity is sanitised after it, as after `drainAiEventsNow`,
  *   because the drain that follows skips that pass when its queue is empty.
  *
@@ -1277,6 +1316,7 @@ export function deliverAiEventNow(
   world.aiTickBudget -= 1;
   const fireLength = world.fireQueue.length;
   const launchLength = world.missileLaunches.length;
+  const endLength = world.missileEnds.length;
   deliverAiEvent(
     {
       world,
@@ -1286,6 +1326,7 @@ export function deliverAiEventNow(
       events: delivery.events,
       port: dockingPortOf(layout, player.stationAngle, npc),
       exit: exitFactsOf(layout, player, npc),
+      startPoses: undefined,
       station: delivery.station,
     },
     event,
@@ -1295,6 +1336,7 @@ export function deliverAiEventNow(
     world.missileLaunches.length,
     launchLength,
   );
+  world.missileEnds.length = Math.min(world.missileEnds.length, endLength);
   for (let i = 0; i < world.store.live.length; i += 1) {
     const entity = world.store.live[i];
     if (entity !== undefined && !entity.dead) sanitizeEntity(entity);
@@ -1307,7 +1349,8 @@ export function deliverAiEventNow(
  * contained as an entity's are (`runStation`).
  */
 function deliverAiEvent(scope: DrainScope, event: AiEvent): void {
-  const { world, registry, tick, getView, events, port, exit } = scope;
+  const { world, registry, tick, getView, events, port, exit, startPoses } =
+    scope;
   if (event.to === MAIN_STATION_ID) {
     runStation(scope, "event", (ctx) => {
       deliverStationEvent(world.station, ctx, event);
@@ -1328,6 +1371,7 @@ function deliverAiEvent(scope: DrainScope, event: AiEvent): void {
     events,
     port,
     exit,
+    startPoses?.(),
     "event",
     (ctx) => onEvent(ctx, event),
   );

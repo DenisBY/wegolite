@@ -104,8 +104,11 @@ import type {
   DebrisContent,
   DebrisContext,
 } from "../world/debris.js";
+import { shipVelocity } from "../world/drift.js";
 import { destroyBuoy, killShip } from "../world/kill.js";
 import type { SystemLayout } from "../world/layout.js";
+import { restoreMissilePose, takeMissileEnds } from "../world/missile-ends.js";
+import type { MissileEnd } from "../world/missile-ends.js";
 import { broadcastOffence } from "../world/offence.js";
 import {
   hitMainStation,
@@ -122,10 +125,13 @@ import {
 import type { AiRegistry, ImmediateDelivery } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
 import { stepView } from "../world/view-impl.js";
+import { warheadFor } from "../world/warheads.js";
+import type { WarheadTable } from "../world/warheads.js";
 import { commitWorld, postAiEvent } from "../world/world.js";
 import type { FireRequest, World } from "../world/world.js";
 import { PLAYER_HULL_KEY, npcLaserRay, playerLaserRay } from "./aim.js";
 import type { NpcWeapon, NpcWeapons } from "./aim.js";
+import { missileBlastRecords } from "./blast.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
@@ -145,7 +151,7 @@ import type { InternalDamageFacts } from "./internal-damage.js";
 import { advanceCargoDumpClock } from "./jettison.js";
 import { killVictimOf, settleKill } from "./kill-credit.js";
 import { applyLedger } from "./ledger.js";
-import type { HitReaction, HitRecord } from "./ledger.js";
+import type { HitReaction, HitRecord, LedgerEntry } from "./ledger.js";
 import {
   DEFAULT_LASER_MOUNTS,
   FACINGS,
@@ -1416,11 +1422,45 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
 }
 
 /**
+ * The ledger entries of the missiles that end in this step, step 8 of the order
+ * in `../world/missile-ends.ts`. All of them stand at their kept poses before
+ * the first blast is measured, because in Oolite none of them has moved yet. A
+ * missile without a warhead row has nothing to detonate and just ends.
+ */
+function missileEndEntries(
+  world: World,
+  player: FlightState,
+  layout: SystemLayout,
+  ends: readonly MissileEnd[],
+  warheads: WarheadTable | undefined,
+): LedgerEntry[] {
+  for (const end of ends) restoreMissilePose(world, end);
+  return ends.flatMap(({ id, blast }): LedgerEntry[] => {
+    const missile = world.store.get(id);
+    if (missile === undefined) return [];
+    const facts = blast ? warheadFor(warheads, missile.specKey) : undefined;
+    const end = { kind: "missileEnd", target: id } as const;
+    if (facts === undefined) return [{ ...end, detonated: false }];
+    const { position } = missile;
+    const origin = { id, position, velocity: shipVelocity(missile) };
+    return [
+      ...missileBlastRecords(world, player, layout, origin, facts),
+      { ...end, detonated: true },
+    ];
+  });
+}
+
+/**
  * Resolve the tick's shots, apply the damage, destroy what reached 0 energy and
  * update the ident lock, after `stepWorld`.
  *
  * 1. `resolveShotHits` draws the beams and queues the hits, after the heat
- *    records of the NPC ships that burn (`stepShipHeat`, AI-16).
+ *    records of the NPC ships that burn (`stepShipHeat`, AI-16). The missiles
+ *    that asked for their end in the world step follow (Phase 35,
+ *    `missileEndEntries`; `../world/missile-ends.ts` holds the order of the
+ *    whole tick): each is put back to its pose from before its move, then by
+ *    ascending id the blast records of a detonation and one `missileEnd` entry
+ *    join after the laser records.
  * 1a. With `options.combat.collisions` (the app's opt-in), a stepped world
  *    and a hull table, the collision stage (`./collide.ts`,
  *    `resolveCollisions`, CBT-18) resolves every octree contact of the tick
@@ -1454,6 +1494,9 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *    destroyed buoy blast too (its attached subentity first), and a buoy
  *    subentity that this tick's records brought to 0 blasts once, before the
  *    kills, from the buoy's centre; the event order below is unchanged.
+ *    A missile that had asked for its end is put back to its kept pose once
+ *    more directly before its own kill, because the blast of an earlier one may
+ *    have pushed it.
  *    The player's share of the blasts is accumulated and added to its drift
  *    once, after the kills (`applyPlayerPush`), only while it is in flight.
  * 4. `drainAiEventsNow` (`../world/step.ts`) delivers the AI events the hits
@@ -1474,13 +1517,15 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * reports it through its `outcome`; `killPlayer` (`./death.ts`) is called once,
  * after the kills and the player's push (step 3) and before the AI drain
  * (step 4), whether or not the world was stepped. A dead player (mode `"dead"`)
- * makes the whole call return no events before anything runs (D-01). The AI
+ * makes the whole call return no events before anything runs (D-01); it only
+ * empties the two missile queues of the world step (Phase 35). The AI
  * drain of the lethal tick sees the dead player once; that is deterministic and
  * harmless, because the world freezes from the next step.
  *
  * Event order: `laserFired*`, `shipHit*` (each player record's
  * `equipmentDamaged*` / `cargoDestroyed*` follow its own `shipHit`),
- * `shipDestroyed*`, `playerDestroyed` (after every `shipDestroyed`), `aiFaulted*` (a
+ * `shipDestroyed*` (for a missile `missileDetonated` or `missileDestroyed` in
+ * its place), `playerDestroyed` (after every `shipDestroyed`), `aiFaulted*` (a
  * handler that faults during the immediate drain), `entityRemoved*`, the
  * ident events, then `killRewarded*`: Oolite delays the bounty line so that it
  * follows the kill's own messages (`PlayerEntity.m:6082-6092`).
@@ -1538,8 +1583,18 @@ export function resolveShots(
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
-  if (player.mode === "dead") return [];
-  const { events, records, nearMisses } = resolveShotHits(
+  if (player.mode === "dead") {
+    if (world !== undefined) {
+      world.missileLaunches.length = 0;
+      world.missileEnds.length = 0;
+    }
+    return [];
+  }
+  const {
+    events,
+    records: shotRecords,
+    nearMisses,
+  } = resolveShotHits(
     world,
     worldStepped,
     player,
@@ -1550,6 +1605,14 @@ export function resolveShots(
     layout,
     npc,
   );
+  const records: LedgerEntry[] = [...shotRecords];
+  const ends =
+    world !== undefined && worldStepped ? takeMissileEnds(world) : [];
+  if (world !== undefined) {
+    records.push(
+      ...missileEndEntries(world, player, layout, ends, npc?.warheads),
+    );
+  }
   if (
     world !== undefined &&
     worldStepped &&
@@ -1665,7 +1728,11 @@ export function resolveShots(
       }
       const row = staticTargetById(hit.victim);
       if (row === undefined) {
-        killShip(world, hit.victim, hit.killer, events, debris);
+        const end = ends.find(({ id }) => id === hit.victim);
+        // A blast earlier in this loop may have pushed it.
+        if (end !== undefined) restoreMissilePose(world, end);
+        const detonated = hit.detonated === true;
+        killShip(world, hit.victim, hit.killer, events, debris, detonated);
       } else {
         destroyBuoy(world, row, hit.killer, events, layout, debris);
       }

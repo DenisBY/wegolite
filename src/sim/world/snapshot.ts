@@ -998,6 +998,12 @@ export function snapshotWorld(world: World): WorldSnapshot {
       `${String(world.missileLaunches.length)} missile launch(es) are not released`,
     );
   }
+  if (world.missileEnds.length > 0) {
+    throw new SnapshotError(
+      "queue-not-empty",
+      `${String(world.missileEnds.length)} missile end(s) are not carried out`,
+    );
+  }
   requireFinite(world.worldSeed, "worldSeed");
   requireFinite(world.store.nextId, "nextId");
   requireFinite(world.rng.s, "rng");
@@ -2927,6 +2933,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     aiQueue: [],
     fireQueue: [],
     missileLaunches: [],
+    missileEnds: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
