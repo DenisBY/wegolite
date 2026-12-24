@@ -133,7 +133,7 @@ interface AbandonCall {
 interface SeenReaction {
   readonly victim: number;
   readonly aggressor: number;
-  readonly kind: "laser";
+  readonly kind: "laser" | "blast";
   readonly energyRemaining: number;
   readonly lethal: boolean;
   readonly tick: number;

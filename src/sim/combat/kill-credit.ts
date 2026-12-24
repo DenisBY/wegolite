@@ -33,7 +33,9 @@ const BUOY_VICTIM: KillVictim = { scanClass: "CLASS_BUOY", bounty: 0 };
 
 /**
  * What the settlement needs of the victim `id`, read while it is alive;
- * undefined when it is neither a buoy nor a live entity.
+ * undefined when it is neither a buoy nor a live entity, and for a wreck, whose
+ * end counts for nobody (`counts_as_kill = false` and no bounty,
+ * `shipdata.plist:4245`): `killReward` would count its class as a full kill.
  */
 export function killVictimOf(
   world: World,
@@ -41,7 +43,7 @@ export function killVictimOf(
 ): KillVictim | undefined {
   if (staticTargetById(id) !== undefined) return BUOY_VICTIM;
   const entity = world.store.get(id);
-  if (entity === undefined) return undefined;
+  if (entity === undefined || entity.kind === "wreckage") return undefined;
   return {
     scanClass: entity.scanClass,
     bounty: entity.kind === "cargo" ? DEBRIS_BOUNTY : entity.bounty,

@@ -27,8 +27,9 @@
  * The player is a target too: a laser hit on the player goes through
  * `routeDamage` (the facing shield first, then energy, heating the cabin), a
  * collision's scrape through `routeScrapeDamage` (the same shield rule, no heat,
- * CBT-18), a burning cabin through `routeHeatDamage` (both shields alike, then
- * energy, DEATH-07), and a contact with a body through none (below).
+ * CBT-18), a missile's blast through `routeDamage` as a laser hit, a burning
+ * cabin through `routeHeatDamage` (both shields alike, then energy, DEATH-07),
+ * and a contact with a body through none (below).
  * The lethal decision is taken here, at the damage point and before the floor
  * (D-04): a record is lethal when the player is in flight, the damage past the
  * shield is above 0 and the bank before the record minus that damage is at or
@@ -42,22 +43,40 @@
  * `./stellar.ts`) is no damage: Oolite destroys the ship at once
  * (`getDestroyedBy:damageType:`, `ShipEntity.m:11003-11010`). Its record takes
  * neither route and its amount is not read: it empties the bank of a player in
- * flight, or the energy of a ship, pod or plate, and is lethal. It drains no
- * shield, posts no `shipHit`, makes no reaction, rolls no internal damage and
- * credits nobody.
+ * flight, or the energy of a ship, missile, pod or plate, and is lethal. It
+ * drains no shield, posts no `shipHit`, makes no reaction, rolls no internal
+ * damage and credits nobody.
  *
  * A burning cabin (kind `"heat"`, Phase 30, D-10, `./heat.ts`) is damage like
  * the others and lethal by the same test, but no hit: it posts no `shipHit`,
  * makes no reaction and rolls no internal damage (`takeHeatDamage:`,
- * `PlayerEntity.m:5755-5783`, has no such loop). On an NPC ship (AI-16,
- * `ShipEntity.m:11678-11705`) it lowers the energy alone and, at 0 or below,
- * collects the ship credited to `NO_ENTITY`, whatever the record's source; a
- * pod, plate or wreck takes none.
+ * `PlayerEntity.m:5755-5783`, has no such loop). On an NPC ship or a missile
+ * (AI-16, `ShipEntity.m:11678-11705`) it lowers the energy alone and, at 0 or
+ * below, collects the ship credited to `NO_ENTITY`, whatever the record's
+ * source; a pod, plate or wreck takes none.
+ *
+ * A missile's blast (kind `"blast"`, CBT-22, Phase 35, `./blast.ts`) is the
+ * same `takeEnergyDamage` as a laser hit, but with two identities
+ * (`from:self becauseOf:[self owner]`, `ShipEntity.m:7639-7643`). `source` is
+ * the missile: the hit event names it, and its place at the blast against the
+ * victim's own then decides the shield (`PlayerEntity.m:5627-5646`).
+ * `responsible` is the launcher: the reaction, the offence and the kill are
+ * its, as `becauseOf` is the hunter (`ShipEntity.m:11446-11465`,
+ * `:11557-11562`). It is the only record that reaches a wreck, whose energy is
+ * the burn time it has left: `dealEnergyDamage` picks every ship entity in
+ * range, and `isWreckage` stops collisions alone (`ShipEntity.m:1865`).
+ *
+ * The salvo rule: a missile that an earlier entry of the call destroyed, by a
+ * shot or by another missile's blast, does not detonate, because in Oolite it
+ * is gone before its own turn comes. So a blast whose `source` is already
+ * lethal is skipped. The end of a missile that did detonate, or that ended in
+ * another way of its own, is therefore an entry of its own behind its blast
+ * (`MissileEndEntry`): it takes no damage, it is simply over.
  *
  * A hit that gets past the shield also rolls the player's internal damage
  * (CBT-08, Phase 19, `./internal-damage.ts`) when the app supplies the facts
  * (`CombatOptions.internalDamage`) and a world exists. Oolite rolls the gate
- * loop only in the `else` of `energy <= 0.0` for a laser hit
+ * loop only in the `else` of `energy <= 0.0` for a laser hit or a blast
  * (`PlayerEntity.m:5683-5697`) and always for a scrape
  * (`PlayerEntity.m:5746-5752`), on the damage that got past the shield
  * (`DamageResult.applied`). One stream (`internalDamageSeed(worldSeed, tick)`)
@@ -104,9 +123,9 @@
  *
  * Total (D-15): a record with a non-finite or non-positive amount (but for a
  * `"stellar"` one, whose amount is not read), a target that is missing, dead or
- * neither a ship nor cargo, a record on a non-player target applied to a world
- * that was not stepped, and a record on a target doomed earlier in the call are
- * skipped, never thrown on.
+ * of a kind that takes no such hit (`takesHit`), a record on a non-player
+ * target applied to a world that was not stepped, and a record on a target
+ * doomed earlier in the call are skipped, never thrown on.
  */
 
 import type { DamageKind, PlayerDeathCause, SimEvent } from "../events.js";
@@ -115,8 +134,10 @@ import { rotate, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { createRngState, rngNext } from "../rng.js";
 import type { RngState } from "../rng.js";
+import { isCraftKind } from "../world/entity.js";
+import type { Entity } from "../world/entity.js";
 import { NO_ENTITY, PLAYER_ID } from "../world/ids.js";
-import type { EntityId } from "../world/ids.js";
+import type { EntityId, EntityKind } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import {
   buoySubentityTargetById,
@@ -194,6 +215,21 @@ export interface BlastHitRecord extends HitRecordFields {
 }
 
 /**
+ * The end of a missile by its own doing, queued behind its blast when it has
+ * one. No damage and no hit: the ledger empties the missile's energy, credits
+ * nobody and posts nothing.
+ */
+export interface MissileEndEntry {
+  readonly kind: "missileEnd";
+  readonly target: EntityId;
+  /** Whether it ended by detonating, its blast being queued before this. */
+  readonly detonated: boolean;
+}
+
+/** One entry of a tick's list: a hit, or a missile that is over. */
+export type LedgerEntry = HitRecord | MissileEndEntry;
+
+/**
  * A ship, pod or buoy the ledger brought to 0 energy this tick, with the source
  * of the first lethal record. That is the final credit (D11): `killShip` and
  * `destroyBuoy` record it as it is, also when the killer dies in the same tick,
@@ -203,29 +239,32 @@ export interface LethalHit {
   readonly victim: EntityId;
   readonly killer: EntityId;
   /**
-   * Present when the lethal hit was a laser shot by the victim's own owner:
-   * Oolite then has no hunter to settle the kill with (`ShipEntity.m:11454-11465`,
-   * `11558-11563`), though the owner stays the killer. A ram has no such rule
-   * (`ShipEntity.m:11655-11670`).
+   * Present when the lethal hit was a laser shot or a blast by the victim's own
+   * owner: Oolite then has no hunter to settle the kill with
+   * (`ShipEntity.m:11454-11465`, `11558-11563`), though the owner stays the
+   * killer. A ram has no such rule (`ShipEntity.m:11655-11670`).
    */
   readonly byOwner?: true;
+  /** Present when the victim is a missile that ended by detonating. */
+  readonly detonated?: true;
 }
 
 /**
- * What one applied laser record did, for the phases that turn a hit into an AI
- * event or an offence (Phase 21, pitfall C6; Phase 23 reads `aggressor` for the
- * victim's reaction, Phase 25 for the offence the law records).
+ * What one applied laser or blast record did, for the phases that turn a hit
+ * into an AI event or an offence (Phase 21, pitfall C6; Phase 23 reads
+ * `aggressor` for the victim's reaction, Phase 25 for the offence the law
+ * records).
  *
- * One per applied laser record, in ledger order, pushed after the record is
- * applied, whatever the target kind (ship, pod, buoy, buoy subentity, station,
- * the player) and the lethal record included. Oolite records the aggressor, the
- * found target and the offence broadcast for every laser hit before its energy
- * check and skips only the retaliation for the hit that kills
- * (`ShipEntity.m:11418-11590`, `broadcastHitByLaserFrom:` `:12280-12310`), so
- * the lethal hit is flagged here, never dropped. A record on a target already
- * doomed earlier in the call is not applied and has no reaction (Oolite's dead
- * return, `:11420-11421`). A `"scrape"` record produces none:
- * `takeScrapeDamage` is not an offence (`ShipEntity.m:11640-11667`).
+ * One per applied laser or blast record, in ledger order, pushed after the
+ * record is applied, whatever the target kind (ship, missile, pod, wreck, buoy,
+ * buoy subentity, station, the player) and the lethal record included. Oolite
+ * records the aggressor, the found target and the offence broadcast for every
+ * laser hit before its energy check and skips only the retaliation for the hit
+ * that kills (`ShipEntity.m:11418-11590`, `broadcastHitByLaserFrom:`
+ * `:12280-12310`), so the lethal hit is flagged here, never dropped. A record
+ * on a target already doomed earlier in the call is not applied and has no
+ * reaction (Oolite's dead return, `:11420-11421`). A `"scrape"` record produces
+ * none: `takeScrapeDamage` is not an offence (`ShipEntity.m:11640-11667`).
  * `resolveShots` (`./step.ts`) turns the reactions into the AI's events
  * (plan 23-21).
  *
@@ -234,9 +273,12 @@ export interface LethalHit {
  */
 export interface HitReaction {
   readonly victim: EntityId;
-  /** The record's `source`, as queued (not normalised: it may be gone by now). */
+  /**
+   * Who answers for the hit, as queued (not normalised: it may be gone by now):
+   * a laser record's `source`, a blast's `responsible`.
+   */
   readonly aggressor: EntityId;
-  readonly kind: "laser";
+  readonly kind: "laser" | "blast";
   /**
    * True on the first record of the call that took this victim's energy (or
    * health) to 0 or below; for the player, the record whose damage empties the
@@ -283,31 +325,38 @@ function isLethal(
  * Apply `records` in order and return the victims that reached 0 energy, sorted
  * by victim id (an explicit numeric comparator).
  *
+ * - A `"missileEnd"` entry on a live missile in a stepped world, not doomed,
+ *   sets its energy to 0 and collects it, credited to `NO_ENTITY`, with
+ *   `detonated` when the entry says so. It posts no event and adds no reaction.
+ *   On anything else it does nothing.
+ * - A `"blast"` record whose source an earlier entry of this call destroyed is
+ *   skipped (the salvo rule, see the module comment).
  * - A `"stellar"` record is handled first, whatever its amount. On the player
  *   it is skipped without a combat state, once `outcome.playerDeath` is set and
  *   unless the player is in flight; otherwise it sets the bank to 0 and
  *   `outcome.playerDeath`. On any other target the gates below apply (a stepped
- *   world, not doomed, a live ship, pod or plate); it sets the energy to 0 and
- *   collects the victim once, credited to `NO_ENTITY`, as a body is no ship.
- *   It posts no event and adds no reaction.
+ *   world, not doomed, a live ship, missile, pod or plate); it sets the energy
+ *   to 0 and collects the victim once, credited to `NO_ENTITY`, as a body is no
+ *   ship. It posts no event and adds no reaction.
  * - Any other record whose amount is not finite or not above 0 is skipped.
  * - A record on `PLAYER_ID` is applied exactly as in Phase 13 (skipped without a
  *   combat state, for a dead player and once `outcome.playerDeath` is set;
- *   `routeDamage` with the offset from the player to the shooter and the
- *   player's forward; `shipHit` with `shield`). It is lethal when it empties
+ *   `routeDamage` with the offset from the player to the shooter, for a blast
+ *   the offset it had at the blast, and the player's forward; `shipHit` with
+ *   `shield`). It is lethal when it empties
  *   the bank of a player in flight (see the module comment): then
  *   `outcome.playerDeath` is set, when an `outcome` was passed. A `"scrape"` record takes `routeScrapeDamage` instead, which does
  *   not heat the cabin (CBT-18). With `internalDamage` and a world, each
  *   player record then rolls internal damage on `DamageResult.applied` (a laser
- *   record only while the energy is still above 0, a scrape always); its
- *   `equipmentDamaged` / `cargoDestroyed` events follow its own `shipHit`.
+ *   or blast record only while the energy is still above 0, a scrape always);
+ *   its `equipmentDamaged` / `cargoDestroyed` events follow its own `shipHit`.
  * - A `"heat"` record on the player passes the same skips and the same lethal
  *   test, through `routeHeatDamage`, and does nothing else: no event, no
  *   reaction, no internal damage (D-10).
  * - Any other target is skipped when the world is missing or was not stepped.
- * - A `"heat"` record on any other target applies to a live ship only (not
- *   doomed): it lowers the energy, floored at 0, posts no event, adds no
- *   reaction, and at 0 or below collects the ship once, credited to
+ * - A `"heat"` record on any other target applies to a live ship or missile
+ *   only (not doomed): it lowers the energy, floored at 0, posts no event, adds
+ *   no reaction, and at 0 or below collects the ship once, credited to
  *   `NO_ENTITY` (AI-16).
  * - A buoy subentity (`buoySubentityTargetById`) is skipped when its buoy is
  *   destroyed or its energy is not above 0. Otherwise it writes
@@ -322,18 +371,19 @@ function isLethal(
  *   `shield: false`, and is collected once, with the record's credit, when the
  *   unfloored result is 0 or below.
  * - Any other target is skipped when it is not a live entity of the store (a
- *   missing or dead id), or when its kind is neither `"ship"` nor `"cargo"`
- *   (a pod or plate, D-07, plan 18-15; a wreck never). Otherwise its energy is read once and the
- *   floored result written once; `shipHit` carries `shield: false`. When the
- *   unfloored result is 0 or below the victim is collected once, with the first
- *   lethal record's credit: `PLAYER_ID` for a player shot, the source when it is
- *   a live ship other than the victim, else `NO_ENTITY`.
+ *   missing or dead id), or when its kind takes no such hit (`takesHit`).
+ *   Otherwise its energy is read once and the floored result written once;
+ *   `shipHit` carries `shield: false`. When the unfloored result is 0 or below
+ *   the victim is collected once, with the first lethal record's credit:
+ *   `PLAYER_ID` for a player shot, the source (of a blast the launcher) when it
+ *   is a live ship other than the victim, else `NO_ENTITY`.
  *
  * Every record up to a victim's lethal one applies; see the module comment.
  * Nothing is marked dead here, and energy is never read again after the write.
  *
- * `reactions`, when passed, receives one `HitReaction` per applied laser record
- * in ledger order (see `HitReaction`); it changes no event, order or state.
+ * `reactions`, when passed, receives one `HitReaction` per applied laser or
+ * blast record in ledger order (see `HitReaction`); it changes no event, order
+ * or state.
  *
  * `layout`, when passed, lets a lethal record from the main station name the
  * station's kind in the death cause (`playerDeathCause`, D-04); without it the
@@ -345,19 +395,20 @@ function isLethal(
  * depends on it. The caller passes one number for the whole call, so a second
  * hit of the same step uses the insulation the step started with.
  *
- * `massOf` (AI-16, Phase 30) answers an NPC ship's mass by its id, for the heat
- * that a laser hit adds to it (`npcHitHeat`, `ShipEntity.m:11432-11440`): after
- * its energy loss the ship warms by the damage times the factor of its mass
- * over its own insulation, rounded once, and never past 256. Without it, or for
- * a mass of 0, the factor is the light hull's 0.5. A pod, a plate or a scrape
- * warms nothing.
+ * `massOf` (AI-16, Phase 30) answers an NPC ship's or a missile's mass by its
+ * id, for the heat that a laser hit or a blast adds to it (`npcHitHeat`,
+ * `ShipEntity.m:11432-11440`): after its energy loss the ship warms by the
+ * damage times the factor of its mass over its own insulation, rounded once,
+ * and never past 256. Without it, or for a mass of 0, the factor is the light
+ * hull's 0.5. A pod, a plate or a wreck is not warmed, and a scrape warms
+ * nothing.
  */
 export function applyLedger(
   world: World | undefined,
   worldStepped: boolean,
   player: FlightState,
   combat: PlayerCombatState | undefined,
-  records: readonly HitRecord[],
+  records: readonly LedgerEntry[],
   events: SimEvent[],
   internalDamage?: InternalDamageFacts,
   outcome?: { playerDeath?: PlayerDeathCause },
@@ -374,13 +425,13 @@ export function applyLedger(
     lethalNow: boolean,
     energyRemaining: number,
   ): void => {
-    if (reactions === undefined || record.kind !== "laser") return;
+    if (reactions === undefined || !isEnergyHit(record)) return;
     const first = lethalNow && !flagged.has(record.target);
     if (first) flagged.add(record.target);
     reactions.push({
       victim: record.target,
-      aggressor: record.source,
-      kind: "laser",
+      aggressor: answerableFor(record),
+      kind: record.kind,
       lethal: first,
       energyRemaining,
       amount: record.amount,
@@ -391,6 +442,22 @@ export function applyLedger(
   let damageWork: InternalDamageWork | undefined;
   let damageRng: RngState | undefined;
   for (const record of records) {
+    // A missile that is over by its own doing: no damage, nobody's kill.
+    if (record.kind === "missileEnd") {
+      if (world === undefined || !worldStepped) continue;
+      if (lethal.has(record.target)) continue;
+      const missile = liveMissile(world, record.target);
+      if (missile === undefined) continue;
+      missile.energy = 0;
+      lethal.set(record.target, {
+        victim: record.target,
+        killer: NO_ENTITY,
+        ...(record.detonated ? { detonated: true } : {}),
+      });
+      continue;
+    }
+    // The salvo rule: a missile that is destroyed already does not detonate.
+    if (record.kind === "blast" && lethal.has(record.source)) continue;
     // Contact with the planet or the sun destroys (`ShipEntity.m:11003-11010`):
     // before the amount check, because the amount carries no meaning here.
     if (record.kind === "stellar") {
@@ -409,9 +476,8 @@ export function applyLedger(
       if (world === undefined || !worldStepped) continue;
       if (lethal.has(record.target)) continue;
       const touching = world.store.get(record.target);
-      // This kind gate is the ledger's own, not the pass's filter: a later kind
-      // that can touch a body (a missile) must be added here too.
-      if (touching?.kind !== "ship" && touching?.kind !== "cargo") continue;
+      // This kind gate is the ledger's own, not the pass's filter.
+      if (touching === undefined || !takesHit(touching.kind, record)) continue;
       touching.energy = 0;
       lethal.set(record.target, {
         victim: record.target,
@@ -442,11 +508,15 @@ export function applyLedger(
         }
         continue;
       }
-      // A laser heats the cabin (`takeEnergyDamage`); a collision's scrape
-      // does not (`takeScrapeDamage`, CBT-18). Both drain the shield on the
-      // source's side first and floor the energy at 0.
+      // A laser and a blast heat the cabin (`takeEnergyDamage`); a collision's
+      // scrape does not (`takeScrapeDamage`, CBT-18). Both drain the shield on
+      // the source's side first and floor the energy at 0. A blast's side is
+      // the one at the blast: a collision may have moved the player since.
       const energyBefore = combat.energy;
-      const offset = sub(record.sourcePosition, player.position);
+      const offset = sub(
+        record.sourcePosition,
+        record.kind === "blast" ? record.targetPosition : player.position,
+      );
       const forward = rotate(player.orientation, LOCAL_FORWARD);
       const result =
         record.kind === "scrape"
@@ -496,7 +566,7 @@ export function applyLedger(
       // energy alone, no shield, no hit, no reaction, and nobody credited
       // (`getDestroyedBy:nil`), whoever shot at it (AI-16, T-30-17).
       const burning = world.store.get(record.target);
-      if (burning?.kind !== "ship") continue;
+      if (burning === undefined || !isCraftKind(burning.kind)) continue;
       const before = Number.isFinite(burning.energy) ? burning.energy : 0;
       const after = before - record.amount;
       burning.energy = Math.max(0, after);
@@ -563,13 +633,11 @@ export function applyLedger(
       continue;
     }
     const entity = world.store.get(record.target);
-    if (entity === undefined) continue;
-    // Ships, and pods and plates (D-07): a wreck is never a target.
-    if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+    if (entity === undefined || !takesHit(entity.kind, record)) continue;
     const before = Number.isFinite(entity.energy) ? entity.energy : 0;
     const after = before - record.amount;
     entity.energy = Math.max(0, after);
-    if (record.kind === "laser" && entity.kind === "ship") {
+    if (isEnergyHit(record) && isCraftKind(entity.kind)) {
       // The hit warms the ship after its energy loss (`:11431-11440`).
       const warmed = npcHitHeat(entity.temperature, {
         amount: record.amount,
@@ -592,7 +660,7 @@ export function applyLedger(
       lethal.set(record.target, {
         victim: record.target,
         killer,
-        ...(record.kind === "laser" &&
+        ...(isEnergyHit(record) &&
         killer !== NO_ENTITY &&
         killer === entity.ownerId
           ? { byOwner: true }
@@ -605,9 +673,82 @@ export function applyLedger(
 
 /** The killer a lethal record credits: the player, a live other ship, or nobody. */
 function creditedKiller(world: World, record: HitRecord): EntityId {
-  if (record.source === PLAYER_ID) return PLAYER_ID;
-  if (record.source === record.target) return NO_ENTITY;
-  return world.store.get(record.source)?.kind === "ship"
-    ? record.source
-    : NO_ENTITY;
+  const answerable = answerableFor(record);
+  if (answerable === PLAYER_ID) return PLAYER_ID;
+  if (answerable === record.target) return NO_ENTITY;
+  return world.store.get(answerable)?.kind === "ship" ? answerable : NO_ENTITY;
+}
+
+/** Oolite's `becauseOf`: the launcher for a blast, else the record's source. */
+function answerableFor(record: HitRecord): EntityId {
+  return record.kind === "blast" ? record.responsible : record.source;
+}
+
+/** Whether `record` is a `takeEnergyDamage`, which warms and makes an enemy. */
+function isEnergyHit(
+  record: HitRecord,
+): record is HitRecord & Pick<HitReaction, "kind"> {
+  return record.kind === "laser" || record.kind === "blast";
+}
+
+/**
+ * Whether an entity of `kind` takes `record`: a ship, a missile, and a pod or a
+ * plate (D-07) take every one, a wreck only a blast. A stored station takes
+ * none.
+ */
+function takesHit(kind: EntityKind, record: HitRecord): boolean {
+  switch (kind) {
+    case "ship":
+    case "missile":
+    case "cargo":
+      return true;
+    case "wreckage":
+      return record.kind === "blast";
+    case "station":
+      return false;
+  }
+}
+
+/** The live missile with this id, or undefined. */
+function liveMissile(world: World, id: EntityId): Entity | undefined {
+  const entity = world.store.get(id);
+  return entity?.kind === "missile" ? entity : undefined;
+}
+
+/**
+ * The missiles that the heat, laser, blast and `"missileEnd"` entries of a list
+ * destroy, asked before the ledger runs: the collision stage moves bodies at
+ * once, and a missile that is over by then must not be in its way. Scrapes and
+ * contacts with a body are left out, because they are queued behind the
+ * collisions.
+ *
+ * Pure: it walks the list by the rules of `applyLedger` (the amount test, the
+ * doomed target, the salvo rule) over a copy of the missiles' energies. A
+ * property test (`tests/sim/combat/missile-ledger.test.ts`) holds the two walks
+ * together.
+ */
+export function missilesSpentBy(
+  world: World,
+  entries: readonly LedgerEntry[],
+): ReadonlySet<EntityId> {
+  const spent = new Set<EntityId>();
+  const energies = new Map<EntityId, number>();
+  for (const entry of entries) {
+    if (entry.kind === "scrape" || entry.kind === "stellar") continue;
+    const missile = liveMissile(world, entry.target);
+    if (missile === undefined || spent.has(entry.target)) continue;
+    if (entry.kind === "missileEnd") {
+      spent.add(entry.target);
+      continue;
+    }
+    if (entry.kind === "blast" && spent.has(entry.source)) continue;
+    if (!Number.isFinite(entry.amount) || !(entry.amount > 0)) continue;
+    const before =
+      energies.get(entry.target) ??
+      (Number.isFinite(missile.energy) ? missile.energy : 0);
+    const after = before - entry.amount;
+    energies.set(entry.target, after);
+    if (after <= 0) spent.add(entry.target);
+  }
+  return spent;
 }

@@ -12,6 +12,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
+import { killVictimOf } from "../../../src/sim/combat/kill-credit.js";
 import type { HitRecord } from "../../../src/sim/combat/ledger.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
@@ -292,6 +293,36 @@ describe("the tally", () => {
         },
       ),
     );
+  });
+});
+
+describe("killVictimOf", () => {
+  it("should know no victim in a wreck, and one in a ship and a missile", () => {
+    const { world } = sceneOf();
+    const spawn = (kind: "wreckage" | "ship" | "missile"): EntityId => {
+      const result = spawnEntity(
+        world,
+        {
+          kind,
+          specKey: "adder",
+          scanClass: kind === "missile" ? "CLASS_MISSILE" : "CLASS_NO_DRAW",
+          position: FAR,
+          orientation: identity(),
+          radius: 30,
+          maxEnergy: 100,
+        },
+        0,
+      );
+      if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+      return result.entity.id;
+    };
+
+    expect(killVictimOf(world, spawn("wreckage"))).toBeUndefined();
+    expect(killVictimOf(world, spawn("ship"))).toBeDefined();
+    expect(killVictimOf(world, spawn("missile"))).toEqual({
+      scanClass: "CLASS_MISSILE",
+      bounty: 0,
+    });
   });
 });
 

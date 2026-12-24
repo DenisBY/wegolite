@@ -177,17 +177,19 @@ function copyVec(v: Vec3): Vec3 {
  * context a pod or a plate then blasts from its centre with its model mass and
  * radius (`blastDebrisPiece`, D-03: Oolite's `becomeExplosion` deals momentum
  * for every exploding ship, `ShipEntity.m:8121-8126`). A wreck blasts the same
- * way with a context: only its burn-down kills it (`stepDebris`, `./step.ts`;
- * no laser or ram reaches a wreck), which passes the tick's blast context and
- * no killer, as Oolite's `takeHeatDamage:` calls `getDestroyedBy:nil`
- * (`ShipEntity.m:11690-11697`, plan 23-29, Phase 23 D-06, FIDELITY E-150).
- * Its `fragment_chance` is 0 and its sub-wreckage needs the detail level
- * EXTRAS (`ShipEntity.m:7918`), above Wegolite's reference level (E-84), so a
- * wreck's explosion releases nothing: the blast is all it does to the world.
- * What it shows is one render-only `wreckExploded` event (Phase 29, D-05,
- * D-12), posted for a wreck with or without a context, with value copies of its
- * position and total velocity, its model's spec key (plan 32-01, D-08) and no
- * id and no credit. A pod or a plate posts nothing.
+ * way with a context. Its burn-down kills it (`stepDebris`, `./step.ts`) or a
+ * missile's blast does (`../combat/blast.ts`, Phase 35; no laser or ram reaches
+ * a wreck), and whoever launched that missile is told and paid nothing. The
+ * burn-down passes the tick's blast context and no killer, as Oolite's
+ * `takeHeatDamage:` calls `getDestroyedBy:nil` (`ShipEntity.m:11690-11697`,
+ * plan 23-29, Phase 23 D-06, FIDELITY E-150). Its `fragment_chance` is 0 and
+ * its sub-wreckage needs the detail level EXTRAS (`ShipEntity.m:7918`), above
+ * Wegolite's reference level (E-84), so a wreck's explosion releases nothing:
+ * the blast is all it does to the world. What it shows is one render-only
+ * `wreckExploded` event (Phase 29, D-05, D-12), posted for a wreck with or
+ * without a context, with value copies of its position and total velocity, its
+ * model's spec key (plan 32-01, D-08) and no id and no credit. A pod or a plate
+ * posts nothing.
  */
 export function killShip(
   world: World,
