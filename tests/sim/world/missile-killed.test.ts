@@ -19,7 +19,15 @@ import { npcLaserRay, playerLaserRay } from "../../../src/sim/combat/aim.js";
 import { resolveShots } from "../../../src/sim/combat/step.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
-import { add, length, rotate, scale, sub, vec } from "../../../src/sim/math.js";
+import {
+  add,
+  length,
+  normalizeVec,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
 import { npcStepFactsFor, stepSim } from "../../../src/sim/sim.js";
 import { DT } from "../../../src/sim/time.js";
@@ -395,6 +403,154 @@ describe("a missile meets a body (ShipEntity.m:11003-11010)", () => {
       expect(bystander.energy).toBe(200);
       expect(scene.combat.standing).toEqual(standing);
       expect(ofKind(events, "killRewarded")).toEqual([]);
+    },
+  );
+});
+
+describe("the wreckage and the push of a missile (ShipEntity.m:8040-8126)", () => {
+  /** The compiled mass of `specKey`, in kg. */
+  function massOf(scene: MissileScene, specKey: string): number {
+    const hull = scene.options.combat?.debris?.hulls.get(specKey);
+    if (hull === undefined) throw new Error(`no debris hull ${specKey}`);
+    return hull.mass;
+  }
+
+  /**
+   * The speed one explosion gives a body `distance` away
+   * (`dealMomentumWithinDesiredRange:`, `ShipEntity.m:7680-7698`).
+   */
+  function pushOf(
+    source: { readonly mass: number; readonly radius: number },
+    body: { readonly mass: number; readonly radius: number },
+    distance: number,
+  ): number {
+    const moment = 0.125 * source.mass * 2.5 * source.radius;
+    return moment / (distance ** 2 - body.radius ** 2) / body.mass;
+  }
+
+  /** `actual` is `expected` to one part in a million. */
+  function expectVelocity(actual: Vec3, expected: Vec3): void {
+    expect(length(expected)).toBeGreaterThan(0);
+    expect(length(sub(actual, expected))).toBeLessThan(1e-6 * length(expected));
+  }
+
+  /** Where a missile is put down, off the line of its launcher. */
+  const PLACE = add(LAUNCHER_AT, vec(500, 0, 1_000));
+
+  /**
+   * A missile put down at `at` with `speed` is shot down in the next step, with
+   * a parked Adder in reach of its explosion.
+   */
+  function shotDown(
+    worldSeed: number,
+    speed: number,
+    at: Vec3,
+  ): {
+    end: Extract<SimEvent, { kind: "missileDestroyed" }>;
+    missile: Entity;
+    adder: Entity;
+    pieces: readonly Entity[];
+    scene: MissileScene;
+  } {
+    const scene = missileWorld({ worldSeed });
+    const missile = placeMissile(
+      scene,
+      { position: at, nose: NOSE, speed },
+      npcLaunch(scene),
+    );
+    const adder = park(
+      scene,
+      "adder",
+      add(PLACE, vec(hullRadius("adder") + 15, 0, 0)),
+    );
+    takeAim(scene, missile, 1_500);
+    const events = fire(scene, 1);
+    const [end] = ofKind(events, "missileDestroyed");
+    if (end === undefined) throw new Error("the shot missed");
+    const pieces = scene.world.store.live.filter(
+      ({ kind }) => kind === "wreckage" || kind === "cargo",
+    );
+    return { end, missile, adder, pieces, scene };
+  }
+
+  it("throws its pieces and its push from the place its event names", () => {
+    let pieces = 0;
+    for (let worldSeed = 1; worldSeed <= 8; worldSeed += 1) {
+      const flying = shotDown(worldSeed, 750, PLACE);
+      expect(flying.end.position).toEqual(flying.missile.position);
+      expect(length(sub(flying.end.position, PLACE))).toBeCloseTo(6.25, 6);
+
+      // The same missile standing still where the flying one ended.
+      const still = shotDown(worldSeed, 0, flying.end.position);
+      expect(still.end).toEqual(flying.end);
+      const placesOf = (list: readonly Entity[]) =>
+        list.map(({ specKey, position }) => ({ specKey, position }));
+      expect(placesOf(flying.pieces)).toEqual(placesOf(still.pieces));
+      pieces += flying.pieces.length;
+
+      const away = normalizeVec(
+        sub(flying.adder.position, flying.end.position),
+      );
+      expect(
+        length(sub(normalizeVec(flying.adder.velocity), away)),
+      ).toBeLessThan(1e-9);
+    }
+    expect(pieces).toBeGreaterThan(0);
+  });
+
+  it("pushes a parked ship near it once, by the masses of the two", () => {
+    const { end, missile, adder, scene } = shotDown(1, 750, PLACE);
+    const offset = sub(adder.position, end.position);
+    expectVelocity(
+      adder.velocity,
+      scale(
+        normalizeVec(offset),
+        pushOf(
+          { mass: massOf(scene, "missile"), radius: missile.radius },
+          { mass: massOf(scene, "adder"), radius: adder.radius },
+          length(offset),
+        ),
+      ),
+    );
+  });
+
+  it.each([
+    ["EQ_MISSILE", "missile"],
+    ["EQ_HARDENED_MISSILE", "ecm-proof-missile"],
+  ] as const)(
+    "is pushed by the explosion of a ship beside it, by its own mass: %s",
+    (missileKey, specKey) => {
+      const scene = missileWorld();
+      const missile = placeMissile(
+        scene,
+        { position: PLACE, nose: NOSE, speed: 0 },
+        npcLaunch(scene, missileKey),
+      );
+      const adder = park(
+        scene,
+        "adder",
+        add(PLACE, vec(hullRadius("adder") + 15, 0, 0)),
+        5,
+      );
+      takeAim(scene, adder, 1_500);
+
+      const events = fire(scene, 1);
+
+      expect(ofKind(events, "shipDestroyed").map(({ id }) => id)).toEqual([
+        adder.id,
+      ]);
+      const offset = sub(missile.position, adder.position);
+      expectVelocity(
+        missile.velocity,
+        scale(
+          normalizeVec(offset),
+          pushOf(
+            { mass: massOf(scene, "adder"), radius: adder.radius },
+            { mass: massOf(scene, specKey), radius: missile.radius },
+            length(offset),
+          ),
+        ),
+      );
     },
   );
 });

@@ -204,7 +204,7 @@ export function killShip(
   const kind = entity.kind;
   if (!world.store.kill(id)) return false;
   if (kind === "missile") {
-    endMissile(world, entity, creditOf(world, id, killer), events);
+    endMissile(world, entity, creditOf(world, id, killer), events, debris);
     return true;
   }
   if (kind !== "ship") {
@@ -257,15 +257,19 @@ const LOCAL_FORWARD = vec(0, 0, -1);
  * D-06): it deals no blast here, and instead of a `shipDestroyed` it posts one
  * render-only `missileDestroyed` with copies of its position and nose. Its
  * killer hears of the kill as of a ship's (`noteKilledBy:`,
- * `ShipEntity.m:7746-7766`).
+ * `ShipEntity.m:7743-7765`). It carries nothing, so with a `debris` context it
+ * leaves only wreckage, by a ship's own draws (`becomeExplosion`, `:8042-8069`),
+ * and its explosion pushes what is near, as a ship's does (`:8123-8126`).
  *
- * The event takes the pose the missile has now.
+ * The event, the wreckage and the push all start from the pose the missile has
+ * now.
  */
 function endMissile(
   world: World,
   missile: Entity,
   credited: EntityId,
   events: SimEvent[],
+  debris: DebrisContext | undefined,
 ): void {
   events.push({
     kind: "missileDestroyed",
@@ -273,6 +277,7 @@ function endMissile(
     forward: copyVec(rotate(missile.orientation, LOCAL_FORWARD)),
   });
   notifyKill(world, missile.id, credited);
+  if (debris !== undefined) releaseDebris(world, missile, [], debris);
 }
 
 /**
