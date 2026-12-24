@@ -1088,6 +1088,22 @@ function nearMissOf(
  *   no energy test, so a lethal hit on the player still tells its attacker and
  *   the police. The player has no AI to tell.
  *
+ * A missile's blast (`HitReaction.kind` `"blast"`, Phase 35, plan 35-10) is
+ * answered as a hit of its launcher, the `aggressor`, by the rules above, but:
+ *
+ * - The order: the blasts follow every laser hit and near miss of the tick, in
+ *   ledger order. The merge above relies on the ascending shooters of the
+ *   laser hits, and a blast's launcher can have any id.
+ * - The player's own blast on the player (D-04) is no offence: a divergence
+ *   from Oolite, which broadcasts it as any hit on the player (FIDELITY.md,
+ *   E-464). The damage stays, and the blast's other victims are answered.
+ * - A blast on the player tells its launcher nothing: Oolite sends that
+ *   `shipAttackedOther` to the missile (`PlayerEntity.m:5631-5632`), which has
+ *   no handler for it.
+ * - An NPC in its own blast (D-05) does not turn on itself: the victim that is
+ *   the launcher counts as hit by its own owner, as the missile's owner is the
+ *   ship itself (`ShipEntity.m:11454-11465`). Only the abandonment is tested.
+ *
  * A near miss posts `shipBeingAttackedUnsuccessfully` to its victim with the
  * shooter as `a` (`ShipEntity.m:10234`, `:10450`).
  *
@@ -1124,10 +1140,14 @@ function postCombatReactions(
     }
   };
   for (const hit of hits) {
+    if (hit.kind !== "laser") continue;
     postMissesBefore(hit.aggressor);
     postHitReaction(context, hit, abandonment);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
+  for (const hit of hits) {
+    if (hit.kind === "blast") postHitReaction(context, hit, abandonment);
+  }
 }
 
 /** What the abandonment test of one `postCombatReactions` call reads. */
@@ -1196,9 +1216,12 @@ function postHitReaction(
 ): void {
   const { world } = context;
   const { victim, aggressor } = hit;
+  const isBlast = hit.kind === "blast";
   if (victim === PLAYER_ID) {
+    // Not Oolite's: the player's own blast is no offence (D-04, E-464).
+    if (isBlast && aggressor === PLAYER_ID) return;
     // PlayerEntity.m:5630-5644: before the damage, no owner or energy test.
-    if (hasAi(world, aggressor)) {
+    if (!isBlast && hasAi(world, aggressor)) {
       postAiEvent(world, {
         to: aggressor,
         name: "shipAttackedOther",
@@ -1215,7 +1238,9 @@ function postHitReaction(
   // The owner filter (ShipEntity.m:11454-11465).
   const ship = world.store.get(victim);
   const owner = ship?.ownerId ?? NO_ENTITY;
-  const byOwner = owner !== NO_ENTITY && owner === aggressor;
+  const byOwner =
+    (owner !== NO_ENTITY && owner === aggressor) ||
+    (isBlast && victim === aggressor);
   // Firing on an innocent ship is an offence (ShipEntity.m:11477-11478).
   if (!byOwner) broadcastOffenceNow(context, hit);
   // respondToAttackFrom only while energy > 0 after the damage (11481-11483).

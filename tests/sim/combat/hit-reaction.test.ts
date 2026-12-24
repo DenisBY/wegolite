@@ -1080,6 +1080,82 @@ describe("a near miss as an AI event (ShipEntity.m:10225-10235, :10437-10451)", 
   });
 });
 
+describe("a blast as AI events (ShipEntity.m:7639-7643, :11454-11483)", () => {
+  /** A record of a blast that `responsible` answers for, by a missile that is gone. */
+  function blastRecord(
+    scene: ReactionScene,
+    responsible: EntityId,
+    target: EntityId,
+  ): HitRecord {
+    return {
+      kind: "blast",
+      source: 999,
+      responsible,
+      target,
+      amount: 5,
+      sourcePosition: FAR,
+      targetPosition: positionOf(scene.world, target),
+    };
+  }
+
+  it("should answer blasts after every laser hit and near miss, in ledger order, and change none of their events", () => {
+    // Arrange: by id, a shooter that hits, one that misses its target closely
+    // and a second one that hits, so the near miss stands between the hits.
+    const run = (withBlasts: boolean) => {
+      const scene = listeningScene();
+      const { world } = scene;
+      const [first, misser, second] = [
+        listener(world, vec(0, 0, -1000)),
+        listener(world, vec(4000, 0, -1000)),
+        listener(world, vec(8000, 0, -1000)),
+      ] as const;
+      const victim = listener(world, vec(0, 5000, -1000));
+      const missed = listener(world, vec(4000, 2000, -1000));
+      const misserEntity = world.store.get(misser);
+      if (misserEntity === undefined) throw new Error("no shooter");
+      misserEntity.nav.targetId = missed;
+      const near = beamTowards(
+        misser,
+        positionOf(world, misser),
+        positionOf(world, missed),
+        4,
+      );
+      const lasers = [
+        hitRecord(first, victim, 5),
+        hitRecord(second, victim, 5),
+      ];
+      // Launchers out of the order of their ids, ahead of the lasers.
+      const blasts = [
+        blastRecord(scene, second, missed),
+        blastRecord(scene, first, victim),
+      ];
+      reactionTick(scene, withBlasts ? [...blasts, ...lasers] : lasers, [near]);
+      return { heard: scene.heard, first, misser, second, victim, missed };
+    };
+
+    // Act
+    const plain = run(false);
+    const both = run(true);
+
+    // Assert
+    const { first, misser, second, victim, missed } = plain;
+    expect(plain.heard).toEqual([
+      { to: victim, name: "shipAttacked", a: first },
+      { to: first, name: "shipAttackedOther", a: victim },
+      { to: missed, name: "shipBeingAttackedUnsuccessfully", a: misser },
+      { to: victim, name: "shipAttacked", a: second },
+      { to: second, name: "shipAttackedOther", a: victim },
+    ]);
+    expect(both.heard).toEqual([
+      ...plain.heard,
+      { to: missed, name: "shipAttacked", a: second },
+      { to: second, name: "shipAttackedOther", a: missed },
+      { to: victim, name: "shipAttacked", a: first },
+      { to: first, name: "shipAttackedOther", a: victim },
+    ]);
+  });
+});
+
 describe("the engine's writes at a hit for priority ships (plan 23-11's engine effect)", () => {
   interface Group extends ReactionScene {
     readonly mother: EntityId;
