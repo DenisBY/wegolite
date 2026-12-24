@@ -51,6 +51,7 @@ import { watchConsole, watchNetwork } from "../e2e/helpers/guards.js";
 import { getProbe, press, waitForReady } from "../e2e/helpers/probe.js";
 import { startNewGame } from "../e2e/helpers/title.js";
 import { FLIGHT_START_INVALID } from "../../src/app/session/flight-start.js";
+import { MISSILE_LAUNCH_SEAM_INVALID } from "../../src/app/session/missile-launch-seam.js";
 import { SETTINGS_KEY, defaults } from "../../src/settings/schema.js";
 import { saveSettings } from "../../src/settings/store.js";
 
@@ -320,4 +321,56 @@ test("the production bundle contains no flight-start seam", () => {
     files.filter((_, index) => code[index]?.includes(FLIGHT_START_MARKER)),
     "JavaScript files that carry the flight-start seam",
   ).toEqual([]);
+});
+
+// Phase 35, plan 35-08: the missile test launch is compiled out the same way
+// (vite.config.ts defines __WEGOLITE_MISSILE_LAUNCH__ false). Two texts prove
+// it: the seam's warning, and the name of the hook member, which both of its
+// registrations would ship, because property names are not shortened (the name
+// of another member is the control). The positive control on the browser-test
+// bundle is in plan 35-15's spec, which launches a missile through the hook.
+test("the production bundle contains no missile test launch", () => {
+  const files = readdirSync(PROD_ASSETS)
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => join(PROD_ASSETS, name));
+  const code = files.map((file) => readFileSync(file, "utf8"));
+
+  // Vacuity guards: these are the game's bundles, with the hook's member names.
+  for (const shipped of [SHIPPED_MARKER, "spawnTestCapsules"]) {
+    expect(
+      code.some((text) => text.includes(shipped)),
+      shipped,
+    ).toBe(true);
+  }
+
+  for (const marker of [MISSILE_LAUNCH_SEAM_INVALID, "launchTestMissile"]) {
+    expect(
+      files.filter((_, index) => code[index]?.includes(marker)),
+      `JavaScript files that carry "${marker}"`,
+    ).toEqual([]);
+  }
+});
+
+// `?test=1` works on the deployed site, so the URL flag alone would hand the
+// launch to every visitor (T-35-23).
+test("the production bundle's test hook has no missile launch", async ({
+  page,
+}) => {
+  // The bound of the boot test above, for the same slow CI renderer.
+  test.setTimeout(240_000);
+  await page.goto("/?test=1");
+  await waitForReady(page);
+  await startNewGame(page);
+  await page.waitForFunction(
+    () => window.__wegolite?.test !== undefined,
+    undefined,
+    { timeout: SLOW },
+  );
+
+  const members = await page.evaluate(() =>
+    Object.keys(window.__wegolite?.test ?? {}),
+  );
+
+  expect(members).toContain("advanceTicks");
+  expect(members).not.toContain("launchTestMissile");
 });
