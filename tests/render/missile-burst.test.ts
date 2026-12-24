@@ -15,6 +15,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 
+import { createExplosionLayer } from "../../src/render/bodies/explosions.js";
+import type { ExplosionLayer } from "../../src/render/bodies/explosions.js";
 import {
   BREAKUP_LIFE_S,
   DETONATION_LIFE_S,
@@ -536,5 +538,136 @@ describe("createMissileBurstLayer: refused input (T-35-09)", () => {
     expect(layer.mesh.visible).toBe(false);
     layer.update(ORIGIN, FACING, 0.05);
     expect(layer.mesh.visible).toBe(true);
+  });
+});
+
+describe("the explosion layer owns the missile's bursts", () => {
+  interface Owner {
+    readonly layer: ExplosionLayer;
+    readonly urls: string[];
+    readonly textures: THREE.Texture[];
+  }
+
+  function owner(): Owner {
+    const urls: string[] = [];
+    const textures: THREE.Texture[] = [];
+    const layer = createExplosionLayer((url) => {
+      urls.push(url);
+      const texture = new THREE.Texture();
+      textures.push(texture);
+      return texture;
+    }, "/base/");
+    return { layer, urls, textures };
+  }
+
+  function burstMesh(layer: ExplosionLayer): THREE.Mesh {
+    const mesh = layer.root.getObjectByName("explosionMissileBurst");
+    if (!(mesh instanceof THREE.Mesh)) throw new Error("no burst mesh");
+    return mesh as THREE.Mesh;
+  }
+
+  it("draws a burst under its root, and clear hides it", () => {
+    const { layer } = owner();
+    const mesh = burstMesh(layer);
+    expect(mesh.visible).toBe(false);
+    layer.addMissileBurst(ORIGIN, AHEAD, "breakup", 2);
+    layer.update(ORIGIN, FACING, 2.1);
+    expect(mesh.visible).toBe(true);
+    layer.clear();
+    expect(mesh.visible).toBe(false);
+    layer.update(ORIGIN, FACING, 2.2);
+    expect(mesh.visible).toBe(false);
+  });
+
+  it("counts four detonations and one break-up until each look ends", () => {
+    const { layer } = owner();
+    const none = { detonation: 0, breakup: 0 };
+    expect(layer.missileBurstCounts()).toEqual(none);
+    const five = (at: number): void => {
+      for (let i = 0; i < 4; i += 1) {
+        layer.addMissileBurst(vec(i * 300, 0, 0), AHEAD, "detonation", at);
+      }
+      layer.addMissileBurst(vec(0, 300, 0), AHEAD, "breakup", at);
+    };
+    five(10);
+    layer.update(ORIGIN, FACING, 10.1);
+    expect(layer.missileBurstCounts()).toEqual({ detonation: 4, breakup: 1 });
+    layer.update(ORIGIN, FACING, 12);
+    expect(layer.missileBurstCounts()).toEqual({ detonation: 4, breakup: 0 });
+    layer.update(ORIGIN, FACING, 12.31);
+    expect(layer.missileBurstCounts()).toEqual(none);
+    five(13);
+    layer.update(ORIGIN, FACING, 13.1);
+    layer.clear();
+    expect(layer.missileBurstCounts()).toEqual(none);
+  });
+
+  it("requests the burst's textures once, and shares them by URL with the collapse and the ship clouds", () => {
+    const { layer, urls } = owner();
+    layer.loadMissileBurst();
+    layer.loadMissileBurst();
+    const three = [
+      "/base/textures/oolite-particle-blur.png",
+      "/base/textures/oolite-particle-flash.png",
+      "/base/textures/oolite-particle-cloud2.png",
+    ];
+    expect(urls).toEqual(three);
+    layer.addMissileBurst(ORIGIN, AHEAD, "detonation", 1);
+    layer.addCollapse(ORIGIN, 1);
+    layer.add(
+      ORIGIN,
+      10,
+      {
+        alpha: 0.85,
+        brightness: 1,
+        colorOrder: "rgb",
+        count: 25,
+        duration: 1.5,
+        growthRate: 1.5,
+        size: 2.5,
+        spread: 1,
+        texture: "oolite-particle-cloud2.png",
+      },
+      1,
+    );
+    expect(urls).toEqual(three);
+  });
+
+  it("requests no texture for a burst that nobody asks for", () => {
+    const { layer, urls } = owner();
+    layer.update(ORIGIN, FACING, 1);
+    layer.addCollapse(ORIGIN, 1);
+    layer.update(ORIGIN, FACING, 1.1);
+    expect(urls).not.toContain("/base/textures/oolite-particle-cloud2.png");
+  });
+
+  it("frees the burst's geometry, material and textures once, and does nothing after", () => {
+    const { layer, urls, textures } = owner();
+    layer.loadMissileBurst();
+    const mesh = burstMesh(layer);
+    const material = mesh.material;
+    if (!(material instanceof THREE.ShaderMaterial)) {
+      throw new Error("not a shader material");
+    }
+    const freed: string[] = [];
+    mesh.geometry.addEventListener("dispose", () => freed.push("geometry"));
+    material.addEventListener("dispose", () => freed.push("material"));
+    for (const texture of textures) {
+      texture.addEventListener("dispose", () => freed.push("texture"));
+    }
+    layer.dispose();
+    layer.dispose();
+    expect(freed.sort()).toEqual([
+      "geometry",
+      "material",
+      "texture",
+      "texture",
+      "texture",
+    ]);
+    layer.loadMissileBurst();
+    layer.addMissileBurst(ORIGIN, AHEAD, "detonation", 1);
+    layer.update(ORIGIN, FACING, 1.1);
+    expect(mesh.visible).toBe(false);
+    expect(urls).toHaveLength(3);
   });
 });

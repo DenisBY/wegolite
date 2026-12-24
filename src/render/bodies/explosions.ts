@@ -22,9 +22,9 @@
  * with one. A cloud mesh is made on the first add whose setting names its
  * texture and stays hidden, with count 0, while none of its explosions draws.
  * The compiled settings name three textures (the cloud, the fragments and the
- * fragments b), so with every texture live at once the layer draws five calls
- * with the capsule's collapse, typically one to three, none with nothing live,
- * however many ships die; and no per-particle or per-frame allocation in `add`
+ * fragments b), so with every texture live at once the layer draws six calls
+ * with the capsule's collapse and the missile's bursts, typically one to
+ * three, none with nothing live, however many ships die; and no per-particle or per-frame allocation in `add`
  * or `update` (a texture's buffers are allocated once, with its mesh). An add
  * takes a slot that no longer draws; only when all 16 still draw does it
  * replace the explosion that started first. The pool of 16 holds the player's
@@ -126,11 +126,20 @@
  * and `update`, `clear` and `dispose` drive it with the rest. Its two
  * textures come through this layer's loader, shared by URL, so the flash
  * texture is requested once for both and freed here.
+ *
+ * **The missile's explosion** (CBT-22, Phase 35 D-06 to D-08): the layer owns
+ * one burst layer (`./missile-burst.ts`) in the same way, whose one instanced
+ * sprite mesh draws every missile's detonation and break-up.
+ * `addMissileBurst` adds one, which stays where the missile ended (D-06a), and
+ * `loadMissileBurst` requests its three textures ahead of the first burst,
+ * shared by URL with the clouds, the flash and the collapse.
  */
 
 import * as THREE from "three";
 import { fnv1a32 } from "../../sim/hash.js";
 import { createCollapseLayer } from "./collapse.js";
+import { createMissileBurstLayer } from "./missile-burst.js";
+import type { MissileBurstCounts, MissileBurstLook } from "./missile-burst.js";
 import { createSeededRandom } from "../../sim/math.js";
 import type { Vec3 } from "../../sim/math.js";
 
@@ -311,8 +320,8 @@ export interface ExplosionAddOptions {
 export interface ExplosionLayer {
   /**
    * The group holding the layer's instanced draw objects: the flash, the
-   * capsule's collapse and one cloud mesh per particle texture added so far,
-   * named `explosionCloud:<texture file>`.
+   * capsule's collapse, the missile's bursts and one cloud mesh per particle
+   * texture added so far, named `explosionCloud:<texture file>`.
    */
   readonly root: THREE.Group;
   /**
@@ -340,6 +349,30 @@ export interface ExplosionLayer {
     options?: { readonly velocity?: Vec3 },
   ): void;
   /**
+   * Add a missile's explosion at `position` (world space), starting at
+   * `flightTime`: the detonation or the break-up (D-07, `./missile-burst.ts`).
+   * `forward` is the direction the missile was flying in. It takes no velocity
+   * on purpose: the burst stays where the missile ended (D-06a). Non-finite
+   * input and a zero direction are skipped.
+   */
+  addMissileBurst(
+    position: Vec3,
+    forward: Vec3,
+    look: MissileBurstLook,
+    flightTime: number,
+  ): void;
+  /**
+   * Request the textures of the missile's explosion, once. Call it when a
+   * missile is launched: the flash of a detonation lasts 0.16 s, too short to
+   * wait for a file.
+   */
+  loadMissileBurst(): void;
+  /**
+   * The missile bursts of each look that were live at the last `update`. It
+   * only reads; the browser measurement of a salvo counts by it.
+   */
+  missileBurstCounts(): MissileBurstCounts;
+  /**
    * Rewrite the live particles camera-relative, facing the camera, and retire
    * the expired explosions. `flightTime` is the clock they were added with.
    */
@@ -355,7 +388,8 @@ export interface ExplosionLayer {
   clear(): void;
   /**
    * Free every instanced mesh's instance buffers, the shared quad, every
-   * material, the collapse layer and every loaded texture.
+   * material, the collapse layer, the missile's burst layer and every loaded
+   * texture.
    */
   dispose(): void;
 }
@@ -540,10 +574,11 @@ export function createExplosionLayer(
   flash.visible = false;
 
   const collapse = createCollapseLayer(loadUrl, baseUrl);
+  const missileBursts = createMissileBurstLayer(loadUrl, baseUrl);
 
   const root = new THREE.Group();
   root.name = "explosions";
-  root.add(flash, collapse.mesh);
+  root.add(flash, collapse.mesh, missileBursts.mesh);
 
   // Reused for every instance: no allocation per particle.
   const place = new THREE.Vector3();
@@ -791,9 +826,21 @@ export function createExplosionLayer(
       if (disposed) return;
       collapse.add(position, flightTime, options?.velocity);
     },
+    addMissileBurst(position, forward, look, flightTime): void {
+      if (disposed) return;
+      missileBursts.add(position, forward, look, flightTime);
+    },
+    loadMissileBurst(): void {
+      if (disposed) return;
+      missileBursts.load();
+    },
+    missileBurstCounts(): MissileBurstCounts {
+      return missileBursts.liveCounts();
+    },
     update(cameraWorld, cameraQuaternion, flightTime): void {
       if (disposed) return;
       collapse.update(cameraWorld, cameraQuaternion, flightTime);
+      missileBursts.update(cameraWorld, cameraQuaternion, flightTime);
       if (!finiteVec(cameraWorld) || !Number.isFinite(flightTime)) {
         hide();
         return;
@@ -919,6 +966,7 @@ export function createExplosionLayer(
       startTime.fill(Number.NaN);
       hide();
       collapse.clear();
+      missileBursts.clear();
     },
     dispose(): void {
       if (disposed) return;
@@ -936,6 +984,7 @@ export function createExplosionLayer(
       geometry.dispose();
       flashMaterial.dispose();
       collapse.dispose();
+      missileBursts.dispose();
       for (const texture of textures) texture.dispose();
       textures.length = 0;
       loaded.clear();
