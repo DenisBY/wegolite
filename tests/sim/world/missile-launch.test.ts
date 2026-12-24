@@ -9,6 +9,10 @@
 
 import { describe, expect, it } from "vitest";
 
+import { npcStepFactsFor } from "../../../src/sim/sim.js";
+import { flightTableFrom } from "../../../src/sim/npc/stats.js";
+import type { FlightRecord, NpcStepFacts } from "../../../src/sim/npc/stats.js";
+import { clearOfBox } from "../../../src/sim/world/eject.js";
 import { readSlot } from "../../../src/sim/ai/priority/state.js";
 import { MISSILE_TREE_ID } from "../../../src/sim/ai/priority/trees.js";
 import {
@@ -31,9 +35,13 @@ import type { EntityKind } from "../../../src/sim/world/ids.js";
 import {
   MISSILE_SPAWN_SPEED,
   MISSILE_THROW_SPEED,
+  missileLaunchPose,
   requestMissileLaunch,
 } from "../../../src/sim/world/missile-launch.js";
-import type { MissileLaunchRequest } from "../../../src/sim/world/missile-launch.js";
+import type {
+  MissileLauncher,
+  MissileLaunchRequest,
+} from "../../../src/sim/world/missile-launch.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
 import {
   SnapshotError,
@@ -222,9 +230,9 @@ describe("a launched missile flies", () => {
     const { scene, viper, python } = duel();
     const { missile } = launchAndStep(scene, launchOf(viper, python));
     const start = { ...missile.position };
-    // The start is the launch pose itself: ahead of the nose, below the keel.
-    expect(start.z).toBeGreaterThan(viper.position.z);
-    expect(start.y).toBeLessThan(viper.position.y);
+    // The Viper's launch position (0, -8.5, -11) in Oolite's axes, two radii of
+    // the missile further along its own direction.
+    expectNear(sub(start, viper.position), vec(0, -21.3457, -27.6238));
 
     stepMissiles(scene, 1);
 
@@ -252,6 +260,146 @@ describe("a launched missile flies", () => {
     const flown = sub(missile.position, start);
     expect(flown.z).toBeGreaterThan(200);
     expect(Math.hypot(flown.x, flown.y)).toBeLessThan(1e-3);
+  });
+});
+
+describe("the launch pose (ShipEntity.m:10534-10556, 10626-10630)", () => {
+  const MISSILE_RADIUS = 10.50429916381836;
+
+  /** What a launch reads of a ship of `specKey` standing at the origin. */
+  const shipAt = (specKey: string, radius: number): MissileLauncher => ({
+    specKey,
+    position: vec(0, 0, 0),
+    orientation: identity(),
+    radius,
+  });
+  /** The real facts, with the launch position of `specKey` replaced. */
+  const factsWith = (
+    specKey: string,
+    missileLaunchPosition: readonly [number, number, number] | undefined,
+  ): NpcStepFacts => {
+    const record: FlightRecord = {
+      key: specKey,
+      maxFlightSpeed: 320,
+      maxFlightRoll: 2,
+      maxFlightPitch: 1,
+      thrust: 32,
+      mass: 1,
+      forwardWeapon: "EQ_WEAPON_NONE",
+      ...(missileLaunchPosition === undefined ? {} : { missileLaunchPosition }),
+    };
+    const { debris } = FACTS;
+    if (debris === undefined) throw new Error("the scene has no debris");
+    return { flight: flightTableFrom([record]), debris };
+  };
+  const FACTS = npcStepFactsFor(missileWorld().options, undefined);
+
+  it("starts the player's missile clear of the Cobra's box", () => {
+    const scene = missileWorld();
+    const python = spawnShip(scene.world, {
+      specKey: "python",
+      position: add(FAR, vec(0, 0, -3_000)),
+      radius: hullRadius("python"),
+    });
+    const { missile } = launchAndStep(scene, {
+      launcherId: PLAYER_ID,
+      targetId: python.id,
+      missileKey: "EQ_MISSILE",
+    });
+
+    // Oolite's (0, -15.5, -24.5) becomes (0, -26.73, -42.25); z is negated.
+    const start = sub(missile.position, scene.player.position);
+    expect(start.x).toBeCloseTo(0, 6);
+    expect(Math.abs(start.y - -26.73)).toBeLessThan(0.01);
+    expect(Math.abs(start.z - 42.25)).toBeLessThan(0.01);
+  });
+
+  it("turns the start by the launcher's orientation and keeps the orientation", () => {
+    const level = shipAt("viper", 35);
+    const turned = {
+      ...level,
+      position: vec(100, 200, 300),
+      orientation: FACING_PLUS_Z,
+    };
+    const a = missileLaunchPose(level, MISSILE_RADIUS, FACTS);
+    const b = missileLaunchPose(turned, MISSILE_RADIUS, FACTS);
+    expectNear(
+      sub(b.position, turned.position),
+      vec(-a.position.x, a.position.y, -a.position.z),
+    );
+    expect(b.orientation).toEqual(FACING_PLUS_Z);
+  });
+
+  it.each([
+    ["authors none", undefined],
+    ["is the zero vector", [0, 0, 0]],
+    ["lies on the axis behind the middle", [0, 0, -5]],
+  ] as const)(
+    "takes 4 m below and 1 m ahead of the box when the position %s",
+    (_, position) => {
+      // The Viper's box: y from -8.79, z to 35.03 in Oolite's axes. A missile
+      // of half a metre needs no push.
+      const { position: start } = missileLaunchPose(
+        shipAt("viper", 35),
+        0.5,
+        factsWith("viper", position),
+      );
+      expectNear(start, vec(0, -12.7906, -36.0344));
+    },
+  );
+
+  it("keeps a position on the axis ahead of the middle, and pushes it out of the box", () => {
+    const { position } = missileLaunchPose(
+      shipAt("viper", 35),
+      10,
+      factsWith("viper", [0, 0, 7]),
+    );
+    // 7, 17, 27, 37, 47: the first past 35.03 + 10.
+    expectNear(position, vec(0, 0, -47));
+  });
+
+  it("takes the collision sphere for a hull without a box", () => {
+    const { position } = missileLaunchPose(shipAt("unknown", 20), 0.5, {});
+    expectNear(position, vec(0, -24, -21));
+  });
+
+  it("starts outside the grown box for every hull of the catalogue", () => {
+    const records = FACTS.flight?.filter(({ specKey }) =>
+      FACTS.debris?.hulls.has(specKey),
+    );
+    expect(records?.length).toBeGreaterThanOrEqual(30);
+    for (const { specKey } of records ?? []) {
+      const hull = FACTS.debris?.hulls.get(specKey);
+      if (hull === undefined) throw new Error(`no hull for ${specKey}`);
+      const { position } = missileLaunchPose(
+        shipAt(specKey, 50),
+        MISSILE_RADIUS,
+        FACTS,
+      );
+      // Oolite's axes, as the box is.
+      const start = { x: position.x, y: position.y, z: -position.z };
+      const { min, max } = hull.boundingBox;
+      const clear = (["x", "y", "z"] as const).some(
+        (axis) =>
+          start[axis] <= min[axis] - MISSILE_RADIUS + 1e-9 ||
+          start[axis] >= max[axis] + MISSILE_RADIUS - 1e-9,
+      );
+      expect(clear, specKey).toBe(true);
+      expect(Object.values(position).every(Number.isFinite), specKey).toBe(
+        true,
+      );
+    }
+  });
+
+  it("uses a start as it is when no finite number of steps could clear the box", () => {
+    const box = { min: vec(-10, -10, -10), max: vec(10, 10, 10) };
+    const inside = vec(0, -1, 2);
+    expect(clearOfBox({ position: vec(0, 0, 0), box, radius: 5 })).toEqual(
+      vec(0, 0, 0),
+    );
+    for (const radius of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(clearOfBox({ position: inside, box, radius })).toEqual(inside);
+    }
   });
 });
 

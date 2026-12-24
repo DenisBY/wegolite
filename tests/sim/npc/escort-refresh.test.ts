@@ -21,10 +21,11 @@ import {
 } from "../../../src/sim/npc/escort.js";
 import { DT } from "../../../src/sim/time.js";
 import { killEntity } from "../../../src/sim/world/world.js";
-import { createWorld } from "../../../src/sim/world/world.js";
+import { createWorld, spawnEntity } from "../../../src/sim/world/world.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { harness, other, ship, statsWith } from "./attack-support.js";
 import {
+  aiNever,
   flyTo,
   hullRadius,
   playerAt,
@@ -293,6 +294,35 @@ describe("the leader refresh in the world step (ShipEntity.m:2427-2436)", () => 
       expect(first.nav.destination.y).toBeCloseTo(0, 9);
     }
     expect(second.nav.behaviour).toBe("IDLE");
+  });
+
+  it("refreshes an escort and leaves the leader's own missile alone (ShipEntity.m:2431-2436)", () => {
+    // Oolite walks the escort group, which a fired missile never joins.
+    const { world, player, leader, first } = convoy();
+    const spawned = spawnEntity(
+      world,
+      {
+        kind: "missile",
+        specKey: "missile",
+        role: "missile",
+        scanClass: "CLASS_MISSILE",
+        position: vec(0, 0, -500),
+        orientation: identity(),
+        radius: 10,
+        ownerId: leader.id,
+        ai: aiNever(),
+      },
+      0,
+    );
+    if (!spawned.ok) throw new Error(`spawn refused: ${spawned.reason}`);
+    const missile = spawned.entity;
+    missile.nav.destination = vec(7, 8, 9);
+
+    stepOnce(world, player, FACTS);
+
+    expect(missile.nav.destination).toEqual(vec(7, 8, 9));
+    expect(first.nav.destination.x).toBeCloseTo(-300, 9);
+    expect(first.nav.destination.z).toBeCloseTo(-100 * DT + 150, 9);
   });
 
   it("a follower of a higher id than its leader reads the fresh destination in the same tick", () => {

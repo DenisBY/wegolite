@@ -78,6 +78,12 @@ export interface NpcFlightStats {
    */
   readonly aftEjectPosition?: Vec3;
   /**
+   * Where a missile leaves the ship (`missile_launch_position`), in Wegolite's
+   * local axes; absent for a kind that authors none, which takes Oolite's
+   * default (`missileLaunchPose`, `../world/missile-launch.ts`).
+   */
+  readonly missileLaunchPosition?: Vec3;
+  /**
    * Where the ship's tractor pulls a scooped pod (`scoop_position`, Oolite's
    * `tractor_position`), in Wegolite's local axes; absent reads as the ship's
    * centre (`../combat/scoop.ts`, `npcTractorHauler`).
@@ -643,6 +649,8 @@ export interface FlightRecord {
   readonly aftWeapon?: string;
   /** `aft_eject_position` in Oolite's model axes; absent when not authored. */
   readonly aftEjectPosition?: readonly [number, number, number];
+  /** `missile_launch_position` in Oolite's model axes; absent when not authored. */
+  readonly missileLaunchPosition?: readonly [number, number, number];
   /** `scoop_position` in Oolite's model axes; absent in a hand-built record. */
   readonly scoopPosition?: readonly [number, number, number];
 }
@@ -670,6 +678,7 @@ export function flightTableFrom(
   return Object.freeze(
     records.map((record) => {
       const aftEjectPosition = localPointOf(record.aftEjectPosition);
+      const missileLaunchPosition = localPointOf(record.missileLaunchPosition);
       const scoopPosition = localPointOf(record.scoopPosition);
       return Object.freeze({
         specKey: record.key,
@@ -683,6 +692,9 @@ export function flightTableFrom(
           : NO_LASER,
         aftWeapon: isMountKey(record.aftWeapon) ? record.aftWeapon : NO_LASER,
         ...(aftEjectPosition === undefined ? {} : { aftEjectPosition }),
+        ...(missileLaunchPosition === undefined
+          ? {}
+          : { missileLaunchPosition }),
         ...(scoopPosition === undefined ? {} : { scoopPosition }),
       });
     }),

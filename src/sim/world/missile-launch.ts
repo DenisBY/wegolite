@@ -16,6 +16,8 @@
  *   and a drift of the launcher's nose times its flight speed plus 250
  *   (`:10632`, `:10667-10668`). The launcher's own drift is no part of it. The
  *   drift is braked like a ship's (`stepShipDrift`).
+ * - It starts at the ship's launch position, pushed clear of its hull
+ *   (`missileLaunchPose`).
  * - Its owner is the launcher and it joins no group (`:10640-10661`).
  * - Its AI is the missile's tree, first due on the next tick.
  *
@@ -27,12 +29,16 @@
  */
 
 import { createMissileAi } from "../ai/priority.js";
+import { wegoliteShipBox } from "../dock/corridor.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, rotate, scale, vec } from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { playerCollisionRadius, statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
+import { hullOf } from "./debris.js";
+import { DOPPELGANGER_SPEC_KEY } from "./doppelganger.js";
+import { clearOfBox } from "./eject.js";
 import { MAX_ENTITIES, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import { isMissileKey } from "./limits.js";
@@ -77,11 +83,11 @@ export function requestMissileLaunch(
   world.missileLaunches.push({ launcherId, targetId, missileKey });
 }
 
-/** What a launch reads of the ship that fires: the player or an entity. */
-interface Launcher {
+/** Where a launch starts from: what it reads of the player or an entity. */
+export interface MissileLauncher {
+  readonly specKey: string;
   readonly position: Vec3;
   readonly orientation: Quat;
-  readonly speed: number;
   readonly radius: number;
 }
 
@@ -90,9 +96,10 @@ function launcherOf(
   world: World,
   player: FlightState,
   id: EntityId,
-): Launcher | undefined {
+): (MissileLauncher & { readonly speed: number }) | undefined {
   if (id !== PLAYER_ID) return world.store.get(id);
   return {
+    specKey: DOPPELGANGER_SPEC_KEY,
     position: player.position,
     orientation: player.orientation,
     speed: player.speed,
@@ -109,10 +116,49 @@ function targetPositionOf(
   return id === PLAYER_ID ? player.position : world.store.get(id)?.position;
 }
 
-/** The world point a missile starts at: 4 m below and 1 m ahead of the hull. */
-function launchPointOf(launcher: Launcher): Vec3 {
-  const local = vec(0, -4, -(launcher.radius + 1));
-  return add(launcher.position, rotate(launcher.orientation, local));
+/** `launcher`'s bounding box in Wegolite's axes; without a hull row its collision sphere's. */
+function boxOf(
+  { specKey, radius: r }: MissileLauncher,
+  npc: NpcStepFacts | undefined,
+): { readonly min: Vec3; readonly max: Vec3 } {
+  const hull =
+    npc?.debris === undefined ? undefined : hullOf(npc.debris, specKey);
+  return hull === undefined
+    ? { min: vec(-r, -r, -r), max: vec(r, r, r) }
+    : wegoliteShipBox(hull.boundingBox);
+}
+
+/**
+ * Where a missile of `missileRadius` leaves `launcher` (`missileLaunchPosition`,
+ * `ShipEntity.m:10534-10556`): the kind's `missile_launch_position`, else 4 m
+ * below and 1 m ahead of the bounding box. A position on the ship's axis that
+ * is not ahead of its middle is illegal and takes that default too. The point
+ * is pushed out of the box grown by the missile's radius (`:10626-10630`,
+ * `clearOfBox`) and turned by the launcher's orientation, which the missile
+ * takes over (`:10634-10635`, `:10665`).
+ *
+ * The Cobra's own position lies below its middle and behind it, so the push
+ * carries the missile down and back, and it passes under the hull.
+ */
+export function missileLaunchPose(
+  launcher: MissileLauncher,
+  missileRadius: number,
+  npc: NpcStepFacts | undefined,
+): { readonly position: Vec3; readonly orientation: Quat } {
+  const box = boxOf(launcher, npc);
+  const own = statsFor(npc?.flight, launcher.specKey).missileLaunchPosition;
+  // Oolite's `z <= 0`; its nose is +Z and ours -Z.
+  const legal =
+    own !== undefined && !(own.x === 0 && own.y === 0 && own.z >= 0);
+  const local = clearOfBox({
+    position: legal ? own : vec(0, box.min.y - 4, box.min.z - 1),
+    box,
+    radius: missileRadius,
+  });
+  return {
+    position: add(launcher.position, rotate(launcher.orientation, local)),
+    orientation: launcher.orientation,
+  };
 }
 
 /**
@@ -164,8 +210,7 @@ function releaseMissile(
       // an equipment key in it.
       role: "missile",
       scanClass: "CLASS_MISSILE",
-      position: launchPointOf(launcher),
-      orientation: launcher.orientation,
+      ...missileLaunchPose(launcher, facts.radius, npc),
       radius: facts.radius,
       maxEnergy: facts.maxEnergy,
       energyRechargeRate: facts.energyRechargeRate,

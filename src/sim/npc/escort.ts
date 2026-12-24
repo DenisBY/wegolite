@@ -69,7 +69,9 @@ export function escortCoordinates(
  * behaviour (`ShipEntity.m:2431-2436`, `setEscortDestination:` does not reset
  * the frustration, 11900-11903). Writes only `nav.destination`, and only of a
  * follower. An escape capsule the leader owns is no follower (Phase 32,
- * AI-17; `escortsOf`, `../world/escort-order.ts`).
+ * AI-17; `escortsOf`, `../world/escort-order.ts`), and neither is a missile it
+ * fired: Oolite walks the escort group (`ShipEntity.m:2431-2436`), which a
+ * missile never joins although the ship is its owner (Phase 35, AI-06).
  */
 export function refreshEscorts(world: World, leader: Entity): void {
   const live = world.store.live;
@@ -78,6 +80,7 @@ export function refreshEscorts(world: World, leader: Entity): void {
     if (
       follower === undefined ||
       follower.dead ||
+      follower.kind !== "ship" ||
       follower.ai === null ||
       follower.id === leader.id ||
       follower.ownerId !== leader.id ||
