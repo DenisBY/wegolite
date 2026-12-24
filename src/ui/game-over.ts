@@ -94,6 +94,9 @@ export const CAUSE_FLEW_INTO_SUN = "Flew into the sun";
 /** A cabin too hot near the sun or in the air (DEATH-07, Phase 30, D-04). */
 export const CAUSE_BURNED_NEAR_SUN = "Burned up near the sun";
 export const CAUSE_BURNED_IN_ATMOSPHERE = "Burned up in the atmosphere";
+/** A missile, by its blast or its hull (Phase 35, D-09): whose, never which. */
+export const DEATH_BY_MISSILE = "Destroyed by a missile";
+export const DEATH_BY_OWN_MISSILE = "Destroyed by your own missile";
 
 /**
  * The display name of a culprit key: the NPC catalogue's name, else the
@@ -121,6 +124,9 @@ function causeLine(
   cause: PlayerDeathCause,
   culpritName: string | undefined,
 ): string {
+  if (cause.missile !== undefined) {
+    return cause.missile === "own" ? DEATH_BY_OWN_MISSILE : DEATH_BY_MISSILE;
+  }
   const named = culpritName !== undefined && culpritName !== "";
   switch (cause.damage) {
     case "laser":
