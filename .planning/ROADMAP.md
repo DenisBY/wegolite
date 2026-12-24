@@ -302,7 +302,7 @@ Plans:
 **Pitfalls to address**: 2 (two identities of a blast), 3 (kind gates), 4 (the authored warhead, bystanders, the station), 5 (frame step and hidden state), 6 (salvo order), 7 (fuse, contact before trigger), 10 (tripwire case (e)), 12 (missiles that outlive their world)
 **Decisions to settle**: the blast position (the pose when the range event was posted, or one tick later with a FIDELITY row), after the measurement; whether the player's own blast makes the player an offender in every case Oolite's source suggests, measured before it is ported
 **Todos**: `2026-11-26-npc-variant-family-instancing.md` (its trigger, new render keys, fires: re-measure only, build only over budget, and reword the trigger), `2026-12-22-new-ship-destination-default.md` (check that the missile sets its own destination)
-**Plans:** 3/23 plans executed
+**Plans:** 8/23 plans executed
 
 Plans:
 **Wave 1**
@@ -311,11 +311,11 @@ Plans:
 - [x] 35-03-PLAN.md — the owner's "Fireball" in both looks, as one instanced sprite mesh of its own
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 35-04-PLAN.md — the homing, judged by the recorded flights, and the view's facts for the missile's AI
-- [ ] 35-05-PLAN.md — the shaped blast, two identities and the salvo rule in the damage ledger
-- [ ] 35-06-PLAN.md — the missile's facts and hulls loaded with the traffic, and its model
-- [ ] 35-17-PLAN.md — the launch point's refusals, order, events and queue rules
-- [ ] 35-18-PLAN.md — the missile among the contacts, and its scanner blip
+- [x] 35-04-PLAN.md — the homing, judged by the recorded flights, and the view's facts for the missile's AI
+- [x] 35-05-PLAN.md — the shaped blast, two identities and the salvo rule in the damage ledger
+- [x] 35-06-PLAN.md — the missile's facts and hulls loaded with the traffic, and its model
+- [x] 35-17-PLAN.md — the launch point's refusals, order, events and queue rules
+- [x] 35-18-PLAN.md — the missile among the contacts, and its scanner blip
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 35-19-PLAN.md — the cause of death by a missile: the two lines of the game-over screen and the probe (D-09)
@@ -556,7 +556,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 | 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | Complete    | 2026-12-24 |
-| 35. Missile Flight and Blast | v2.6 | 3/23 | In Progress | - |
+| 35. Missile Flight and Blast | v2.6 | 8/23 | In Progress | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
 | 38. NPC Missiles and E.C.M. | v2.6 | 0/TBD | Not started | - |
