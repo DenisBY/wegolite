@@ -966,9 +966,10 @@ function snapshotBuoy(buoy: BuoyState): BuoyStateSnapshot {
  * `sanitizeStation`, `sanitizeEcmBlasts`), so the snapshot always satisfies
  * the parser's record invariants. Throws a `SnapshotError` with reason
  * "uncommitted" for a killed but uncommitted entity, "queue-not-empty" for an
- * undrained AI event or fire request and "non-finite" for a NaN or infinite number anywhere in
- * the world or its entities; nothing is returned in those cases, so no JSON
- * with a null in a number slot is ever produced.
+ * undrained AI event, fire request or missile launch and "non-finite" for a
+ * NaN or infinite number anywhere in the world or its entities; nothing is
+ * returned in those cases, so no JSON with a null in a number slot is ever
+ * produced.
  */
 export function snapshotWorld(world: World): WorldSnapshot {
   for (const entity of world.store.live) {
@@ -989,6 +990,12 @@ export function snapshotWorld(world: World): WorldSnapshot {
     throw new SnapshotError(
       "queue-not-empty",
       `${String(world.fireQueue.length)} fire request(s) are not resolved`,
+    );
+  }
+  if (world.missileLaunches.length > 0) {
+    throw new SnapshotError(
+      "queue-not-empty",
+      `${String(world.missileLaunches.length)} missile launch(es) are not released`,
     );
   }
   requireFinite(world.worldSeed, "worldSeed");
@@ -2919,6 +2926,7 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     rng: createRngState(parsed.rng),
     aiQueue: [],
     fireQueue: [],
+    missileLaunches: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],

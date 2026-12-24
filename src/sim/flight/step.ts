@@ -29,6 +29,7 @@ import { nextCompassMode, resolveCompassTarget } from "../world/aegis.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { SystemLayout } from "../world/layout.js";
 import type { ShipField, ShipMass } from "../world/ship-field.js";
+import type { WarheadTable } from "../world/warheads.js";
 import { DOCK_COMPUTER_KEY, dockWithComputer } from "../dock/computer.js";
 import { enterDocked } from "../dock/enter.js";
 import type { DockLawFacts } from "../law/dock-check.js";
@@ -138,6 +139,13 @@ export interface StepOptions {
    * the world step, where a kind with no row flies with Oolite's defaults.
    */
   readonly npcFlight?: readonly NpcFlightStats[];
+  /**
+   * The read-only compiled facts of each missile type (Phase 35, AI-06),
+   * supplied by the app each step exactly as `npcFlight` is. Never carried in a
+   * command. `stepFlight` ignores it; `stepSim` hands it to the world step as
+   * `NpcStepFacts.warheads`; absent, no missile is launched.
+   */
+  readonly warheads?: WarheadTable;
   /**
    * The read-only system facts of the priority AI (Phase 23, plan 23-04):
    * the system, its neighbourhood and chart, the market and goods, the role

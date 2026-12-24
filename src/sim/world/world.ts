@@ -92,6 +92,7 @@ import {
   isMissileKey,
 } from "./limits.js";
 import { appendToGroupOrder, leaveGroupsAtCommit } from "./group-members.js";
+import type { MissileLaunchRequest } from "./missile-launch.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
 
@@ -217,6 +218,13 @@ export interface World {
    * and is never hashed or saved; `snapshotWorld` refuses a non-empty queue.
    */
   fireQueue: FireRequest[];
+  /**
+   * The missile launches asked for since the last drain, in call order
+   * (Phase 35, `requestMissileLaunch`, `./missile-launch.ts`). `stepWorld`
+   * serves and empties the queue (`releaseMissiles`). Transient like the fire
+   * queue: never hashed or saved; `snapshotWorld` refuses a non-empty queue.
+   */
+  missileLaunches: MissileLaunchRequest[];
   /**
    * The AI events the current tick may still dequeue or deliver inline
    * (Phase 23 D-16, D-21): `stepWorld` resets it to `MAX_AI_EVENTS_PER_TICK`
@@ -660,6 +668,7 @@ export function createWorld(worldSeed: number): World {
     rng: createRngState(forkSeed(worldSeed, NO_ENTITY, "world")),
     aiQueue: [],
     fireQueue: [],
+    missileLaunches: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
