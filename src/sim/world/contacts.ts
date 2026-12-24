@@ -3,7 +3,7 @@
 
 /**
  * `npcContacts`: the scanner's view of the world's NPC ships (Phase 12,
- * WORLD-15, scanner half).
+ * WORLD-15, scanner half) and of its missiles (plan 35-18).
  *
  * This is the only world-to-presentation channel for NPC ships. A contact is a
  * plain snapshot with no entity identifier: the HUD, the probe and any later
@@ -19,8 +19,11 @@
  * The kind is the scanner colour class (`ShipEntity.m:5654-5687`): Oolite
  * draws a `CLASS_CARGO` ship (an escape capsule, a hulk) in `cargo_color`
  * before any other test, a police ship in `police_color1` and every other
- * ship in `neutral_color` (plan 32-10). Beside it, `hostile` is Oolite's `isHostile` of
- * the scanner (`HeadUpDisplay.m:1212-1215`, plan 25-16): the ship's target is
+ * ship in `neutral_color` (plan 32-10). A `CLASS_MISSILE` body is drawn in
+ * `missile_color` whatever it flies at (`ShipEntity.m:5663-5664`), so a
+ * missile's contact never carries `hostile` (plan 35-18). Beside it,
+ * `hostile` is Oolite's `isHostile` of the scanner
+ * (`HeadUpDisplay.m:1212-1215`, plan 25-16): the ship's target is
  * the player and its behaviour is hostile (`hasHostileTarget` in
  * `../combat/alert.ts`, which reads the saved behaviour while the ship avoids
  * a collision). Oolite has no scanner colour for a legal status: it colours a
@@ -32,14 +35,15 @@
 
 import { hasHostileTarget } from "../combat/alert.js";
 import type { Quat, Vec3 } from "../math.js";
+import { isCraftKind } from "./entity.js";
 import { PLAYER_ID } from "./ids.js";
 import type { ScanClass } from "./ids.js";
 import type { World } from "./world.js";
 
-/** The scanner colour class of a ship contact. */
-export type NpcContactKind = "neutral" | "police" | "cargo";
+/** The scanner colour class of a ship or missile contact. */
+export type NpcContactKind = "neutral" | "police" | "cargo" | "missile";
 
-/** One NPC ship as the scanner sees it. Plain data, no entity id. */
+/** One NPC ship or missile as the scanner sees it. Plain data, no entity id. */
 export interface NpcContact {
   readonly position: Vec3;
   readonly orientation: Quat;
@@ -61,14 +65,15 @@ export interface NpcContact {
 }
 
 /**
- * The live ships of `world` as id-free contacts, in ascending id order; empty
- * for no world. Dead entities (awaiting the tick-end commit) are skipped.
+ * The live ships and missiles of `world` as id-free contacts, in ascending id
+ * order; empty for no world. Dead entities (awaiting the tick-end commit) are
+ * skipped.
  */
 export function npcContacts(world: World | undefined): readonly NpcContact[] {
   if (world === undefined) return [];
   const contacts: NpcContact[] = [];
   for (const entity of world.store.live) {
-    if (entity.dead || entity.kind !== "ship") continue;
+    if (entity.dead || !isCraftKind(entity.kind)) continue;
     contacts.push({
       position: {
         x: entity.position.x,
@@ -84,7 +89,9 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
       radius: entity.radius,
       specKey: entity.specKey,
       kind: shipContactKind(entity.scanClass),
-      ...(entity.nav.targetId === PLAYER_ID && hasHostileTarget(entity)
+      ...(entity.kind === "ship" &&
+      entity.nav.targetId === PLAYER_ID &&
+      hasHostileTarget(entity)
         ? { hostile: true as const }
         : {}),
       ...(entity.lightsActive === true ? { lights: true as const } : {}),
@@ -94,10 +101,13 @@ export function npcContacts(world: World | undefined): readonly NpcContact[] {
 }
 
 /**
- * The colour class of a ship of `scanClass`: Oolite returns `cargo_color` for
- * `CLASS_CARGO` before it reads hostility (`ShipEntity.m:5654-5657`).
+ * The colour class of a ship or missile of `scanClass`: Oolite returns
+ * `missile_color` for `CLASS_MISSILE` (`ShipEntity.m:5663-5664`) and
+ * `cargo_color` for `CLASS_CARGO` (`ShipEntity.m:5654-5657`), both before it
+ * reads hostility.
  */
 function shipContactKind(scanClass: ScanClass): NpcContactKind {
+  if (scanClass === "CLASS_MISSILE") return "missile";
   if (scanClass === "CLASS_CARGO") return "cargo";
   return scanClass === "CLASS_POLICE" ? "police" : "neutral";
 }
