@@ -910,7 +910,9 @@ export function setEcmDueTick(ai: AiComponent, tick: number): void {
  * arc (`Resources/AIs/oolite-missileAI.js:42-45`), before the first
  * reconsideration, and `configurationMissileAdjustLaunch` clears it
  * (`oolite-priorityai.js:4373`). It is engine-side so that a write at the
- * spawn survives the start. Nothing writes it before Phase 35.
+ * spawn survives the start. The launch writes it
+ * (`src/sim/world/missile-launch.ts`) and `conditionMissileNeedsLaunchEvasion`
+ * (`./conditions-missile.ts`) reads it.
  */
 export function launchAdjust(ai: AiComponent): boolean {
   return readEntry(ai, "launchAdjust") === 1;

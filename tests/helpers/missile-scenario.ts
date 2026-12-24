@@ -273,6 +273,10 @@ export interface MissilePlacement {
  *
  * It flies first because of the fuse of plan 35-13: a missile younger than 30
  * ticks cannot collide, so nothing could hit it where it is put.
+ *
+ * It flies on along its nose: its own AI may have turned it to its target by
+ * then, or be about to, so it is laid to sleep. An order of `stepWithEnds` wakes
+ * it.
  */
 export function placeMissile(
   scene: MissileScene,
@@ -285,6 +289,8 @@ export function placeMissile(
   missile.speed = pose.speed;
   missile.nav.desiredSpeed = pose.speed;
   missile.velocity = vec(0, 0, 0);
+  missile.nav.behaviour = "IDLE";
+  if (missile.ai !== null) missile.ai.wakeTick = 0;
   return missile;
 }
 

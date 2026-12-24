@@ -19,7 +19,9 @@
  * - It starts at the ship's launch position, pushed clear of its hull
  *   (`missileLaunchPose`).
  * - Its owner is the launcher and it joins no group (`:10640-10661`).
- * - Its AI is the missile's tree, first due on the next tick.
+ * - Its AI is the missile's tree, first due on the next tick. Whether it must
+ *   first turn away from its launcher is decided here, from the pose it is
+ *   launched with (`AFT_ARC_COSINE`).
  * - Both ships hear of it in the same step (`:10678-10680`): the launcher
  *   `shipFiredMissile`, the target `shipAttackedWithMissile`, with the launcher
  *   as its primary aggressor. The player has no AI to tell.
@@ -43,12 +45,21 @@
  */
 
 import { createMissileAi } from "../ai/priority.js";
-import { setPrimaryAggressor } from "../ai/priority/state.js";
+import { setLaunchAdjust, setPrimaryAggressor } from "../ai/priority/state.js";
 import { wegoliteShipBox } from "../dock/corridor.js";
 import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { SCANNER_MAX_RANGE } from "../flight/torus.js";
-import { add, lengthSquared, rotate, scale, sub, vec } from "../math.js";
+import {
+  add,
+  dot,
+  lengthSquared,
+  normalizeVec,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../math.js";
 import type { Quat, Vec3 } from "../math.js";
 import { playerCollisionRadius, statsFor } from "../npc/stats.js";
 import type { NpcStepFacts } from "../npc/stats.js";
@@ -71,6 +82,13 @@ export const MISSILE_THROW_SPEED = 250;
 
 /** Wegolite's local forward axis (-Z); Oolite's `v_forward` is its +Z. */
 const LOCAL_FORWARD = vec(0, 0, -1);
+
+/**
+ * The cosine between a new missile's nose and the way to its target below which
+ * the target lies in its aft arc (`oolite-missileAI.js:42`). The missile then
+ * flies an evasion first, away from its launcher.
+ */
+const AFT_ARC_COSINE = -0.8;
 
 /** One requested launch: who fires, at what, and which missile. */
 export interface MissileLaunchRequest {
@@ -279,7 +297,18 @@ function releaseMissile(
   );
   // A full store, or a launcher whose pose is not finite.
   if (!spawned.ok) return;
-  const { id, nav } = spawned.entity;
+  const { id, nav, ai, position } = spawned.entity;
+  // Oolite decides this in the script's `aiStarted` (`oolite-missileAI.js:42-45`),
+  // in the missile's first update and before that update moves it
+  // (`ShipEntity.m:2340-2360`). Ours first thinks after its first move, so the
+  // launch decides. A target at the missile's own place has no direction, and so
+  // no aft arc.
+  if (
+    ai !== null &&
+    dot(normalizeVec(sub(aim, position)), nose) < AFT_ARC_COSINE
+  ) {
+    setLaunchAdjust(ai, true);
+  }
   // `addTarget:` (`ShipEntity.m:10664`). It restarts the tracking curve, which
   // a new entity already leaves pending (`steer.trackingCount` 0), so the step
   // starts it in this tick.

@@ -10,12 +10,13 @@
  * hold for that to stay Oolite's behaviour, and this guard pins both:
  *
  * (a) `ODOMETER_TREES` equals the set of trees that reach an odometer reader
- *     (`conditionPatrolIsOver`, `waypointsWitchpointPatrol`, or the cut
+ *     (`conditionPatrolIsOver`, `waypointsWitchpointPatrol` or
  *     `conditionMissileOutOfFuel`, matched by function name anywhere in the
  *     tree, branches included). A reader tree missing from the list would
  *     never count its distance; a listed tree that reads nothing would hash
  *     an odometer Oolite's AI never uses. Plan 23.1-15 added the interceptor
- *     trees to both sets, and plan 25-10 the police and hunter trees.
+ *     trees to both sets, plan 25-10 the police and hunter trees and plan 35-09
+ *     the missile's.
  * (b) The priority `tree` slot is written only by `createPriorityAi`
  *     (`src/sim/ai/priority.ts`, AI creation) and by `setPriorities`
  *     (`src/sim/ai/priority/engine.ts`), found by a source scan of `src/sim`
@@ -55,15 +56,15 @@ const REPO_ROOT = process.cwd();
 const READER_NAMES: readonly string[] = [
   "conditionPatrolIsOver", // :2698-2707
   "waypointsWitchpointPatrol", // :6637-6645
-  "conditionMissileOutOfFuel", // :2687-2695, cut with the NPC missiles
+  "conditionMissileOutOfFuel", // :2687-2695
 ];
 
 const PLAN =
-  "plans 23.1-15 and 25-10 list the interceptor and law reader trees in ODOMETER_TREES";
+  "plans 23.1-15, 25-10 and 35-09 list the interceptor, law and missile reader trees in ODOMETER_TREES";
 
 /**
- * The trees that read the odometer, from the scripts (plans 23.1-15 and
- * 25-10): the interceptor's patrolling branches, `local` and `away`, of both
+ * The trees that read the odometer, from the scripts (plans 23.1-15, 25-10 and
+ * 35-09): the missile's first entry reads it (`oolite-missileAI.js:52`), the interceptor's patrolling branches, `local` and `away`, of both
  * role branches, reach `conditionPatrolIsOver`
  * (`oolite-pirateInterceptorAI.js:123`, `:158`), the police list does in both
  * of its patrols (`oolite-policeAI.js:133`, `:172`), whatever the role, and the
@@ -72,6 +73,7 @@ const PLAN =
  */
 const READERS = [
   "hunter",
+  "missile",
   "pirate-aegis-raider-away",
   "pirate-aegis-raider-local",
   "pirate-interceptor-away",
@@ -334,7 +336,7 @@ function replaced(source: string, from: string, to: string): string {
 // ---------------------------------------------------------------------------
 
 describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", () => {
-  it("should hold on the real trees, both sets the patrolling trees of the interceptor, police and hunter scripts", () => {
+  it("should hold on the real trees, both sets the patrolling trees of the interceptor, police and hunter scripts and the missile's", () => {
     // Arrange: vacuity floor, the walk sees the real trees' functions.
     const trees = PRIORITY_TABLES.trees;
     expect(Object.keys(trees).length).toBeGreaterThanOrEqual(4);
@@ -386,7 +388,7 @@ describe("(a) ODOMETER_TREES equals the trees that reach an odometer reader", ()
   });
 
   it("should fail on a tree reaching another reader by name, in a false branch (mutation)", () => {
-    // Arrange: the waypoint generator and the cut missile condition by name.
+    // Arrange: the waypoint generator and the missile condition by name.
     function waypointsWitchpointPatrol(): void {
       // a waypoint generator stand-in
     }
