@@ -88,10 +88,10 @@ const RING_KEYS: readonly string[] = (
   ) as readonly { readonly key: string }[]
 ).map(({ key }) => key);
 
-// The longest test, the pictures, takes about 70 s on the test machine: about
-// 175 s on a CI runner (2.5 times slower) and about 310 s on the slowest one
-// seen (4.4 times), 52 % of this bound.
-test.setTimeout(600_000);
+// The longest test, the pictures, takes about 70 s on the test machine and
+// 102 s with another browser beside it: about 255 s on a CI runner (2.5 times
+// slower) and 450 s on the slowest one seen (4.4 times), 50 % of this bound.
+test.setTimeout(900_000);
 
 interface Pose {
   readonly position: Vec3;
