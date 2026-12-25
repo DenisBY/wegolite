@@ -173,7 +173,9 @@ function blastCandidates(
   missile: EntityId,
 ): Victim[] {
   const candidates: Victim[] = [];
-  if (player.mode === "inFlight") {
+  // Launching too, as for a laser (`./step.ts`): only the push of an explosion
+  // spares a launching player (FIDELITY.md, E-147).
+  if (player.mode === "launching" || player.mode === "inFlight") {
     candidates.push({
       id: PLAYER_ID,
       position: player.position,

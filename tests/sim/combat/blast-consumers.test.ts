@@ -26,6 +26,7 @@ import type { ShotRequest } from "../../../src/sim/combat/step.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import {
   add,
+  length,
   normalizeVec,
   rotate,
   scale,
@@ -33,6 +34,7 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { DT } from "../../../src/sim/time.js";
 import { ESCAPE_CAPSULE_KEY } from "../../../src/sim/world/capsule.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import {
@@ -42,8 +44,13 @@ import {
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
+import {
+  missilePoseOf,
+  requestMissileEnd,
+} from "../../../src/sim/world/missile-ends.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
+import { laveFixture } from "../../helpers/lave.js";
 import {
   missileWorld,
   placeMissile,
@@ -748,6 +755,77 @@ describe("each consumer of a blast, with the missile behind the player and the l
     expect(hitTargets(events)).toEqual([PLAYER_ID]);
     expect(heardOf("shipAttackedOther")).toEqual([]);
   });
+});
+
+describe("a launching player in the reach of a blast", () => {
+  /**
+   * The player on the first tick of a launch in front of the blast of a missile
+   * of `who`, with what is left of the shield and the bank behind it.
+   */
+  function launching(
+    who: "the player" | "an NPC",
+    left: { readonly aftShield: number; readonly energy: number },
+  ) {
+    const play = place({ centre: BY_THE_STATION });
+    const { player, combat, world } = play.scene;
+    playerInReach(play);
+    const launcher = npcLauncher(play);
+    const id = who === "the player" ? PLAYER_ID : launcher.id;
+    const missile = missileOf(play, id);
+    player.mode = "launching";
+    player.launchElapsed = 0;
+    Object.assign(combat, left);
+    const from = player.position;
+    requestMissileEnd(world, missile, true, missilePoseOf(missile));
+    heard.length = 0;
+
+    // The whole step of the game, which flies the launch too.
+    const events = stepMissiles(play.scene, 1);
+
+    expect(player.mode).toBe("launching");
+    const { launchSpeed } = laveFixture().config;
+    expect(length(sub(player.position, from))).toBeCloseTo(launchSpeed * DT, 6);
+    return { play, combat, launcher, missile, events };
+  }
+
+  it.each([
+    { who: "the player", offence: false },
+    { who: "an NPC", offence: true },
+  ] as const)(
+    "loses shield and energy to a missile of $who; an offence: $offence",
+    ({ who, offence }) => {
+      const { play, combat, launcher, missile, events } = launching(who, {
+        aftShield: 1,
+        energy: 100,
+      });
+
+      expect(ofKind(events, "shipHit")).toEqual([
+        expect.objectContaining({ target: PLAYER_ID, source: missile.id }),
+      ]);
+      expect(combat.aftShield).toBe(0);
+      expect(combat.energy).toBeLessThan(100);
+      expect(combat.energy).toBeGreaterThan(0);
+      expect(offences()).toEqual(
+        offence ? [{ by: launcher.id, on: PLAYER_ID }] : [],
+      );
+      expect(launcher.bounty).toBe(offence ? SEEN : 0);
+      expect(legalStatus(play)).toBe(0);
+      expect(play.scene.world.station.marks).toEqual(
+        offence ? [launcher.id] : [],
+      );
+    },
+  );
+
+  it.each(["the player", "an NPC"] as const)(
+    "is not killed by a missile of %s that empties the bank",
+    (who) => {
+      const { combat, events } = launching(who, { aftShield: 0, energy: 1 });
+
+      expect(hitTargets(events)).toEqual([PLAYER_ID]);
+      expect(combat.energy).toBe(0);
+      expect(ofKind(events, "playerDestroyed")).toEqual([]);
+    },
+  );
 });
 
 it("an NPC that dies by its own blast is nobody's kill", () => {

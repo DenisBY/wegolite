@@ -202,10 +202,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // before it with its own message. save.ts compares no mode since the saved
   // mode went. Reviewed 2026-12-13.
   "src/persistence/autosave.ts": 1,
-  // A missile's blast (plan 35-05) hits the player only when "inFlight", as
-  // the push of an explosion does (`../world/step.ts` below): "docked",
-  // "launching", "dead", "escapePod" and a later mode fail closed (no record);
-  // reviewed 2026-12-24.
+  // A missile's blast (plan 35-05) hits the player when "launching" or
+  // "inFlight", as a laser does (`./step.ts` below); only the push of an
+  // explosion spares a launching player (`../world/step.ts` below, FIDELITY
+  // E-147). "docked", "dead", "escapePod" and a later mode fail closed (no
+  // record); reviewed again 2026-12-25 (Phase 35 review, WR-01).
   "src/sim/combat/blast.ts": 0,
   "src/sim/combat/collide.ts": 0,
   "src/sim/combat/death.ts": 1,
