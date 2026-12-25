@@ -417,6 +417,19 @@ Draw calls say nothing about the cost of transparent sprites that fill the view,
 - **A salvo.** Over 30 s in which a group of four detonations starts every 3 s about 150 m in front of the camera, the unpaced p95 is at or below 16.7 ms. The reading counts only if `missileCounts()` shows four live detonations in at least five groups.
 - **The first burst.** The longest frame of the first burst of a fresh session, read alone, is at or below 50 ms.
 
+Both criteria hold. Measured on 2026-12-25 on the renderer `ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 4060), OpenGL 4.6)` in Chromium 159.0.8154.6, headed under Xvfb, against the browser-test bundle of `6b666c55`, served on the same machine, with `?test=1&traffic=1` on the real clock. The player is parked at Lave with the planet filling half of the view and the 31 ships of the anarchy ring 2,500 m ahead (41 draw calls). The bursts are staged with `stageTestBursts`, a group 40 m to the side of and 25 m above and below the nose; the control is a real missile, sent from one ring ship to another with `launchTestMissile`. All rows come from one session, and every interval is in `.planning/phases/35-missile-flight-and-blast/round/salvo-frames.txt`.
+
+| Row                                               | Count | p50 (ms) | p95 (ms) | p99 (ms) | Longest frame (ms) | Groups with four |
+| ------------------------------------------------- | ----- | -------- | -------- | -------- | ------------------ | ---------------- |
+| Warm-up: the 3 s after the textures are asked for | 1083  | 2.50     | 4.10     | 7.70     | 107.20             | -                |
+| First detonation of a session, alone              | 931   | 2.30     | 4.10     | 7.00     | 7.70               | -                |
+| The same scene without a burst, unpaced, 30 s     | 11525 | 2.40     | 4.00     | 7.40     | 8.90               | -                |
+| Four detonations together, unpaced, 30 s          | 11560 | 2.30     | 4.00     | 7.20     | 11.10              | 10               |
+| Control: one real missile, its detonation         | 879   | 2.40     | 4.20     | 7.00     | 7.50               | -                |
+
+- **The salvo costs nothing that this reading can show.** Its p95 equals that of the empty scene. The interval between frames is set by the slower of processor and GPU, and the bursts leave it unchanged, so the GPU does not set it here: the row proves that the explosion fits, not what it costs. The method does see overdraw: in a check outside the record, eight detonations 45 m away raised the median to 6.8 ms between 0.25 and 0.5 s after their start, against 2.4 ms without them.
+- **The first burst needed a fix.** At `c5fdf77e` the first burst of a session made one frame of 108.40 ms, and 89.70 ms for a group of four in another session: three.js compiles the shader and uploads the textures at the first draw. Since `6b666c55` the burst layer draws one sprite of size zero in the frame after its textures arrive. The long frame has moved, not gone: it is the 107.20 ms of the warm-up row, and it falls right after the first launch, while the missile flies.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
