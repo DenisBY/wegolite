@@ -302,7 +302,7 @@ Plans:
 **Pitfalls to address**: 2 (two identities of a blast), 3 (kind gates), 4 (the authored warhead, bystanders, the station), 5 (frame step and hidden state), 6 (salvo order), 7 (fuse, contact before trigger), 10 (tripwire case (e)), 12 (missiles that outlive their world)
 **Decisions to settle**: the blast position (the pose when the range event was posted, or one tick later with a FIDELITY row), after the measurement; whether the player's own blast makes the player an offender in every case Oolite's source suggests, measured before it is ported
 **Todos**: `2026-11-26-npc-variant-family-instancing.md` (its trigger, new render keys, fires: re-measure only, build only over budget, and reword the trigger), `2026-12-22-new-ship-destination-default.md` (check that the missile sets its own destination)
-**Plans:** 18/23 plans executed
+**Plans:** 21/23 plans executed
 
 Plans:
 **Wave 1**
@@ -336,9 +336,9 @@ Plans:
 - [x] 35-13-PLAN.md — the fuse, and the gates for hulls, ident, heat, docking and jumps, in a full world
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 35-14-PLAN.md — equal hashes at 30, 60 and 144 Hz and after a restore at every tick; restored ids; the world's boundaries
-- [ ] 35-15-PLAN.md — hull, blip and explosion in the browser, the anarchy with missiles, FIDELITY
-- [ ] 35-21-PLAN.md — the ends decided from outside, with every gate open; the seven named gates; the collisions run
+- [x] 35-14-PLAN.md — equal hashes at 30, 60 and 144 Hz and after a restore at every tick; restored ids; the world's boundaries
+- [x] 35-15-PLAN.md — hull, blip and explosion in the browser, the anarchy with missiles, FIDELITY
+- [x] 35-21-PLAN.md — the ends decided from outside, with every gate open; the seven named gates; the collisions run
 
 **Wave 8** *(blocked on Wave 7 completion)*
 - [ ] 35-23-PLAN.md — the frame time of four detonations and of the first burst on the GPU
@@ -556,7 +556,7 @@ Pending todos (70 in `.planning/todos/pending` on 2026-12-23) can run as quick t
 | 32. NPC Escape Capsules and Rescue | v2.5 | 14/14 | Complete    | 2026-12-21 |
 | 33. Milestone Acceptance | v2.5 | 10/10 | Complete    | 2026-12-22 |
 | 34. Snapshot v7, Save v8 and Content | v2.6 | 14/14 | Complete    | 2026-12-24 |
-| 35. Missile Flight and Blast | v2.6 | 18/23 | In Progress | - |
+| 35. Missile Flight and Blast | v2.6 | 21/23 | In Progress | - |
 | 36. Player Missiles | v2.6 | 0/TBD | Not started | - |
 | 37. E.C.M. and Hardened Missiles | v2.6 | 0/TBD | Not started | - |
 | 38. NPC Missiles and E.C.M. | v2.6 | 0/TBD | Not started | - |
