@@ -1006,11 +1006,12 @@ describe("bodies that are no ships in flight", () => {
           maxEnergy: 1,
         }).id,
       ];
-      const missile = missileOf(play, PLAYER_ID);
+      // The first one flies on while the second is launched, and a missile rams
+      // the buoy ahead of the blast's place: so the one that detonates is last.
       const other = missileOf(play, PLAYER_ID, {
         position: add(centre, vec(0, 0, 300)),
       });
-      missile.position = centre;
+      const missile = missileOf(play, PLAYER_ID);
       const events = stepWithEnds(scene, new Map([[missile.id, verb]]));
       return {
         bodies: [...bodies, other.id],
