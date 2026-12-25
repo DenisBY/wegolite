@@ -164,7 +164,7 @@ findings:
   warning: 3
   info: 4
   total: 7
-status: issues_found
+status: resolved
 ---
 
 # Phase 35: Code Review Report
@@ -206,3 +206,14 @@ Collected by the plans; the citations follow the source after all fixes are in.
 | Codex 2: a missile owned by the main station loses its launcher in the blast's attribution, and a launch by the station is refused | No code gives a missile that owner: `releaseMissiles` refuses the station, and Oolite's stations fire no missile (only the tutorial calls `fireMissile` in a script). Only a snapshot edited by hand reaches it, and no player save holds a world. Noted for Phase 38, which gives NPCs their missiles. |
 | Codex 4, second half: laser hits are walked twice in `postCombatReactions` | One pass over a short list that is empty on most ticks; the second pass is what puts the blast's reactions after the lasers'. |
 | Fable 1 and DeepSeek 3, in part: the closure and the motion facts per tick | Two small objects per tick beside hundreds; no measurement shows a cost. The header sentence is made true instead. |
+
+## Resolution
+
+The fixes are in `35-REVIEW-FIX.md` (`63bbbcc4..9b932e30`). A narrow re-review of that range by Opus, Fable and DeepSeek V4.1 Flash found no fault in the simulation code and two in what goes with it, both confirmed in the source and fixed:
+
+- **The browser specs launched from other ships than they describe** (Fable, DeepSeek): the test ring holds one escape capsule, which WR-02 no longer counts. Fixed in `cbf24ac2`; `missile`, `missile-stage` and `anarchy` specs then 10 passed on the test-machine (exit 0, snapshot 58ca25a0).
+- **E-466 said that a missile ignores most stray hits by any launcher** (all three): that holds for an NPC launcher, not for the player, and the reconsideration comes within about a second, not at once. Reworded in `ffa1f58c`; the kept behaviour and its reason stand.
+
+Codex did not take part in the re-review (weekly allowance used up).
+
+IN-04: the source citations of `FIDELITY.md` that this phase moved were mapped from the commit that wrote each one to the current line (`ffa1f58c`). Citations that pointed beside their symbol before the phase were not searched for.
