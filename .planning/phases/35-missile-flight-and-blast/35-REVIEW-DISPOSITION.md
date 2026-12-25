@@ -5,48 +5,48 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "A launching player is not hurt by a missile's blast"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The test launch counts hulks and capsules among the ships"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "A missile hit during its launch evasion answers nothing, and no row says so"
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "A tick without a missile makes a few empty arrays"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: fixed
     title: "An ident lock on a missile shows the raw key"
   - id: IN-03
     severity: info
-    disposition: open
+    disposition: skipped
     title: "Two comments are out of date"
   - id: IN-04
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Citations of source lines in `FIDELITY.md` and one guard comment have moved"
-open: 7
+open: 0
 total: 7
-recorded: 2026-12-25T04:57:54.473Z
+recorded: 2026-12-25T04:58:07.566Z
 ---
 
 # Phase 35: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
-| IN-03 | info | open | - |
-| IN-04 | info | open | - |
+| WR-01 | warning | fixed | 35-REVIEW-FIX.md |
+| WR-02 | warning | fixed | 35-REVIEW-FIX.md |
+| WR-03 | warning | fixed | 35-REVIEW-FIX.md |
+| IN-01 | info | fixed | 35-REVIEW-FIX.md |
+| IN-02 | info | fixed | 35-REVIEW-FIX.md |
+| IN-03 | info | skipped | 35-REVIEW-FIX.md |
+| IN-04 | info | fixed | 35-REVIEW-FIX.md |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
