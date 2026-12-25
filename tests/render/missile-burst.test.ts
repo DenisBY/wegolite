@@ -21,6 +21,7 @@ import {
   BREAKUP_LIFE_S,
   DETONATION_LIFE_S,
   MISSILE_BURST_MAX_SPRITES,
+  MISSILE_BURST_MIN_HALF_EXTENT_PX,
   MISSILE_BURST_POOL,
   createMissileBurstLayer,
 } from "../../src/render/bodies/missile-burst.js";
@@ -471,6 +472,46 @@ describe("createMissileBurstLayer: one shader material in the scene's depth (D-0
     expect(
       vertexShader.indexOf("#include <logdepthbuf_vertex>"),
     ).toBeGreaterThan(vertexShader.indexOf("gl_Position ="));
+  });
+
+  it("keeps every sprite at least the mockup's 2.4 pixels wide on screen", () => {
+    const { layer } = recorded();
+    const { uniforms, vertexShader } = materialOf(layer);
+    expect(2 * MISSILE_BURST_MIN_HALF_EXTENT_PX).toBe(2.4);
+    expect(uniforms.uMinHalfExtentPx?.value).toBe(
+      MISSILE_BURST_MIN_HALF_EXTENT_PX,
+    );
+    // Both edges of the quad take the floor before the vertex is placed.
+    const placed = vertexShader.indexOf("gl_Position =");
+    for (const floored of [
+      "max(halfLength, narrowest)",
+      "max(halfWidth, narrowest)",
+    ]) {
+      const at = vertexShader.indexOf(floored);
+      expect(at).toBeGreaterThan(-1);
+      expect(at).toBeLessThan(placed);
+    }
+  });
+
+  it("reads the drawing buffer's height before each render, and keeps the last one when it is 0", () => {
+    const { layer } = recorded();
+    const { mesh } = layer;
+    const heights = [720, 1440, 0].map((height) => {
+      const renderer = {
+        getDrawingBufferSize: (target: THREE.Vector2) =>
+          target.set(1280, height),
+      } as unknown as THREE.WebGLRenderer;
+      mesh.onBeforeRender(
+        renderer,
+        new THREE.Scene(),
+        new THREE.Camera(),
+        mesh.geometry,
+        materialOf(layer),
+        new THREE.Group(),
+      );
+      return materialOf(layer).uniforms.uViewportHeight?.value as unknown;
+    });
+    expect(heights).toEqual([720, 1440, 1440]);
   });
 });
 

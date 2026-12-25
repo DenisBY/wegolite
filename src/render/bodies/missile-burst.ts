@@ -26,11 +26,11 @@
  * shapes the design uses are ported (blur, flash, fire, streak, glint); the
  * depth test is on, because a missile ends near hulls and a fire 100 m wide
  * must not shine through one (the mockup has no hulls); and the mockup's
- * `MIN_SPRITE_PIXELS` floor is dropped, because the explosion layer's `update`
- * gets no camera projection. The thinnest sprite, a spark 3.4 m wide, falls
- * below that floor beyond about 2,500 m. Plan 35-15 looks at both looks from
- * 500, 1,500 and 3,000 m; if the sparks flicker there, the fallback is a
- * uniform `uMinHalfExtentPx` as in `laser-shots.ts`.
+ * `MIN_SPRITE_PIXELS` floor is applied in the vertex shader
+ * (`uMinHalfExtentPx`, as in `laser-shots.ts`), because the explosion layer's
+ * `update` gets no camera projection. The floor is needed: without it a spark,
+ * 3.4 m wide, is thinner than a pixel at 3,000 m, and plan 35-15 saw sparks
+ * light up and go out from one frame to the next there.
  *
  * **Drawing.** The capsule's collapse (`collapse.ts`) is the pattern: one
  * `THREE.Mesh` over an `InstancedBufferGeometry` quad and one
@@ -102,6 +102,12 @@ export const DETONATION_LIFE_S = 2.3;
 
 /** Seconds after the start by which a break-up draws nothing (its flakes' longest life). */
 export const BREAKUP_LIFE_S = 1.8;
+
+/**
+ * The smallest half extent of a sprite on screen, in device pixels: half the
+ * mockup's `MIN_SPRITE_PIXELS` of 2.4.
+ */
+export const MISSILE_BURST_MIN_HALF_EXTENT_PX = 1.2;
 
 /** Load one texture by URL; the explosion layer passes its shared loader. */
 export type MissileBurstTextureLoader = (url: string) => THREE.Texture;
@@ -288,6 +294,9 @@ attribute vec3 iUp;     // half the quad's second edge
 attribute vec3 iColour; // already multiplied by alpha
 attribute vec4 iShape;  // kind and three parameters
 
+uniform float uMinHalfExtentPx;
+uniform float uViewportHeight;
+
 varying vec2 vPoint;    // -1..1 across the quad
 varying vec3 vColour;
 varying vec4 vShape;
@@ -296,7 +305,21 @@ void main() {
   vPoint = position.xy * 2.0;
   vColour = iColour;
   vShape = iShape;
-  vec3 world = iCentre + iRight * vPoint.x + iUp * vPoint.y;
+
+  // Keep the sprite at least uMinHalfExtentPx in each half extent, as the
+  // mockup does: a thinner one lights up and goes out as it crosses pixels.
+  float depth = max(-(modelViewMatrix * vec4(iCentre, 1.0)).z, 0.0);
+  float narrowest = uMinHalfExtentPx * 2.0 * depth /
+    (projectionMatrix[1][1] * max(uViewportHeight, 1.0));
+  float halfLength = max(length(iRight), 1e-6);
+  float halfWidth = max(length(iUp), 1e-6);
+  float longer = max(halfLength, narrowest) / halfLength;
+  float wider = max(halfWidth, narrowest) / halfWidth;
+  // A streak's first parameter is its length over its width on screen.
+  if (int(iShape.x + 0.5) == KIND_STREAK) vShape.y *= longer / wider;
+
+  vec3 world =
+    iCentre + iRight * longer * vPoint.x + iUp * wider * vPoint.y;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
 
   #include <logdepthbuf_vertex>
@@ -556,10 +579,13 @@ export function createMissileBurstLayer(
   const uniforms: Record<
     "uBlur" | "uFlash" | "uCloud",
     THREE.IUniform<THREE.Texture | null>
-  > = {
+  > &
+    Record<"uMinHalfExtentPx" | "uViewportHeight", THREE.IUniform<number>> = {
     uBlur: { value: null },
     uFlash: { value: null },
     uCloud: { value: null },
+    uMinHalfExtentPx: { value: MISSILE_BURST_MIN_HALF_EXTENT_PX },
+    uViewportHeight: { value: 1080 },
   };
   const material = new THREE.ShaderMaterial({
     name: "explosionMissileBurst",
@@ -579,6 +605,13 @@ export function createMissileBurstLayer(
   // The instances are placed in the vertex shader: never cull by the quad.
   mesh.frustumCulled = false;
   mesh.visible = false;
+  // The drawing buffer's height turns the smallest extent into metres; a
+  // hidden or minimised canvas reports 0 and keeps the last value.
+  const bufferSize = new THREE.Vector2();
+  mesh.onBeforeRender = (renderer): void => {
+    const height = renderer.getDrawingBufferSize(bufferSize).y;
+    if (height > 0) uniforms.uViewportHeight.value = height;
+  };
 
   // The frame being written: the camera's axes, the burst's camera-relative
   // centre and the sprites written so far.
