@@ -38,7 +38,8 @@
  * `MISSILE_BURST_MAX_SPRITES` instances each. It is a mesh of its own, because
  * a salvo of four detonations needs up to 160 sprites and the collapse's mesh
  * holds 144 (D-08 as read in 35-CONTEXT.md): one draw call while any burst is
- * live, none otherwise, however many missiles end. An add takes a slot that no
+ * live, however many missiles end, and none otherwise but for the one frame of
+ * the warm-up (see Textures). An add takes a slot that no
  * longer draws; only when every slot still draws does it replace the burst
  * that started first. The buffers are allocated once; `update` writes them in
  * place, with no allocation per frame. The material blends additively without
@@ -83,6 +84,13 @@
  * that knows a missile flies asks for the files before the first burst. They
  * belong to whoever supplies the loader; `dispose` here frees the geometry and
  * the material.
+ *
+ * **Warm-up.** Three.js compiles a shader and uploads a texture at the first
+ * draw that needs them. At the first burst of a session that made one frame of
+ * about 0.1 s on a desktop GPU, at the moment of the flash
+ * (`docs/PERFORMANCE.md`, "Frame time of a salvo"). So the first `update` after
+ * the three textures have arrived draws one sprite of size zero, which covers
+ * no pixel, and the long frame falls into the missile's flight.
  */
 
 import * as THREE from "three";
@@ -549,6 +557,7 @@ export function createMissileBurstLayer(
   let liveBreakups = 0;
   let disposed = false;
   let texturesLoaded = false;
+  let warmedUp = false;
 
   // The unit quad (corners at +-0.5) every instance scales.
   const geometry = new THREE.InstancedBufferGeometry();
@@ -642,6 +651,11 @@ export function createMissileBurstLayer(
     uniforms.uBlur.value = loadOnce(BLUR_TEXTURE);
     uniforms.uFlash.value = loadOnce(FLASH_TEXTURE);
     uniforms.uCloud.value = loadOnce(CLOUD_TEXTURE);
+  }
+
+  /** Whether the image has arrived: Three's loader then raises the version. */
+  function hasImage(uniform: THREE.IUniform<THREE.Texture | null>): boolean {
+    return uniform.value !== null && uniform.value.version > 0;
   }
 
   function hide(): void {
@@ -1221,6 +1235,19 @@ export function createMissileBurstLayer(
         } else {
           liveDetonations += 1;
           emitDetonation(slot, t);
+        }
+      }
+      if (
+        !warmedUp &&
+        hasImage(uniforms.uBlur) &&
+        hasImage(uniforms.uFlash) &&
+        hasImage(uniforms.uCloud)
+      ) {
+        warmedUp = true;
+        // A live burst compiles and uploads by itself.
+        if (count === 0) {
+          cx = cy = cz = 0;
+          quad(KIND_BLUR, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
         }
       }
       geometry.instanceCount = count;
