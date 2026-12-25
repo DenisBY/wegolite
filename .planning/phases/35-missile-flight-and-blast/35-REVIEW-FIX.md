@@ -31,7 +31,7 @@ Each finding was checked in the source first. "Failed before" means that the new
 | IN-03 | no change: both comments are already right | none | see below |
 | IN-04 | fixed for the lines these fixes move | 7e2d5deb, 15c2e456 | each new line was read at its symbol |
 
-## Findings
+## Fixed Issues
 
 ### WR-01: a launching player and a missile's blast
 
@@ -56,14 +56,6 @@ Each finding was checked in the source first. "Failed before" means that the new
 
 **Fix:** `trafficContent` keeps the compiled names (`TrafficContent.missileNames`), and `identName` reads them after the ship catalogue. It takes the traffic content instead of the catalogue, so its four callers (the ident lock, the comms sender, the ships named in a comms text, the ship that blocks a jump) all have the names. No name is typed in `src/`.
 
-### IN-03: the two comments
-
-Both were corrected during the phase, after the notes that the finding collects:
-- `contactKinds` in `src/app/probe.ts` lists `missile` and says that its entry in `contacts` is `ship` (892804a3, plan 35-08). `HudContact` and `shipContactKind` agree.
-- `standardShipAttackedWithMissile` in `src/sim/ai/priority/responses.ts` says that the event comes from the launch and that `fireECM` has no control before Phase 38 (788735b2, plan 35-09). `oolite-priorityai.js:5250-5291` and the poster in `missile-launch.ts` agree.
-
-Three other comments in `responses.ts` (lines 394, 408 and 1045) explain a missing control with "no Phase 23 ship fires missiles". That is still true of NPC ships and was left alone; Phase 38 ends it.
-
 ### IN-04: the moved citations
 
 Several of the citations in question were already off at the base, so a plain shift would have kept them wrong. Each one was set to its symbol:
@@ -77,6 +69,16 @@ Several of the citations in question were already off at the base, so a plain sh
 The guard comment in `dead-mode-gates.test.ts` now cites `step.ts:1792-1793`. The citations above the edits did not move and were not corrected. Some of them point beside their symbol, for example `event-router.ts:331`, `:361`, `:473` and `:772`, and `step.ts:610` and `:651`.
 
 **For plan 35-16:** the two `step.ts` entries in the map of `35-13-SUMMARY.md` (rows 124 and 208) are done and must not be applied again. The other entries still stand. The row that map calls 7464 is now line 7513.
+
+## Skipped Issues
+
+### IN-03: the two comments
+
+Both were corrected during the phase, after the notes that the finding collects:
+- `contactKinds` in `src/app/probe.ts` lists `missile` and says that its entry in `contacts` is `ship` (892804a3, plan 35-08). `HudContact` and `shipContactKind` agree.
+- `standardShipAttackedWithMissile` in `src/sim/ai/priority/responses.ts` says that the event comes from the launch and that `fireECM` has no control before Phase 38 (788735b2, plan 35-09). `oolite-priorityai.js:5250-5291` and the poster in `missile-launch.ts` agree.
+
+Three other comments in `responses.ts` (lines 394, 408 and 1045) explain a missing control with "no Phase 23 ship fires missiles". That is still true of NPC ships and was left alone; Phase 38 ends it.
 
 ## Verification
 
