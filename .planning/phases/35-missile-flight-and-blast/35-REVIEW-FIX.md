@@ -33,30 +33,30 @@ Each finding was checked in the source first. "Failed before" means that the new
 
 ## Fixed Issues
 
-### WR-01: a launching player and a missile's blast
+### WR-01: A launching player is not hurt by a missile's blast
 
 **Checked:** `dealEnergyDamage` hurts every entity in range (`ShipEntity.m:7599-7647`), and the player's `takeEnergyDamage` refuses only a dead player and one in the escape sequence (`PlayerEntity.m:5607-5612`).
 **Fix:** `blastCandidates` in `src/sim/combat/blast.ts` takes the player in `launching` as well as in `inFlight`. The push is unchanged (E-147).
 **Test:** whole steps of the simulation, with the blast's reach over the player's pose of that tick. Shields and energy fall. The bank stops at 0 and the player does not die, as for a laser on a launching player (E-171). An NPC's missile gives its launcher an offence and the station's mark; the player's own missile gives none (D-04).
 
-### WR-02: the ordinals of the test launch
+### WR-02: The test launch counts hulks and capsules among the ships
 
 **Fix:** `src/sim/world/missile-launch-ordinal.ts` skips a hulk and an escape capsule. The import of `isEscapeCapsule` makes no cycle.
 **Browser specs:** `missile.spec.ts`, `missile-stage.spec.ts` and `anarchy.spec.ts` count the ships of a fresh system, which has neither, but the test ring they spawn has one capsule (place 14). The ordinals after it therefore named the next ship: the specs stayed green with other launchers and targets than they describe. The narrow re-review found this; `tests/e2e/helpers/ring.ts` now turns a place on the ring into its ordinal.
 
-### WR-03: a hit missile in its launch evasion
+### WR-03: A missile hit during its launch evasion answers nothing, and no row says so
 
 **Recorded:** E-466 says what was read in Oolite, that it was not measured, and why Wegolite keeps its behaviour. The header of `behaviours-missile.ts` points at it. In practice only the edge of the blast of another launcher's missile leaves a missile alive: it has 5 energy, and the weakest laser takes 6.
 
-### IN-01: a tick without a missile
+### IN-01: A tick without a missile makes a few empty arrays
 
 **Fix:** `takeMissileEnds` returns at once on an empty queue. `resolveShots` appends to the list that `resolveShotHits` has just built, as it did before this phase, and does not walk an empty list of ends. The header of `missile-ends.ts` describes this. The order of the records is the same.
 
-### IN-02: the name of a missile
+### IN-02: An ident lock on a missile shows the raw key
 
 **Fix:** `trafficContent` keeps the compiled names (`TrafficContent.missileNames`), and `identName` reads them after the ship catalogue. It takes the traffic content instead of the catalogue, so its four callers (the ident lock, the comms sender, the ships named in a comms text, the ship that blocks a jump) all have the names. No name is typed in `src/`.
 
-### IN-04: the moved citations
+### IN-04: Citations of source lines in `FIDELITY.md` and one guard comment have moved
 
 Several of the citations in question were already off at the base, so a plain shift would have kept them wrong. Each one was set to its symbol:
 
@@ -72,7 +72,7 @@ The guard comment in `dead-mode-gates.test.ts` now cites `step.ts:1792-1793`. Th
 
 ## Skipped Issues
 
-### IN-03: the two comments
+### IN-03: Two comments are out of date
 
 Both were corrected during the phase, after the notes that the finding collects:
 - `contactKinds` in `src/app/probe.ts` lists `missile` and says that its entry in `contacts` is `ship` (892804a3, plan 35-08). `HudContact` and `shipContactKind` agree.
