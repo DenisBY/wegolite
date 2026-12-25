@@ -19,6 +19,10 @@
  * restored run needs no memory of its own. What lives within one step only (the
  * kept poses, the launch requests, the ends; `src/sim/world/missile-ends.ts`)
  * is never in a snapshot, because it is taken between two steps.
+ *
+ * The last two cases end the player's flight, by its death and by the escape
+ * pod, while a missile flies. The other four boundaries of a world (docking, a
+ * jump, a new game and a Load) are in `tests/app/session/world-lifecycle.test.ts`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -58,7 +62,12 @@ import {
 import { liveEntityCount } from "../../../src/sim/world/world.js";
 import type { World } from "../../../src/sim/world/world.js";
 import { laveFixture } from "../../helpers/lave.js";
-import { missilesOf, missileWorld } from "../../helpers/missile-scenario.js";
+import {
+  missilesOf,
+  missileWorld,
+  stepMissiles,
+} from "../../helpers/missile-scenario.js";
+import { laveDockGeometry } from "../../helpers/dock-pose.js";
 import type { MissileScene } from "../../helpers/missile-scenario.js";
 import { FAR, spawnPiece, stepScene } from "../../helpers/scoop-scenario.js";
 import { hullRadius, spawnShip } from "../npc/world-support.js";
@@ -100,9 +109,9 @@ describe("four missiles in flight at 30, 60 and 144 Hz", () => {
   });
 
   it("should shoot down the hardened missile, and it alone", () => {
-    const { missiles } = momentAt(reference, SHOT_AT_B - 1);
+    const { flying } = momentAt(reference, SHOT_AT_B - 1);
 
-    expect(missiles.map(({ id, specKey }) => [id, specKey])).toEqual([
+    expect(flying.map(({ id, specKey }) => [id, specKey])).toEqual([
       [MISSILE_A, "missile"],
       [MISSILE_B, "ecm-proof-missile"],
       [MISSILE_D, "missile"],
@@ -125,17 +134,17 @@ describe("four missiles in flight at 30, 60 and 144 Hz", () => {
     ]);
 
     // It flees the point one metre above itself.
-    const { missiles } = momentAt(reference, FIRST_LOOK_D);
-    const evading = missiles.find(({ id }) => id === MISSILE_D);
+    const { flying } = momentAt(reference, FIRST_LOOK_D);
+    const evading = flying.find(({ id }) => id === MISSILE_D);
     if (evading === undefined) throw new Error("the missile is gone");
     const away = sub(evading.destination, evading.position);
     expect(length(sub(away, evading.up))).toBeLessThan(1e-6);
   });
 
   it("should keep the missiles more than 500 m apart at the detonation, out of reach of the salvo rule", () => {
-    const { missiles } = momentAt(reference, DETONATION - 1);
-    const detonating = missiles.find(({ id }) => id === MISSILE_A);
-    const others = missiles.filter(({ id }) => id !== MISSILE_A);
+    const { flying } = momentAt(reference, DETONATION - 1);
+    const detonating = flying.find(({ id }) => id === MISSILE_A);
+    const others = flying.filter(({ id }) => id !== MISSILE_A);
 
     if (detonating === undefined) throw new Error("the missile is gone");
     expect(others.map(({ id }) => id)).toEqual([MISSILE_D]);
@@ -145,9 +154,9 @@ describe("four missiles in flight at 30, 60 and 144 Hz", () => {
   });
 
   it("should end with two missiles still on their way", () => {
-    const { missiles } = momentAt(reference, FLIGHT_END);
+    const { flying } = momentAt(reference, FLIGHT_END);
 
-    expect(missiles.map(({ id, behaviour }) => [id, behaviour])).toEqual([
+    expect(flying.map(({ id, behaviour }) => [id, behaviour])).toEqual([
       [MISSILE_D, "INTERCEPT_TARGET"],
       [MISSILE_E, "INTERCEPT_TARGET"],
     ]);
@@ -246,6 +255,92 @@ describe("two launches into a store with room for one, at 30, 60 and 144 Hz", ()
   );
 });
 
+describe("a missile in flight when the player's own flight ends", () => {
+  it("death: should end the step of the death with a missile in flight, then stand still", () => {
+    // Arrange: a viper's missile homes on a player whom any hit kills, and the
+    // player's own missile on a ship far away.
+    const scene = missileWorld();
+    const { player, world, combat } = scene;
+    Object.assign(combat, { fwdShield: 0, aftShield: 0, energy: 1 });
+    const victim = parkedShip(world, "python", vec(0, 0, -15_000));
+    const viper = parkedShip(world, "viper", vec(2_000, 0, 0));
+    launch(world, PLAYER_ID, victim);
+    launch(world, viper, PLAYER_ID);
+
+    // Act
+    const events = stepUntil(scene, "playerDestroyed");
+
+    // Assert
+    expect(player.mode).toBe("dead");
+    expect(events.map(({ kind }) => kind)).toContain("missileDetonated");
+    expectEmptyQueues(world);
+    expect(missilesOf(world).map(({ nav }) => nav.targetId)).toEqual([victim]);
+    const frozen = {
+      tick: player.tick,
+      hash: hashWorld(player, world, combat),
+      flying: structuredClone(missilesOf(world)),
+    };
+    for (let i = 0; i < 120; i += 1) {
+      expect(stepMissiles(scene, 1)).toEqual([]);
+      expect({
+        tick: player.tick,
+        hash: hashWorld(player, world, combat),
+        flying: missilesOf(world),
+      }).toEqual(frozen);
+      expectEmptyQueues(world);
+    }
+  });
+
+  it("escape pod: should fly the missile on to its target after the player ejected", () => {
+    // Arrange
+    const base = missileWorld();
+    const scene: MissileScene = {
+      ...base,
+      options: {
+        ...base.options,
+        dock: laveDockGeometry(),
+        escapePod: "working",
+      },
+    };
+    const { player, world, combat, options } = scene;
+    const target = parkedShip(world, "python", vec(0, 0, -3_000));
+    launch(world, PLAYER_ID, target);
+    stepMissiles(scene, 60);
+    const [missile] = missilesOf(world);
+    if (missile === undefined) throw new Error("no missile was launched");
+    const eject = { kind: "ejectEscapePod" } as const;
+
+    // Act
+    stepSim(
+      player,
+      world,
+      layout,
+      config,
+      ZERO_INTENT,
+      [eject],
+      DT,
+      options,
+      combat,
+    );
+
+    // Assert
+    expect(player.mode).toBe("escapePod");
+    expectEmptyQueues(world);
+    const from = { ...missile.position };
+    stepMissiles(scene, 1);
+    expect(length(sub(missile.position, from))).toBeGreaterThan(1);
+    const events = stepUntil(scene, "missileDetonated");
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "missileDetonated",
+        missile: missile.id,
+      }),
+    );
+    expect(player.mode).toBe("escapePod");
+    expect(missilesOf(world)).toEqual([]);
+  });
+});
+
 // Helpers
 
 /** The ticks of the script, counted from the start of the scenario. */
@@ -320,7 +415,7 @@ interface Moment {
   readonly hash: string;
   /** Each event as JSON text, in order. */
   readonly events: readonly string[];
-  readonly missiles: readonly MissileState[];
+  readonly flying: readonly MissileState[];
   /** The live entities. */
   readonly entities: number;
   /** What an interrupted run starts from; kept by the run at 60 Hz only. */
@@ -344,6 +439,26 @@ interface Trace {
   readonly scenario: Scenario;
   /** By tick since the start; the entry 0 is the start itself. */
   readonly moments: readonly Moment[];
+}
+
+/**
+ * Step until an event of `kind` is posted and return the events of that step.
+ * No step may leave a launch or an end behind.
+ */
+function stepUntil(scene: MissileScene, kind: SimEvent["kind"]): SimEvent[] {
+  for (let i = 0; i < 1_000; i += 1) {
+    const events = stepMissiles(scene, 1);
+    expectEmptyQueues(scene.world);
+    if (events.some((event) => event.kind === kind)) return events;
+  }
+  throw new Error(`no ${kind} within 1,000 ticks`);
+}
+
+function expectEmptyQueues({ missileLaunches, missileEnds }: World): void {
+  expect({ missileLaunches, missileEnds }).toEqual({
+    missileLaunches: [],
+    missileEnds: [],
+  });
 }
 
 function parkedShip(world: World, specKey: string, offset: Vec3): EntityId {
@@ -463,7 +578,7 @@ function momentOf(
   return {
     hash: hashWorld(player, world, combat),
     events: events.map((event) => JSON.stringify(event)),
-    missiles: missilesOf(world).map((missile) => ({
+    flying: missilesOf(world).map((missile) => ({
       id: missile.id,
       specKey: missile.specKey,
       behaviour: missile.nav.behaviour,
@@ -533,7 +648,7 @@ const hashesAndEvents = ({ moments }: Trace): unknown[] =>
   moments.map(({ hash, events }) => ({ hash, events }));
 
 const idsAt = (trace: Trace, since: number): EntityId[] =>
-  momentAt(trace, since).missiles.map(({ id }) => id);
+  momentAt(trace, since).flying.map(({ id }) => id);
 
 /** The events whose kind matches, each with its tick. */
 function eventsOf({ moments }: Trace, kind: RegExp): [number, SimEvent][] {
@@ -557,8 +672,8 @@ function firstTickOf(
   id: EntityId,
   behaviour: BehaviourId,
 ): number | undefined {
-  const since = moments.findIndex(({ missiles }) =>
-    missiles.some((it) => it.id === id && it.behaviour === behaviour),
+  const since = moments.findIndex(({ flying }) =>
+    flying.some((it) => it.id === id && it.behaviour === behaviour),
   );
   return since < 0 ? undefined : since;
 }

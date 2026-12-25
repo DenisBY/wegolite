@@ -3931,6 +3931,15 @@ describe("sanitizer and parser agree across every entity leaf", () => {
             applyFields(entity, (specs[index] as (typeof specs)[number])[1]);
           });
           for (const entity of world.store.live) sanitizeEntity(entity);
+          // The sanitizer has no id counter, so it leaves a missile an id that
+          // the parser refuses because no entity ever had it (`missileIds`).
+          // The game never gives one, so a missile here gets legal ones.
+          for (const entity of world.store.live) {
+            if (entity.kind !== "missile") continue;
+            const ids = [0, 3, 100, ...world.store.live.map(({ id }) => id)];
+            entity.nav.targetId = ids[entity.nav.targetId % ids.length] ?? 0;
+            entity.ownerId = ids[entity.ownerId % ids.length] ?? 0;
+          }
           // An unknown kind makes sanitize kill the entity; commit removes it.
           commitWorld(world);
           survivors += world.store.live.length;
@@ -5769,7 +5778,105 @@ describe("the E.C.M. blasts at the snapshot boundary (FOUND-23, D-09, T-34-08, T
   });
 });
 
+/** Ids no missile of `richWorld` can name: 101 to 103 live there, 104 is gone, 105 is next. */
+const UNISSUED_IDS = [
+  ["the planet", 1],
+  ["the sun", 2],
+  ["the last reserved static id", 99],
+  ["the next id, never issued", 105],
+  ["the largest id", MAX_UINT32],
+] as const;
+
+describe("the ids of a missile at the snapshot boundary (AI-06, plan 35-14)", () => {
+  it.each(UNISSUED_IDS)(
+    "should refuse a missile whose target is %s",
+    (_name, id) => {
+      const snapshot = jsonOf(missileOf({ targetId: id }));
+
+      expect(reasonOf(snapshot)).toBe("entity-id");
+      expect(() => parseWorldSnapshot(snapshot)).toThrow(
+        "snapshot.entities[1].nav.targetId",
+      );
+    },
+  );
+
+  it.each([
+    ...UNISSUED_IDS,
+    ["the witchpoint buoy", 4],
+    ["the nav buoy", 5],
+  ] as const)("should refuse a missile whose owner is %s", (_name, id) => {
+    const snapshot = jsonOf(missileOf({ ownerId: id }));
+
+    expect(reasonOf(snapshot)).toBe("entity-id");
+    expect(() => parseWorldSnapshot(snapshot)).toThrow(
+      "snapshot.entities[1].ownerId",
+    );
+  });
+
+  it.each([
+    ["nothing", 0],
+    ["the main station", 3],
+    ["the witchpoint buoy", 4],
+    ["the nav buoy", 5],
+    ["the player", 100],
+    ["a ship in the world", 101],
+    ["a ship that is gone", 104],
+  ])("should accept a missile whose target is %s", (_name, targetId) => {
+    const world = missileOf({ targetId });
+
+    expect(restoredText(world)).toBe(JSON.stringify(snapshotWorld(world)));
+  });
+
+  it.each([
+    ["nobody", 0],
+    ["the main station", 3],
+    ["the player", 100],
+    ["a ship in the world", 101],
+    ["a ship that is gone", 104],
+  ])("should accept a missile whose owner is %s", (_name, ownerId) => {
+    const world = missileOf({ ownerId });
+
+    expect(restoredText(world)).toBe(JSON.stringify(snapshotWorld(world)));
+  });
+
+  it.each(UNISSUED_IDS)(
+    "should still accept a ship whose target and owner are %s",
+    (_name, id) => {
+      const world = richWorld();
+      const [ship] = world.store.live;
+      if (ship === undefined) throw new Error("the world has no ship");
+      ship.nav.targetId = id;
+      ship.ownerId = id;
+
+      expect(restoredText(world)).toBe(JSON.stringify(snapshotWorld(world)));
+    },
+  );
+});
+
 // Helpers
+
+/** `richWorld` with its second entity a missile of the player's at ship 101. */
+function missileOf(ids: {
+  readonly targetId?: number;
+  readonly ownerId?: number;
+}): World {
+  const world = richWorld();
+  const missile = world.store.live[1];
+  if (missile === undefined) throw new Error("the world has no second entity");
+  loose(missile).kind = "missile";
+  missile.nav.targetId = ids.targetId ?? 101;
+  missile.ownerId = ids.ownerId ?? 100;
+  return world;
+}
+
+/** The snapshot text of `world` after one restore. */
+function restoredText(world: World): string {
+  const text = JSON.stringify(snapshotWorld(world));
+  const restored = restoreWorld(
+    parseWorldSnapshot(JSON.parse(text) as unknown),
+  );
+  return JSON.stringify(snapshotWorld(restored));
+}
 
 /** A load of `count` standard missiles. */
 function missileLoad(count: number): string[] {

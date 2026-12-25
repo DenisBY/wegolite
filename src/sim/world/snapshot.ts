@@ -117,6 +117,7 @@ import {
   sanitizePopulator,
   sanitizeStation,
 } from "./sanitize.js";
+import { STATIC_TARGETS } from "./statics.js";
 import { createEntityStore } from "./store.js";
 import {
   STATIC_ENTITIES,
@@ -2242,6 +2243,34 @@ function ecmBlastOwner(value: unknown, path: string, nextId: number): number {
   return n;
 }
 
+/**
+ * The target and the owner of a missile (AI-06, plan 35-14), by the rule of
+ * `ecmBlastOwner`: nobody, the main station or an issued id from the player's
+ * up, which need not name a live entity; the target may also be a buoy. A
+ * missile steers by its target and answers to its owner, and an id that nobody
+ * had yet would name a later ship. No other kind is checked. No player save
+ * holds a world, so no saved game is refused.
+ */
+function missileIds(
+  entity: EntitySnapshot,
+  path: string,
+  nextId: number,
+): void {
+  if (entity.kind !== "missile") return;
+  const { nav, ownerId } = entity;
+  const issued = (id: number): boolean =>
+    id === NO_ENTITY || (id >= PLAYER_ID && id < nextId);
+  if (
+    !issued(nav.targetId) &&
+    !STATIC_TARGETS.some((body) => body.id === nav.targetId)
+  ) {
+    fail("entity-id", `${path}.nav.targetId`, "neither a target nor issued");
+  }
+  if (!issued(ownerId) && ownerId !== MAIN_STATION_ID) {
+    fail("entity-id", `${path}.ownerId`, "neither the station nor issued");
+  }
+}
+
 /** `World.populator`: two uint32 clock leaves. */
 function parsePopulator(value: unknown, path: string): PopulatorSnapshot {
   const o = asObject(value, path, ["nextTick", "rolls"]);
@@ -2817,7 +2846,9 @@ export function parseWorldSnapshot(input: unknown): WorldSnapshot {
   const entities: EntitySnapshot[] = [];
   let maxId = FIRST_DYNAMIC_ID - 1;
   for (let i = 0; i < list.length; i += 1) {
-    const entity = parseEntity(list[i], `snapshot.entities[${String(i)}]`);
+    const path = `snapshot.entities[${String(i)}]`;
+    const entity = parseEntity(list[i], path);
+    missileIds(entity, path, nextId);
     if (entity.id <= maxId) {
       fail(
         "entity-order",
