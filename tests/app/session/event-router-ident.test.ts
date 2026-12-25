@@ -6,14 +6,15 @@
  * plan 18-06, criterion 3).
  *
  * The sim's `identLocked` carries a spec key only. The HUD names it from the
- * NPC traffic catalogue, then from the static artifact's compiled names
+ * NPC traffic catalogue, then from the missile catalogue (Phase 35), then from
+ * the static artifact's compiled names
  * (`ctx.core.targetNames`, installed at the boot load from
  * `loadSessionContent(...).staticNames`), then falls back to the key. With
  * traffic off neither table is loaded, so the HUD prints the raw key, as it
  * does for an NPC today (review L510@b45e113, accepted).
  *
  * No display name is typed here or in app code: every expected name is read
- * from the generated static artifact.
+ * from the generated content.
  */
 
 import { readFileSync } from "node:fs";
@@ -35,6 +36,7 @@ import { StaticHullArtifactSchema } from "../../../src/content/schemas/ship-stat
 import { ensureStationHulls } from "../../../src/app/session/station-install.js";
 import { stationRecord } from "../../../src/content/stations.js";
 import type { StationKind } from "../../../src/content/stations.js";
+import { MissileCatalogueSchema } from "../../../src/content/schemas/ship-missile.js";
 import type { System } from "../../../src/content/types.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
@@ -62,6 +64,11 @@ function compiled(key: string): string {
   if (name === undefined) throw new Error(`no compiled name for ${key}`);
   return name;
 }
+
+/** The compiled missiles, read from the generated catalogue. */
+const MISSILES = MissileCatalogueSchema.parse(
+  JSON.parse(readFileSync("src/content/generated/ships-missiles.json", "utf8")),
+);
 
 function sessionCtx(traffic: boolean): SessionState {
   const ctx = createSessionState({
@@ -151,6 +158,19 @@ describe("the ident lock names the station (tracer)", () => {
     h.dispatch(locked("viper"));
     expect(h.log).toEqual([`Ident system locked onto ${viper.name}. for 4.5`]);
   });
+
+  it.each(["missile", "ecm-proof-missile"])(
+    "names the missile %s as its compiled record does",
+    async (key) => {
+      const h = await booted(true);
+      const name = MISSILES.find((record) => record.key === key)?.name;
+      expect(name).toBeDefined();
+
+      h.dispatch(locked(key));
+
+      expect(h.log).toEqual([`Ident system locked onto ${name}. for 4.5`]);
+    },
+  );
 
   it("falls back to the key for a key no table knows", async () => {
     const h = await booted(true);

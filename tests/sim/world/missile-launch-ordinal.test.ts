@@ -8,10 +8,20 @@
 
 import { describe, expect, it } from "vitest";
 
+import { TEST_CAPSULE_CREWS } from "../../../src/sim/ai/test-spawn.js";
 import type { FlightMode } from "../../../src/sim/flight/state.js";
 import { add, vec } from "../../../src/sim/math.js";
+import {
+  ESCAPE_CAPSULE_KEY,
+  spawnCapsule,
+} from "../../../src/sim/world/capsule.js";
+import type { CapsuleModel } from "../../../src/sim/world/capsule.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
-import { MAX_ENTITIES, PLAYER_ID } from "../../../src/sim/world/ids.js";
+import {
+  MAX_ENTITIES,
+  NO_ENTITY,
+  PLAYER_ID,
+} from "../../../src/sim/world/ids.js";
 import { requestMissileLaunch } from "../../../src/sim/world/missile-launch.js";
 import { requestLaunchByOrdinal } from "../../../src/sim/world/missile-launch-ordinal.js";
 import { hashWorld } from "../../../src/sim/world/serialize.js";
@@ -21,6 +31,19 @@ import { launchAndStep, missileWorld } from "../../helpers/missile-scenario.js";
 import type { MissileScene } from "../../helpers/missile-scenario.js";
 import { FAR, spawnPiece } from "../../helpers/scoop-scenario.js";
 import { hullRadius, spawnShip } from "../npc/world-support.js";
+
+/** The capsule's record values, the mass and the radius rounded. */
+const CAPSULE: CapsuleModel = {
+  key: ESCAPE_CAPSULE_KEY,
+  mass: 618.88,
+  radius: 5.8928,
+  maxEnergy: 25,
+  energyRechargeRate: 2,
+  heatInsulation: 1,
+  scanClass: "CLASS_CARGO",
+  thrust: 5,
+  maxSpeed: 50,
+};
 
 /** A parked Viper `x` metres beside the player. */
 const viperAt = (world: World, x: number): Entity =>
@@ -96,12 +119,26 @@ describe("requestLaunchByOrdinal", () => {
     ]);
   });
 
-  it("should count neither a hulk, a pod, a missile nor a dead ship", () => {
+  it("should count neither a hulk, a capsule, a wreck, a pod, a missile nor a dead ship", () => {
     // Arrange: ids ascend in the order of the spawns.
     const scene = missileWorld();
     const { world, player } = scene;
     const first = viperAt(world, 1_000);
-    const hulk = spawnEntity(
+    viperAt(world, 5_000).hulk = true;
+    const [crew] = TEST_CAPSULE_CREWS;
+    if (crew === undefined) throw new Error("no test crew");
+    const capsule = spawnCapsule(world, CAPSULE, {
+      position: add(FAR, vec(0, 7_000, 0)),
+      orientation: first.orientation,
+      velocity: vec(0, 0, 0),
+      tick: 0,
+      crew,
+      ownerId: NO_ENTITY,
+      temperature: 60,
+      ai: null,
+    });
+    expect(world.store.get(capsule)?.kind).toBe("ship");
+    const wreck = spawnEntity(
       world,
       {
         kind: "wreckage",
@@ -113,7 +150,7 @@ describe("requestLaunchByOrdinal", () => {
       },
       0,
     );
-    if (!hulk.ok) throw new Error(`hulk refused: ${hulk.reason}`);
+    if (!wreck.ok) throw new Error(`wreck refused: ${wreck.reason}`);
     spawnPiece(world, vec(0, 6_000, 0));
     launchAndStep(scene, {
       launcherId: PLAYER_ID,

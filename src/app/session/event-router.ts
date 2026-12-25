@@ -848,19 +848,19 @@ export function formatIdentLocked(
 
 /**
  * The display name of an ident lock's spec key (plan 18-06, CBT-17): the NPC
- * traffic catalogue's name, else the compiled target name (the station, the
- * buoys, pods and plates, from the static artifact), else the key itself.
- * Every name comes from compiled content; with traffic off neither table is
- * loaded and the key is the name.
+ * traffic catalogue's name, else a missile's, else the compiled target name
+ * (the station, the buoys, pods and plates, from the static artifact), else the
+ * key itself. Every name comes from compiled content; with traffic off no table
+ * is loaded and the key is the name.
  */
 export function identName(
   specKey: string,
-  catalogue:
-    readonly { readonly key: string; readonly name: string }[] | undefined,
+  traffic: SessionState["core"]["npcTraffic"],
   targetNames: ReadonlyMap<string, string> | undefined,
 ): string {
   return (
-    catalogue?.find((record) => record.key === specKey)?.name ??
+    traffic?.catalogue.find((record) => record.key === specKey)?.name ??
+    traffic?.missileNames?.get(specKey) ??
     targetNames?.get(specKey) ??
     specKey
   );
@@ -883,8 +883,8 @@ export function formatCommsLine(senderName: string, text: string): string {
 
 /**
  * The display name of a comms sender, read from the world at the event: the
- * entity's spec key through `identName` (the NPC catalogue's name, else the
- * compiled target name, else the key). The live list still holds a ship that
+ * entity's spec key through `identName` (the NPC's or the missile's name, else
+ * the compiled target name, else the key). The live list still holds a ship that
  * died this tick until the tick-end commit; a sender no longer in the world
  * has no name to show (undefined). The sender's id is read from the event
  * during its dispatch and never stored (per-world id scope, CONTEXT D-06 as
@@ -898,11 +898,7 @@ function commsSenderName(
     (candidate) => candidate.id === event.from,
   );
   if (entity === undefined) return undefined;
-  return identName(
-    entity.specKey,
-    ctx.core.npcTraffic?.catalogue,
-    ctx.core.targetNames,
-  );
+  return identName(entity.specKey, ctx.core.npcTraffic, ctx.core.targetNames);
 }
 
 /**
@@ -977,7 +973,7 @@ function commsEntityNames(
   if (entity === undefined) return undefined;
   const name = identName(
     entity.specKey,
-    ctx.core.npcTraffic?.catalogue,
+    ctx.core.npcTraffic,
     ctx.core.targetNames,
   );
   return { className: name, name, crew: name };
@@ -1123,12 +1119,12 @@ export function createHudMessages(
           // The event carries the spec key only; the name comes from the
           // session's compiled catalogues (`identName`) and the class from the
           // NPC record, each falling back to the key (never an id).
-          const catalogue = ctx.core.npcTraffic?.catalogue;
-          const ship = catalogue?.find(
+          const traffic = ctx.core.npcTraffic;
+          const ship = traffic?.catalogue.find(
             (candidate) => candidate.key === event.specKey,
           );
           return formatIdentLocked(IDENT_LOCKED_TEMPLATE, {
-            name: identName(event.specKey, catalogue, ctx.core.targetNames),
+            name: identName(event.specKey, traffic, ctx.core.targetNames),
             scanClass: ship?.scanClass ?? event.specKey,
           });
         });

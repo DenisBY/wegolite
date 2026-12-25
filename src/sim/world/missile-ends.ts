@@ -60,9 +60,9 @@
  *    and push, the player's death, the last delivery of AI events, the second
  *    commit. A launch or an end requested in step 12 is cut off and dropped.
  *
- * Without a missile nothing of this happens: the map of step 1 is never
- * created, both queues are empty, the exception of step 4 is never asked, step
- * 8 has no end and the set of step 9 is empty.
+ * Without a missile there is nothing to do here: the map of step 1 is never
+ * created, both queues stay empty, the exception of step 4 is never asked, step
+ * 8 sees the empty queue and adds nothing, and the set of step 9 is never built.
  *
  * Who sees which pose. Between its move and step 8 such a missile stands at the
  * pose after the move, like every missile in flight, and the views, the
@@ -135,6 +135,7 @@ export function requestMissileEnd(
  * missile has left the world or is dead; the queue is empty afterwards.
  */
 export function takeMissileEnds(world: World): readonly MissileEnd[] {
+  if (world.missileEnds.length === 0) return [];
   return world.missileEnds
     .splice(0)
     .filter(({ id }) => world.store.get(id)?.kind === "missile")

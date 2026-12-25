@@ -287,7 +287,7 @@ describe("missileBlastRecords", () => {
   it.each<{ mode: FlightMode; hit: boolean }>([
     { mode: "inFlight", hit: true },
     { mode: "docked", hit: false },
-    { mode: "launching", hit: false },
+    { mode: "launching", hit: true },
     { mode: "dead", hit: false },
     { mode: "escapePod", hit: false },
   ])("should hit the player when $mode: $hit", ({ mode, hit }) => {

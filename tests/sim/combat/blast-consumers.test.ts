@@ -26,6 +26,7 @@ import type { ShotRequest } from "../../../src/sim/combat/step.js";
 import type { SimEvent } from "../../../src/sim/events.js";
 import {
   add,
+  length,
   normalizeVec,
   rotate,
   scale,
@@ -33,6 +34,7 @@ import {
   vec,
 } from "../../../src/sim/math.js";
 import type { Vec3 } from "../../../src/sim/math.js";
+import { DT } from "../../../src/sim/time.js";
 import { ESCAPE_CAPSULE_KEY } from "../../../src/sim/world/capsule.js";
 import type { Entity } from "../../../src/sim/world/entity.js";
 import {
@@ -42,9 +44,15 @@ import {
   WITCHPOINT_BUOY_ID,
 } from "../../../src/sim/world/ids.js";
 import type { EntityId } from "../../../src/sim/world/ids.js";
+import {
+  missilePoseOf,
+  requestMissileEnd,
+} from "../../../src/sim/world/missile-ends.js";
 import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
+import { laveFixture } from "../../helpers/lave.js";
 import {
+  launchAndStep,
   missileWorld,
   placeMissile,
   stepMissiles,
@@ -100,6 +108,9 @@ beforeEach(() => {
 
 /** `markAsOffender:` with "seen by police" (`oolite-priorityai.js:5172`). */
 const SEEN = 7;
+
+/** The desired range of the launch evasion (`oolite-priorityai.js:4378`). */
+const EVADING = 100_000;
 
 /** The free hull distance of a body in reach: it survives, and is not pushed. */
 const GAP = 150;
@@ -605,6 +616,60 @@ it("a missile that a blast hurts flies on as beside a missile that ends without 
   expect(hurt.flight).toEqual(spared.flight);
 });
 
+it("a missile that another launcher's blast hurts in its launch evasion keeps its target and its evasion (E-466)", () => {
+  const run = (verb: "detonate" | "selfDestruct") => {
+    const play = place({ police: false });
+    const { scene, centre } = play;
+    const launcher = npcLauncher(play);
+    // Dead astern of the player's ship: its missile evades for 2 s first.
+    const target = ship(
+      scene,
+      "python",
+      add(scene.player.position, vec(0, 0, 4_000)),
+      "trader",
+    );
+    const { missile } = launchAndStep(scene, {
+      launcherId: PLAYER_ID,
+      targetId: target.id,
+      missileKey: "EQ_MISSILE",
+    });
+    const other = missileOf(play, launcher.id, {
+      position: add(centre, vec(0, 5_000, 0)),
+    });
+    for (let i = 0; i < 240 && missile.nav.desiredRange !== EVADING; i += 1) {
+      stepMissiles(scene, 1);
+    }
+    expect(missile.nav.desiredRange).toBe(EVADING);
+    other.position = add(missile.position, vec(300, 0, 0));
+    heard.length = 0;
+    stepWithEnds(scene, new Map([[other.id, verb]]));
+    const { energy } = missile;
+    const told = heard.filter(({ to }) => to === missile.id);
+    const flight = Array.from({ length: 300 }, () => {
+      stepMissiles(scene, 1);
+      const { targetId, desiredRange } = missile.nav;
+      const { orientation } = missile;
+      return { targetId, desiredRange, orientation };
+    });
+    expect(missile.dead).toBe(false);
+    expect(new Set(flight.map(({ targetId }) => targetId))).toEqual(
+      new Set([target.id]),
+    );
+    return { energy, told, flight };
+  };
+
+  const hurt = run("detonate");
+  const spared = run("selfDestruct");
+
+  expect(hurt.energy).toBeLessThan(spared.energy);
+  expect(hurt.energy).toBeGreaterThan(0);
+  expect(hurt.told).toEqual(spared.told);
+  expect(hurt.flight).toEqual(spared.flight);
+  // The evasion went on after the hit, and then ended.
+  expect(hurt.flight[0]?.desiredRange).toBe(EVADING);
+  expect(hurt.flight.at(-1)?.desiredRange).not.toBe(EVADING);
+});
+
 /** A dying target 8 km off, taken into the blast's reach behind the missile. */
 function bringInReach({ centre, decoy }: Place): void {
   decoy.position = inReach(centre, BEHIND, decoy.radius);
@@ -748,6 +813,77 @@ describe("each consumer of a blast, with the missile behind the player and the l
     expect(hitTargets(events)).toEqual([PLAYER_ID]);
     expect(heardOf("shipAttackedOther")).toEqual([]);
   });
+});
+
+describe("a launching player in the reach of a blast", () => {
+  /**
+   * The player on the first tick of a launch in front of the blast of a missile
+   * of `who`, with what is left of the shield and the bank behind it.
+   */
+  function launching(
+    who: "the player" | "an NPC",
+    left: { readonly aftShield: number; readonly energy: number },
+  ) {
+    const play = place({ centre: BY_THE_STATION });
+    const { player, combat, world } = play.scene;
+    playerInReach(play);
+    const launcher = npcLauncher(play);
+    const id = who === "the player" ? PLAYER_ID : launcher.id;
+    const missile = missileOf(play, id);
+    player.mode = "launching";
+    player.launchElapsed = 0;
+    Object.assign(combat, left);
+    const from = player.position;
+    requestMissileEnd(world, missile, true, missilePoseOf(missile));
+    heard.length = 0;
+
+    // The whole step of the game, which flies the launch too.
+    const events = stepMissiles(play.scene, 1);
+
+    expect(player.mode).toBe("launching");
+    const { launchSpeed } = laveFixture().config;
+    expect(length(sub(player.position, from))).toBeCloseTo(launchSpeed * DT, 6);
+    return { play, combat, launcher, missile, events };
+  }
+
+  it.each([
+    { who: "the player", offence: false },
+    { who: "an NPC", offence: true },
+  ] as const)(
+    "loses shield and energy to a missile of $who; an offence: $offence",
+    ({ who, offence }) => {
+      const { play, combat, launcher, missile, events } = launching(who, {
+        aftShield: 1,
+        energy: 100,
+      });
+
+      expect(ofKind(events, "shipHit")).toEqual([
+        expect.objectContaining({ target: PLAYER_ID, source: missile.id }),
+      ]);
+      expect(combat.aftShield).toBe(0);
+      expect(combat.energy).toBeLessThan(100);
+      expect(combat.energy).toBeGreaterThan(0);
+      expect(offences()).toEqual(
+        offence ? [{ by: launcher.id, on: PLAYER_ID }] : [],
+      );
+      expect(launcher.bounty).toBe(offence ? SEEN : 0);
+      expect(legalStatus(play)).toBe(0);
+      expect(play.scene.world.station.marks).toEqual(
+        offence ? [launcher.id] : [],
+      );
+    },
+  );
+
+  it.each(["the player", "an NPC"] as const)(
+    "is not killed by a missile of %s that empties the bank",
+    (who) => {
+      const { combat, events } = launching(who, { aftShield: 0, energy: 1 });
+
+      expect(hitTargets(events)).toEqual([PLAYER_ID]);
+      expect(combat.energy).toBe(0);
+      expect(ofKind(events, "playerDestroyed")).toEqual([]);
+    },
+  );
 });
 
 it("an NPC that dies by its own blast is nobody's kill", () => {

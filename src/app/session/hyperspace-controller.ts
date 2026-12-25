@@ -181,11 +181,7 @@ export function createHyperspaceController(
       (candidate) => candidate.id === id,
     );
     if (entity === undefined) return UNKNOWN_SHIP_BLOCKER_NAME;
-    return identName(
-      entity.specKey,
-      ctx.core.npcTraffic?.catalogue,
-      ctx.core.targetNames,
-    );
+    return identName(entity.specKey, ctx.core.npcTraffic, ctx.core.targetNames);
   }
 
   /** D-06 copy is app-owned; the sim event carries a payload-free reason. */

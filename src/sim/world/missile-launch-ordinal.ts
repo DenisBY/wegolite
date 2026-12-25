@@ -17,6 +17,7 @@
  */
 
 import type { FlightState } from "../flight/state.js";
+import { isEscapeCapsule } from "./capsule.js";
 import { PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { MissileKey } from "./limits.js";
@@ -47,7 +48,11 @@ export function requestLaunchByOrdinal(
 ): boolean {
   if (player.mode !== "inFlight") return false;
   const ships = world.store.live.filter(
-    (entity) => entity.kind === "ship" && !entity.dead,
+    (entity) =>
+      entity.kind === "ship" &&
+      !entity.dead &&
+      !entity.hulk &&
+      !isEscapeCapsule(entity),
   );
   // An index that is negative, fractional, too large or NaN finds nothing.
   const idOf = (ship: ShipOrdinal): EntityId | undefined =>

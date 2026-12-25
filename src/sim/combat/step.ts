@@ -811,7 +811,7 @@ function resolveShotHits(
   dt: number,
   layout: SystemLayout,
   npc: NpcStepFacts | undefined,
-): { events: SimEvent[]; records: HitRecord[]; nearMisses: NearMiss[] } {
+): { events: SimEvent[]; records: LedgerEntry[]; nearMisses: NearMiss[] } {
   const events: SimEvent[] = [];
   const nearMisses: NearMiss[] = [];
   const npcShots =
@@ -1617,11 +1617,7 @@ export function resolveShots(
     }
     return [];
   }
-  const {
-    events,
-    records: shotRecords,
-    nearMisses,
-  } = resolveShotHits(
+  const { events, records, nearMisses } = resolveShotHits(
     world,
     worldStepped,
     player,
@@ -1632,10 +1628,9 @@ export function resolveShots(
     layout,
     npc,
   );
-  const records: LedgerEntry[] = [...shotRecords];
   const ends =
     world !== undefined && worldStepped ? takeMissileEnds(world) : [];
-  if (world !== undefined) {
+  if (world !== undefined && ends.length > 0) {
     records.push(
       ...missileEndEntries(world, player, layout, ends, npc?.warheads),
     );

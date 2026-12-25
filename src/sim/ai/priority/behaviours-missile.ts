@@ -12,7 +12,9 @@
  * (`./behaviours.ts`), which any ship flies, so for its two seconds a missile
  * has a handler set with the standard responses. A hit still tells it nothing,
  * in the evasion or later: `hasAi` in `src/sim/combat/step.ts` answers yes for a
- * ship only, so no `shipAttacked` is posted to a missile.
+ * ship only, so no `shipAttacked` is posted to a missile. For the evasion this
+ * is a divergence from Oolite (FIDELITY.md, E-466); while the missile homes,
+ * Oolite's own handler set has no answer to a hit either.
  */
 
 import type { AiContext } from "../types.js";
