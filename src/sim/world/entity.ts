@@ -15,6 +15,7 @@ import type { Facing } from "../combat/mounts.js";
 import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import { DT } from "../time.js";
 import type { CrewRecord } from "./crew.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import type { Body, SystemLayout } from "./layout.js";
@@ -425,14 +426,26 @@ export interface Entity {
 }
 
 /**
- * Oolite's `canCollide` of a dynamic entity (`ShipEntity.m:1858-1876`): not a
- * dead one, a wreck or a pod in tow (`STATUS_BEING_SCOOPED`, which is
- * `nav.behaviour === "TRACTORED"`). What cannot collide is no collider, stops
- * no laser, is never locked by the ident system and is in no collision chain,
- * so it raises no proximity alert. A lock the player already has does not ask
- * it (`PlayerEntity.m:3595-3628`).
+ * The ticks a missile flies before its fuse is live: Oolite's 0.25 s
+ * (`ShipEntity.m:1870`) in fixed steps.
  */
-export function canCollide(entity: Entity): boolean {
+export const MISSILE_FUSE_TICKS = Math.round(0.25 / DT);
+
+/**
+ * Oolite's `canCollide` of a dynamic entity (`ShipEntity.m:1858-1876`) in the
+ * step `tick`: not a dead one, a wreck, a pod in tow (`STATUS_BEING_SCOOPED`,
+ * which is `nav.behaviour === "TRACTORED"`) or a missile whose fuse is not yet
+ * live. What cannot collide is no collider, stops no laser, touches no planet
+ * or sun, is never locked by the ident system, is not taken in by the station
+ * and is in no collision chain, so it raises no proximity alert. A lock the
+ * player already has does not ask it (`PlayerEntity.m:3595-3628`).
+ *
+ * `tick` is the running step's `player.tick`, the clock `spawnTick` is written
+ * from.
+ */
+export function canCollide(entity: Entity, tick: number): boolean {
+  if (entity.kind === "missile" && tick - entity.spawnTick < MISSILE_FUSE_TICKS)
+    return false; // not yet fused (1870)
   return (
     !entity.dead &&
     entity.kind !== "wreckage" &&

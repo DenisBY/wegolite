@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * `retireShip`: the non-lethal removal of a live ship (Phase 21, pitfall C11).
+ * `retireShip`: the non-lethal removal of a live ship or missile (Phase 21,
+ * pitfall C11).
  *
  * It is the sibling of `killShip` (`./kill.ts`). A ship that dies goes through
  * `killShip`; a ship that departs (docks, jumps, lands, expires) goes through
@@ -24,10 +25,12 @@
  * production path calls it; `tests/guards/departure-path.test.ts` keeps the
  * two removal paths apart.
  *
- * Total: a missing, dead, static, non-ship or non-finite id changes nothing
- * and returns false; it never throws and returns true at most once per id.
+ * Total: a missing, dead, static or non-finite id, or that of a pod, a plate or
+ * a wreck, changes nothing and returns false; it never throws and returns true
+ * at most once per id.
  */
 
+import { isCraftKind } from "./entity.js";
 import type { EntityId } from "./ids.js";
 import type { World } from "./world.js";
 
@@ -38,9 +41,9 @@ import type { World } from "./world.js";
 export type RetireReason = "docked" | "jumped" | "landed" | "expired";
 
 /**
- * Remove the live ship `id` without dying: returns true when it was marked
- * dead, false (and nothing changes) for a missing id, a dead entity or an
- * entity that is not a ship. `reason` is accepted for the caller's telemetry
+ * Remove the live ship or missile `id` without dying: returns true when it was
+ * marked dead, false (and nothing changes) for a missing id, a dead entity or
+ * an entity of another kind. `reason` is accepted for the caller's telemetry
  * and is not used.
  */
 export function retireShip(
@@ -50,7 +53,7 @@ export function retireShip(
 ): boolean {
   void reason;
   const entity = world.store.get(id);
-  if (entity === undefined || entity.dead || entity.kind !== "ship") {
+  if (entity === undefined || entity.dead || !isCraftKind(entity.kind)) {
     return false;
   }
   return world.store.kill(id);
