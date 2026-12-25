@@ -42,7 +42,7 @@ Each finding was checked in the source first. "Failed before" means that the new
 ### WR-02: the ordinals of the test launch
 
 **Fix:** `src/sim/world/missile-launch-ordinal.ts` skips a hulk and an escape capsule. The import of `isEscapeCapsule` makes no cycle.
-**Browser specs:** `missile.spec.ts`, `missile-stage.spec.ts` and `anarchy.spec.ts` count ships of a fresh system, which has neither, so their ordinals name the same ships. Their runs are below.
+**Browser specs:** `missile.spec.ts`, `missile-stage.spec.ts` and `anarchy.spec.ts` count the ships of a fresh system, which has neither, but the test ring they spawn has one capsule (place 14). The ordinals after it therefore named the next ship: the specs stayed green with other launchers and targets than they describe. The narrow re-review found this; `tests/e2e/helpers/ring.ts` now turns a place on the ring into its ordinal.
 
 ### WR-03: a hit missile in its launch evasion
 
