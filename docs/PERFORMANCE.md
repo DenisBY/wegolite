@@ -410,6 +410,13 @@ Draw calls and triangles of `anarchy.spec.ts` (plan 35-15) in the browser-test b
 
 All five are within `DRAW_CALL_BUDGET` 80 and `TRIANGLE_BUDGET` 250 000. A hull of one type is one call however many fly (190 triangles for a standard missile, 358 for a hardened one), and all bursts of both looks are one more. The readings with missiles have fewer triangles mostly because the planet (36 480 triangles in one call) is behind the camera there. The pod scene with the two missile hulls and the bursts added, all in one view, would be 48 calls.
 
+#### Frame time of a salvo
+
+Draw calls say nothing about the cost of transparent sprites that fill the view, so plan 35-23 measures the frame time on the test machine's GPU (D-08): Chromium headed, 1920x1080 at `devicePixelRatio` 1, vsync and frame limit off, percentiles by the nearest rank as in "Scenarios and sampler" below. The two criteria were committed before the first measurement:
+
+- **A salvo.** Over 30 s in which a group of four detonations starts every 3 s about 150 m in front of the camera, the unpaced p95 is at or below 16.7 ms. The reading counts only if `missileCounts()` shows four live detonations in at least five groups.
+- **The first burst.** The longest frame of the first burst of a fresh session, read alone, is at or below 50 ms.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
