@@ -542,6 +542,61 @@ describe("createMissileBurstLayer: lazy textures", () => {
   });
 });
 
+describe("createMissileBurstLayer: the shader is compiled when the textures arrive, not at the first burst", () => {
+  /** A layer whose textures were asked for, and the three textures, not arrived yet. */
+  function waiting(): {
+    readonly layer: MissileBurstLayer;
+    readonly textures: readonly THREE.Texture[];
+  } {
+    const textures: THREE.Texture[] = [];
+    const layer = createMissileBurstLayer(() => {
+      const texture = new THREE.Texture();
+      textures.push(texture);
+      return texture;
+    }, "/base/");
+    layer.load();
+    expect(textures).toHaveLength(3);
+    return { layer, textures };
+  }
+
+  /** What Three's loader does when an image arrives. */
+  function arrive(textures: readonly THREE.Texture[]): void {
+    for (const texture of textures) texture.needsUpdate = true;
+  }
+
+  it("draws one sprite of size zero in the next frame, once, and counts no burst", () => {
+    const { layer, textures } = waiting();
+    arrive(textures.slice(0, 2));
+    layer.update(ORIGIN, FACING, T0);
+    expect(layer.mesh.visible, "one texture is still missing").toBe(false);
+
+    arrive(textures.slice(2));
+    layer.update(ORIGIN, FACING, T0 + 0.01);
+    expect(layer.mesh.visible).toBe(true);
+    expect(sprites(layer)).toEqual([
+      expect.objectContaining({ length: 0, width: 0 }),
+    ]);
+    expect(layer.liveCounts()).toEqual({ detonation: 0, breakup: 0 });
+
+    for (const t of [0.02, 0.03, 5]) {
+      layer.update(ORIGIN, FACING, T0 + t);
+      expect(layer.mesh.visible, `${String(t)} s`).toBe(false);
+    }
+  });
+
+  it("adds no sprite to a burst that is live by then, and none after it", () => {
+    const { layer, textures } = waiting();
+    layer.add(ORIGIN, AHEAD, "detonation", T0);
+    layer.update(ORIGIN, FACING, T0 + 0.05);
+    const before = sprites(layer);
+    arrive(textures);
+    layer.update(ORIGIN, FACING, T0 + 0.05);
+    expect(sprites(layer)).toEqual(before);
+    layer.update(ORIGIN, FACING, T0 + DETONATION_LIFE_S);
+    expect(layer.mesh.visible).toBe(false);
+  });
+});
+
 describe("createMissileBurstLayer: refused input (T-35-09)", () => {
   const bad = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
 
