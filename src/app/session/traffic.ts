@@ -210,6 +210,11 @@ export interface TrafficContent {
    * 35). Static content, no entity id; absent without the missile catalogue.
    */
   readonly missileModels?: readonly Pick<MissileRecord, "key" | "glb">[];
+  /**
+   * The display name of each missile by spec key, for the messages that name a
+   * ship (Phase 35). Absent without the missile catalogue.
+   */
+  readonly missileNames?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -521,7 +526,8 @@ export function populationRecordsFrom(
  * catalogue; with the optional extras also the debris content, the debris
  * records, the default and wreckage explosion settings and every setting by
  * key. The missile catalogue adds both missiles to the masses, the flight
- * table and the debris hulls, and gives the warhead table and the model list.
+ * table and the debris hulls, and gives the warhead table, the model list and
+ * the names.
  * Each extra key is set only when its source is present and yields a
  * value (exactOptionalPropertyTypes).
  */
@@ -607,6 +613,9 @@ export function trafficContent(
           warheads: warheadTableFrom(missileCatalogue),
           missileModels: Object.freeze(
             missileCatalogue.map(({ key, glb }) => Object.freeze({ key, glb })),
+          ),
+          missileNames: new Map(
+            missileCatalogue.map(({ key, name }) => [key, name]),
           ),
         }),
   });
