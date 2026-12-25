@@ -45,3 +45,4 @@ Only when the owner asks, or with later work on explosions. It blocks nothing.
 ## Notes
 
 - 2026-12-24 (Phase 35 discussion): the owner chose "Fireball", retuned for a warhead, for the missile (35-CONTEXT.md D-06, `35-EXPLOSION-MOCKUP.md`). "Decompression" is still unused. Seven new candidates were not chosen and are only on the owner's private artifact pages: `60bce577-65bd-47fd-b94d-a21880f0638f` (Lance, Shock disc, Vector) and `75d485ca-2915-44f6-b423-22020931807a` (Lance, Sphere, Cluster, Vector). This todo stays pending.
+- 2026-12-25 (Phase 35, plan 35-15): "Fireball" is now the missile's explosion, in two looks (`src/render/bodies/missile-burst.ts`, FIDELITY E-465). This todo stays open for "Decompression" and the bloom variant alone.

@@ -17,16 +17,23 @@ audit_acknowledged:
 ## Problem
 
 D-05 fix (2) was deferred (21-18-SUMMARY.md): after the per-hull atlas merge the
-full anarchy draws 39 / 42 calls against `DRAW_CALL_BUDGET` 50. Variant hulls
+full anarchy draws 39 / 42 calls against `DRAW_CALL_BUDGET` (50 then, 80 since 2026-11-27). Variant hulls
 (pirate pairs, Cobra, Mamba, Viper, Moray, Python variants) still draw one
 instanced mesh set per record key.
 
 ## Trigger (tripwire)
 
 `tests/e2e/anarchy.spec.ts` asserts the calls before and after the kill against
-`DRAW_CALL_BUDGET` (plan 21-19). When it fails, or when a later phase adds
-render keys, run plan 21-18 as written, re-measured on the remote machine,
-before any budget raise (D-05 order).
+`DRAW_CALL_BUDGET` 80 (plan 21-19). On a reading of anarchy.spec.ts or
+population-anarchy.spec.ts above 80, run plan 21-18 as written, re-measured on
+the remote machine, before any budget raise (D-05 order).
+
+The earlier trigger, "when a later phase adds render keys", fired in Phase 35
+(the two missile hulls and the missile's burst) and was measured on 2026-12-25
+(plan 35-15): 42 calls for the anarchy, 45 after the kill, 45 with ten pods, 44
+with four missiles in flight, 45 with both looks of the missile's explosion as
+well; 33 and 36 for the populated anarchy. Nothing to do yet: this todo stays
+pending.
 
 ## Solution
 
