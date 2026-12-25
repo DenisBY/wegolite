@@ -45,7 +45,11 @@ import type {
   Populate,
   WorldLifecycle,
 } from "../../../src/app/session/world-lifecycle.js";
-import type { NpcShip, System } from "../../../src/content/types.js";
+import type {
+  MissileRecord,
+  NpcShip,
+  System,
+} from "../../../src/content/types.js";
 import type { InputContext } from "../../../src/input/actions.js";
 import type { KeyboardInputSource } from "../../../src/input/keyboard.js";
 import { snapshotForSave } from "../../../src/persistence/autosave.js";
@@ -73,7 +77,7 @@ import {
 import type { SimEvent } from "../../../src/sim/events.js";
 import { createTestPilotAi } from "../../../src/sim/ai/pilots/test-pilot.js";
 import { HYPERSPACE_COUNTDOWN_STEPS } from "../../../src/sim/hyperspace/countdown.js";
-import { identity, vec } from "../../../src/sim/math.js";
+import { add, identity, rotate, vec } from "../../../src/sim/math.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import { stepSim } from "../../../src/sim/sim.js";
 import { worldSeedFor } from "../../../src/sim/rng.js";
@@ -90,8 +94,11 @@ import {
   ZERO_INTENT,
 } from "../../../src/sim/flight/controller.js";
 import { hashFlight, initFlightState } from "../../../src/sim/flight/state.js";
+import type { FlightState } from "../../../src/sim/flight/state.js";
 import { DT } from "../../../src/sim/time.js";
+import { PLAYER_ID } from "../../../src/sim/world/ids.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
+import { requestMissileLaunch } from "../../../src/sim/world/missile-launch.js";
 import {
   hashWorld,
   serializeEntity,
@@ -104,6 +111,11 @@ import {
 } from "../../helpers/commodities.js";
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { laveFixture } from "../../helpers/lave.js";
+import {
+  missilesOf,
+  missileWorld,
+  stepMissiles,
+} from "../../helpers/missile-scenario.js";
 import { committedAiTrafficContent, galaxy0 } from "../../helpers/ai-world.js";
 import { TICKS_PER_SECOND } from "../../../src/sim/ai/time.js";
 import type { World } from "../../../src/sim/world/world.js";
@@ -125,12 +137,82 @@ function committedTraffic(): ReturnType<typeof trafficContent> {
     ) as NpcShip[],
   );
 }
+
+/** The same with the compiled missiles, so that a requested launch is served. */
+function missileTraffic(): ReturnType<typeof trafficContent> {
+  const read = (file: string): unknown =>
+    JSON.parse(readFileSync(`src/content/generated/${file}`, "utf8"));
+  return trafficContent(read("ships-npc.json") as NpcShip[], {
+    missileCatalogue: read("ships-missiles.json") as MissileRecord[],
+  });
+}
+
+/**
+ * Launch the player's missile at a new ship 15 km ahead and step until it homes
+ * on it. A second launch is asked for and not served yet.
+ */
+function homeMissile(
+  world: World | undefined,
+  player: FlightState | undefined,
+  step: () => unknown,
+): void {
+  if (world === undefined || player === undefined) {
+    throw new Error("the session has no world to launch in");
+  }
+  const target = spawnEntity(
+    world,
+    {
+      kind: "ship",
+      specKey: "test-ship",
+      scanClass: "CLASS_NEUTRAL",
+      position: add(
+        player.position,
+        rotate(player.orientation, vec(0, 0, -15_000)),
+      ),
+      orientation: identity(),
+      radius: 50,
+    },
+    player.tick,
+  );
+  if (!target.ok) throw new Error(`spawn refused: ${target.reason}`);
+  const request = {
+    launcherId: PLAYER_ID,
+    targetId: target.entity.id,
+    missileKey: "EQ_MISSILE",
+  } as const;
+  const homes = (): boolean =>
+    missilesOf(world).some(
+      ({ nav }) =>
+        nav.behaviour === "INTERCEPT_TARGET" &&
+        nav.targetId === request.targetId,
+    );
+  requestMissileLaunch(world, request);
+  // The first look comes at most one second after the launch.
+  for (let tick = 0; tick < 130 && !homes(); tick += 1) step();
+  expect(homes()).toBe(true);
+  requestMissileLaunch(world, request);
+  expect(world.missileLaunches).toHaveLength(1);
+}
+
+/** No missile and nothing that could still make or end one. */
+function expectNoMissile(world: World): void {
+  expect(missilesOf(world)).toEqual([]);
+  expect(world.missileLaunches).toEqual([]);
+  expect(world.missileEnds).toEqual([]);
+}
+
+/** The kinds of the missile events among `events`. */
+const missileKinds = (events: readonly SimEvent[]): string[] =>
+  events.map(({ kind }) => kind).filter((kind) => kind.startsWith("missile"));
+
 const launch: Command = { kind: "launch" };
 
 interface Tracer {
   readonly ctx: SessionState;
   readonly lifecycle: WorldLifecycle;
   readonly queue: Command[];
+  /** Every event the steps posted, in order. */
+  readonly events: SimEvent[];
   readonly step: () => void;
 }
 
@@ -185,6 +267,14 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     },
   } as unknown as GameLoop;
   const quiet = (): void => undefined;
+  const events: SimEvent[] = [];
+  const router = createEventRouter(ctx, {
+    stationFlow: quiet,
+    damageFlow: quiet,
+    hudMessages: quiet,
+    dockFeedback: quiet,
+    hyperspaceFlow: quiet,
+  });
   const driver = createSimDriver(ctx, {
     pending: [],
     player: new PlayerController(),
@@ -194,13 +284,12 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     onPreRollStart: () => undefined,
     onLaunchWarning: () => undefined,
     messages: createMessageQueue(),
-    router: createEventRouter(ctx, {
-      stationFlow: quiet,
-      damageFlow: quiet,
-      hudMessages: quiet,
-      dockFeedback: quiet,
-      hyperspaceFlow: quiet,
-    }),
+    router: {
+      dispatch: (event) => {
+        events.push(event);
+        router.dispatch(event);
+      },
+    },
     equipmentSet: () => new Set([DOCK_COMPUTER_KEY]),
     targetSystem: () => undefined,
     autosave: quiet,
@@ -210,6 +299,7 @@ function tracer(options: { readonly traffic?: boolean } = {}): Tracer {
     ctx,
     lifecycle,
     queue,
+    events,
     step: () => {
       driver.advanceFrame(DT);
     },
@@ -468,6 +558,32 @@ describe("launch creates a world that steps through stepSim; docking drops it (t
     expect(lifecycle.epoch).toBe(2);
     expect(lifecycle.world).toBeDefined();
     expect(lifecycle.world?.store.nextId).toBe(101);
+  });
+
+  it("docking: should end the flight of a homing missile, and the next launch starts without one", () => {
+    // Arrange
+    const { ctx, lifecycle, queue, events, step } = tracer({ traffic: true });
+    ctx.core.npcTraffic = missileTraffic();
+    queue.push(launch);
+    for (let tick = 0; tick < 300; tick += 1) step();
+    homeMissile(lifecycle.world, ctx.core.state, step);
+
+    // Act
+    queue.push({ kind: "dockingComputer" });
+    step();
+
+    // Assert
+    expect(ctx.core.state?.mode).toBe("docked");
+    expect(lifecycle.world).toBeUndefined();
+    events.length = 0;
+    for (let tick = 0; tick < 120; tick += 1) step();
+    queue.push(launch);
+    step();
+    if (lifecycle.world === undefined) throw new Error("expected a new world");
+    expectNoMissile(lifecycle.world);
+    for (let tick = 0; tick < 120; tick += 1) step();
+    expectNoMissile(lifecycle.world);
+    expect(missileKinds(events)).toEqual([]);
   });
 });
 
@@ -927,6 +1043,33 @@ describe("session wiring (start-up and dispose)", () => {
     expect(() => {
       dispose();
     }).not.toThrow();
+  });
+
+  it("new game: should drop a homing missile with the old session, and the new session flies without one", () => {
+    // Arrange
+    const { ctx, dispose } = disposeHarness();
+    const old = createWorldLifecycle({ traffic: true });
+    old.begin(MARKET_SEED);
+    ctx.core.worldLifecycle = old;
+    if (old.world === undefined) throw new Error("expected a world");
+    const scene = { ...missileWorld(), world: old.world };
+    homeMissile(scene.world, scene.player, () => stepMissiles(scene, 1));
+
+    // Act
+    dispose();
+    const next = tracer({ traffic: true });
+    next.ctx.core.npcTraffic = missileTraffic();
+    next.queue.push(launch);
+    next.step();
+
+    // Assert
+    expect(old.world).toBeUndefined();
+    const { world } = next.lifecycle;
+    if (world === undefined) throw new Error("expected a new world");
+    expectNoMissile(world);
+    for (let tick = 0; tick < 120; tick += 1) next.step();
+    expectNoMissile(world);
+    expect(missileKinds(next.events)).toEqual([]);
   });
 
   it("start-up creates the lifecycle from the parsed traffic flag before the restore branch and re-anchors at the saved epoch", () => {
@@ -1610,6 +1753,36 @@ describe("jump commit clears the world on the same tick (WORLD-14)", () => {
     expect(serializeWorldSection(oldWorld)).toBe(sectionBefore);
   });
 
+  it("jump: should leave a homing missile behind in the old system", () => {
+    // Arrange: the countdown runs while the missile is launched.
+    const { ctx, lifecycle, step } = jumpSession(true);
+    ctx.core.npcTraffic = missileTraffic();
+    const before = lifecycle.world;
+    step([{ kind: "beginHyperspace" }]);
+    while ((ctx.core.state?.hyperspaceCountdown ?? 0) > 200) step();
+    homeMissile(before, ctx.core.state, step);
+    expect(lifecycle.world).toBe(before);
+
+    // Act
+    let jumped = false;
+    for (let tick = 0; tick < 200 && !jumped; tick += 1) {
+      jumped = step().some(({ kind }) => kind === "hyperspaceJumped");
+    }
+
+    // Assert
+    expect(jumped).toBe(true);
+    // Both launches still flew in the world that was left.
+    expect(before === undefined ? [] : missilesOf(before)).toHaveLength(2);
+    const after = lifecycle.world;
+    if (after === undefined) throw new Error("expected the arrival world");
+    expect(after).not.toBe(before);
+    expectNoMissile(after);
+    const events: SimEvent[] = [];
+    for (let tick = 0; tick < 120; tick += 1) events.push(...step());
+    expectNoMissile(after);
+    expect(missileKinds(events)).toEqual([]);
+  });
+
   it("with traffic off the commit step leaves an empty world at 101 whose hash is the flight hash", () => {
     const { ctx, lifecycle, step } = jumpSession(false);
     const oldWorld = lifecycle.world;
@@ -1844,6 +2017,28 @@ describe("load", () => {
     expect(cold.world?.worldSeed).toBe(h.lifecycle.world?.worldSeed);
     expect(writer.world?.worldSeed).toBe(h.lifecycle.world?.worldSeed);
     expect(h.lifecycle.world?.store.nextId).toBe(101);
+  });
+
+  it("load: should drop a homing missile, and the next launch starts without one", async () => {
+    // Arrange
+    const h = loadHarness();
+    h.read.current = { kind: "ok", raw: laveBlob(NO_COUNTERS) };
+    if (h.lifecycle.world === undefined) throw new Error("expected a world");
+    const scene = { ...missileWorld(), world: h.lifecycle.world };
+    homeMissile(scene.world, scene.player, () => stepMissiles(scene, 1));
+
+    // Act
+    await h.controller.loadFromSave();
+
+    // Assert
+    expect(h.ctx.core.state?.mode).toBe("docked");
+    expect(h.lifecycle.world).toBeUndefined();
+    h.lifecycle.begin(MARKET_SEED_LAVE);
+    if (h.lifecycle.world === undefined) throw new Error("expected a world");
+    const next = { ...missileWorld(), world: h.lifecycle.world };
+    expectNoMissile(next.world);
+    expect(missileKinds(stepMissiles(next, 120))).toEqual([]);
+    expectNoMissile(next.world);
   });
 
   it("an older save is corrupt on Load and restores nothing (D-11: no migration)", async () => {
