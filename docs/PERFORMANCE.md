@@ -396,6 +396,20 @@ Taken literally, the paced p95 of 16.8 ms is over the rule's 16.7 ms. The eviden
 
 **Outcome: 152 stays, by the owner's decision (2026-12-11).** On the CPU soak no stop rule fired. The frame rule, read literally, is over by 0.1 ms, as above. Dizaoner's refusals went to the owner although the rules do not judge them there, because they are what D-01 asked to be told about: debris holding arrivals back for minutes. The owner kept 152. The accepted cost is that in a busy system pods and plates push ships out over a long session of kills, until the player scoops them or leaves.
 
+### Missiles in flight (Phase 35)
+
+Draw calls and triangles of `anarchy.spec.ts` (plan 35-15) in the browser-test bundle on the remote test machine, at the Standard quality. The last two readings look at the ring from its other side, 2,500 m beyond its centre, with two standard and two hardened missiles in flight, 60 ticks after their launch; the last one also has a detonation and a break-up 500 m ahead. `missileCounts()` proves both scenes before the counters are read: four live missiles, two drawn hulls of each type, and in the last one a live burst of each look.
+
+| Reading                                           | Draw calls | Triangles |
+| ------------------------------------------------- | ---------- | --------- |
+| Full anarchy                                      | 42         | 94 551    |
+| After the kill, with debris and explosion         | 45         | 95 245    |
+| The same with ten cargo pods                      | 45         | 96 805    |
+| Full anarchy, four missiles in flight             | 44         | 59 143    |
+| Full anarchy, four missiles in flight, both looks | 45         | 59 239    |
+
+All five are within `DRAW_CALL_BUDGET` 80 and `TRIANGLE_BUDGET` 250 000. A hull of one type is one call however many fly (190 triangles for a standard missile, 358 for a hardened one), and all bursts of both looks are one more. The readings with missiles have fewer triangles mostly because the planet (36 480 triangles in one call) is behind the camera there. The pod scene with the two missile hulls and the bursts added, all in one view, would be 48 calls.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
