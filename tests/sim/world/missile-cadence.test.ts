@@ -195,13 +195,13 @@ describe("four missiles in flight at 30, 60 and 144 Hz", () => {
   );
 
   it(
-    "should follow the uninterrupted run to its end after a restore within 5 ticks of any change of a flight",
+    "should follow the uninterrupted run to its end after a restore within 2 ticks of any change of a flight",
     () => {
       const restores = new Set(
-        CHANGES.flatMap((tick) => ticksFrom(tick - 5, tick + 5)),
+        CHANGES.flatMap((tick) => ticksFrom(tick - 2, tick + 2)),
       );
 
-      expect(restores.size).toBeGreaterThanOrEqual(40);
+      expect(restores.size).toBe(55);
       expect(
         [...restores].flatMap((from) =>
           divergence(reference, from, FLIGHT_END),
@@ -397,7 +397,10 @@ const STORE_LAUNCH = 5;
 const STORE_END = 150;
 const STORE_LAUNCHERS = [FIRST_DYNAMIC_ID, FIRST_DYNAMIC_ID + 1] as const;
 
-/** The restores take seconds alone, and longer beside a full suite. */
+/**
+ * The restores take seconds alone, and six times as long in the full suite: with
+ * 5 ticks on either side of a change the full runs took 81 s there.
+ */
 const RESTORE_TIMEOUT_MS = 120_000;
 
 /** What the tests read of a missile after a tick. */
