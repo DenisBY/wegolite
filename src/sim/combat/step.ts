@@ -150,7 +150,7 @@ import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
 import type { InternalDamageFacts } from "./internal-damage.js";
 import { advanceCargoDumpClock } from "./jettison.js";
 import { killVictimOf, settleKill } from "./kill-credit.js";
-import { applyLedger } from "./ledger.js";
+import { applyLedger, missilesSpentBy } from "./ledger.js";
 import type { HitReaction, HitRecord, LedgerEntry } from "./ledger.js";
 import {
   DEFAULT_LASER_MOUNTS,
@@ -767,11 +767,11 @@ function shipMassOf(
  * attached subentity's energy (`rechargeStatics`), and every live ship then
  * cools its forward weapon; the cooling
  * runs on every stepped tick, ahead of the empty-shot return. Before the
- * recharge, every live ship takes its heat step (`stepShipHeat`, `./heat.ts`,
- * AI-16): its temperature is written there, and its `"heat"` records lead the
- * returned list, ahead of every laser record, on a tick without a shot too. A shot moves its
- * NPC shooter's `missedShots` (-1 on a hit, a static target included; +1 on a
- * miss), and an NPC shot's `laserFired`
+ * recharge, every live ship and missile takes its heat step (`stepShipHeat`,
+ * `./heat.ts`, AI-16): its temperature is written there, and its `"heat"`
+ * records lead the returned list, ahead of every laser record, on a tick
+ * without a shot too. A shot moves its NPC shooter's `missedShots` (-1 on a
+ * hit, a static target included; +1 on a miss), and an NPC shot's `laserFired`
  * carries the shooter's `specKey` (the app maps it to a shot colour; the
  * player's shot carries none). A non-finite or non-positive damage is never
  * queued (T-13-15).
@@ -1480,8 +1480,8 @@ function missileEndEntries(
  * update the ident lock, after `stepWorld`.
  *
  * 1. `resolveShotHits` draws the beams and queues the hits, after the heat
- *    records of the NPC ships that burn (`stepShipHeat`, AI-16). The missiles
- *    that asked for their end in the world step follow (Phase 35,
+ *    records of the NPC ships and missiles that burn (`stepShipHeat`, AI-16).
+ *    The missiles that asked for their end in the world step follow (Phase 35,
  *    `missileEndEntries`; `../world/missile-ends.ts` holds the order of the
  *    whole tick): each is put back to its pose from before its move, then by
  *    ascending id the blast records of a detonation and one `missileEnd` entry
@@ -1491,9 +1491,11 @@ function missileEndEntries(
  *    `resolveCollisions`, CBT-18) resolves every octree contact of the tick
  *    in Oolite's update order: it applies each rebound to the velocities and
  *    positions at once and queues the damage as `"scrape"` records after the
- *    laser records (A5). With the blast push of step 3 it is one of the two
- *    places the world side writes the player's `FlightState` (the stage its
- *    `drift` and `position`, the blast its `drift`).
+ *    laser records (A5). A missile that the records of step 1 have destroyed
+ *    (`missilesSpentBy`) is no collider. With the blast push of step 3 the
+ *    stage is one of the two places the world side writes the player's
+ *    `FlightState` (the stage its `drift` and `position`, the blast its
+ *    `drift`).
  * 1b. The tick's contacts with the planet or the sun (`stellarRecords`, DEATH-03)
  *    join after the collision records. `stepSim` read them before this call, so
  *    the pushes of step 1a cannot undo one (D-18).
@@ -1645,10 +1647,19 @@ export function resolveShots(
     options.combat.hulls !== undefined
   ) {
     // The collision records join the one ledger after the laser records (A5),
-    // the corridor's band scrapes on NPC ships among them (plan 23-28).
+    // the corridor's band scrapes on NPC ships among them (plan 23-28). A
+    // missile that the entries so far have destroyed is no collider.
     records.push(
-      ...resolveCollisions(world, player, combat, options, layout, dt, npc)
-        .records,
+      ...resolveCollisions(
+        world,
+        player,
+        combat,
+        options,
+        layout,
+        dt,
+        npc,
+        () => missilesSpentBy(world, records),
+      ).records,
     );
   }
   // The contacts with the planet or the sun (DEATH-03), read before this call.

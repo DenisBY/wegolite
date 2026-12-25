@@ -72,7 +72,7 @@ import {
   debrisMassOf,
   dockDebrisPiece,
 } from "../world/debris.js";
-import { canCollide } from "../world/entity.js";
+import { canCollide, isCraftKind } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -414,6 +414,15 @@ interface Collider {
 const LOCAL_FORWARD: Vec3 = vec(0, 0, -1);
 const ZERO_VEC: Vec3 = vec(0, 0, 0);
 
+/**
+ * The missiles that the tick's earlier ledger entries have already destroyed
+ * (`missilesSpentBy`, `./ledger.ts`). Asked at the first live missile the stage
+ * meets, so a world without one makes no extra walk.
+ */
+export type SpentMissiles = () => ReadonlySet<EntityId>;
+
+const NONE_SPENT: SpentMissiles = () => new Set();
+
 /** `n` held to `±limit`, -0 written as 0. */
 function bound(n: number, limit: number): number {
   if (n > limit) return limit;
@@ -431,8 +440,9 @@ function isZeroVec(v: Vec3): boolean {
 
 /**
  * The colliders of this tick, unranked: the in-flight player (with a combat
- * state and its hull; never while launching, A3), every live store ship whose
- * spec key has a hull and a mass above 0 (`massFor`, 0 for an unknown kind),
+ * state and its hull; never while launching, A3), every live store ship and
+ * missile whose spec key has a hull and a mass above 0 (`massFor`, 0 for an
+ * unknown kind) and that is not one of `spentMissiles`,
  * every live pod and plate (kind `cargo`, D-07) whose spec key has a hull
  * and whose mass `debrisMassOf` gives (none without the debris content), and,
  * with a layout, each buoy that is not destroyed and whose hull is loaded
@@ -454,6 +464,7 @@ function gatherColliders(
   options: StepOptions,
   hulls: HullTable,
   layout: SystemLayout | undefined,
+  spentMissiles: SpentMissiles,
 ): Collider[] {
   const colliders: Collider[] = [];
   const playerHull = hulls.get(PLAYER_HULL_KEY);
@@ -515,18 +526,23 @@ function gatherColliders(
     ...(masses === undefined ? {} : { masses }),
   };
   const debris = options.combat?.debris;
+  let spent: ReadonlySet<EntityId> | undefined;
   for (const entity of world.store.live) {
-    // Ships, pods and plates (D-07); never a wreck or a pod in tow.
+    // Ships, missiles, pods and plates (D-07); never a wreck, a pod in tow or a
+    // missile whose fuse is not yet live.
     if (!canCollide(entity, player.tick)) continue;
-    if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+    if (!isCraftKind(entity.kind) && entity.kind !== "cargo") continue;
+    if (entity.kind === "missile") {
+      spent ??= spentMissiles();
+      if (spent.has(entity.id)) continue;
+    }
     const hull = hulls.get(entity.specKey);
     if (hull === undefined) continue;
-    const mass =
-      entity.kind === "ship"
-        ? massFor(facts, entity.specKey)
-        : debris === undefined
-          ? undefined
-          : debrisMassOf(entity, debris);
+    const mass = isCraftKind(entity.kind)
+      ? massFor(facts, entity.specKey)
+      : debris === undefined
+        ? undefined
+        : debrisMassOf(entity, debris);
     if (mass === undefined || !(mass > 0) || !Number.isFinite(mass)) continue;
     colliders.push({
       id: entity.id,
@@ -562,12 +578,12 @@ export function stationContactByOctree(
 
 /**
  * The collision stage (CBT-18, D-01, PD-01, PD-02, PD-05): every octree
- * contact of this tick between the player, NPC ships, pods, plates, with a
- * `layout` the two buoys (plan 18-18) and, when the table holds its hull, the
- * main station (Phase 22.2, D-01), resolved by Oolite's `collideWithShip`
- * (`./response.ts`) in Oolite's update order. Runs inside `resolveShots`
- * (`./step.ts`) after the laser hits are queued and before the ledger, only
- * with `CombatOptions.collisions` (the app's opt-in).
+ * contact of this tick between the player, NPC ships, missiles, pods, plates,
+ * with a `layout` the two buoys (plan 18-18) and, when the table holds its
+ * hull, the main station (Phase 22.2, D-01), resolved by Oolite's
+ * `collideWithShip` (`./response.ts`) in Oolite's update order. Runs inside
+ * `resolveShots` (`./step.ts`) after the laser hits are queued and before the
+ * ledger, only with `CombatOptions.collisions` (the app's opt-in).
  *
  * 1. Colliders: see `gatherColliders`. Each is ranked by `colliderRank`
  *    from the player's position.
@@ -587,10 +603,11 @@ export function stationContactByOctree(
  *    (`CollisionRegion.m:327-340`), so it is `self` of every pair it is in.
  *    Before the octree test the station's docking corridor exempts the other
  *    body (`shipDockingCorridor`, `../dock/corridor.ts`; only with
- *    `StepOptions.dock`, only the player, a ship with a compiled box, and a
- *    pod or plate with the debris content): an exempt body makes no narrow
- *    test and no contact. For an NPC ship, a pod and a plate the corridor also
- *    runs Oolite's side effects there (plan 23-28): in the band, a `"scrape"`
+ *    `StepOptions.dock`, only the player, a ship or missile with a
+ *    compiled box, and a pod or plate with the debris content): an exempt body
+ *    makes no narrow test and no contact. For an NPC ship, a missile, a pod and
+ *    a plate the corridor also runs Oolite's side effects there (plan 23-28):
+ *    in the band, a `"scrape"`
  *    record of `5 x dt x speed` from the station and the auto-centring, none
  *    for a launching ship; a pod or plate 90 % inside docks
  *    (`dockDebrisPiece`) and takes no further part in the pass.
@@ -644,6 +661,12 @@ export function stationContactByOctree(
  * (`StepOptions.aiSystem`). The tow takes the pod from the other ships in its
  * scan, read through a view with the step's facts `npc`; without a `layout`
  * there is no view and they keep it.
+ *
+ * Missiles (Phase 35, AI-06, CBT-22): a missile whose fuse is live is a body
+ * like a ship, and a ram gives it scrape damage and no blast. One that the
+ * records of this tick have already destroyed is out of the way, as it is in
+ * Oolite when the collisions run: `spentMissiles` names it (step 9 of the
+ * order in `../world/missile-ends.ts`).
  */
 export function resolveCollisions(
   world: World,
@@ -653,6 +676,7 @@ export function resolveCollisions(
   layout?: SystemLayout,
   dt: number = DT,
   npc?: NpcStepFacts,
+  spentMissiles: SpentMissiles = NONE_SPENT,
 ): { records: HitRecord[]; stats: CollisionStats } {
   const records: HitRecord[] = [];
   let sweptPairs = 0;
@@ -671,6 +695,7 @@ export function resolveCollisions(
     options,
     hulls,
     layout,
+    spentMissiles,
   );
   const done = (
     contacts: number,
@@ -702,13 +727,14 @@ export function resolveCollisions(
   });
   // Oolite's `shipIsInDockingCorridor:` for one body of a station pair
   // (`DockEntity.m:604-774`; plans 22.2-03 and 23-28). The player's box is the
-  // dock geometry's, a ship's the conversion of its compiled bounding box, a
-  // pod's or a plate's the cube of its model's radius (`debrisCorridorBoxOf`);
-  // a buoy, a ship with no compiled box, a piece with no debris content and a
-  // stage with no dock geometry have no exemption. A ship launching from the
-  // station (its AI holds a launch end, plan 23-18, D-04) is a launching body,
-  // Oolite's `STATUS_LAUNCHING` (`DockEntity.m:718-720`); the launching player
-  // is not a collider (A3).
+  // dock geometry's, a ship's or a missile's the conversion of its compiled
+  // bounding box, a pod's or a plate's the cube of its model's radius
+  // (`debrisCorridorBoxOf`);
+  // a buoy, a ship or missile with no compiled box, a piece with no debris
+  // content and a stage with no dock geometry have no exemption. A ship
+  // launching from the station (its AI holds a launch end, plan 23-18, D-04) is
+  // a launching body, Oolite's `STATUS_LAUNCHING` (`DockEntity.m:718-720`); the
+  // launching player is not a collider (A3).
   const dockGeometry = options.dock;
   const corridorBoxOf = (
     c: Collider,
@@ -721,12 +747,12 @@ export function resolveCollisions(
       const box = debrisCorridorBoxOf(entity, debris);
       return box === undefined ? undefined : wegoliteShipBox(box);
     }
-    if (entity.kind !== "ship") return undefined;
+    if (!isCraftKind(entity.kind)) return undefined;
     const hull = debris.hulls.get(entity.specKey);
     return hull === undefined ? undefined : wegoliteShipBox(hull.boundingBox);
   };
   // The corridor's answer for `c` against the station `cs`, with its side
-  // effects for an NPC ship, a pod and a plate (plan 23-28, todo
+  // effects for an NPC ship, a missile, a pod and a plate (plan 23-28, todo
   // 2026-11-28-npc-docking-corridor-side-effects). The player's side effects
   // are `stepDocking`'s (`../dock/step.ts`, `./dock-scrape.ts`).
   //

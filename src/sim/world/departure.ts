@@ -128,7 +128,7 @@ import type { DockingInstructions } from "./control.js";
 import { debrisMassOf } from "./debris.js";
 import type { DebrisContent } from "./debris.js";
 import type { SimEvent } from "../events.js";
-import { canCollide } from "./entity.js";
+import { canCollide, isCraftKind } from "./entity.js";
 import type { Entity, SpawnInit } from "./entity.js";
 import { escortIdsOf, groupMemberIdsOf } from "./escort-order.js";
 import {
@@ -141,6 +141,7 @@ import {
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
 import { LAUNCH_DELAY_TICKS, MAX_UINT32, STATION_ALERT_RED } from "./limits.js";
+import { hasOpenEnd } from "./missile-ends.js";
 import { retireShip } from "./retire.js";
 import { precedesInSortedEntities } from "./ship-field.js";
 import {
@@ -705,15 +706,19 @@ function captureDockingShips(
   const n = live.length;
   for (let i = 0; i < n; i += 1) {
     const entity = live[i];
-    if (entity === undefined || entity.dead || entity.kind !== "ship") continue;
+    if (entity === undefined || entity.dead || !isCraftKind(entity.kind))
+      continue;
     // The pose alone decides, as in the C: `shipIsInDockingCorridor:` calls
     // `pullInShipIfPermitted:` for any ship 90 % inside the lane or the band,
     // and the collision stage exempts every such ship from the station's hull
     // (`visitDockingCorridor`), so a ship without instructions must not stay
     // parked in the lane (review finding F1). The C asks only about a ship in
     // a collision chain (`CollisionRegion.m:314-338`), so a ship that cannot
-    // collide, a capsule in tow (`canCollide`, `ShipEntity.m:1858-1863`), is
-    // never taken in.
+    // collide, a capsule in tow or a missile whose fuse is not yet live
+    // (`canCollide`, `ShipEntity.m:1858-1876`), is never taken in. A missile
+    // that has asked for its end in this step ends instead (step 4 of the order
+    // in `./missile-ends.ts`).
+    if (entity.kind === "missile" && hasOpenEnd(world, entity.id)) continue;
     if (!canCollide(entity, hooks.tick) || !isCaptured(port, entity)) continue;
     retireShip(world, entity.id, "docked");
     countDockedShip(world, entity, hooks);
@@ -1225,9 +1230,10 @@ function destinationsInRange(view: WorldView, fuel: number): readonly number[] {
  * player with ties by ascending id (`precedesInSortedEntities`, plan 23-32),
  * over every ship but `self`: the main station (its compiled mass), each live
  * buoy (whole, or its hull once the subentity is gone), the player unless
- * docked (`:12525`), every live NPC ship (`massFor`) and every live pod, plate
- * and wreck (`debrisMassOf`, plan 24-03, D-06, D-06a: the loop is class-free,
- * so debris blocks as in the ship field; none without the debris content).
+ * docked (`:12525`), every live NPC ship and missile (`massFor`) and every live
+ * pod, plate and wreck (`debrisMassOf`, plan 24-03, D-06, D-06a: the loop is
+ * class-free, so debris blocks as in the ship field; none without the debris
+ * content).
  */
 function witchspaceBlocker(
   world: World,
@@ -1269,7 +1275,7 @@ function witchspaceBlocker(
   const debris = exit.npc?.debris;
   for (const ship of world.store.live) {
     if (ship.dead || ship.id === self.id) continue;
-    if (ship.kind === "ship") {
+    if (isCraftKind(ship.kind)) {
       consider(ship.id, ship.position, massFor(exit.npc, ship.specKey));
     } else if (
       debris !== undefined &&

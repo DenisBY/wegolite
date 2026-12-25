@@ -24,7 +24,7 @@
  * 60 may leave it a little below, where it stays. The rule for NPC ships
  * (`ShipEntity.m:2254-2265`) does clamp at 60 and knows no air, so it is a
  * function of its own (`stepNpcTemperature`) and never this one behind a flag;
- * `stepShipHeat` runs it over the live ships (AI-16).
+ * `stepShipHeat` runs it over the live ships and missiles (AI-16).
  *
  * Every function is total: a distance, a radius, an insulation or a time step
  * that is zero or not finite heats nothing and throws nothing.
@@ -36,6 +36,7 @@ import type { Vec3 } from "../math.js";
 import { airResistanceAt, MESOSPHERE_DEPTH } from "../world/atmosphere.js";
 import { NO_ENTITY, PLANET_ID, PLAYER_ID, SUN_ID } from "../world/ids.js";
 import type { Body, SystemLayout } from "../world/layout.js";
+import { isCraftKind } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import type { EntityId } from "../world/ids.js";
 import { MAX_FUEL_ACCUMULATOR, MAX_SHIP_TEMPERATURE } from "../world/limits.js";
@@ -546,9 +547,9 @@ export interface ScoopedTenths {
 /** What `stepShipHeat` gives for one step. */
 export interface ShipHeatResult {
   /**
-   * One `"heat"` record for each ship above 256 degrees after its step, in
-   * store order, its source the sun, its amount the step's length times the
-   * new temperature. The ledger applies them (`./ledger.ts`).
+   * One `"heat"` record for each ship or missile above 256 degrees after its
+   * step, in store order, its source the sun, its amount the step's length
+   * times the new temperature. The ledger applies them (`./ledger.ts`).
    */
   readonly records: HitRecord[];
   /**
@@ -560,14 +561,16 @@ export interface ShipHeatResult {
 }
 
 /**
- * The heat of every live NPC ship for one step (`ShipEntity.m:2230-2272`,
- * AI-16, Phase 30, D-09): in store order, each ship that is not dead first
- * skims the sun when `skim` says it has Fuel Scoops and it is nearer than
+ * The heat of every live NPC ship and missile for one step
+ * (`ShipEntity.m:2230-2272`, AI-16, Phase 30, D-09): in store order, each one
+ * that is not dead first skims the sun when `skim` says it has Fuel Scoops and
+ * it is nearer than
  * 1.1547 sun radii with room in its tank (`stepNpcSkim`), then takes one
  * temperature step at its position, with its own insulation, and a ship that
  * is then above 256 degrees gives one heat record (`:2271-2272`). Without
- * `skim` nobody skims. Pods, plates and wrecks never heat, nor do the station
- * and the buoys, which are not in the store (FIDELITY E-425).
+ * `skim` nobody skims, and a missile, which has no scoops, never does. Pods,
+ * plates and wrecks never heat, nor do the station and the buoys, which are not
+ * in the store (FIDELITY E-425).
  *
  * A field is written only when the step changes it, so a ship at rest at 60
  * keeps its pristine record. Oolite takes the heat damage in the ship's own
@@ -591,11 +594,12 @@ export function stepShipHeat(
   const scooped: ScoopedTenths[] = [];
   const { sun } = layout;
   for (const entity of world.store.live) {
-    if (entity.dead || entity.kind !== "ship") continue;
+    if (entity.dead || !isCraftKind(entity.kind)) continue;
     if (held !== NO_ENTITY && entity.id === held) continue;
     const proximity = sunProximity(entity.position, sun);
     if (
       skim !== undefined &&
+      entity.kind === "ship" &&
       proximity > SKIM_SUN_PROXIMITY &&
       Number.isFinite(proximity) &&
       entity.fuel < NPC_FUEL_CAPACITY
