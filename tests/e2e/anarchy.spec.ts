@@ -55,6 +55,7 @@ import {
   withinBudget,
 } from "./helpers/budgets.js";
 import { waitForReady } from "./helpers/probe.js";
+import { ringOrdinals } from "./helpers/ring.js";
 import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
@@ -457,9 +458,10 @@ test("a full anarchy of the 31 hulls and a fight with its debris and explosion: 
       orientation: mul(facing, quat(0, 0, 1, 0)),
     },
   );
+  const ordinals = ringOrdinals(records.map(({ key }) => key));
   const launches = MISSILE_LAUNCHES.map(
     ({ place, missile }): WegoliteMissileLaunch => ({
-      launcher: entitiesBefore + place,
+      launcher: entitiesBefore + ordinals.at(place),
       target: "player",
       missile,
     }),

@@ -46,6 +46,7 @@ import type { Quat, Vec3 } from "../../src/sim/math.js";
 import { watchConsole } from "./helpers/guards.js";
 import type { ConsoleProblems } from "./helpers/guards.js";
 import { waitForReady } from "./helpers/probe.js";
+import { ringOrdinals } from "./helpers/ring.js";
 import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
@@ -87,6 +88,7 @@ const RING_KEYS: readonly string[] = (
     ),
   ) as readonly { readonly key: string }[]
 ).map(({ key }) => key);
+const RING_ORDINALS = ringOrdinals(RING_KEYS);
 
 // The longest test, the pictures, takes about 70 s on the test machine and
 // 102 s with another browser beside it: about 255 s on a CI runner (2.5 times
@@ -218,8 +220,9 @@ const aheadOf = (pose: Pose, ahead: number): Vec3 =>
   add(pose.position, rotate(pose.orientation, vec(0, 0, -ahead)));
 
 /**
- * Put one ring of inert ships ahead of the player; the place of its ship 0
- * among the live ships. Every entity of the system before it is a ship.
+ * Put one ring of inert ships ahead of the player; the count of the entities
+ * before it. Each entity of a fresh system is a ship that the test launch counts,
+ * so for the first ring this is the ordinal of its ship 0.
  */
 async function spawnRing(page: Page): Promise<number> {
   const before = (await readFrame(page)).entities;
@@ -406,7 +409,7 @@ test("a hardened missile has a blip and its own hull", async ({ page }) => {
 
 /**
  * Two rings, the second 2,000 m beyond the first, so that ship k of the second
- * stands dead ahead of ship k of the first. The places of both ships 0.
+ * stands dead ahead of ship k of the first. The ordinals of both ships 0.
  */
 async function twoRings(
   page: Page,
@@ -414,8 +417,8 @@ async function twoRings(
   const near = await spawnRing(page);
   const start = await playerPose(page);
   await placePlayer(page, { ...start, position: aheadOf(start, 2_000) });
-  const far = await spawnRing(page);
-  return { near, far };
+  await spawnRing(page);
+  return { near, far: near + RING_ORDINALS.counted };
 }
 
 test("four missiles at four targets far apart are four detonations at once", async ({
@@ -443,8 +446,8 @@ test("four missiles at four targets far apart are four detonations at once", asy
   await launch(
     page,
     places.map((place) => ({
-      launcher: near + place,
-      target: far + place,
+      launcher: near + RING_ORDINALS.at(place),
+      target: far + RING_ORDINALS.at(place),
       missile: "standard",
     })),
   );
