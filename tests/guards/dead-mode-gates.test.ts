@@ -123,7 +123,7 @@ function countComparisons(source: string): Counts {
  * - `src/sim/combat/ident.ts:295` stops: no ident step in the pod. Oolite polls
  *   no ident control in the escape sequence, and `enterDock:` clears the ident
  *   at the rescue (`PlayerEntity.m:6271`), as the rescue's `dockReset` does.
- * - `src/sim/combat/step.ts:1682-1683` passes: the post-world
+ * - `src/sim/combat/step.ts:1792-1793` passes: the post-world
  *   `updateIdentTarget` call under the world gate, which holds no mode literal.
  *   In the pod it drops every lock that is no longer valid (gone, destroyed or
  *   beyond scanner range) and acquires nothing. It posts `identLost` only when
