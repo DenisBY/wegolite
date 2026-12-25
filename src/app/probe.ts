@@ -459,7 +459,7 @@ export interface WegoliteSimProbe {
 /**
  * One missile launch of the `?test=1` hook (plan 35-08): who fires, at whom and
  * which missile. A number is the place of a live ship in ascending id order,
- * from 0; hulks, pods and missiles are not counted.
+ * from 0; hulks, capsules, pods and missiles are not counted.
  */
 export interface WegoliteMissileLaunch {
   launcher: number | "player";
