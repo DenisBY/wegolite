@@ -1,0 +1,2 @@
+# renderer=ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 4060), OpenGL 4.6) browser=159.0.8154.6 snapshot=c5fdf77e
+proof group=1 t=0.00 detonations=4 breakups=0 longest=89.70
