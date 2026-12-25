@@ -431,6 +431,25 @@ describe("buildGameOverLines", () => {
     }
   });
 
+  it("says whose missile killed the player, and nothing else about it (D-09)", () => {
+    for (const damage of ["blast", "scrape"] as const) {
+      for (const name of [undefined, "Missile"]) {
+        const causeOf = (missile: "own" | "other"): string =>
+          buildGameOverLines({ damage, missile }, name, 0, "Harmless", 0).cause;
+
+        expect(causeOf("other"), damage).toBe("Destroyed by a missile");
+        expect(causeOf("own"), damage).toBe("Destroyed by your own missile");
+      }
+    }
+  });
+
+  it("reads Destroyed for a blast that names no missile", () => {
+    expect(
+      buildGameOverLines({ damage: "blast" }, undefined, 0, "Harmless", 0)
+        .cause,
+    ).toBe("Destroyed");
+  });
+
   it("writes a name verbatim, even one with replacement patterns", () => {
     expect(
       buildGameOverLines({ damage: "laser" }, "A$&B%@", 0, "Harmless", 0).cause,

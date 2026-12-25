@@ -130,6 +130,25 @@ export function mix32(a: number, b: number): number {
  * and the player's id, mixes in the docked tick and the rescuee's index and
  * discards it (Oolite's `Ranrot() & 7` of `processEscapePods` and the choice
  * of the `-alt` text). Never "rescue", which is the player's ejection.
+ *
+ * The four purposes of milestone v2.6 (Phase 34, plan 34-06) are reserved now
+ * so later phases only add call sites. Each is stateless (never stored on an
+ * entity, never in `ENTITY_RNG_PURPOSES`); the first three have no consumer yet:
+ *  - "ecmfit" (code 21): does this ship fit an E.C.M., the `has_ecm` roll
+ *    (`ShipEntity.m:336`), forked per read like "podfit" (Phase 38);
+ *  - "missilefit" (code 22): the type of each missile a ship starts with
+ *    (`selectMissile`, `ShipEntity.m:3433-3487`; Phase 38);
+ *  - "missilelaunch" (code 23): an NPC's launch. First the roll whether it
+ *    launches (`considerFiringMissile`, `ShipEntity.m:10521-10532`), then,
+ *    from the same stream, the pick of the missile from its load (Oolite's
+ *    `floor(randf() * missiles)`, `ShipEntity.m:10598-10601`), so the pick
+ *    needs no purpose of its own (Phase 38);
+ *  - "ecmproof" (code 24): how a hardened missile answers an E.C.M. pulse
+ *    (`_ecmProofMissileResponse`, `oolite-missileAI.js:88-105`; Phase 35).
+ *    Its one consumer is `ecmProofAnswer` (`./world/ecm-proof.ts`, plan
+ *    35-12), which mixes in the tick and the source of the pulse.
+ * `tests/guards/v26-seams-tripwire.test.ts` fails on a fork of any of them
+ * outside this file until its phase gives it a home.
  */
 export type RngPurpose =
   | "world"
@@ -151,7 +170,11 @@ export type RngPurpose =
   | "abandon"
   | "crew"
   | "rescue"
-  | "settle";
+  | "settle"
+  | "ecmfit"
+  | "missilefit"
+  | "missilelaunch"
+  | "ecmproof";
 
 /**
  * The per-entity purposes whose streams are stored; "world" is forked with
@@ -169,7 +192,8 @@ export type RngPurpose =
  * forked per read or per event and never stored ("rescue" per ejection,
  * mixed with the eject tick, `rescueClockDelta` in `./player/escape-pod.ts`).
  * Nor is "settle" (plan 32-12), forked per docking and rescuee
- * (`settleDraw` in `./law/rescue.ts`).
+ * (`settleDraw` in `./law/rescue.ts`), nor the v2.6 purposes "ecmfit",
+ * "missilefit", "missilelaunch" and "ecmproof" (plan 34-06).
  */
 export const ENTITY_RNG_PURPOSES = ["ai", "combat"] as const;
 
@@ -200,6 +224,10 @@ export const RNG_PURPOSE_CODES: Readonly<Record<RngPurpose, number>> =
     crew: 18,
     rescue: 19,
     settle: 20,
+    ecmfit: 21,
+    missilefit: 22,
+    missilelaunch: 23,
+    ecmproof: 24,
   });
 
 const MAX_UINT32 = 0xffffffff;

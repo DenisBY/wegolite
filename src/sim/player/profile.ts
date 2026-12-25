@@ -23,6 +23,7 @@ import { DEFAULT_LASER_MOUNTS } from "../combat/mounts.js";
 import type { LaserMounts } from "../combat/mounts.js";
 import { emptyCargo } from "../economy/cargo.js";
 import type { Cargo } from "../economy/cargo.js";
+import type { MissileKey } from "../world/limits.js";
 
 /** A price must be a positive safe integer no larger than this. */
 export const MAX_EQUIPMENT_PRICE = 1e9;
@@ -40,7 +41,11 @@ export const NEW_GAME_CREDITS = 1000;
 export const NEW_GAME_FUEL = 70;
 
 /** A fresh Cobra's mounted missiles; one of its four pylons starts empty. */
-export const NEW_GAME_MISSILES = 3;
+export const NEW_GAME_RACK: readonly MissileKey[] = Object.freeze([
+  "EQ_MISSILE",
+  "EQ_MISSILE",
+  "EQ_MISSILE",
+] as const);
 
 /** The minimal catalogue shape the purchase rule reads. */
 export interface EquipmentRecord {
@@ -64,8 +69,13 @@ export interface PlayerProfile {
   readonly cargo: Cargo;
   /** Fuel in tenths of a light year (0..70). */
   readonly fuel: number;
-  /** Mounted missiles (0..4). */
-  readonly missiles: number;
+  /**
+   * The mounted missiles, one entry per pylon in use, in pylon order: at most
+   * `MAX_PLAYER_PYLONS` and never a gap, because Oolite closes the gap when a
+   * missile leaves (`PlayerEntity.m:5264, 10399`). The count is always the
+   * length (D-10, Phase 34).
+   */
+  readonly missiles: readonly MissileKey[];
   /** Passenger berths (0..7); each consumes five tonnes of capacity. */
   readonly passengerBerths: number;
   /**
@@ -83,7 +93,7 @@ export type PurchaseCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: PurchaseRefusal };
 
-/** A fresh new-game profile; every call owns its own equipment array and cargo. */
+/** A fresh new-game profile; every call owns its own arrays and cargo. */
 export function newProfile(): PlayerProfile {
   return {
     credits: NEW_GAME_CREDITS,
@@ -91,7 +101,7 @@ export function newProfile(): PlayerProfile {
     damagedEquipment: [],
     cargo: emptyCargo(),
     fuel: NEW_GAME_FUEL,
-    missiles: NEW_GAME_MISSILES,
+    missiles: [...NEW_GAME_RACK],
     passengerBerths: 0,
     // The Cobra's stock fit: a pulse laser on the nose (its own copy).
     laserMounts: { ...DEFAULT_LASER_MOUNTS },

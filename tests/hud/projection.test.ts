@@ -357,6 +357,12 @@ describe("scannerContactColor", () => {
     expect(scannerContactColor("cargo", true)).toBe("#e6e6e6");
   });
 
+  it("draws a missile in Oolite's cyan on both flash phases (ShipEntity.m:5663-5664)", () => {
+    // ShipEntity.m:5584 missile_color = {0.0, 1.0, 1.0}
+    expect(scannerContactColor("missile", false)).toBe("#00ffff");
+    expect(scannerContactColor("missile", true)).toBe("#00ffff");
+  });
+
   it("flashes buoys friendly green on the flash phase, as CLASS_BUOY (ShipEntity.m:5667-5671)", () => {
     expect(scannerContactColor("buoy", true)).toBe(HUD_COLOR);
     expect(scannerContactColor("beacon", true)).toBe(HUD_COLOR);

@@ -25,6 +25,11 @@ export type { CatalogEntry, ShipCatalogue } from "./schemas/ship.js";
 export type { ShipDef, Subentity } from "./schemas/ship.js";
 export type { NpcShip, NpcShipCatalogue } from "./schemas/ship-npc.js";
 export type { DebrisRecord, DebrisCatalogue } from "./schemas/ship-debris.js";
+export type { ExhaustPlume } from "./schemas/exhaust.js";
+export type {
+  MissileRecord,
+  MissileCatalogue,
+} from "./schemas/ship-missile.js";
 export type {
   ExplosionRecord,
   ExplosionCatalogue,

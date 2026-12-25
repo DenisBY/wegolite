@@ -67,6 +67,7 @@ import {
 } from "./constants.js";
 import type { DockingSteer, SteerContext } from "./dispatch.js";
 import { applySticks } from "./flight.js";
+import { trackMissileTarget } from "./missile-track.js";
 import {
   canStillTrackPrimaryTarget,
   currentAimTolerance,
@@ -343,10 +344,12 @@ function magnitude(v: Vec3): number {
  * floor of 0.001, where `max_factor` doubles and `r_max_factor` halves. It is
  * an exact no-op at `missedShots` 0.
  *
- * Scope cuts, each recorded for plan 14-19: a missile takes Oolite's
- * `missileTrackPrimaryTarget` (9053-9055) in Oolite and the ordinary steering
- * here; the retreat branch's `setEvasiveJink:400` (9096-9098) is plan 14-13's,
- * in this file.
+ * A missile within that range steers by `trackMissileTarget`
+ * (`./missile-track.ts`), Oolite's `missileTrackPrimaryTarget:` (9053-9055),
+ * whatever `retreat` says.
+ *
+ * Scope cut, recorded for plan 14-19: the retreat branch's
+ * `setEvasiveJink:400` (9096-9098) is plan 14-13's, in this file.
  */
 export function trackPrimaryTarget(
   entity: Entity,
@@ -362,6 +365,10 @@ export function trackPrimaryTarget(
   if (!canStillTrackPrimaryTarget(entity, ctx)) {
     noteLostTargetAndGoIdle(entity, ctx);
     return 0;
+  }
+  // after the range check, so a missile loses a far target too (9049-9055)
+  if (entity.scanClass === "CLASS_MISSILE") {
+    return trackMissileTarget(entity, ctx, target);
   }
 
   const steer = entity.steer;

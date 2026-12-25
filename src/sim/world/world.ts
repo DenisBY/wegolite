@@ -17,7 +17,7 @@
  */
 
 import type { AiComponent, AiEvent, ParamValue } from "../ai/types.js";
-import { AI_EVENT_NAMES, AI_KEYS } from "../ai/types.js";
+import { AI_EVENT_NAMES, AI_KEYS, isParamAtRest } from "../ai/types.js";
 import type { SimEvent } from "../events.js";
 import type { Quat, Vec3 } from "../math.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
@@ -61,6 +61,7 @@ import {
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -88,8 +89,11 @@ import {
   STATION_MAX_ENERGY,
   MAX_AI_EVENTS_PER_TICK,
   MAX_AI_INLINE_DEPTH,
+  isMissileKey,
 } from "./limits.js";
 import { appendToGroupOrder, leaveGroupsAtCommit } from "./group-members.js";
+import type { MissileEnd } from "./missile-ends.js";
+import type { MissileLaunchRequest } from "./missile-launch.js";
 import { createEntityStore } from "./store.js";
 import type { EntityStore } from "./store.js";
 
@@ -216,6 +220,20 @@ export interface World {
    */
   fireQueue: FireRequest[];
   /**
+   * The missile launches asked for since the last drain, in call order
+   * (Phase 35, `requestMissileLaunch`, `./missile-launch.ts`). `stepWorld`
+   * serves and empties the queue (`releaseMissiles`). Transient like the fire
+   * queue: never hashed or saved; `snapshotWorld` refuses a non-empty queue.
+   */
+  missileLaunches: MissileLaunchRequest[];
+  /**
+   * The ends that missiles asked for in the running step (Phase 35,
+   * `requestMissileEnd`, `./missile-ends.ts`), at most one per missile.
+   * `resolveShots` takes them. Transient like the fire queue: never hashed or
+   * saved; `snapshotWorld` refuses a non-empty queue.
+   */
+  missileEnds: MissileEnd[];
+  /**
    * The AI events the current tick may still dequeue or deliver inline
    * (Phase 23 D-16, D-21): `stepWorld` resets it to `MAX_AI_EVENTS_PER_TICK`
    * at the start of each tick, and every drain of the tick, `drainAiEventsNow`
@@ -313,6 +331,13 @@ export interface World {
    * snapshotted (`populator`) only when not pristine.
    */
   populator: PopulatorClock;
+  /**
+   * The running E.C.M. blasts in the order they were fired (FOUND-23, D-09,
+   * plan 34-04), at most `MAX_ECM_BLASTS`. Nothing writes the list before
+   * Phase 37, so it stays empty in play. Hashed (`ecm:`) and snapshotted
+   * (`ecmBlasts`) only when not empty.
+   */
+  ecmBlasts: EcmBlast[];
 }
 
 /**
@@ -412,7 +437,8 @@ export type StationPending =
  *
  * The four optional fields of plan 25-12 carry the station's state of mind for
  * 25-13's decisions; each is absent at rest, omitted from the hash and the
- * snapshot exactly when absent, so a calm world hashes as before.
+ * snapshot exactly when absent, so a calm world hashes as before. `ecmDueTick`
+ * (plan 34-04) follows the same rule.
  */
 export interface StationRecord {
   alert: number;
@@ -451,6 +477,15 @@ export interface StationRecord {
    * FIDELITY row).
    */
   launchBlockedUntil?: number;
+  /**
+   * The tick at which the station fires its own E.C.M. (FOUND-23, D-09, plan
+   * 34-04), a uint32; absent while no countermeasure is due. Phase 38 writes
+   * it. Oolite's timer is the `fireECM` that the station and the ships share
+   * (`oolite-priorityai.js:416-433`, called for the station at `:5801`): it
+   * fires `(12 - accuracy) / 4` seconds after the alarm, and an alarm while a
+   * timer runs starts no second one, so one tick holds the whole state.
+   */
+  ecmDueTick?: number;
 }
 
 /**
@@ -491,6 +526,40 @@ export interface PopulatorClock {
   rolls: number;
 }
 
+/**
+ * One running E.C.M. blast (FOUND-23, D-09, plan 34-04): Oolite's
+ * `OOECMBlastEntity`, which lives 2 s and pulses four times, 0.5 s apart
+ * (`OOECMBlastEntity.m:33-34`). Phase 37 writes the first one.
+ *
+ * The radius is not stored: it follows from the index of the pulse
+ * (`ECM_BLAST_PULSES - pulsesLeft + 1`, in quarters) and the scanner range
+ * (`:71-72`). The owner may have died since the blast was fired: Oolite's blast
+ * holds a weak reference, pulses only for a live ship and removes itself
+ * without one (`:66-69, 98-99`), so an entry with a dead owner is legal state.
+ *
+ * At `MAX_ECM_BLASTS` the launch point has to refuse the new blast and report
+ * it; the cut of `sanitizeEcmBlasts` is for corrupt state only.
+ */
+export interface EcmBlast {
+  /**
+   * The ship that fired it: `MAIN_STATION_ID` (the station fires its own
+   * E.C.M. from Phase 38 on) or an issued id from `PLAYER_ID` up. No other
+   * fixed id owns a blast. One owner starts at most one blast per tick.
+   */
+  ownerId: EntityId;
+  /** Where it was fired; a blast does not move. */
+  position: Vec3;
+  /** The tick it was fired, a uint32. */
+  startTick: number;
+  /** The pulses still to come, 1 to `ECM_BLAST_PULSES`; a spent blast is removed. */
+  pulsesLeft: number;
+}
+
+/** True when no blast is running, so the hash prints no `ecm:` line. */
+export function isPristineEcmBlasts(blasts: readonly EcmBlast[]): boolean {
+  return blasts.length === 0;
+}
+
 /** The pristine station: green alert, nothing launched, no marks. */
 export function createStationRecord(): StationRecord {
   return { alert: STATION_ALERT_GREEN, launched: 0, marks: [] };
@@ -506,6 +575,7 @@ export function isPristineStation(station: StationRecord): boolean {
     station.target === undefined &&
     station.distress === undefined &&
     station.wakeAt === undefined &&
+    station.ecmDueTick === undefined &&
     (station.pending === undefined || station.pending.length === 0)
   );
 }
@@ -606,6 +676,8 @@ export function createWorld(worldSeed: number): World {
     rng: createRngState(forkSeed(worldSeed, NO_ENTITY, "world")),
     aiQueue: [],
     fireQueue: [],
+    missileLaunches: [],
+    missileEnds: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
@@ -618,6 +690,7 @@ export function createWorld(worldSeed: number): World {
     station: createStationRecord(),
     groups: [],
     populator: createPopulatorClock(),
+    ecmBlasts: [],
   };
 }
 
@@ -827,6 +900,9 @@ const V6_NUMBER_INIT_KEYS = [
   "escapePodsLaunched",
 ] as const;
 
+/** The number-typed v7 `SpawnInit` members (FOUND-23, D-09). */
+const V7_NUMBER_INIT_KEYS = ["nextMissileTick"] as const;
+
 /** The number-typed members of a `CrewRecord` besides its seed (FOUND-21). */
 const CREW_NUMBER_KEYS = [
   "originSystem",
@@ -852,6 +928,25 @@ function isMalformedCrew(crew: unknown): boolean {
     if (!Object.hasOwn(bytes, i) || typeof bytes[i] !== "number") return true;
   }
   return CREW_NUMBER_KEYS.some((key) => typeof crew[key] !== "number");
+}
+
+/**
+ * True when a `SpawnInit.missiles` has the wrong JS shape (FOUND-23): neither
+ * absent nor an array, or an array with a hole among the entries a legal load
+ * may have. An unknown key, and a load of more than `MAX_ENTITY_MISSILES`
+ * entries, is `outOfDomain` instead.
+ */
+function isMalformedMissiles(missiles: unknown): boolean {
+  if (missiles === undefined) return false;
+  if (!Array.isArray(missiles)) return true;
+  // An indexed loop, not `every`, so a hole in a sparse load is malformed. It
+  // stops at the bound, so a forged length costs no more than a legal load.
+  const keys: readonly unknown[] = missiles;
+  const count = Math.min(keys.length, MAX_ENTITY_MISSILES);
+  for (let i = 0; i < count; i += 1) {
+    if (!Object.hasOwn(keys, i)) return true;
+  }
+  return false;
 }
 
 /** The four weapon facings of `WeaponTypes`. */
@@ -906,6 +1001,13 @@ function isMalformedInit(init: unknown, tick: unknown): boolean {
   }
   const hulk = init["hulk"];
   if (hulk !== undefined && typeof hulk !== "boolean") return true;
+  if (isMalformedMissiles(init["missiles"])) return true;
+  for (const key of V7_NUMBER_INIT_KEYS) {
+    const value = init[key];
+    if (value !== undefined && typeof value !== "number") return true;
+  }
+  const hasEcm = init["hasEcm"];
+  if (hasEcm !== undefined && typeof hasEcm !== "boolean") return true;
   const weaponTypes = init["weaponTypes"];
   if (weaponTypes !== undefined) {
     if (!isRecord(weaponTypes)) return true;
@@ -1091,6 +1193,18 @@ function domainRefusal(
   ) {
     return "outOfDomain";
   }
+  // The missile load (FOUND-23, D-10): the length first, then every key.
+  if (
+    init.missiles !== undefined &&
+    (init.missiles.length > MAX_ENTITY_MISSILES ||
+      !init.missiles.every((key) => isMissileKey(key)))
+  ) {
+    return "outOfDomain";
+  }
+  // The tick of the next missile launch (D-09): an absolute world tick.
+  if (init.nextMissileTick !== undefined && !isUint32(init.nextMissileTick)) {
+    return "outOfDomain";
+  }
   if (init.velocity !== undefined && !isLegalVelocity(init.velocity)) {
     return "outOfDomain";
   }
@@ -1103,10 +1217,12 @@ function domainRefusal(
   return "ai";
 }
 
+/** A fresh copy of `ai`, without a param at rest (`isParamAtRest`). */
 function copyAi(ai: AiComponent): AiComponent {
   const params = Object.create(null) as Record<string, ParamValue>;
   for (const key of Object.keys(ai.params)) {
     const value = ai.params[key] as ParamValue;
+    if (isParamAtRest(key, value)) continue;
     params[key] = Array.isArray(value)
       ? (value as readonly (number | string)[]).slice()
       : value;
@@ -1271,6 +1387,10 @@ export function spawnEntity(
         ? {}
         : { selfDestructTick: init.selfDestructTick }),
       escapePodsLaunched: init.escapePodsLaunched ?? 0,
+      // A copy, so the caller's array and the entity's never alias.
+      missiles: init.missiles === undefined ? [] : [...init.missiles],
+      nextMissileTick: init.nextMissileTick ?? 0,
+      hasEcm: init.hasEcm ?? false,
     };
   });
   if (entity === undefined) return { ok: false, reason: "storeFull" };

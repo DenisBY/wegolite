@@ -9,10 +9,9 @@
  * reach combat code, the hull geometry that `./debris.ts` places pieces with.
  * What it must not import is the part of combat that calls it or decides a kill
  * (`../combat/step.ts`, `../combat/ledger.ts`, `../combat/kill-credit.ts`): the
- * caller hands it the killer, and it records and announces the death.
- *
- * It marks an entity dead through `world.store.kill`; the entity leaves `live`
- * at the next `commitWorld`, which the caller runs (the second commit of
+ * caller hands it the killer, and it records and announces the death. It marks
+ * an entity dead through `world.store.kill`; the entity leaves `live` at the
+ * next `commitWorld`, which the caller runs (the second commit of
  * `resolveShots`, `../combat/step.ts`).
  *
  * A ship leaves the world through this function when it dies and through
@@ -34,9 +33,9 @@
  * `../combat/kill-credit.ts`, not here.
  *
  * Notifications (D-04, FOUND-19; narrowed to Oolite's rule by Phase 23 D-13).
- * After `shipDestroyed`, a ship's death posts AI events through `postAiEvent`
- * (never delivered here), only to the credited killer while it is a live NPC
- * ship, in Oolite's order. Oolite's laser kill calls `[hunter
+ * After its event, the death of a ship or a missile posts AI events through
+ * `postAiEvent` (never delivered here), only to the credited killer while it is
+ * a live NPC ship, in Oolite's order. Oolite's laser kill calls `[hunter
  * noteTargetDestroyed:self]` before the victim dies (`ShipEntity.m:11560-11562`);
  * when the victim was the hunter's primary target, `noteTargetDestroyed`
  * (8806-8813) calls `removeTarget:` (8673-8676), whose `noteLostTarget`
@@ -89,8 +88,7 @@
  * scooped escape capsule in it leaves as a capsule (`releaseCrewedCapsule`,
  * `./eject.ts`, D-10, plan 32-11). They are spawned after `stepWorld`'s
  * sanitise pass, are in the domain by construction, post no event and stay live
- * through the caller's second commit. Without a context (every Phase 15 caller)
- * nothing is released, and a non-ship victim never releases debris.
+ * through the caller's second commit. Without a context nothing is released.
  *
  * The player, the station and the buoys are never in the store, so they never
  * die here (D-13). A buoy brought to 0 energy is announced by `destroyBuoy`
@@ -106,11 +104,13 @@
  */
 
 import type { SimEvent } from "../events.js";
+import { rotate, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
 import { blastBuoy, blastDebrisPiece, releaseDebris } from "./debris.js";
 import type { DebrisContext } from "./debris.js";
 import { shipVelocity } from "./drift.js";
 import { releaseCrewedCapsule } from "./eject.js";
+import type { Entity } from "./entity.js";
 import { NO_ENTITY, PLAYER_ID } from "./ids.js";
 import type { EntityId } from "./ids.js";
 import type { SystemLayout } from "./layout.js";
@@ -172,22 +172,24 @@ function copyVec(v: Vec3): Vec3 {
  * A ship also gets a `shipDestroyed` event with its position, radius and spec
  * key and the credited killer, and posts the kill notifications described
  * above, then, with a `debris` context, releases its debris, whose blast ends
- * the release. Any other kind (Phase 16's cargo and wreckage) is only marked
- * dead and releases nothing, and posts no `shipDestroyed`; with a `debris`
+ * the release. A missile ends through `endMissile` below. Cargo and wreckage are
+ * only marked dead, release nothing and post no `shipDestroyed`; with a `debris`
  * context a pod or a plate then blasts from its centre with its model mass and
  * radius (`blastDebrisPiece`, D-03: Oolite's `becomeExplosion` deals momentum
  * for every exploding ship, `ShipEntity.m:8121-8126`). A wreck blasts the same
- * way with a context: only its burn-down kills it (`stepDebris`, `./step.ts`;
- * no laser or ram reaches a wreck), which passes the tick's blast context and
- * no killer, as Oolite's `takeHeatDamage:` calls `getDestroyedBy:nil`
- * (`ShipEntity.m:11690-11697`, plan 23-29, Phase 23 D-06, FIDELITY E-150).
- * Its `fragment_chance` is 0 and its sub-wreckage needs the detail level
- * EXTRAS (`ShipEntity.m:7918`), above Wegolite's reference level (E-84), so a
- * wreck's explosion releases nothing: the blast is all it does to the world.
- * What it shows is one render-only `wreckExploded` event (Phase 29, D-05,
- * D-12), posted for a wreck with or without a context, with value copies of its
- * position and total velocity, its model's spec key (plan 32-01, D-08) and no
- * id and no credit. A pod or a plate posts nothing.
+ * way with a context. Its burn-down kills it (`stepDebris`, `./step.ts`) or a
+ * missile's blast does (`../combat/blast.ts`, Phase 35; no laser or ram reaches
+ * a wreck), and whoever launched that missile is told and paid nothing. The
+ * burn-down passes the tick's blast context and no killer, as Oolite's
+ * `takeHeatDamage:` calls `getDestroyedBy:nil` (`ShipEntity.m:11690-11697`,
+ * plan 23-29, Phase 23 D-06, FIDELITY E-150). Its `fragment_chance` is 0 and
+ * its sub-wreckage needs the detail level EXTRAS (`ShipEntity.m:7918`), above
+ * Wegolite's reference level (E-84), so a wreck's explosion releases nothing:
+ * the blast is all it does to the world. What it shows is one render-only
+ * `wreckExploded` event (Phase 29, D-05, D-12), posted for a wreck with or
+ * without a context, with value copies of its position and total velocity, its
+ * model's spec key (plan 32-01, D-08) and no id and no credit. A pod or a plate
+ * posts nothing.
  */
 export function killShip(
   world: World,
@@ -195,12 +197,19 @@ export function killShip(
   killer: EntityId,
   events: SimEvent[],
   debris?: DebrisContext,
+  /** The lethal hit's (`LethalHit.detonated`); only a missile's event reads it. */
+  detonated = false,
 ): boolean {
   const entity = world.store.get(id);
   if (entity === undefined) return false;
   // Capture before the kill: `kill` flips `dead`, and a ship's fields stay valid.
   const kind = entity.kind;
   if (!world.store.kill(id)) return false;
+  if (kind === "missile") {
+    const credited = creditOf(world, id, killer);
+    endMissile(world, entity, credited, events, debris, detonated);
+    return true;
+  }
   if (kind !== "ship") {
     // A pod, a plate or a burnt-out wreck explodes too: its blast, after it
     // is marked dead (D-03; a wreck since plan 23-29, D-06).
@@ -241,6 +250,42 @@ export function killShip(
     releaseDebris(world, entity, hold, debris, releaseCrewedCapsule);
   }
   return true;
+}
+
+/** Wegolite's local forward axis (-Z). */
+const LOCAL_FORWARD = vec(0, 0, -1);
+
+/**
+ * The end of `missile`, already marked dead, whatever ended it (Phase 35, D-02,
+ * D-06). Instead of a `shipDestroyed` it posts one event with copies of its
+ * position and nose: `missileDetonated` when it ended by detonating, else the
+ * render-only `missileDestroyed`. The damage of a blast is not dealt here: its
+ * records went through the ledger before the kills (`../combat/step.ts`). Its
+ * killer hears of the kill as of a ship's (`noteKilledBy:`,
+ * `ShipEntity.m:7743-7765`). It carries nothing, so with a `debris` context it
+ * leaves only wreckage, by a ship's own draws (`becomeExplosion`, `:8042-8069`),
+ * and its explosion pushes what is near, as a ship's does (`:8123-8126`).
+ *
+ * The event, the wreckage and the push all start from the pose the missile has
+ * now.
+ */
+function endMissile(
+  world: World,
+  missile: Entity,
+  credited: EntityId,
+  events: SimEvent[],
+  debris: DebrisContext | undefined,
+  detonated: boolean,
+): void {
+  const position = copyVec(missile.position);
+  const forward = copyVec(rotate(missile.orientation, LOCAL_FORWARD));
+  events.push(
+    detonated
+      ? { kind: "missileDetonated", missile: missile.id, position, forward }
+      : { kind: "missileDestroyed", position, forward },
+  );
+  notifyKill(world, missile.id, credited);
+  if (debris !== undefined) releaseDebris(world, missile, [], debris);
 }
 
 /**

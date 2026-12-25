@@ -36,7 +36,7 @@ import {
 import type {
   SaveAllowLists,
   SaveInputs,
-  SaveV7,
+  SaveV8,
 } from "../../src/persistence/save.js";
 import {
   PlayerController,
@@ -64,6 +64,7 @@ import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { DT } from "../../src/sim/time.js";
 import { laveFixture, scriptedFrame } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const lave = laveFixture();
 const { layout, config } = lave;
@@ -72,7 +73,7 @@ const player = new PlayerController();
 const COMMODITIES = commoditiesFixture();
 const SEED = 0x12345678;
 const MARKET = generateMarket(lave.system, COMMODITIES, SEED);
-/** The wire-shaped market (mutable goods array) for literal SaveV7 fixtures. */
+/** The wire-shaped market (mutable goods array) for literal SaveV8 fixtures. */
 const MARKET_SNAPSHOT = {
   systemId: MARKET.systemId,
   seed: MARKET.seed,
@@ -335,13 +336,13 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(inputs.market?.seed).toBe(SEED);
   });
 
-  it("round-trips credits, cargo, counts and the seed exactly", () => {
+  it("round-trips credits, cargo, the rack, counts and the seed exactly", () => {
     const profile: PlayerProfile = {
       ...newProfile(),
       credits: 4321,
       cargo: { food: 3, gold: 499 },
       fuel: 42,
-      missiles: 2,
+      missiles: ["EQ_HARDENED_MISSILE", "EQ_MISSILE"],
       passengerBerths: 1,
     };
     const inputs = snapshotForSave(
@@ -361,7 +362,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(parsed.save.credits).toBe(4321);
     expect(parsed.save.cargo).toEqual(inputs.cargo);
     expect(parsed.save.fuel).toBe(42);
-    expect(parsed.save.missiles).toBe(2);
+    expect(parsed.save.missiles).toEqual(profile.missiles);
     expect(parsed.save.passengerBerths).toBe(1);
     expect(parsed.save.market?.seed).toBe(SEED);
 
@@ -369,7 +370,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(restored.credits).toBe(4321);
     expect(restored.cargo).toEqual({ food: 3, gold: 499 });
     expect(restored.fuel).toBe(42);
-    expect(restored.missiles).toBe(2);
+    expect(restored.missiles).toEqual(["EQ_HARDENED_MISSILE", "EQ_MISSILE"]);
     expect(restored.passengerBerths).toBe(1);
 
     const again = snapshotForSave(
@@ -386,7 +387,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
   });
 
   it("defaults a field-less Phase 4 blob to an empty hold and a fresh ship", () => {
-    const save: SaveV7 = {
+    const save: SaveV8 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -406,15 +407,15 @@ describe("canonical snapshot and Phase 4 defaults", () => {
     expect(profile.cargo).toEqual({});
     expect(Object.getPrototypeOf(profile.cargo)).toBeNull();
     expect(profile.fuel).toBe(70);
-    expect(profile.missiles).toBe(3);
+    expect(profile.missiles).toEqual(plainRack(3));
     expect(profile.passengerBerths).toBe(0);
     expect(profile.equipment).toEqual([]);
     expect(profile.damagedEquipment).toEqual([]);
   });
 
-  it("takes the explicit counts and a copy of the equipment list, folding nothing (since save v6)", () => {
+  it("takes the explicit rack and counts and a copy of the equipment list, folding nothing (since save v6)", () => {
     const equipment = ["EQ_DOCK_COMP", "EQ_CARGO_BAY"];
-    const save: SaveV7 = {
+    const save: SaveV8 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -424,7 +425,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
       credits: 1000,
       equipment,
       damagedEquipment: [],
-      missiles: 0,
+      missiles: [],
       passengerBerths: 2,
       system: { id: "g0-s7" },
       station: { key: "coriolis-station" },
@@ -434,7 +435,7 @@ describe("canonical snapshot and Phase 4 defaults", () => {
 
     expect(profile.equipment).toEqual(["EQ_DOCK_COMP", "EQ_CARGO_BAY"]);
     expect(profile.equipment).not.toBe(equipment);
-    expect(profile.missiles).toBe(0);
+    expect(profile.missiles).toEqual([]);
     expect(profile.passengerBerths).toBe(2);
   });
 });
@@ -447,7 +448,7 @@ describe("writer bounds", () => {
     damagedEquipment: [],
     cargo: [],
     fuel: 70,
-    missiles: 3,
+    missiles: plainRack(3),
     passengerBerths: 0,
     market: MARKET,
     systemId: "g0-s7",
@@ -646,7 +647,7 @@ describe("revision ordering", () => {
 
 describe("restoreFromSave", () => {
   it("restores docked mode at the saved clock with a market snapshot", () => {
-    const save: SaveV7 = {
+    const save: SaveV8 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,
@@ -682,7 +683,7 @@ describe("restoreFromSave", () => {
         index === 0 ? { ...good, stock: good.stock === 0 ? 1 : 0 } : good,
       ),
     };
-    const save: SaveV7 = {
+    const save: SaveV8 = {
       version: SAVE_VERSION,
       laserMounts: DEFAULT_LASER_MOUNTS,
       epoch: 0,

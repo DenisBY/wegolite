@@ -31,8 +31,10 @@ import {
   VISIBLE_EQUIPMENT_KEYS,
   applyFit,
   applyRepair,
+  checkFit,
   escapePodStatusFor,
   heatInsulationFor,
+  missilePriceMap,
   providesCargoScoop,
   repairFitKey,
 } from "../../src/sim/player/outfitting.js";
@@ -45,6 +47,7 @@ import {
 } from "../../src/ui/station-model.js";
 import { commodityUnits, commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const catalogue: readonly Equipment[] = parseEquipment(
   JSON.parse(
@@ -162,7 +165,7 @@ describe("the listed row set (Oolite equipmentAllowed)", () => {
       "EQ_PASSENGER_BERTH_REMOVAL",
     );
     expect(
-      build(makeProfile({ missiles: 0 })).rows.map((e) => e.key),
+      build(makeProfile({ missiles: plainRack(0) })).rows.map((e) => e.key),
     ).not.toContain("EQ_MISSILE_REMOVAL");
   });
 });
@@ -189,9 +192,9 @@ describe("listed and hidden rows", () => {
   it("hides a full pylon set, an owned item, a hold with no room and the berth bound", () => {
     // A new Cobra carries three missiles on four pylons, as in Oolite.
     expect(row(model, "EQ_MISSILE").reason).toBe("");
-    expect(keys(build(makeProfile({ ...rich, missiles: 4 })))).not.toContain(
-      "EQ_MISSILE",
-    );
+    expect(
+      keys(build(makeProfile({ ...rich, missiles: plainRack(4) }))),
+    ).not.toContain("EQ_MISSILE");
     expect(
       keys(build(makeProfile({ ...rich, equipment: ["EQ_CARGO_BAY"] }), 11)),
     ).not.toContain("EQ_CARGO_BAY");
@@ -229,7 +232,7 @@ describe("listed and hidden rows", () => {
     const profiles: readonly Partial<PlayerProfile>[] = [
       {},
       { fuel: 34 },
-      { missiles: 4 },
+      { missiles: plainRack(4) },
       { passengerBerths: 1 },
       { passengerBerths: 7 },
       { cargo: { food: 20 } },
@@ -283,9 +286,9 @@ describe("labels, names and prices", () => {
 
     expect(missile.label).toBe("Missile (3/4)");
     // At 4/4 the row is hidden (pylons full), so pin the empty count instead.
-    expect(row(build(makeProfile({ missiles: 0 })), "EQ_MISSILE").label).toBe(
-      "Missile (0/4)",
-    );
+    expect(
+      row(build(makeProfile({ missiles: plainRack(0) })), "EQ_MISSILE").label,
+    ).toBe("Missile (0/4)");
     expect(missile.name).toBe("Missile");
     expect(missile.multiCount).toBe(3);
     expect(missile.cost).toBe(300);
@@ -306,6 +309,59 @@ describe("labels, names and prices", () => {
     expect(berthRemoval.label).toBe("Remove Passenger Berth — 100 ₢");
     expect(berthRemoval.name).toBe("Remove Passenger Berth");
     expect(berthRemoval.priceText).toBe("100 ₢");
+  });
+});
+
+describe("a rack with hardened missiles (D-13, before their sale in Phase 37)", () => {
+  const rich = { credits: 1_000_000 };
+
+  it("counts every pylon in use, whatever its type, and keeps the removal fee as the price text", () => {
+    const model = build(
+      makeProfile({
+        ...rich,
+        missiles: ["EQ_MISSILE", "EQ_HARDENED_MISSILE", "EQ_MISSILE"],
+      }),
+    );
+
+    const missile = row(model, "EQ_MISSILE");
+    expect(missile.label).toBe("Missile (3/4)");
+    expect(missile.multiCount).toBe(3);
+    const removal = row(model, "EQ_MISSILE_REMOVAL");
+    expect(removal.priceText).toBe("20 ₢");
+    expect(removal.confirmable).toBe(true);
+  });
+
+  it("hides the missile row at four hardened missiles, and refuses the purchase with pylonsFull", () => {
+    const profile = makeProfile({
+      ...rich,
+      missiles: Array.from(
+        { length: MAX_MISSILES },
+        () => "EQ_HARDENED_MISSILE" as const,
+      ),
+    });
+    const missile = catalogue.find((entry) => entry.key === "EQ_MISSILE");
+    if (missile === undefined) throw new Error("no EQ_MISSILE");
+
+    const keys = build(profile).rows.map((entry) => entry.key);
+    expect(keys).not.toContain("EQ_MISSILE");
+    expect(keys).toContain("EQ_MISSILE_REMOVAL");
+    expect(
+      checkFit(profile, missile, {
+        techLevelRaw: laveTechLevelRaw,
+        fuelCapacity: FUEL_CAPACITY,
+        missileCapacity: MAX_MISSILES,
+        availablePods: 20,
+        missilePrices: missilePriceMap(catalogue),
+      }),
+    ).toEqual({ ok: false, reason: "pylonsFull" });
+  });
+
+  it("offers no hardened missile for sale", () => {
+    const model = build(makeProfile({ ...rich, missiles: [] }), 15);
+
+    expect(model.rows.map((entry) => entry.key)).not.toContain(
+      "EQ_HARDENED_MISSILE",
+    );
   });
 });
 
@@ -708,7 +764,7 @@ describe("Fuel Scoops at F3 (Phase 24, CBT-11)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 
@@ -795,7 +851,7 @@ describe("the Escape Pod at F3 (Phase 31, DEATH-02)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 
@@ -884,7 +940,7 @@ describe("External Heat Shielding at F3 (Phase 30, CBT-13)", () => {
       fuelCapacity: FUEL_CAPACITY,
       missileCapacity: MAX_MISSILES,
       availablePods: 20,
-      missilePrice: catalogueItem("EQ_MISSILE").price,
+      missilePrices: missilePriceMap(catalogue),
     };
   }
 

@@ -30,6 +30,12 @@
  * - the trees (`TREES`, through `PRIORITY_TABLES`) use only registered
  *   functions whose entries are `port` or `cut`, and no response
  *   `RESPONSE_CUTS` names is `port`;
+ * - the missile script is in no manifest: a recorded role more would record
+ *   every fixture header again. Its functions and responses stand in
+ *   `OUTSIDE_MANIFEST` instead, each with its line in Oolite. A tree function
+ *   and a response of a handler set must be in the manifest or there, and an
+ *   entry there must be in use and not in the manifest (plan 35-09). What
+ *   proves them is the recorded flights and blasts of plan 35-01;
  * - D-18: every event names the `src/` files that post it (an inbound
  *   `name: "<event>"`, comments excluded) or make the call (the outbound
  *   `patrolReportIn(`), and `none` only while nothing does, so a producer
@@ -53,6 +59,7 @@ import { describe, expect, it } from "vitest";
 import { PRIORITY_TABLES } from "../../src/sim/ai/priority.js";
 import { BEHAVIOURS } from "../../src/sim/ai/priority/behaviours.js";
 import { LAW_BEHAVIOURS } from "../../src/sim/ai/priority/behaviours-law.js";
+import { MISSILE_BEHAVIOURS } from "../../src/sim/ai/priority/behaviours-missile.js";
 import { PIRATE_BEHAVIOURS } from "../../src/sim/ai/priority/behaviours-pirate.js";
 import {
   broadcastAttackMessage,
@@ -64,6 +71,7 @@ import {
 } from "../../src/sim/ai/priority/comms.js";
 import { COMBAT_CONDITIONS } from "../../src/sim/ai/priority/conditions-combat.js";
 import { LAW_CONDITIONS } from "../../src/sim/ai/priority/conditions-law.js";
+import { MISSILE_CONDITIONS } from "../../src/sim/ai/priority/conditions-missile.js";
 import { PIRATE_CONDITIONS } from "../../src/sim/ai/priority/conditions-pirate.js";
 import { ROUTE_CONDITIONS } from "../../src/sim/ai/priority/conditions-route.js";
 import { SUPPLIES_CONDITIONS } from "../../src/sim/ai/priority/conditions-supplies.js";
@@ -72,6 +80,7 @@ import {
   setWitchspaceRouteTo,
 } from "../../src/sim/ai/priority/configurations.js";
 import { LAW_CONFIGURATIONS } from "../../src/sim/ai/priority/configurations-law.js";
+import { MISSILE_CONFIGURATIONS } from "../../src/sim/ai/priority/configurations-missile.js";
 import { PIRATE_CONFIGURATIONS } from "../../src/sim/ai/priority/configurations-pirate.js";
 import {
   distance,
@@ -87,6 +96,7 @@ import {
   applyHandlers,
   HANDLER_SETS,
 } from "../../src/sim/ai/priority/handlers.js";
+import type { HandlerSet } from "../../src/sim/ai/priority/handlers.js";
 import { HELPERS } from "../../src/sim/ai/priority/helpers.js";
 import {
   RESPONSE_CUTS,
@@ -275,6 +285,24 @@ const HANDLER_SET_BUILDERS: Readonly<Record<string, string>> = {
   responsesAddStandard: "standard",
 };
 
+/**
+ * What the missile's AI uses and no manifest entry covers, by Oolite name, with
+ * the line that defines it.
+ */
+const OUTSIDE_MANIFEST: Readonly<Record<string, string>> = {
+  conditionHasTarget: "oolite-priorityai.js:2627",
+  conditionMissileNeedsLaunchEvasion: "oolite-priorityai.js:2681",
+  conditionMissileOutOfFuel: "oolite-priorityai.js:2687",
+  configurationMissileAdjustLaunch: "oolite-priorityai.js:4370",
+  behaviourMissileInterceptTarget: "oolite-priorityai.js:3733",
+  behaviourMissileSelfDestruct: "oolite-priorityai.js:3787",
+  responseComponent_missile_commsMessageReceived: "oolite-priorityai.js:5663",
+  responseComponent_missile_shipHitByECM: "oolite-priorityai.js:5669",
+  responseComponent_missile_shipTargetLost: "oolite-priorityai.js:5727",
+  responseComponent_missile_shipAchievedDesiredRange:
+    "oolite-priorityai.js:5733",
+};
+
 /** A recorded behaviour-id cut: the FIDELITY row that records it. */
 type BehaviourCuts = Readonly<Record<string, string>>;
 
@@ -315,6 +343,10 @@ interface ReachInput {
   /** The trees by tree id, and every registered function by name. */
   readonly trees: Readonly<Record<string, PriorityList>>;
   readonly functionNames: ReadonlyMap<unknown, string>;
+  /** The handler sets by id: event name to response id. */
+  readonly handlerSets: Readonly<Record<string, HandlerSet>>;
+  /** `OUTSIDE_MANIFEST`. */
+  readonly outsideManifest: Readonly<Record<string, string>>;
   /** `RESPONSE_CUTS` keys (response ids). */
   readonly responseCuts: readonly string[];
 }
@@ -468,6 +500,7 @@ function reachabilityViolations(input: ReachInput): string[] {
     }
   }
 
+  const used = new Set<string>();
   for (const [tree, list] of Object.entries(input.trees)) {
     for (const fn of treeFunctions(list)) {
       const name = input.functionNames.get(fn);
@@ -477,12 +510,40 @@ function reachabilityViolations(input: ReachInput): string[] {
         );
         continue;
       }
+      used.add(name);
+      if (Object.hasOwn(input.outsideManifest, name)) continue;
       const status = manifest.functions[name]?.status;
       if (status !== "port" && status !== "cut") {
         found.push(
           `tree ${tree} uses ${name}, whose manifest entry is ${status ?? "missing"}`,
         );
       }
+    }
+  }
+
+  for (const [set, handlers] of Object.entries(input.handlerSets)) {
+    for (const id of Object.values(handlers)) {
+      const name = `${RESPONSE_PREFIX}${id}`;
+      used.add(name);
+      if (
+        !Object.hasOwn(manifest.functions, name) &&
+        !Object.hasOwn(input.outsideManifest, name)
+      ) {
+        found.push(
+          `handler set ${set} answers with ${name}, which is neither in the manifest nor in OUTSIDE_MANIFEST`,
+        );
+      }
+    }
+  }
+
+  for (const name of Object.keys(input.outsideManifest)) {
+    if (!used.has(name)) {
+      found.push(
+        `OUTSIDE_MANIFEST names ${name}, which no tree and no handler set uses`,
+      );
+    }
+    if (Object.hasOwn(manifest.functions, name)) {
+      found.push(`OUTSIDE_MANIFEST names ${name}, which the manifest covers`);
     }
   }
 
@@ -588,16 +649,19 @@ function realTables(): PortTables {
       ...Object.keys(PIRATE_CONDITIONS),
       ...Object.keys(LAW_CONDITIONS),
       ...Object.keys(SUPPLIES_CONDITIONS),
+      ...Object.keys(MISSILE_CONDITIONS),
     ]),
     configurations: new Set([
       ...Object.keys(CONFIGURATIONS),
       ...Object.keys(PIRATE_CONFIGURATIONS),
       ...Object.keys(LAW_CONFIGURATIONS),
+      ...Object.keys(MISSILE_CONFIGURATIONS),
     ]),
     behaviours: new Set([
       ...Object.keys(BEHAVIOURS),
       ...Object.keys(PIRATE_BEHAVIOURS),
       ...Object.keys(LAW_BEHAVIOURS),
+      ...Object.keys(MISSILE_BEHAVIOURS),
     ]),
     responses: keys(RESPONSES),
     handlerSets: keys(HANDLER_SETS),
@@ -621,6 +685,9 @@ function realFunctionNames(): Map<unknown, string> {
     BEHAVIOURS,
     PIRATE_BEHAVIOURS,
     LAW_BEHAVIOURS,
+    MISSILE_CONDITIONS,
+    MISSILE_CONFIGURATIONS,
+    MISSILE_BEHAVIOURS,
   ]) {
     for (const [name, fn] of Object.entries(table)) names.set(fn, name);
   }
@@ -644,6 +711,8 @@ function realInput(): ReachInput {
     fidelityRows: fidelityRowIds(read(FIDELITY_PATH)),
     trees: PRIORITY_TABLES.trees,
     functionNames: realFunctionNames(),
+    handlerSets: HANDLER_SETS,
+    outsideManifest: OUTSIDE_MANIFEST,
     responseCuts: Object.keys(RESPONSE_CUTS),
   };
 }
@@ -700,6 +769,14 @@ describe("AI-13: every role's reach is ported or a recorded cut", () => {
         (violation) => !isFidelityViolation(violation),
       ),
     ).toEqual([]);
+  });
+
+  it("gives everything outside the manifest its line in Oolite", () => {
+    const sources = Object.values(OUTSIDE_MANIFEST);
+    expect(sources.length).toBeGreaterThanOrEqual(6);
+    for (const source of sources) {
+      expect(source).toMatch(/^oolite-(?:priorityai|missileAI)\.js:\d+$/);
+    }
   });
 
   it("points every recorded cut at a FIDELITY row that exists", () => {
@@ -820,6 +897,41 @@ describe("each reachability rule fails on a synthetic input", () => {
     expect(violations).toContain(
       "tree pirate-aegis-raider-away uses conditionPatrolIsOver, which no port table registers",
     );
+  });
+
+  it("fails when a missile's function or response is neither in the manifest nor in OUTSIDE_MANIFEST", () => {
+    // Arrange
+    const missing = [
+      "conditionMissileOutOfFuel",
+      "responseComponent_missile_shipTargetLost",
+    ];
+    const outsideManifest = Object.fromEntries(
+      Object.entries(OUTSIDE_MANIFEST).filter(
+        ([name]) => !missing.includes(name),
+      ),
+    );
+
+    // Act / Assert
+    expect(reachabilityViolations({ ...REAL, outsideManifest })).toEqual([
+      "tree missile uses conditionMissileOutOfFuel, whose manifest entry is missing",
+      "handler set missile answers with responseComponent_missile_shipTargetLost, which is neither in the manifest nor in OUTSIDE_MANIFEST",
+    ]);
+  });
+
+  it("fails on an entry of OUTSIDE_MANIFEST that nothing uses or that the manifest covers", () => {
+    expect(
+      reachabilityViolations({
+        ...REAL,
+        outsideManifest: {
+          ...OUTSIDE_MANIFEST,
+          behaviourMissileInterceptCoordinates: "oolite-priorityai.js:3700",
+          behaviourFleeCombat: "oolite-priorityai.js:3500",
+        },
+      }),
+    ).toEqual([
+      "OUTSIDE_MANIFEST names behaviourMissileInterceptCoordinates, which no tree and no handler set uses",
+      "OUTSIDE_MANIFEST names behaviourFleeCombat, which the manifest covers",
+    ]);
   });
 
   it("fails when a requested behaviour id loses its route", () => {

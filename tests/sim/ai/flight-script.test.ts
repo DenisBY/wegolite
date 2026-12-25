@@ -96,6 +96,8 @@ function recorder(): { ctl: ShipControl; calls: Call[] } {
     dockEscorts: (...args) => void calls.push(["dockEscorts", ...args]),
     startSelfDestruct: (...args) =>
       void calls.push(["startSelfDestruct", ...args]),
+    detonate: (...args) => void calls.push(["detonate", ...args]),
+    selfDestruct: (...args) => void calls.push(["selfDestruct", ...args]),
   };
   return { ctl, calls };
 }
@@ -114,6 +116,7 @@ function body(
     orientation: identity(),
     speed: 0,
     totalSpeed: 0,
+    velocity: vec(0, 0, 0),
     radius,
   };
 }
@@ -189,6 +192,7 @@ function view(options: {
     fuel: () => 0,
     damageAssessment: () => 0,
     distanceTravelled: () => 0,
+    warhead: () => undefined,
     locationFromCode: () => {
       throw new Error(
         "the flight-script test view answers no locationFromCode",

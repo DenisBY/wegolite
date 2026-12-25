@@ -72,6 +72,13 @@
  * or that sits on a ship that is not a hulk, is unset; an `escapePodsLaunched`
  * that is not an integer in `0..MAX_ESCAPE_PODS` becomes 0; each a repair.
  *
+ * The v7 fields (Phase 34, FOUND-23) follow in `cleanV7Fields`. `missiles`
+ * (D-10): a value that is no array becomes the empty list, an entry that is no
+ * key of `MISSILE_KEYS` is dropped, and the rest is cut to its first
+ * `MAX_ENTITY_MISSILES` entries, the order kept; each a repair. A
+ * `nextMissileTick` that is no uint32 becomes 0 and a `hasEcm` that is not a
+ * boolean becomes false, each a repair; `-0` becomes 0 without one.
+ *
  * `sanitizeStaticHealth` repairs `World.staticHealth` (FOUND-18, D-08): a
  * non-object becomes a fresh pristine record, each value is held inside
  * `0..its maximum` (non-finite becomes the maximum, negative becomes 0, above
@@ -80,9 +87,10 @@
  *
  * Counting. `repairs` grows by one per call that repaired anything, however
  * many fields it repaired, saturating at `MAX_UINT32`. Normalisations never
- * count: `-0` becomes `0`, and an orientation outside `QUAT_UNIT_TOLERANCE`
- * that renormalises back inside it is not a repair. The return value is true
- * exactly when `repairs` grew.
+ * count: `-0` becomes `0`, an AI param at rest is left out (`isParamAtRest`),
+ * and an orientation outside `QUAT_UNIT_TOLERANCE` that renormalises back
+ * inside it is not a repair. The return value is true exactly when `repairs`
+ * grew.
  *
  * Idempotent: a second call right after the first returns false and changes no
  * bit (per numeric leaf, compared with `Object.is`), and a clean entity is left
@@ -97,7 +105,7 @@
  */
 
 import type { AiComponent, ParamValue } from "../ai/types.js";
-import { AI_KEYS } from "../ai/types.js";
+import { AI_KEYS, isParamAtRest } from "../ai/types.js";
 import { SHIP_MIN_CABIN_TEMP } from "../combat/constants.js";
 import { isFacing } from "../combat/mounts.js";
 import { isHeldPod, stripInvalidPodCrew } from "../combat/state.js";
@@ -113,6 +121,7 @@ import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   FIRST_DYNAMIC_ID,
+  MAIN_STATION_ID,
   NO_ENTITY,
   PLAYER_ID,
   SCAN_CLASSES,
@@ -122,15 +131,18 @@ import {
   BUOY_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
   COMMODITY_KEY_PATTERN,
+  ECM_BLAST_PULSES,
   MAX_ACCURACY,
   MAX_AI_PARAMS_KEYS,
   MAX_BOUNTY,
   MAX_BUOY_OFFSET,
   MAX_COMMODITY_KEY_LENGTH,
+  MAX_ECM_BLASTS,
   MAX_ENERGY_RECHARGE_RATE,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -169,7 +181,9 @@ import {
   STATION_MAX_ENERGY,
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
+  isMissileKey,
 } from "./limits.js";
+import type { MissileKey } from "./limits.js";
 import { MAX_ESCORTS } from "./population/escorts.js";
 import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
@@ -181,6 +195,7 @@ import {
   createStationRecord,
 } from "./world.js";
 import type {
+  EcmBlast,
   GroupRecord,
   StationPending,
   StationRecord,
@@ -373,8 +388,9 @@ function cleanParam(value: unknown): CleanedParam {
 
 /**
  * Clean `ai.params`. `value` is a fresh null-prototype dictionary only when
- * something changed (a repair or a `-0` normalisation); undefined means the
- * original is already clean. `repaired` is true for a counted change.
+ * something changed (a repair, a `-0` normalisation or a param at rest left
+ * out, `isParamAtRest`); undefined means the original is already clean.
+ * `repaired` is true for a counted change.
  */
 function cleanParams(params: unknown): {
   value: Record<string, ParamValue> | undefined;
@@ -408,6 +424,10 @@ function cleanParams(params: unknown): {
       continue;
     }
     if (cleaned.repaired) repaired = true;
+    if (isParamAtRest(key, cleaned.value)) {
+      changed = true;
+      continue;
+    }
     if (cleaned.changed) changed = true;
     kept.push([key, cleaned.value]);
   }
@@ -969,6 +989,54 @@ function cleanV6Fields(entity: Entity): boolean {
 }
 
 /**
+ * Repair the v7 fields (FOUND-23, snapshot v7) in place, after the v6 fields;
+ * true when a repair counted. Each field is repaired on its own, against its
+ * bound in `./limits.ts`.
+ */
+function cleanV7Fields(entity: Entity): boolean {
+  let repaired = false;
+
+  // The missile load (D-10): no array becomes empty; an unknown entry (a hole
+  // included) is dropped and the rest is cut to the bound, in order. This cut
+  // is for corrupt state only: the rule of play is the spawn gate's refusal.
+  const load: unknown = entity.missiles;
+  if (!Array.isArray(load)) {
+    entity.missiles = [];
+    repaired = true;
+  } else {
+    const source: readonly unknown[] = load;
+    const kept: MissileKey[] = [];
+    for (
+      let i = 0;
+      i < source.length && kept.length < MAX_ENTITY_MISSILES;
+      i += 1
+    ) {
+      const key = source[i];
+      if (isMissileKey(key)) kept.push(key);
+    }
+    if (kept.length !== source.length) {
+      entity.missiles = kept;
+      repaired = true;
+    }
+  }
+
+  // The tick of the next launch (D-09): a uint32, else the pristine 0.
+  const tick: unknown = entity.nextMissileTick;
+  if (typeof tick !== "number" || !isUint32(tick)) {
+    entity.nextMissileTick = 0;
+    repaired = true;
+  } else {
+    entity.nextMissileTick = noNegativeZero(tick);
+  }
+
+  // The E.C.M. fitting (D-09): a boolean, else none.
+  const ecm = cleanFlag(entity.hasEcm);
+  entity.hasEcm = ecm.value;
+  if (ecm.repaired) repaired = true;
+  return repaired;
+}
+
+/**
  * Repair the hold deltas (plan 24-06) in place, after `cargo` (`cleanV4Fields`),
  * which bounds both; true when a repair counted.
  */
@@ -1133,6 +1201,7 @@ export function sanitizeEntity(entity: Entity): boolean {
   mark(cleanV4Fields(entity));
   mark(cleanV5Fields(entity));
   mark(cleanV6Fields(entity));
+  mark(cleanV7Fields(entity));
 
   let base = entity.repairs;
   if (!isUint32(base)) {
@@ -1335,9 +1404,10 @@ function cleanIdList(
 
 /**
  * Repair `world.station` in place; returns the repaired field count (at most
- * 8: `alert`, `launched`, `marks`, `launchBlockedUntil` and plan 25-12's
- * `target`, `distress`, `wakeAt`, `pending`). A record that is not an object
- * is replaced by the pristine one (1). `alert` outside the integers
+ * 9: `alert`, `launched`, `marks`, `launchBlockedUntil`, plan 25-12's
+ * `target`, `distress`, `wakeAt`, `pending` and plan 34-04's `ecmDueTick`). A
+ * record that is not an object is replaced by the pristine one (1). `alert`
+ * outside the integers
  * 0 to 3 becomes green; `launched` outside the integers 0 to
  * `MAX_STATION_LAUNCHED` becomes 0; `marks` is repaired by `cleanIdList` (ids
  * from `PLAYER_ID` up: the player and the dynamic ships are the offenders a
@@ -1350,7 +1420,8 @@ function cleanIdList(
  * entry (`cleanStationPending`, plan 26-07): a malformed or surplus entry is
  * dropped and a stale traffic group removed, one repair in all, and a queue
  * left empty is removed. An empty `pending` is removed without a repair: it
- * means absent. Never throws.
+ * means absent. An `ecmDueTick` outside the uint32 ticks is removed. Never
+ * throws.
  */
 export function sanitizeStation(world: World): number {
   const current: unknown = world.station;
@@ -1403,9 +1474,9 @@ export function sanitizeStation(world: World): number {
 }
 
 /**
- * Plan 25-12's optional station fields: each malformed one removed, one repair
- * each; the launch queue is repaired entry by entry (`cleanStationPending`,
- * against the store's `nextId`).
+ * The optional station fields of plans 25-12 and 34-04: each malformed one
+ * removed, one repair each; the launch queue is repaired entry by entry
+ * (`cleanStationPending`, against the store's `nextId`).
  */
 function sanitizeStationLaw(station: StationRecord, nextId: number): number {
   let count = 0;
@@ -1425,6 +1496,13 @@ function sanitizeStationLaw(station: StationRecord, nextId: number): number {
   }
   if (Object.hasOwn(station, "wakeAt") && !isIdAtLeast(station.wakeAt, 0)) {
     delete station.wakeAt;
+    count += 1;
+  }
+  if (
+    Object.hasOwn(station, "ecmDueTick") &&
+    !isIdAtLeast(station.ecmDueTick, 0)
+  ) {
+    delete station.ecmDueTick;
     count += 1;
   }
   if (Object.hasOwn(station, "pending")) {
@@ -1500,14 +1578,15 @@ function cleanStationPending(
   return changed ? kept : null;
 }
 
-/** Whether `value` has exactly the keys `keys`, each its own. */
+/** Whether `value` is a record, never an array, with exactly the keys `keys`, each its own. */
 function hasExactKeys(
   value: Record<string, unknown>,
   keys: readonly string[],
 ): boolean {
-  const own = Object.keys(value);
   return (
-    own.length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+    !isUnknownArray(value) &&
+    Object.keys(value).every((key) => keys.includes(key)) &&
+    keys.every((key) => Object.hasOwn(value, key))
   );
 }
 
@@ -1728,4 +1807,62 @@ export function sanitizePopulator(world: World): number {
   const rolls = cleanUint32(populator.rolls);
   populator.rolls = rolls.value;
   return (nextTick.repaired ? 1 : 0) + (rolls.repaired ? 1 : 0);
+}
+
+/**
+ * Repair `world.ecmBlasts` in place (FOUND-23, plan 34-04); returns 1 when the
+ * list changed, else 0. A list that is not an array becomes empty. An entry
+ * the parser would refuse is dropped (`isEcmBlast`, read against the store's
+ * `nextId`; the owner need not be alive), as is a second blast of one owner
+ * and start tick (the first stays); the rest keeps its order and is cut to its
+ * first `MAX_ECM_BLASTS`. A valid list keeps its array identity. Never throws.
+ */
+export function sanitizeEcmBlasts(world: World): number {
+  const current: unknown = world.ecmBlasts;
+  if (!isUnknownArray(current)) {
+    world.ecmBlasts = [];
+    return 1;
+  }
+  if (current.length === 0) return 0;
+  const nextId = world.store.nextId;
+  const started = new Set<string>();
+  const kept: EcmBlast[] = [];
+  for (const entry of current) {
+    if (kept.length >= MAX_ECM_BLASTS) break;
+    if (!isEcmBlast(entry, nextId)) continue;
+    const start = `${String(entry.ownerId)}:${String(entry.startTick)}`;
+    if (started.has(start)) continue;
+    started.add(start);
+    kept.push(entry);
+  }
+  if (kept.length === current.length) return 0;
+  world.ecmBlasts = kept;
+  return 1;
+}
+
+/**
+ * Whether `entry` is exactly one running blast: an owner that is the main
+ * station or an issued id from the player's up, a bounded position, a uint32
+ * start tick and 1 to `ECM_BLAST_PULSES` pulses left. The entry and its
+ * position are records, never arrays with the right keys, as for the parser.
+ */
+function isEcmBlast(entry: unknown, nextId: number): entry is EcmBlast {
+  if (
+    !isObject(entry) ||
+    !hasExactKeys(entry, ["ownerId", "position", "startTick", "pulsesLeft"])
+  ) {
+    return false;
+  }
+  const { ownerId, position } = entry;
+  return (
+    (ownerId === MAIN_STATION_ID ||
+      (isIdAtLeast(ownerId, PLAYER_ID) && ownerId < nextId)) &&
+    isObject(position) &&
+    hasExactKeys(position, ["x", "y", "z"]) &&
+    [position["x"], position["y"], position["z"]].every(
+      (v) => typeof v === "number" && isBounded(v),
+    ) &&
+    isIdAtLeast(entry["startTick"], 0) &&
+    isIntegerIn(entry["pulsesLeft"], 1, ECM_BLAST_PULSES)
+  );
 }

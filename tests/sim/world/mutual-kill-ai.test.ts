@@ -263,7 +263,7 @@ function spawnShip(
 
 /** A lethal damage record of `kind` from `source` on `target`. */
 function record(
-  kind: HitRecord["kind"],
+  kind: Exclude<HitRecord["kind"], "blast">,
   source: EntityId,
   target: EntityId,
 ): HitRecord {

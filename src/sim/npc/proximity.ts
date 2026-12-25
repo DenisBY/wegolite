@@ -92,10 +92,11 @@ import type { NpcStepFacts } from "./stats.js";
  * clears its crew and makes it a hulk in one step (`abandonShip`,
  * `ShipEntity.m:10834-10838`), so a ship is crewed unless it is a hulk; an
  * escape capsule carries the crew. The crew record a ship draws at abandonment
- * is not the test: a live ship has none until then.
+ * is not the test: a live ship has none until then. A missile never has a
+ * pilot (`shipdata.plist`, `unpiloted`), and it is no hulk.
  */
 function isCrewed(ship: Entity): boolean {
-  return !ship.hulk;
+  return ship.kind !== "missile" && !ship.hulk;
 }
 
 /** What the pair trigger and `setProximityAlert:` read of a body. */
@@ -360,8 +361,9 @@ export function runProximityPass(
  * The bodies of Oolite's sorted lists and their chains: the planet and the sun
  * (both collide, `Entity.m:825`, `OOSunEntity.m:221`, with their radius as the
  * collision radius, `OOPlanetEntity.m:120`), the station, the live buoys, the
- * player while it is out of the station, and every live entity (a wreck or a
- * pod in tow is listed but cannot collide, `Universe.m:6729`).
+ * player while it is out of the station, and every live entity (a wreck, a pod
+ * in tow or a missile whose fuse is not yet live is listed but cannot collide,
+ * `Universe.m:6729`).
  */
 function chainsOf(
   world: World,
@@ -391,7 +393,7 @@ function chainsOf(
       id: entity.id,
       position: entity.position,
       radius: entity.radius,
-      canCollide: canCollide(entity),
+      canCollide: canCollide(entity, player.tick),
     });
   }
   return collisionChains(bodies);

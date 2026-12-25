@@ -63,7 +63,7 @@ const catalogue: ShipCatalogue = compileShips(
 /**
  * The meshes only the Dodecahedron and Icosahedron own. They became GLB sources
  * in plan 22.1-10, but their hull masses are pinned through the measured
- * station masses below, so the 33-mesh table keeps its own membership.
+ * station masses below, so the 35-mesh table keeps its own membership.
  */
 const NEW_STATION_MESHES: ReadonlySet<string> = new Set(
   STATION_BUILDS.filter((build) => build.kind !== "coriolis").flatMap((build) =>
@@ -90,7 +90,7 @@ function loadMeshes(): Record<string, ParsedMesh> {
 const meshes = loadMeshes();
 
 /**
- * The station meshes (Phase 22.1): kept apart from `meshes` so the 33-mesh
+ * The station meshes (Phase 22.1): kept apart from `meshes` so the 35-mesh
  * table below keeps its membership.
  */
 function loadStationMeshes(): Record<string, ParsedMesh> {
@@ -133,7 +133,7 @@ function withEntry(
   };
 }
 
-/** The hull masses of the 33 vendored meshes, density 1, float32. */
+/** The hull masses of the 35 vendored meshes, density 1, float32. */
 const HULL_MASSES: Readonly<Record<string, number>> = {
   "oolite_adder.dat": 16045.4931640625,
   "oolite_alloy.dat": 273.4375,
@@ -156,6 +156,9 @@ const HULL_MASSES: Readonly<Record<string, number>> = {
   "oolite_gecko.dat": 24669.99609375,
   "oolite_krait.dat": 93291.40625,
   "oolite_mamba.dat": 35806.9921875,
+  // Plan 34-11: the two missiles.
+  "oolite_missile.dat": 525.3114013671875,
+  "oolite_missile_hardhead.dat": 1015.2537841796875,
   "oolite_moray.dat": 51203.4375,
   "oolite_python.dat": 266518.46875,
   "oolite_python_trader.dat": 259688.28125,
@@ -181,17 +184,20 @@ const DEPTH_SIX = new Set([
  * The small hulls, whose span puts them one level shallower: the debris and,
  * from plan 27-08, the escape capsule (spans x 7.15892, y 7.55275, z 6.16592,
  * so the size (xs + ys) / 2 of about 7.36 is below
- * `OCTREE_SMALL_SIZE_THRESHOLD` 20, OOMesh.m:597-608).
+ * `OCTREE_SMALL_SIZE_THRESHOLD` 20, OOMesh.m:597-608). The two missiles of plan
+ * 34-11 have sizes of about 3.05 and 4.27.
  */
 const DEPTH_FOUR = new Set([
   "oolite_alloy.dat",
   "oolite_barrel.dat",
   "oolite_escape_capsule.dat",
+  "oolite_missile.dat",
+  "oolite_missile_hardhead.dat",
 ]);
 
 const COBRA_PLAYER = "oolite_template_cobra3-player";
 
-describe("the 33 vendored meshes", () => {
+describe("the 35 vendored meshes", () => {
   it("are exactly the meshes the table pins", () => {
     expect(Object.keys(meshes).sort()).toEqual(Object.keys(HULL_MASSES).sort());
   });

@@ -26,8 +26,10 @@
  * escort roles, and the missile counts (data only). Plan 22-05 (WORLD-08) adds
  * `hyperspaceMotor`, read by the system populator. Plan 23-37 adds
  * `weaponFacings` and `turretCount`, the two hull facts Oolite's
- * `ShipThreatAssessment` reads that no other field holds. No other combat or flight
- * stat is compiled here, and the strict object rejects any extra field.
+ * `ShipThreatAssessment` reads that no other field holds. Plan 34-12 (DATA-19)
+ * adds `hasEcm`, `missileLaunchPosition` and `exhaust` (data only). No other
+ * combat or flight stat is compiled here, and the strict object rejects any
+ * extra field.
  *
  * `glb` is a locator, not inert-world data: it is never copied from the plist
  * but derived from the model by the one naming rule, and both it and `model`
@@ -37,6 +39,7 @@
 import { z } from "zod";
 
 import { NPC_GLB_PATH_PATTERN } from "../npc-glb-path.js";
+import { ExhaustPlumeSchema, MAX_EXHAUST_PLUMES } from "./exhaust.js";
 
 /**
  * The domains the sim's `statsFor` accepts (`src/sim/npc/stats.ts`, limits
@@ -64,6 +67,9 @@ export const MAX_RECORD_BOUNTY = 65535;
  */
 export const MIN_RECORD_HEAT_INSULATION = 0.125;
 export const MAX_RECORD_HEAT_INSULATION = 1e7;
+
+/** Defensive bound on `missileLaunchPosition`, in metres, not an Oolite rule. */
+export const MAX_LAUNCH_POSITION_MAGNITUDE = 1e3;
 
 /**
  * The most `escort_roles` entries a record may author. This is a defensive
@@ -112,6 +118,11 @@ const POSITION = z.tuple([
   z.number().finite(),
   z.number().finite(),
 ]);
+
+const LAUNCH_COORDINATE = z
+  .number()
+  .min(-MAX_LAUNCH_POSITION_MAGNITUDE)
+  .max(MAX_LAUNCH_POSITION_MAGNITUDE);
 
 export const NpcShipSchema = z.strictObject({
   key: z.string().min(1),
@@ -299,6 +310,24 @@ export const NpcShipSchema = z.strictObject({
     .number()
     .min(MIN_RECORD_HEAT_INSULATION)
     .max(MAX_RECORD_HEAT_INSULATION),
+  // `has_ecm` (DATA-19, plan 34-12), DATA ONLY until Phase 38: a fuzzy
+  // probability in 0..1, default no. Oolite rolls it once at setup and fits an
+  // `EQ_ECM` (ShipEntity.m:336-337).
+  hasEcm: z.number().min(0).max(1),
+  // `missile_launch_position` (DATA-19, plan 34-12), DATA ONLY until Phase 38:
+  // where a launched missile starts, in Oolite's frame, float32 per component
+  // (ShipEntity.m:10534-10556). Every record authors one, and the build refuses
+  // a missing one and, as this schema does, the one Oolite calls illegal: on
+  // the hull's axis and not ahead of its origin (ShipEntity.m:10548-10554).
+  missileLaunchPosition: z
+    .tuple([LAUNCH_COORDINATE, LAUNCH_COORDINATE, LAUNCH_COORDINATE])
+    .refine(([x, y, z]) => x !== 0 || y !== 0 || z > 0, {
+      message: "on the hull's axis and not ahead of its origin",
+    }),
+  // `exhaust` (DATA-19, plan 34-12), DATA ONLY until Phase 41 draws the plumes:
+  // position and scale of each, in the authored order
+  // (OOExhaustPlumeEntity.m:69-92).
+  exhaust: z.array(ExhaustPlumeSchema).min(1).max(MAX_EXHAUST_PLUMES),
 });
 
 export const NpcShipCatalogueSchema = z.array(NpcShipSchema).min(1);

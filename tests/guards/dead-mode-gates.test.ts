@@ -114,7 +114,8 @@ function countComparisons(source: string): Counts {
  *   docked.
  * - `src/app/session/probe-publisher.ts:245`, `:276`, `:306`, `:342`, `:369`,
  *   `:399` stop: no test spawn hook during the ride (`:399`, the capsule hook,
- *   plan 32-04).
+ *   plan 32-04). So does the missile test launch (plan 35-08), and its own
+ *   gate in `src/sim/world/missile-launch-ordinal.ts`.
  * - `src/sim/world/departure.ts:966` passes, and so does `:1266` (a positive
  *   comparison under a negation, which this guard does not count): the pod is
  *   in the station's departure checks as any ship that is not docked, as
@@ -122,7 +123,7 @@ function countComparisons(source: string): Counts {
  * - `src/sim/combat/ident.ts:295` stops: no ident step in the pod. Oolite polls
  *   no ident control in the escape sequence, and `enterDock:` clears the ident
  *   at the rescue (`PlayerEntity.m:6271`), as the rescue's `dockReset` does.
- * - `src/sim/combat/step.ts:1682-1683` passes: the post-world
+ * - `src/sim/combat/step.ts:1792-1793` passes: the post-world
  *   `updateIdentTarget` call under the world gate, which holds no mode literal.
  *   In the pod it drops every lock that is no longer valid (gone, destroyed or
  *   beyond scanner range) and acquires nothing. It posts `identLost` only when
@@ -174,8 +175,11 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // The five `?test=1` spawn hooks (shooter, attacker, flyers, anarchy, pods)
   // each refuse unless the mode is "inFlight", so "dead" and "launching" fail
   // closed (the anarchy hook, plan 21-16, reviewed 2026-11-26; the pods hook,
-  // plan 24-17, reviewed 2026-12-08).
-  "src/app/session/probe-publisher.ts": 6,
+  // plan 24-17, reviewed 2026-12-08). The missile test launch (plan 35-08),
+  // which only the test bundles have, refuses the same modes; reviewed
+  // 2026-12-24. So do the staged missile bursts (plan 35-22), in the same
+  // bundles; reviewed 2026-12-24.
+  "src/app/session/probe-publisher.ts": 8,
   "src/app/session/render-driver.ts": 0,
   // The in-flight refusal (plan 26.1-08, D-01): a snapshot exists only for a
   // "docked" state, so "launching", "inFlight" and a later mode fail closed
@@ -198,6 +202,12 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // before it with its own message. save.ts compares no mode since the saved
   // mode went. Reviewed 2026-12-13.
   "src/persistence/autosave.ts": 1,
+  // A missile's blast (plan 35-05) hits the player when "launching" or
+  // "inFlight", as a laser does (`./step.ts` below); only the push of an
+  // explosion spares a launching player (`../world/step.ts` below, FIDELITY
+  // E-147). "docked", "dead", "escapePod" and a later mode fail closed (no
+  // record); reviewed again 2026-12-25 (Phase 35 review, WR-01).
+  "src/sim/combat/blast.ts": 0,
   "src/sim/combat/collide.ts": 0,
   "src/sim/combat/death.ts": 1,
   "src/sim/combat/ident.ts": 1,
@@ -232,6 +242,17 @@ const PINNED: Readonly<Record<string, number>> = Object.freeze({
   // waiting launch), never toward a launch into the player; reviewed
   // 2026-12-02.
   "src/sim/world/departure.ts": 1,
+  // A missile launch (plan 35-17). As the launcher, a "docked", "dead" or
+  // "escapePod" player is refused; as the target, a "docked" or "dead" one, the
+  // scanner's rule (`view-impl.ts`), so a pod can be aimed at. "launching" and
+  // "inFlight" pass both. A later mode would pass both too: review it here.
+  // New comparisons, all positive; reviewed 2026-12-24.
+  "src/sim/world/missile-launch.ts": 0,
+  // The test launch by ordinals (plan 35-08) asks only when "inFlight", so
+  // every other mode and a later one fail closed: a request made while docked
+  // would stay queued, because the world is not stepped then; reviewed
+  // 2026-12-24.
+  "src/sim/world/missile-launch-ordinal.ts": 1,
   // A burnt-out wreck's blast (plan 23-29, `heatDeathBlastContext`) pushes
   // the player only when "inFlight", the kills' rule (`../combat/step.ts`):
   // "launching" is kept unpushed (FIDELITY E-147, Phase 23 D-07), and

@@ -30,11 +30,18 @@ import type { SaveStatus } from "../persistence/store.js";
 import type { Facing } from "../sim/combat/mounts.js";
 import type { FlightMode } from "../sim/flight/state.js";
 import type { CompassTarget, FlightState } from "../sim/flight/state.js";
-import type { DamageKind } from "../sim/events.js";
+import type { DamageKind, PlayerDeathCause } from "../sim/events.js";
 import type { AegisStatus } from "../sim/world/aegis.js";
+import type { MissileBurstLook } from "../render/bodies/missile-burst.js";
 import type { ScoopStatus } from "../render/hud/draw.js";
 import { vec } from "../sim/math.js";
 import type { GraphicsQuality, HintId } from "../settings/schema.js";
+
+/**
+ * Whether the bundle carries the browser tests' missile launch (plan 35-08), a
+ * literal at build time: see `./session/probe-publisher.ts`.
+ */
+declare const __WEGOLITE_MISSILE_LAUNCH__: boolean;
 
 export interface WegoliteWorldProbe {
   planet: [number, number, number];
@@ -118,9 +125,10 @@ export interface WegoliteHudProbe {
   contacts: string[];
   /**
    * The scanner kind of each entry of `contacts`, in the same order: station,
-   * buoy, beacon, ship, hostile, police, policeHostile or cargo (the HUD's
-   * `HudContact.kind`), so a spec can tell a police ship from another ship
-   * (plan 25-18). Never an entity id.
+   * buoy, beacon, ship, hostile, police, policeHostile, missile or cargo (the
+   * HUD's `HudContact.kind`), so a spec can tell a police ship from another ship
+   * (plan 25-18), and a missile, whose entry in `contacts` is `ship` (plan
+   * 35-18). Never an entity id.
    */
   contactKinds: string[];
   compass: WegoliteHudCompassProbe;
@@ -297,6 +305,7 @@ export interface WegoliteEconomyProbe {
   market: WegoliteEconomyMarketRow[];
   /** The tank in tenths of a light year (0..70). */
   fuel: number;
+  /** How many missiles are mounted, whatever their types: the browser specs read a count. */
   missiles: number;
   passengerBerths: number;
   /** Pods the hold currently occupies: the held pods plus the manifest's. */
@@ -447,6 +456,29 @@ export interface WegoliteSimProbe {
   doppelganger: boolean;
 }
 
+/**
+ * One missile launch of the `?test=1` hook (plan 35-08): who fires, at whom and
+ * which missile. A number is the place of a live ship in ascending id order,
+ * from 0; hulks, capsules, pods and missiles are not counted.
+ */
+export interface WegoliteMissileLaunch {
+  launcher: number | "player";
+  target: number | "player";
+  missile: "standard" | "hardened";
+}
+
+/**
+ * What `missileCounts` answers (plan 35-22, D-07): the live missiles of the
+ * world, and what the last rendered frame drew of them, as counts only.
+ */
+export interface WegoliteMissileCounts {
+  live: number;
+  standardHulls: number;
+  hardenedHulls: number;
+  detonations: number;
+  breakups: number;
+}
+
 /** The two sim members the `?test=1` hook gains (plan 08-16). */
 export interface WegoliteSimTestHook {
   /**
@@ -543,6 +575,42 @@ export interface WegoliteSimTestHook {
    * boolean only and exposes no entity id.
    */
   spawnTestCapsules(count?: number, line?: "scoop" | "nose"): boolean;
+  /**
+   * Launch a missile from one ship at another (plan 35-08, AI-06, CBT-22). Only
+   * the browser-test bundles have this member; the production bundle does not,
+   * `?test=1` or not. It works only in flight with a live world and traffic
+   * content; otherwise it returns false and changes nothing. It marks the
+   * session tainted before it touches the world, so no autosave can keep a
+   * missile. An ordinal without a live ship, the same ship twice or an unknown
+   * missile queues nothing, warns on the console and returns false, with the
+   * session tainted. True means that the launch is queued: the next world step
+   * makes the missile, or refuses it without a word (a target beyond the
+   * scanner range of 25,600 m, a full world). It exposes no entity id.
+   */
+  launchTestMissile?(request: WegoliteMissileLaunch): boolean;
+  /**
+   * Put up to eight missile bursts of one look before the player (plan 35-22,
+   * D-08), drawn as a missile's end draws them. Only the browser-test bundles
+   * have this member. Each place is `[right, up, ahead]` in metres along the
+   * axes of the player's ship, each number finite and at most 10,000 in size;
+   * the bursts start at the present flight time and fly the way the player's
+   * nose points. An empty list only asks for the burst's textures, as a launch
+   * does. It works only in flight with a live world and a scene; otherwise it
+   * returns false and changes nothing. It marks the session tainted, though the
+   * world does not change. An unknown look or one bad place stages nothing,
+   * warns on the console and returns false, with the session tainted.
+   */
+  stageTestBursts?(
+    look: MissileBurstLook,
+    offsets: readonly (readonly [number, number, number])[],
+  ): boolean;
+  /**
+   * How many missiles live and what the last rendered frame drew of them (plan
+   * 35-22, D-07); null without a live world or a scene. Only the browser-test
+   * bundles have this member. It only reads, so it taints nothing: step a frame
+   * after a change before you read it.
+   */
+  missileCounts?(): WegoliteMissileCounts | null;
 }
 
 export interface WegoliteTestHook
@@ -595,11 +663,16 @@ export interface WegoliteRecoveryProbe {
  * Phase 20, DEATH-01: the game-over latch as the probe shows it. Published only
  * while the session is latched game over (`updateProbe`), so the browser specs
  * can wait for it. The culprit is a spec or ident key, or `planet` or `sun`,
- * never an entity id.
+ * never an entity id. A death by a missile has `missile` instead: whose it was
+ * (Phase 35, D-09).
  */
 export interface WegoliteDeathProbe {
   dead: true;
-  cause: { damage: DamageKind; culprit?: string };
+  cause: {
+    damage: DamageKind;
+    culprit?: string;
+    missile?: NonNullable<PlayerDeathCause["missile"]>;
+  };
 }
 
 export interface WegoliteProbe {
@@ -848,6 +921,23 @@ export function createTestHook(
       return true;
     },
   };
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.launchTestMissile !== undefined) {
+    hook.launchTestMissile = (request) => {
+      if (sim.launchTestMissile?.(request) !== true) return false;
+      hook.tainted = true;
+      return true;
+    };
+  }
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.stageTestBursts !== undefined) {
+    hook.stageTestBursts = (look, offsets) => {
+      if (sim.stageTestBursts?.(look, offsets) !== true) return false;
+      hook.tainted = true;
+      return true;
+    };
+  }
+  if (__WEGOLITE_MISSILE_LAUNCH__ && sim.missileCounts !== undefined) {
+    hook.missileCounts = () => sim.missileCounts?.() ?? null;
+  }
   return hook;
 }
 

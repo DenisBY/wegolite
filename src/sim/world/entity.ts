@@ -15,9 +15,11 @@ import type { Facing } from "../combat/mounts.js";
 import type { HoldPod } from "../economy/cargo.js";
 import type { Quat, Vec3 } from "../math.js";
 import type { SteerComponent } from "../npc/state.js";
+import { DT } from "../time.js";
 import type { CrewRecord } from "./crew.js";
 import type { BehaviourId, EntityId, EntityKind, ScanClass } from "./ids.js";
 import type { Body, SystemLayout } from "./layout.js";
+import type { MissileKey } from "./limits.js";
 
 /** Navigation state: what the entity is doing and where it is heading. */
 export interface NavComponent {
@@ -393,22 +395,79 @@ export interface Entity {
    * Hashed as the optional `;pods:` segment (0 omitted).
    */
   escapePodsLaunched: number;
+  /**
+   * The ship's missile load (FOUND-23, snapshot v7, D-10): Oolite's
+   * `missile_list`, filled at setup (`ShipEntity.m:641-656`), as an ordered
+   * list of `MissileKey`s, at most `MAX_ENTITY_MISSILES`. Never a count:
+   * Oolite keeps the typed list, and a launch draws an index into it
+   * (`ShipEntity.m:10597-10601`), so the order is state. Nobody fills it
+   * before Phase 38, so every ship holds the pristine empty list. Hashed as
+   * the optional `;mis:` segment (empty omitted).
+   */
+  missiles: MissileKey[];
+  /**
+   * The earliest tick of the ship's next missile launch (FOUND-23, snapshot
+   * v7, D-09): Oolite's `missile_launch_time`, set at setup and again at each
+   * launch to the time plus the ship's load time (`ShipEntity.m:331-332`,
+   * `:10671`), before which a launch is refused (`:10573`). An absolute world
+   * tick, a uint32. Nobody sets it before Phase 38, so every ship holds the
+   * pristine 0. Hashed as the optional `;mnx:` segment (0 omitted).
+   */
+  nextMissileTick: number;
+  /**
+   * Whether the ship has an E.C.M. fitted (FOUND-23, snapshot v7, D-09).
+   * Stored on the entity, not rolled from the ship's record at each read: the
+   * populator awards `EQ_ECM` to ships whose record does not fit one
+   * (`oolite-populator.js:1832`, `:1974`, `:2007`), so the record cannot
+   * answer it. Nobody fits one before Phase 38, so every ship holds the
+   * pristine false. Hashed as the optional `;ecm:1` segment (false omitted).
+   */
+  hasEcm: boolean;
 }
 
 /**
- * Oolite's `canCollide` of a dynamic entity (`ShipEntity.m:1858-1876`): not a
- * dead one, a wreck or a pod in tow (`STATUS_BEING_SCOOPED`, which is
- * `nav.behaviour === "TRACTORED"`). What cannot collide is no collider, stops
- * no laser, is never locked by the ident system and is in no collision chain,
- * so it raises no proximity alert. A lock the player already has does not ask
- * it (`PlayerEntity.m:3595-3628`).
+ * The ticks a missile flies before its fuse is live: Oolite's 0.25 s
+ * (`ShipEntity.m:1870`) in fixed steps.
  */
-export function canCollide(entity: Entity): boolean {
+export const MISSILE_FUSE_TICKS = Math.round(0.25 / DT);
+
+/**
+ * Oolite's `canCollide` of a dynamic entity (`ShipEntity.m:1858-1876`) in the
+ * step `tick`: not a dead one, a wreck, a pod in tow (`STATUS_BEING_SCOOPED`,
+ * which is `nav.behaviour === "TRACTORED"`) or a missile whose fuse is not yet
+ * live. What cannot collide is no collider, stops no laser, touches no planet
+ * or sun, is never locked by the ident system, is not taken in by the station
+ * and is in no collision chain, so it raises no proximity alert. A lock the
+ * player already has does not ask it (`PlayerEntity.m:3595-3628`).
+ *
+ * `tick` is the running step's `player.tick`, the clock `spawnTick` is written
+ * from.
+ */
+export function canCollide(entity: Entity, tick: number): boolean {
+  if (entity.kind === "missile" && tick - entity.spawnTick < MISSILE_FUSE_TICKS)
+    return false; // not yet fused (1870)
   return (
     !entity.dead &&
     entity.kind !== "wreckage" &&
     entity.nav.behaviour !== "TRACTORED"
   );
+}
+
+/**
+ * Whether a body of `kind` flies on its own thrust and is braked, hit and
+ * tracked as a ship: a ship and a missile, which Oolite makes of the one class
+ * `ShipEntity`. A station never flies here, and cargo and wreckage drift.
+ */
+export function isCraftKind(kind: EntityKind): boolean {
+  switch (kind) {
+    case "ship":
+    case "missile":
+      return true;
+    case "station":
+    case "cargo":
+    case "wreckage":
+      return false;
+  }
 }
 
 /** What a caller supplies to spawn an entity. */
@@ -502,6 +561,16 @@ export interface SpawnInit {
   selfDestructTick?: number;
   /** The launched escape pods (FOUND-21): an integer in `0..MAX_ESCAPE_PODS`. Defaults to 0. */
   escapePodsLaunched?: number;
+  /**
+   * The missile load (FOUND-23, D-10): an ordered list of at most
+   * `MAX_ENTITY_MISSILES` keys of `MISSILE_KEYS`, never a count, stored as a
+   * copy. Defaults to the empty list; no spawn path passes one before Phase 38.
+   */
+  missiles?: readonly MissileKey[];
+  /** The earliest tick of the next missile launch (FOUND-23, D-09): a uint32 world tick. Defaults to 0. */
+  nextMissileTick?: number;
+  /** Whether an E.C.M. is fitted (FOUND-23, D-09). Defaults to false. */
+  hasEcm?: boolean;
 }
 
 /**

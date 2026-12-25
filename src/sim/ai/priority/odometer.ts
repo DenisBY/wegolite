@@ -10,11 +10,10 @@
  * `moveForward:` (`Entity.m:796-800`, called from `ShipEntity.m:5843`). Only
  * three priority-AI functions read it: `conditionPatrolIsOver`
  * (`oolite-priorityai.js:2698-2707`), `waypointsWitchpointPatrol`
- * (`:6637-6645`) and `conditionMissileOutOfFuel` (`:2687-2695`, cut with the
- * NPC missiles). Wegolite accumulates the odometer, as a float32, only for a
- * ship whose tree is in `ODOMETER_TREES` (`../../npc/flight.ts`), so every
- * other ship keeps 0, which the hash and the snapshot omit, and no pinned
- * hash moves.
+ * (`:6637-6645`) and `conditionMissileOutOfFuel` (`:2687-2695`). Wegolite
+ * accumulates the odometer, as a float32, only for a ship whose tree is in
+ * `ODOMETER_TREES` (`../../npc/flight.ts`), so every other ship keeps 0, which
+ * the hash and the snapshot omit, and no pinned hash moves.
  *
  * The odometer counts from AI creation, which is spawn for every populated
  * ship, while Oolite's counts from spawn for every ship. The two agree only
@@ -25,14 +24,16 @@
  * from 0 where Oolite's odometer already counts its whole flight).
  *
  * The readers are the interceptor trees whose start branch patrols (plan
- * 23.1-15) and the patrolling law trees (plan 25-10). The interceptor's `local`
- * and `away` branches of both role branches reach `conditionPatrolIsOver`
- * (`oolite-pirateInterceptorAI.js:123`, `:158`); its `outbound` and `home`
- * branches do not. The police list has it in both patrol branches
- * (`oolite-policeAI.js:133`, `:172`), so all three police trees read, and the
- * hunter reads it in its hunting mission (`oolite-bountyHunterAI.js:113`,
- * `oolite-priorityai.js:6248`). Every other tree reaches no reader. The guard
- * asserts this list equals the set of trees that reach a reader.
+ * 23.1-15), the patrolling law trees (plan 25-10) and the missile's, which ends
+ * it when its range is spent (`oolite-missileAI.js:52`, plan 35-09). The
+ * interceptor's `local` and `away` branches of both role branches reach
+ * `conditionPatrolIsOver` (`oolite-pirateInterceptorAI.js:123`, `:158`); its
+ * `outbound` and `home` branches do not. The police list has it in both patrol
+ * branches (`oolite-policeAI.js:133`, `:172`), so all three police trees read,
+ * and the hunter reads it in its hunting mission
+ * (`oolite-bountyHunterAI.js:113`, `oolite-priorityai.js:6248`). Every other
+ * tree reaches no reader. The guard asserts this list equals the set of trees
+ * that reach a reader.
  */
 
 import type { AiComponent } from "../types.js";
@@ -49,6 +50,7 @@ export const ODOMETER_TREES: readonly TreeId[] = Object.freeze([
   "police-station-patrol",
   "police-witchpoint-patrol",
   "hunter",
+  "missile",
 ]);
 
 /**

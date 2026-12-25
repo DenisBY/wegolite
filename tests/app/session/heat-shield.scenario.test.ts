@@ -40,6 +40,7 @@ import {
   applyFit,
   applyRepair,
   heatInsulationFor,
+  missilePriceMap,
 } from "../../../src/sim/player/outfitting.js";
 import type { FitContext } from "../../../src/sim/player/outfitting.js";
 import { applyEquipmentDamaged } from "../../../src/sim/player/damage.js";
@@ -171,14 +172,12 @@ describe("a shield that breaks and is repaired", () => {
 // Helpers
 
 function makeContext(): FitContext {
-  const missile = catalogue.find((record) => record.key === "EQ_MISSILE");
-  if (missile === undefined) throw new Error("no EQ_MISSILE");
   return {
     techLevelRaw: LAVE_RAW,
     fuelCapacity: FUEL_CAPACITY,
     missileCapacity: MAX_MISSILES,
     availablePods: 20,
-    missilePrice: missile.price,
+    missilePrices: missilePriceMap(catalogue),
   };
 }
 

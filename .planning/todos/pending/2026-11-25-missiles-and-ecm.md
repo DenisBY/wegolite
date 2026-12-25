@@ -3,6 +3,7 @@ created: 2026-11-25T18:00:00.000Z
 title: Port missiles and ECM for the player and NPCs
 area: combat
 severity: major
+resolves_phase: 38
 files:
   - src/sim/
 audit_acknowledged:
@@ -56,3 +57,4 @@ a compiled NPC record with missiles is given to an AI that would fire them, or
 
 `canCollide` (`src/sim/world/entity.ts`) does not have Oolite's fuse clause: a missile cannot collide in the first 0.25 s
 after its launch (`ShipEntity.m:1858-1876`, `isMissile && [self shotTime] < 0.25`). Add it with the first missile entity.
+2026-12-25: the fuse is in `canCollide` since plan 35-13 (`MISSILE_FUSE_TICKS`); this todo stays open until Phase 38.

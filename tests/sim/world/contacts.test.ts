@@ -232,6 +232,71 @@ describe("npcContacts", () => {
   });
 });
 
+describe("npcContacts missiles (plan 35-18)", () => {
+  /** A missile aimed at the player and owned by the player. */
+  function spawnMissile(world: World, x: number): Entity {
+    const result = spawnEntity(
+      world,
+      {
+        kind: "missile",
+        specKey: "missile",
+        scanClass: "CLASS_MISSILE",
+        position: { x, y: 2 * x, z: 3 * x },
+        orientation: IDENTITY,
+        radius: 3,
+        ownerId: PLAYER_ID,
+      },
+      0,
+    );
+    if (!result.ok) throw new Error(`spawn refused: ${result.reason}`);
+    result.entity.nav.targetId = PLAYER_ID;
+    return result.entity;
+  }
+
+  it("lists a live missile among the ships in ascending id order, with its own kind", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnShip(world, "adder", "CLASS_NEUTRAL", 100);
+    spawnMissile(world, 200);
+    spawnShip(world, "viper", "CLASS_POLICE", 300);
+
+    expect(
+      npcContacts(world).map(({ specKey, kind }) => [specKey, kind]),
+    ).toEqual([
+      ["adder", "neutral"],
+      ["missile", "missile"],
+      ["viper", "police"],
+    ]);
+  });
+
+  // Oolite returns missile_color before it reads hostility
+  // (ShipEntity.m:5663-5664), and every missile with a target has a hostile one.
+  it("never marks a missile hostile, even aimed at the player, and carries no id and no owner", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    spawnMissile(world, 200);
+
+    const contact = npcContacts(world)[0];
+    expect(contact).not.toHaveProperty("hostile");
+    expect(Object.keys(contact ?? {}).sort()).toEqual([
+      "kind",
+      "orientation",
+      "position",
+      "radius",
+      "specKey",
+    ]);
+    expect(contact?.position).toEqual({ x: 200, y: 400, z: 600 });
+    expect(contact?.radius).toBe(3);
+  });
+
+  it("skips a missile that is dead and waits for the commit", () => {
+    const world = createWorld(LAVE_EPOCH1_WORLD_SEED);
+    const missile = spawnMissile(world, 200);
+    expect(npcContacts(world)).toHaveLength(1);
+    expect(killEntity(world, missile.id)).toBe(true);
+
+    expect(npcContacts(world)).toEqual([]);
+  });
+});
+
 describe("npcContacts hostility (plan 25-16)", () => {
   /** A ship of `scanClass` flying `behaviour` at `targetId`. */
   function fighter(

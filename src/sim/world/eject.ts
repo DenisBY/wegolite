@@ -167,14 +167,19 @@ function insideGrownBox(
 
 /**
  * The eject point pushed out of the dumper's bounding box (`ShipEntity.m:
- * 10938-10943`): steps of the pod's radius along the point's own direction
- * while it is inside the box grown by that radius. A walk through the grown box
- * is no longer than its diagonal, which bounds the steps. A point at the origin
- * has no direction (Oolite's loop would not end) and is used as it is, as is
- * one whose radius or box gives no finite, positive step count.
+ * 10938-10943`; a missile's launch point the same way, `:10626-10630`,
+ * `./missile-launch.ts`): steps of `radius`, that of what leaves, along the
+ * point's own direction while it is inside the box grown by that radius. A walk
+ * through the grown box is no longer than its diagonal, which bounds the steps.
+ * A point at the origin has no direction (Oolite's loop would not end) and is
+ * used as it is, as is one whose radius or box gives no finite, positive step
+ * count.
  */
-function clearOfBox({ position, box, model }: EjectSource): Vec3 {
-  const jcr = model.radius;
+export function clearOfBox({
+  position,
+  box,
+  radius: jcr,
+}: Pick<EjectSource, "position" | "box"> & { readonly radius: number }): Vec3 {
   const step = scale(normalizeVec(position), jcr);
   const diagonal = length(sub(box.max, box.min)) + 2 * Math.sqrt(3) * jcr;
   const maxSteps = Math.ceil(diagonal / jcr) + 1;
@@ -274,7 +279,10 @@ export function ejectPod(
     announceDump(world, getView, id, capsule);
     return capsule;
   }
-  const offset = rotate(orientation, clearOfBox(source));
+  const offset = rotate(
+    orientation,
+    clearOfBox({ ...source, radius: source.model.radius }),
+  );
   const jitter = (): number =>
     (rngNext(stream) - rngNext(stream)) / CARGO_EJECT_SPEED;
   const direction = add(
@@ -400,7 +408,10 @@ export function launchCapsule(
   if (!debrisAdmitted(world)) return undefined;
   const { position, orientation, speed } = motionOf(dumper);
   const from: EjectSource = { ...source, model };
-  const offset = rotate(orientation, clearOfBox(from));
+  const offset = rotate(
+    orientation,
+    clearOfBox({ ...from, radius: from.model.radius }),
+  );
   const normal = normalizeVec(offset);
   const jitter = (): number =>
     (rngNext(stream) - rngNext(stream)) / CARGO_EJECT_SPEED;

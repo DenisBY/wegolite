@@ -541,6 +541,8 @@ describe("pop streams (pitfall C4)", () => {
       orient: 11,
       cargo: 12,
       sunskim: 13,
+      missiles: 14,
+      ecm: 15,
     });
     expect(Object.isFrozen(POPULATION_TAG_CODES)).toBe(true);
   });

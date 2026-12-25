@@ -34,6 +34,11 @@
  * the render and the default explosion setting.
  * `scanClass` is copied as the catalogue's plain string: this module cannot name
  * the id vocabulary, and the populator narrows it.
+ *
+ * Phase 35 (plan 35-06, AI-06, CBT-22): with traffic on the content also has
+ * the two missiles, in the flight, mass and debris hull tables, the warhead
+ * table and the model list. They are never in `catalogue`, `records` or
+ * `populationRecords`, which the populator draws from.
  */
 
 import type {
@@ -41,6 +46,7 @@ import type {
   Commodity,
   DebrisRecord,
   ExplosionRecord,
+  MissileRecord,
   NpcShip,
   RoleCategory,
   ShipHullCatalogue,
@@ -59,10 +65,12 @@ import { aiShipKindsFrom, flightTableFrom } from "../../sim/npc/stats.js";
 import type {
   AiRoleCategory,
   AiShipKind,
+  FlightRecord,
   NpcFlightStats,
 } from "../../sim/npc/stats.js";
 import { ESCAPE_CAPSULE_KEY } from "../../sim/world/capsule.js";
 import type { CapsuleModel } from "../../sim/world/capsule.js";
+import { DEFAULT_FRAGMENT_CHANCE } from "../../sim/world/debris.js";
 import type {
   DebrisContent,
   DebrisHull,
@@ -80,6 +88,7 @@ import type { AutoAiTable } from "../../sim/world/population/spawn.js";
 import { populateInertWorld } from "../../sim/world/populate.js";
 import type { InertShipRecord } from "../../sim/world/populate.js";
 import type { ShipMass } from "../../sim/world/ship-field.js";
+import type { MissileFacts, WarheadTable } from "../../sim/world/warheads.js";
 import type { World } from "../../sim/world/world.js";
 
 /**
@@ -190,6 +199,22 @@ export interface TrafficContent {
    * role-to-AI table and the role categories were supplied (the AI flag on).
    */
   readonly ai?: TrafficAi;
+  /**
+   * The warhead facts of each missile type (Phase 35), `StepOptions.warheads`,
+   * built by `warheadTableFrom`. Absent without the missile catalogue, and then
+   * no missile is launched.
+   */
+  readonly warheads?: WarheadTable;
+  /**
+   * The GLB path of each missile by spec key, for the scene's models (Phase
+   * 35). Static content, no entity id; absent without the missile catalogue.
+   */
+  readonly missileModels?: readonly Pick<MissileRecord, "key" | "glb">[];
+  /**
+   * The display name of each missile by spec key, for the messages that name a
+   * ship (Phase 35). Absent without the missile catalogue.
+   */
+  readonly missileNames?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -212,6 +237,8 @@ export interface TrafficExtras {
   readonly autoAi?: readonly AutoAiEntry[] | undefined;
   /** The compiled `role-categories.plist` (plan 23-24); see `autoAi`. */
   readonly roleCategories?: readonly RoleCategory[] | undefined;
+  /** The compiled missile records (Phase 35). */
+  readonly missileCatalogue?: readonly MissileRecord[] | undefined;
 }
 
 /**
@@ -289,6 +316,85 @@ function capsuleModelFrom(
 }
 
 /**
+ * The bounding box of each missile in Oolite's model axes: the float32 extremes
+ * of its vendored model (OOMesh.m:1786-1805), because the compiled missile
+ * record has none. The dock corridor, the docking capture and the debris
+ * scatter read it; a cube round the collision sphere would make a missile 3 m
+ * wide count as 21 m wide in the station's slot.
+ */
+export const MISSILE_BOUNDING_BOXES: Readonly<
+  Record<MissileRecord["key"], NpcShip["boundingBox"]>
+> = Object.freeze({
+  // third_party/oolite/Models/oolite_missile.dat
+  missile: {
+    min: [Math.fround(-1.59019), Math.fround(-1.4583), Math.fround(-10.4474)],
+    max: [Math.fround(1.59019), Math.fround(1.4583), Math.fround(10.4474)],
+  },
+  // third_party/oolite/Models/oolite_missile_hardhead.dat
+  "ecm-proof-missile": {
+    min: [Math.fround(-2.1372), Math.fround(-2.1372), Math.fround(-9.69881)],
+    max: [Math.fround(2.1372), Math.fround(2.1372), Math.fround(9.0355)],
+  },
+});
+
+/** What `debrisContentFrom` reads of a record to make its hull entry. */
+type DebrisHullRecord = Pick<
+  NpcShip,
+  "key" | "mass" | "fragmentChance" | "boundingBox"
+>;
+
+/**
+ * A missile's debris hull record. The compiled record has no fragment chance,
+ * so it is Oolite's default (`ShipEntity.m:372`).
+ */
+function missileHullRecord(record: MissileRecord): DebrisHullRecord {
+  return {
+    key: record.key,
+    mass: record.mass,
+    fragmentChance: DEFAULT_FRAGMENT_CHANCE,
+    boundingBox: MISSILE_BOUNDING_BOXES[record.key],
+  };
+}
+
+/** A missile's flight record: it carries no laser. */
+function missileFlightRecord(record: MissileRecord): FlightRecord {
+  return {
+    key: record.key,
+    maxFlightSpeed: record.maxFlightSpeed,
+    maxFlightRoll: record.maxFlightRoll,
+    maxFlightPitch: record.maxFlightPitch,
+    thrust: record.thrust,
+    mass: record.mass,
+    forwardWeapon: NO_LASER,
+  };
+}
+
+/** The warhead table of the compiled missile records, by missile type. */
+export function warheadTableFrom(
+  records: readonly MissileRecord[],
+): WarheadTable {
+  return new Map(
+    records.map((record): [MissileFacts["missileType"], MissileFacts] => [
+      record.missileType,
+      Object.freeze({
+        specKey: record.key,
+        missileType: record.missileType,
+        blastPower: record.blastPower,
+        blastRadius: record.blastRadius,
+        blastShaping: record.blastShaping,
+        proximity: record.proximity,
+        range: record.range,
+        ecmResponse: record.ecmResponse,
+        radius: record.radius,
+        mass: record.mass,
+        maxEnergy: record.maxEnergy,
+        energyRechargeRate: record.energyRechargeRate,
+      }),
+    ]),
+  );
+}
+
+/**
  * The sim's `DebrisContent` from the NPC records and the debris catalogue: the
  * one builder, shared by the live session (`trafficContent`) and the Node tick
  * replay, so they cannot drift apart. Each NPC record becomes a hull entry
@@ -299,7 +405,8 @@ function capsuleModelFrom(
  * plan 21-14; the per-system `market` is added by `buildStepOptions`); without
  * it there is no `goods` key and pods stay anonymous. The escape capsule's
  * record becomes `capsule` (plan 32-04); without one there is no `capsule`
- * key. Undefined when the
+ * key. `extraHulls` adds the hull entries of kinds that are not NPC records,
+ * the missiles (Phase 35). Undefined when the
  * catalogue has no pod or no plate (the strict schema already refuses such a
  * file).
  */
@@ -307,13 +414,14 @@ export function debrisContentFrom(
   catalogue: readonly NpcShip[],
   debris: readonly DebrisRecord[],
   commodities?: readonly Commodity[],
+  extraHulls: readonly DebrisHullRecord[] = [],
 ): DebrisContent | undefined {
   const pod = debris.find((record) => record.role === "pod");
   const plate = debris.find((record) => record.role === "plate");
   if (pod === undefined || plate === undefined) return undefined;
   const capsule = capsuleModelFrom(catalogue);
   const hulls = new Map<string, DebrisHull>(
-    catalogue.map((ship): [string, DebrisHull] => {
+    [...catalogue, ...extraHulls].map((ship): [string, DebrisHull] => {
       const { min, max } = ship.boundingBox;
       return [
         ship.key,
@@ -417,7 +525,10 @@ export function populationRecordsFrom(
  * Build the populator records, the step masses and the flight table from the
  * catalogue; with the optional extras also the debris content, the debris
  * records, the default and wreckage explosion settings and every setting by
- * key. Each extra key is set only when its source is present and yields a
+ * key. The missile catalogue adds both missiles to the masses, the flight
+ * table and the debris hulls, and gives the warhead table, the model list and
+ * the names.
+ * Each extra key is set only when its source is present and yields a
  * value (exactOptionalPropertyTypes).
  */
 export function trafficContent(
@@ -425,10 +536,17 @@ export function trafficContent(
   extras: TrafficExtras = {},
 ): TrafficContent {
   const ships = Object.freeze([...catalogue]);
+  const { missileCatalogue } = extras;
+  const missileRecords = missileCatalogue ?? [];
   const debris =
     extras.debris === undefined
       ? undefined
-      : debrisContentFrom(ships, extras.debris, extras.commodities);
+      : debrisContentFrom(
+          ships,
+          extras.debris,
+          extras.commodities,
+          missileRecords.map(missileHullRecord),
+        );
   const explosion = extras.explosions?.find(
     (record) => record.key === DEFAULT_SHIP_EXPLOSION_KEY,
   );
@@ -455,9 +573,15 @@ export function trafficContent(
     ),
     populationRecords: populationRecordsFrom(ships),
     masses: Object.freeze(
-      ships.map((ship): ShipMass => ({ specKey: ship.key, mass: ship.mass })),
+      [...ships, ...missileRecords].map((ship): ShipMass => ({
+        specKey: ship.key,
+        mass: ship.mass,
+      })),
     ),
-    flight: flightTableFrom(ships),
+    flight: flightTableFrom([
+      ...ships,
+      ...missileRecords.map(missileFlightRecord),
+    ]),
     weapons: new Map(
       ships.map((ship): [string, NpcWeapons] => [ship.key, npcWeaponsOf(ship)]),
     ),
@@ -483,6 +607,17 @@ export function trafficContent(
           ),
         }),
     ...(ai === undefined ? {} : { ai }),
+    ...(missileCatalogue === undefined
+      ? {}
+      : {
+          warheads: warheadTableFrom(missileCatalogue),
+          missileModels: Object.freeze(
+            missileCatalogue.map(({ key, glb }) => Object.freeze({ key, glb })),
+          ),
+          missileNames: new Map(
+            missileCatalogue.map(({ key, name }) => [key, name]),
+          ),
+        }),
   });
 }
 
@@ -554,13 +689,17 @@ export interface StaticHullRecord {
  * alias that repeats one already in the table throws, naming the key, exactly
  * as a static key does; the table keeps the entry keys and aliases in entry
  * order, each entry key followed by its aliases.
+ *
+ * The missile hulls (Phase 35) are a lazy artifact of their own; their entries
+ * follow the ships' and obey the same rule.
  */
 export function hullTable(
   catalogue: ShipHullCatalogue,
   statics?: readonly StaticHullRecord[],
+  missileHulls?: ShipHullCatalogue,
 ): HullTable {
   const table = new Map<string, HullData>();
-  for (const hull of catalogue) {
+  for (const hull of [...catalogue, ...(missileHulls ?? [])]) {
     const data: HullData = {
       collisionRadius: hull.collisionRadius,
       octree: hull.octree,

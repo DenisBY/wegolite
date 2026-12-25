@@ -34,7 +34,7 @@
  */
 
 import type { AiComponent, AiKey, ParamValue } from "../ai/types.js";
-import { AI_KEYS } from "../ai/types.js";
+import { AI_KEYS, isParamAtRest } from "../ai/types.js";
 import { isFacing } from "../combat/mounts.js";
 import type { Facing } from "../combat/mounts.js";
 import { createRngState } from "../rng.js";
@@ -47,6 +47,7 @@ import {
   BEHAVIOUR_IDS,
   ENTITY_KINDS,
   FIRST_DYNAMIC_ID,
+  MAIN_STATION_ID,
   MAX_ENTITIES,
   NO_ENTITY,
   PLAYER_ID,
@@ -57,6 +58,7 @@ import {
   BUOY_MAX_ENERGY,
   BUOY_SUBENTITY_MAX_ENERGY,
   CREW_INSURANCE_VALUES,
+  ECM_BLAST_PULSES,
   MAX_ACCURACY,
   MAX_AI_PARAMS_KEYS,
   COMMODITY_KEY_PATTERN,
@@ -65,10 +67,12 @@ import {
   MAX_COMMODITY_KEY_LENGTH,
   MAX_CREW_LEGAL_STATUS,
   MAX_CREW_SEED_BYTE,
+  MAX_ECM_BLASTS,
   MAX_ENERGY_RECHARGE_RATE,
   MAX_ENTITY_CARGO,
   MAX_ENTITY_ENERGY,
   MAX_ENTITY_MAGNITUDE,
+  MAX_ENTITY_MISSILES,
   MAX_ENTITY_VELOCITY,
   MAX_ESCAPE_PODS,
   MAX_ESCORT_SLOT,
@@ -102,14 +106,18 @@ import {
   TRACKING_SAMPLES,
   WEAPON_TYPE_PATTERN,
   MAX_AI_EVENTS_PER_TICK,
+  isMissileKey,
 } from "./limits.js";
+import type { MissileKey } from "./limits.js";
 import { MAX_ESCORTS } from "./population/escorts.js";
 import { REPOP_GATE_COUNT } from "./population/repop-streams.js";
 import {
+  sanitizeEcmBlasts,
   sanitizeGroups,
   sanitizePopulator,
   sanitizeStation,
 } from "./sanitize.js";
+import { STATIC_TARGETS } from "./statics.js";
 import { createEntityStore } from "./store.js";
 import {
   STATIC_ENTITIES,
@@ -120,11 +128,13 @@ import {
   createPopulatorClock,
   createStationRecord,
   isPristineBuoyStates,
+  isPristineEcmBlasts,
   isPristineGroups,
   isPristinePopulator,
   isPristineStation,
 } from "./world.js";
 import type {
+  EcmBlast,
   GroupRecord,
   PopulatorClock,
   StationPending,
@@ -172,10 +182,21 @@ export const WORLD_SNAPSHOT_FORMAT = "wegolite-world";
  * not snapshotted: the world snapshot holds the world and its entities only,
  * and no in-flight player state is persisted. A field still missing after Phase 27 is an owner
  * amendment (Key Decisions, "World snapshot version 6").
+ * Version 7 (Phase 34, FOUND-23, D-09) adds the v2.6 field set behind one bump;
+ * a version-6 snapshot is refused. Every new hashed field is pristine-omitted
+ * from the hash, so a world that sets none of them hashes as before. The
+ * entity fields of plan 34-03: the ordered typed missile load `missiles`
+ * (D-10), the tick of the next missile launch `nextMissileTick` and the
+ * E.C.M. fitting `hasEcm`. Plans 34-04 and 34-06 add their fields inside
+ * version 7 (the world's E.C.M. blasts and the station's E.C.M. tick; the
+ * priority AI's key and vocabulary). The player's v2.6 state (plan 34-05) is
+ * hashed by `hashWorld` and repaired by its sanitiser, but is not
+ * snapshotted, as in version 6. A field still missing after Phase 34 is an
+ * owner amendment (Key Decisions, "World snapshot version 7").
  * World snapshots are not persisted to IndexedDB yet (SAVE-07 is later), so no
  * save migration exists.
  */
-export const WORLD_SNAPSHOT_VERSION = 6;
+export const WORLD_SNAPSHOT_VERSION = 7;
 
 export interface VectorSnapshot {
   x: number;
@@ -340,6 +361,15 @@ export interface EntitySnapshot {
   selfDestructTick?: number;
   /** The launched escape pods (plan 27-03), `0..MAX_ESCAPE_PODS`. */
   escapePodsLaunched: number;
+  /**
+   * The v7 fields (FOUND-23); always present, pristine values included. The
+   * missile load (D-10): at most `MAX_ENTITY_MISSILES` keys, in order.
+   */
+  missiles: MissileKey[];
+  /** The earliest tick of the next missile launch (D-09): a uint32. */
+  nextMissileTick: number;
+  /** Whether an E.C.M. is fitted (D-09). */
+  hasEcm: boolean;
 }
 
 /**
@@ -402,7 +432,15 @@ export interface StationSnapshot {
   wakeAt?: number;
   /** The launch queue (plan 25-12, widened by plan 26-07): at least one entry, in order. */
   pending?: StationPendingSnapshot[];
+  /** The tick of the station's own E.C.M. (plan 34-04), a uint32. */
+  ecmDueTick?: number;
 }
+
+/** The optional station fields that `parseStationLaw` and `snapshotStationLaw` carry. */
+type StationLawSnapshot = Pick<
+  StationSnapshot,
+  "target" | "distress" | "wakeAt" | "pending" | "ecmDueTick"
+>;
 
 /**
  * One queued launch (`StationPending` in `./world.ts`): a police or defence
@@ -444,6 +482,17 @@ export interface PopulatorSnapshot {
   rolls: number;
 }
 
+/** One running E.C.M. blast (`EcmBlast` in `./world.ts`, plan 34-04). */
+export interface EcmBlastSnapshot {
+  /** `MAIN_STATION_ID`, or an id from `PLAYER_ID` up below the snapshot's `nextId`. */
+  ownerId: number;
+  position: VectorSnapshot;
+  /** A uint32 tick. */
+  startTick: number;
+  /** 1 to `ECM_BLAST_PULSES`. */
+  pulsesLeft: number;
+}
+
 export interface WorldSnapshot {
   format: typeof WORLD_SNAPSHOT_FORMAT;
   version: typeof WORLD_SNAPSHOT_VERSION;
@@ -469,6 +518,11 @@ export interface WorldSnapshot {
   /** Strictly ascending by group id, at most `MAX_WORLD_GROUPS`. */
   groups?: GroupSnapshot[];
   populator?: PopulatorSnapshot;
+  /**
+   * The running E.C.M. blasts (FOUND-23, plan 34-04) in the order they were
+   * fired, at most `MAX_ECM_BLASTS`: present only when not empty.
+   */
+  ecmBlasts?: EcmBlastSnapshot[];
   /** Strictly ascending by id. */
   entities: EntitySnapshot[];
 }
@@ -654,6 +708,7 @@ function requireFiniteEntity(entity: Entity): void {
     requireFinite(entity.selfDestructTick, `${at}.selfDestructTick`);
   }
   requireFinite(entity.escapePodsLaunched, `${at}.escapePodsLaunched`);
+  requireFinite(entity.nextMissileTick, `${at}.nextMissileTick`);
   if (entity.ai !== null) {
     requireFinite(entity.ai.wakeTick, `${at}.ai.wakeTick`);
     requireFinite(entity.ai.nextThinkTick, `${at}.ai.nextThinkTick`);
@@ -845,6 +900,9 @@ function snapshotEntity(entity: Entity): EntitySnapshot {
       ? {}
       : { selfDestructTick: noNegativeZero(entity.selfDestructTick) }),
     escapePodsLaunched: noNegativeZero(entity.escapePodsLaunched),
+    missiles: [...entity.missiles],
+    nextMissileTick: noNegativeZero(entity.nextMissileTick),
+    hasEcm: entity.hasEcm,
   };
 }
 
@@ -869,6 +927,30 @@ function requireFiniteBuoy(buoy: BuoyState, at: string): void {
   requireFinite(buoy.subentityEnergy, `${at}.subentityEnergy`);
 }
 
+/**
+ * The numbers of the E.C.M. blasts. A list or an entry of another shape is
+ * passed over: `sanitizeEcmBlasts` repairs it right after this check.
+ */
+function requireFiniteBlasts(blasts: unknown): void {
+  if (!Array.isArray(blasts)) return;
+  (blasts as readonly unknown[]).forEach((blast, i) => {
+    const at = `ecmBlasts[${String(i)}]`;
+    for (const [key, value] of ownEntries(blast)) {
+      requireFinite(value, `${at}.${key}`);
+      for (const [axis, leaf] of ownEntries(value)) {
+        requireFinite(leaf, `${at}.${key}.${axis}`);
+      }
+    }
+  });
+}
+
+/** The own entries of an object; none for any other value. */
+function ownEntries(value: unknown): [string, unknown][] {
+  return typeof value === "object" && value !== null
+    ? Object.entries(value as Record<string, unknown>)
+    : [];
+}
+
 function snapshotBuoy(buoy: BuoyState): BuoyStateSnapshot {
   return {
     offset: copyVec(buoy.offset),
@@ -880,13 +962,15 @@ function snapshotBuoy(buoy: BuoyState): BuoyStateSnapshot {
 
 /**
  * The plain JSON-safe snapshot of `world`: deep copies only, so mutating the
- * result never reaches the live world. The v5 world records are repaired in
- * place first (`sanitizeGroups`, `sanitizePopulator`, `sanitizeStation`), so
- * the snapshot always satisfies the parser's record invariants. Throws a `SnapshotError` with reason
+ * result never reaches the live world. The v5 world records and the E.C.M.
+ * blasts are repaired in place first (`sanitizeGroups`, `sanitizePopulator`,
+ * `sanitizeStation`, `sanitizeEcmBlasts`), so the snapshot always satisfies
+ * the parser's record invariants. Throws a `SnapshotError` with reason
  * "uncommitted" for a killed but uncommitted entity, "queue-not-empty" for an
- * undrained AI event or fire request and "non-finite" for a NaN or infinite number anywhere in
- * the world or its entities; nothing is returned in those cases, so no JSON
- * with a null in a number slot is ever produced.
+ * undrained AI event, fire request or missile launch and "non-finite" for a
+ * NaN or infinite number anywhere in the world or its entities; nothing is
+ * returned in those cases, so no JSON with a null in a number slot is ever
+ * produced.
  */
 export function snapshotWorld(world: World): WorldSnapshot {
   for (const entity of world.store.live) {
@@ -909,6 +993,18 @@ export function snapshotWorld(world: World): WorldSnapshot {
       `${String(world.fireQueue.length)} fire request(s) are not resolved`,
     );
   }
+  if (world.missileLaunches.length > 0) {
+    throw new SnapshotError(
+      "queue-not-empty",
+      `${String(world.missileLaunches.length)} missile launch(es) are not released`,
+    );
+  }
+  if (world.missileEnds.length > 0) {
+    throw new SnapshotError(
+      "queue-not-empty",
+      `${String(world.missileEnds.length)} missile end(s) are not carried out`,
+    );
+  }
   requireFinite(world.worldSeed, "worldSeed");
   requireFinite(world.store.nextId, "nextId");
   requireFinite(world.rng.s, "rng");
@@ -929,6 +1025,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
       "station.launchBlockedUntil",
     );
   }
+  requireFinite(world.station.ecmDueTick, "station.ecmDueTick");
   world.groups.forEach((group, i) => {
     requireFinite(group.id, `groups[${String(i)}].id`);
     requireFinite(group.leader, `groups[${String(i)}].leader`);
@@ -942,8 +1039,9 @@ export function snapshotWorld(world: World): WorldSnapshot {
   });
   requireFinite(world.populator.nextTick, "populator.nextTick");
   requireFinite(world.populator.rolls, "populator.rolls");
+  requireFiniteBlasts(world.ecmBlasts);
   for (const entity of world.store.live) requireFiniteEntity(entity);
-  // Repair the v5 world records in place before copying them, as `hashWorld`
+  // Repair the world records in place before copying them, as `hashWorld`
   // and the step's `repairWorldFields` do (review SIM-WR-02): an unsorted,
   // repeated or out-of-bound station mark, group or launch count would
   // otherwise be written into a snapshot `parseWorldSnapshot` refuses. A
@@ -952,6 +1050,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
   sanitizeGroups(world);
   sanitizePopulator(world);
   sanitizeStation(world);
+  sanitizeEcmBlasts(world);
   return {
     format: WORLD_SNAPSHOT_FORMAT,
     version: WORLD_SNAPSHOT_VERSION,
@@ -989,7 +1088,7 @@ export function snapshotWorld(world: World): WorldSnapshot {
                     world.station.launchBlockedUntil,
                   ),
                 }),
-            // Plan 25-12's fields, each omitted exactly when absent.
+            // The fields of plans 25-12 and 34-04, each omitted exactly when absent.
             ...snapshotStationLaw(world.station),
           },
         }),
@@ -1013,6 +1112,10 @@ export function snapshotWorld(world: World): WorldSnapshot {
             rolls: noNegativeZero(world.populator.rolls),
           },
         }),
+    // Pristine-omit (FOUND-23, plan 34-04): no blast adds no key.
+    ...(isPristineEcmBlasts(world.ecmBlasts)
+      ? {}
+      : { ecmBlasts: world.ecmBlasts.map(snapshotEcmBlast) }),
     entities: world.store.live.map(snapshotEntity),
   };
 }
@@ -1194,6 +1297,7 @@ function parseParamValue(value: unknown, path: string): ParamValue {
   return out;
 }
 
+/** The params of one AI; a param at rest is left out (`isParamAtRest`). */
 function parseParams(value: unknown, path: string): Record<string, ParamValue> {
   const o = asObject(value, path, undefined);
   const keys = Object.keys(o).sort(compareCodeUnits);
@@ -1206,7 +1310,8 @@ function parseParams(value: unknown, path: string): Record<string, ParamValue> {
     if (key.length === 0 || key.length > MAX_SNAPSHOT_STRING_LENGTH) {
       fail("string", at, "param key length is out of range");
     }
-    out[key] = parseParamValue(read(o, key), at);
+    const param = parseParamValue(read(o, key), at);
+    if (!isParamAtRest(key, param)) out[key] = param;
   }
   return out;
 }
@@ -1684,7 +1789,7 @@ function parseIdList(
  * each as `parseStationPendingEntry` reads it, at most `MAX_STATION_PENDING`
  * police, defence and patrol launches and `MAX_STATION_TRAFFIC_PENDING`
  * traffic launches (widened by plan 26-07); an empty `pending` reads as
- * absent.
+ * absent. Plan 34-04's `ecmDueTick` is a uint32 tick, absent meaning none.
  */
 function parseStation(value: unknown, path: string): StationSnapshot {
   const o = asObject(value, path, [
@@ -1696,6 +1801,7 @@ function parseStation(value: unknown, path: string): StationSnapshot {
     "distress",
     "wakeAt",
     "pending",
+    "ecmDueTick",
   ]);
   const block = read(o, "launchBlockedUntil");
   return {
@@ -1726,15 +1832,16 @@ function parseStation(value: unknown, path: string): StationSnapshot {
   };
 }
 
-/** Plan 25-12's optional station fields of the object `o` at `path`. */
+/** The optional station fields (plans 25-12 and 34-04) of the object `o` at `path`. */
 function parseStationLaw(
   o: Record<string, unknown>,
   path: string,
-): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
+): StationLawSnapshot {
   const target = read(o, "target");
   const distress = read(o, "distress");
   const wakeAt = read(o, "wakeAt");
   const pending = read(o, "pending");
+  const ecmDueTick = read(o, "ecmDueTick");
   const queue =
     pending === undefined
       ? undefined
@@ -1752,6 +1859,16 @@ function parseStationLaw(
       ? {}
       : { wakeAt: integerIn(wakeAt, `${path}.wakeAt`, 0, MAX_UINT32) }),
     ...(queue === undefined || queue.length === 0 ? {} : { pending: queue }),
+    ...(ecmDueTick === undefined
+      ? {}
+      : {
+          ecmDueTick: integerIn(
+            ecmDueTick,
+            `${path}.ecmDueTick`,
+            0,
+            MAX_UINT32,
+          ),
+        }),
   };
 }
 
@@ -1893,11 +2010,9 @@ function pendingRole(
   ) as StationPendingRole;
 }
 
-/** Plan 25-12's optional station fields for the snapshot, each omitted when absent. */
-function snapshotStationLaw(
-  station: StationRecord,
-): Pick<StationSnapshot, "target" | "distress" | "wakeAt" | "pending"> {
-  const { target, distress, wakeAt, pending } = station;
+/** The optional station fields for the snapshot, each omitted when absent. */
+function snapshotStationLaw(station: StationRecord): StationLawSnapshot {
+  const { target, distress, wakeAt, pending, ecmDueTick } = station;
   return {
     ...(target === undefined ? {} : { target: noNegativeZero(target) }),
     ...(distress === undefined
@@ -1915,6 +2030,9 @@ function snapshotStationLaw(
       : {
           pending: pending.map(snapshotPendingEntry),
         }),
+    ...(ecmDueTick === undefined
+      ? {}
+      : { ecmDueTick: noNegativeZero(ecmDueTick) }),
   };
 }
 
@@ -2043,6 +2161,114 @@ function parseMemberOrder(value: unknown, path: string): number[] {
     out.push(noNegativeZero(n));
   }
   return out;
+}
+
+/** One blast for the snapshot, a deep copy. */
+function snapshotEcmBlast(blast: EcmBlast): EcmBlastSnapshot {
+  const { x, y, z } = blast.position;
+  return {
+    ownerId: blast.ownerId,
+    position: {
+      x: noNegativeZero(x),
+      y: noNegativeZero(y),
+      z: noNegativeZero(z),
+    },
+    startTick: noNegativeZero(blast.startTick),
+    pulsesLeft: blast.pulsesLeft,
+  };
+}
+
+/**
+ * `World.ecmBlasts` (FOUND-23, plan 34-04): at most `MAX_ECM_BLASTS` blasts in
+ * the order they were fired, the length checked before any entry is read. The
+ * owner is the main station or an id from the player's up below `nextId`, the
+ * snapshot's own id counter; it need not name a live entity. No owner starts
+ * two blasts in one tick.
+ */
+function parseEcmBlasts(
+  value: unknown,
+  path: string,
+  nextId: number,
+): EcmBlastSnapshot[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_ECM_BLASTS) {
+    fail("range", path, `more than ${String(MAX_ECM_BLASTS)} blasts`);
+  }
+  const started = new Set<string>();
+  const out: EcmBlastSnapshot[] = [];
+  for (let i = 0; i < source.length; i += 1) {
+    const at = `${path}[${String(i)}]`;
+    const o = asObject(source[i], at, [
+      "ownerId",
+      "position",
+      "startTick",
+      "pulsesLeft",
+    ]);
+    const ownerId = ecmBlastOwner(read(o, "ownerId"), `${at}.ownerId`, nextId);
+    const position = parseVector(read(o, "position"), `${at}.position`);
+    const startTick = uint32(
+      read(o, "startTick"),
+      `${at}.startTick`,
+      "counter",
+    );
+    const pulsesLeft = integerIn(
+      read(o, "pulsesLeft"),
+      `${at}.pulsesLeft`,
+      1,
+      ECM_BLAST_PULSES,
+    );
+    const start = `${String(ownerId)}:${String(startTick)}`;
+    if (started.has(start)) {
+      fail("entity-id", at, "a second blast of one owner and start tick");
+    }
+    started.add(start);
+    out.push({ ownerId, position, startTick, pulsesLeft });
+  }
+  return out;
+}
+
+/** The owner of a blast: the main station, or an issued id from the player's up. */
+function ecmBlastOwner(value: unknown, path: string, nextId: number): number {
+  const n = finiteNumber(value, path);
+  if (n === MAIN_STATION_ID) return n;
+  if (
+    !Number.isSafeInteger(n) ||
+    n < PLAYER_ID ||
+    n > MAX_UINT32 ||
+    n >= nextId
+  ) {
+    return fail("entity-id", path, "neither the station nor an issued id");
+  }
+  return n;
+}
+
+/**
+ * The target and the owner of a missile (AI-06, plan 35-14), by the rule of
+ * `ecmBlastOwner`: nobody, the main station or an issued id from the player's
+ * up, which need not name a live entity; the target may also be a buoy. A
+ * missile steers by its target and answers to its owner, and an id that nobody
+ * had yet would name a later ship. No other kind is checked. No player save
+ * holds a world, so no saved game is refused.
+ */
+function missileIds(
+  entity: EntitySnapshot,
+  path: string,
+  nextId: number,
+): void {
+  if (entity.kind !== "missile") return;
+  const { nav, ownerId } = entity;
+  const issued = (id: number): boolean =>
+    id === NO_ENTITY || (id >= PLAYER_ID && id < nextId);
+  if (
+    !issued(nav.targetId) &&
+    !STATIC_TARGETS.some((body) => body.id === nav.targetId)
+  ) {
+    fail("entity-id", `${path}.nav.targetId`, "neither a target nor issued");
+  }
+  if (!issued(ownerId) && ownerId !== MAIN_STATION_ID) {
+    fail("entity-id", `${path}.ownerId`, "neither the station nor issued");
+  }
 }
 
 /** `World.populator`: two uint32 clock leaves. */
@@ -2189,6 +2415,24 @@ function crewInsurance(value: unknown, path: string): number {
   return noNegativeZero(n);
 }
 
+/**
+ * A missile load (FOUND-23, D-10; T-34-04, T-34-05): an array of at most
+ * `MAX_ENTITY_MISSILES` entries, the length refused before any entry is read,
+ * each entry one of `MISSILE_KEYS`. The order is kept.
+ */
+function parseMissiles(value: unknown, path: string): MissileKey[] {
+  if (!Array.isArray(value)) return fail("type", path, "expected an array");
+  const source = value as readonly unknown[];
+  if (source.length > MAX_ENTITY_MISSILES) {
+    fail("range", path, `more than ${String(MAX_ENTITY_MISSILES)} missiles`);
+  }
+  return Array.from(source, (element, i) =>
+    isMissileKey(element)
+      ? element
+      : fail("range", `${path}[${String(i)}]`, "unknown missile key"),
+  );
+}
+
 /** The ticks of the queued dumps: at most `MAX_NPC_DUMP_QUEUE`, ascending. */
 function parseDumpDue(value: unknown, path: string): number[] {
   if (!Array.isArray(value)) return fail("type", path, "expected an array");
@@ -2254,6 +2498,9 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     "hulk",
     "selfDestructTick",
     "escapePodsLaunched",
+    "missiles",
+    "nextMissileTick",
+    "hasEcm",
   ]);
   const id = read(o, "id");
   if (
@@ -2448,6 +2695,14 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     `${path}.escapePodsLaunched`,
     MAX_ESCAPE_PODS,
   );
+  // The v7 fields (FOUND-23): always present.
+  const missiles = parseMissiles(read(o, "missiles"), `${path}.missiles`);
+  const nextMissileTick = uint32(
+    read(o, "nextMissileTick"),
+    `${path}.nextMissileTick`,
+    "counter",
+  );
+  const hasEcm = flag(read(o, "hasEcm"), `${path}.hasEcm`);
   return {
     id,
     kind,
@@ -2495,6 +2750,9 @@ function parseEntity(value: unknown, path: string): EntitySnapshot {
     hulk,
     ...(selfDestructTick === undefined ? {} : { selfDestructTick }),
     escapePodsLaunched,
+    missiles,
+    nextMissileTick,
+    hasEcm,
   };
 }
 
@@ -2516,6 +2774,7 @@ export function parseWorldSnapshot(input: unknown): WorldSnapshot {
     "station",
     "groups",
     "populator",
+    "ecmBlasts",
     "entities",
   ]);
   if (read(root, "format") !== WORLD_SNAPSHOT_FORMAT) {
@@ -2570,6 +2829,12 @@ export function parseWorldSnapshot(input: unknown): WorldSnapshot {
     populatorValue === undefined
       ? undefined
       : parsePopulator(populatorValue, "snapshot.populator");
+  // Optional (FOUND-23, plan 34-04): an absent and an empty list both mean none.
+  const blastsValue = read(root, "ecmBlasts");
+  const ecmBlasts =
+    blastsValue === undefined
+      ? []
+      : parseEcmBlasts(blastsValue, "snapshot.ecmBlasts", nextId);
   const source = read(root, "entities");
   if (!Array.isArray(source)) {
     return fail("entities", "snapshot.entities", "expected an array");
@@ -2581,7 +2846,9 @@ export function parseWorldSnapshot(input: unknown): WorldSnapshot {
   const entities: EntitySnapshot[] = [];
   let maxId = FIRST_DYNAMIC_ID - 1;
   for (let i = 0; i < list.length; i += 1) {
-    const entity = parseEntity(list[i], `snapshot.entities[${String(i)}]`);
+    const path = `snapshot.entities[${String(i)}]`;
+    const entity = parseEntity(list[i], path);
+    missileIds(entity, path, nextId);
     if (entity.id <= maxId) {
       fail(
         "entity-order",
@@ -2607,6 +2874,7 @@ export function parseWorldSnapshot(input: unknown): WorldSnapshot {
     ...(station === undefined ? {} : { station }),
     ...(groups === undefined ? {} : { groups }),
     ...(populator === undefined ? {} : { populator }),
+    ...(ecmBlasts.length === 0 ? {} : { ecmBlasts }),
     entities,
   };
 }
@@ -2684,6 +2952,9 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
       ? {}
       : { selfDestructTick: e.selfDestructTick }),
     escapePodsLaunched: e.escapePodsLaunched,
+    missiles: [...e.missiles],
+    nextMissileTick: e.nextMissileTick,
+    hasEcm: e.hasEcm,
   }));
   return {
     worldSeed: parsed.worldSeed,
@@ -2692,6 +2963,8 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
     rng: createRngState(parsed.rng),
     aiQueue: [],
     fireQueue: [],
+    missileLaunches: [],
+    missileEnds: [],
     aiTickBudget: MAX_AI_EVENTS_PER_TICK,
     aiInline: null,
     playerComms: [],
@@ -2713,6 +2986,10 @@ export function restoreWorld(snapshot: WorldSnapshot): World {
       parsed.populator === undefined
         ? createPopulatorClock()
         : restorePopulator(parsed.populator),
+    ecmBlasts: (parsed.ecmBlasts ?? []).map((blast) => ({
+      ...blast,
+      position: { ...blast.position },
+    })),
   };
 }
 
@@ -2732,6 +3009,9 @@ function restoreStation(station: StationSnapshot): StationRecord {
     ...(station.pending === undefined
       ? {}
       : { pending: station.pending.map((entry) => ({ ...entry })) }),
+    ...(station.ecmDueTick === undefined
+      ? {}
+      : { ecmDueTick: station.ecmDueTick }),
   };
 }
 

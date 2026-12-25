@@ -396,6 +396,40 @@ Taken literally, the paced p95 of 16.8 ms is over the rule's 16.7 ms. The eviden
 
 **Outcome: 152 stays, by the owner's decision (2026-12-11).** On the CPU soak no stop rule fired. The frame rule, read literally, is over by 0.1 ms, as above. Dizaoner's refusals went to the owner although the rules do not judge them there, because they are what D-01 asked to be told about: debris holding arrivals back for minutes. The owner kept 152. The accepted cost is that in a busy system pods and plates push ships out over a long session of kills, until the player scoops them or leaves.
 
+### Missiles in flight (Phase 35)
+
+Draw calls and triangles of `anarchy.spec.ts` (plan 35-15) in the browser-test bundle on the remote test machine, at the Standard quality. The last two readings look at the ring from its other side, 2,500 m beyond its centre, with two standard and two hardened missiles in flight, 60 ticks after their launch; the last one also has a detonation and a break-up 500 m ahead. `missileCounts()` proves both scenes before the counters are read: four live missiles, two drawn hulls of each type, and in the last one a live burst of each look.
+
+| Reading                                           | Draw calls | Triangles |
+| ------------------------------------------------- | ---------- | --------- |
+| Full anarchy                                      | 42         | 94 551    |
+| After the kill, with debris and explosion         | 45         | 95 245    |
+| The same with ten cargo pods                      | 45         | 96 805    |
+| Full anarchy, four missiles in flight             | 44         | 59 143    |
+| Full anarchy, four missiles in flight, both looks | 45         | 59 239    |
+
+All five are within `DRAW_CALL_BUDGET` 80 and `TRIANGLE_BUDGET` 250 000. A hull of one type is one call however many fly (190 triangles for a standard missile, 358 for a hardened one), and all bursts of both looks are one more. The readings with missiles have fewer triangles mostly because the planet (36 480 triangles in one call) is behind the camera there. The pod scene with the two missile hulls and the bursts added, all in one view, would be 48 calls.
+
+#### Frame time of a salvo
+
+Draw calls say nothing about the cost of transparent sprites that fill the view, so plan 35-23 measures the frame time on the test machine's GPU (D-08): Chromium headed, 1920x1080 at `devicePixelRatio` 1, vsync and frame limit off, percentiles by the nearest rank as in "Scenarios and sampler" below. The two criteria were committed before the first measurement:
+
+- **A salvo.** Over 30 s in which a group of four detonations starts every 3 s about 150 m in front of the camera, the unpaced p95 is at or below 16.7 ms. The reading counts only if `missileCounts()` shows four live detonations in at least five groups.
+- **The first burst.** The longest frame of the first burst of a fresh session, read alone, is at or below 50 ms.
+
+Both criteria hold. Measured on 2026-12-25 on the renderer `ANGLE (Microsoft Corporation, D3D12 (NVIDIA GeForce RTX 4060), OpenGL 4.6)` in Chromium 159.0.8154.6, headed under Xvfb, against the browser-test bundle of `6b666c55`, served on the same machine, with `?test=1&traffic=1` on the real clock. The player is parked at Lave with the planet filling half of the view and the 31 ships of the anarchy ring 2,500 m ahead (41 draw calls). The bursts are staged with `stageTestBursts`, a group 40 m to the side of and 25 m above and below the nose; the control is a real missile, sent from one ring ship to another with `launchTestMissile`. All rows come from one session, and every interval is in `.planning/phases/35-missile-flight-and-blast/round/salvo-frames.txt`.
+
+| Row                                               | Count | p50 (ms) | p95 (ms) | p99 (ms) | Longest frame (ms) | Groups with four |
+| ------------------------------------------------- | ----- | -------- | -------- | -------- | ------------------ | ---------------- |
+| Warm-up: the 3 s after the textures are asked for | 1083  | 2.50     | 4.10     | 7.70     | 107.20             | -                |
+| First detonation of a session, alone              | 931   | 2.30     | 4.10     | 7.00     | 7.70               | -                |
+| The same scene without a burst, unpaced, 30 s     | 11525 | 2.40     | 4.00     | 7.40     | 8.90               | -                |
+| Four detonations together, unpaced, 30 s          | 11560 | 2.30     | 4.00     | 7.20     | 11.10              | 10               |
+| Control: one real missile, its detonation         | 879   | 2.40     | 4.20     | 7.00     | 7.50               | -                |
+
+- **The salvo costs nothing that this reading can show.** Its p95 equals that of the empty scene. The interval between frames is set by the slower of processor and GPU, and the bursts leave it unchanged, so the GPU does not set it here: the row proves that the explosion fits, not what it costs. The method does see overdraw: in a check outside the record, eight detonations 45 m away raised the median to 6.8 ms between 0.25 and 0.5 s after their start, against 2.4 ms without them.
+- **The first burst needed a fix.** At `c5fdf77e` the first burst of a session made one frame of 108.40 ms, and 89.70 ms for a group of four in another session: three.js compiles the shader and uploads the textures at the first draw. Since `6b666c55` the burst layer draws one sprite of size zero in the frame after its textures arrive. The long frame has moved, not gone: it is the 107.20 ms of the warm-up row, and it falls right after the first launch, while the missile flies.
+
 ## Load size
 
 The first-load test in `tests/e2e/budget.spec.ts` records the same-origin response body bytes of every request from a cold start (a fresh browser context, no cache) to the first in-flight frame.
@@ -507,6 +541,18 @@ Phase 27 (plan 27-09, 2026-12-14, remote run at snapshot `e6169313`, browser-tes
 | Prefetch duration, first NPC request to last NPC response              | 24.3 s at concurrency 2, 10.1 % of the 240 s wait bound     |
 
 Against plan 27-08's run at `be4e7623` (8 999 915 and 9 032 191 bytes, the same prefetch of 38 313 745 bytes), plan 27-09 adds 345 bytes with traffic off, the capsule's client entry as served, and 627 bytes with traffic on, that entry plus the 282-byte growth of the explosion catalogue chunk, which now also holds `oolite-wreckage-explosion` (compiled for Phase 29, drawn by nothing yet) and loads with traffic on only. Against the latest figures recorded here, plan 22.1-13 (8 914 450 and 8 945 824 bytes), the cold start grew by 85 810 bytes with traffic off and 86 994 with traffic on; that interval covers Phases 22.3 to 27 and the growth is not split between them, beyond the plan 27-08 and 27-09 parts above. The prefetch grew by 2 559 313 bytes over the last recorded total (35 754 432 bytes, 29 GLBs and 127 texture replies, the TOOLS-WR-01 gutter run); the two new GLBs and the capsule textures account for 1 180 595 bytes of it, and the rest, with five more texture responses, falls in the same unsplit interval. Both ceilings hold, the prefetch drained in 24.3 s against its 240 s bound, and the cobra3-player textures add nothing, because its GLB shares `cobra3-trader`'s atlas.
+
+Phase 34 (plan 34-13, 2026-12-23, remote run at snapshot `f7065680`, browser-test bundle, `budget.spec.ts` and `traffic.spec.ts`, 8 of 8 passed) adds the two missile models, their four textures and the exhaust texture to `public/`. None of them is on the first-load path (Phase 34 D-14): both cold starts assert that no request names one of the seven files.
+
+| Measure (browser-test bundle, remote run, plan 34-13)                 | Value                                                       |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Lave cold start to the first in-flight frame, traffic off             | 9 018 019 bytes (8.60 MiB), 419 165 bytes below the ceiling |
+| Lave cold start to the first in-flight frame, traffic on, no prefetch | 9 051 858 bytes (8.63 MiB), 385 326 bytes below the ceiling |
+| Not loaded: `missile.glb` and `ecm-proof-missile.glb`                 | 63 092 bytes on disk (22 436 and 40 656)                    |
+| Not loaded: the two diffuse and two emissive missile textures         | 121 629 bytes on disk                                       |
+| Not loaded: `oolite-exhaust-blur.png`                                 | 187 832 bytes on disk                                       |
+
+Against plan 27-09 above, the cold start grew by 17 759 bytes with traffic off and 19 040 with traffic on. To place the growth, the bundles of `e6169313`, of `9a6bd43e` (before the first code change of Phase 34) and of `f7065680` were built with the same current dependencies and their files compared as `vite preview` serves them (gzip). The entry chunk grew by 20 294 bytes from `e6169313`, 18 375 of them before Phase 34 and 1 919 in it, and the message catalogue chunk (`comms-*.js`) by 812, all before Phase 34. With traffic on, the NPC catalogue chunk grew by 1 467 bytes, all in Phase 34 (`has_ecm`, the missile launch position and `exhaust`), the debris chunk by 80, and the explosion chunk shrank by 281, because it now passes the size from which the server compresses. The files under `public/` that a cold start loads did not change. The recorded growth is about 3 300 bytes smaller than the growth between these builds; `e6169313` was measured then with older build dependencies (Vite 8.4.2, now 8.4.4), and that remainder was not traced further.
 
 The ceiling is the measured transfer rounded up to the next MiB, so it is a regression ceiling and not a load budget. The entry chunk was measured inside the container with `node:zlib` `gzipSync`.
 

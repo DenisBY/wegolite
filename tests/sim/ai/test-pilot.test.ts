@@ -222,6 +222,7 @@ function bodyView(id: EntityId, position: Vec3): BodyView {
     orientation: Object.freeze(identity()),
     speed: 0,
     totalSpeed: 0,
+    velocity: Object.freeze(vec(0, 0, 0)),
     radius: 0,
   });
 }
@@ -285,6 +286,7 @@ function fakeView(spec: FakeSpec): WorldView {
     fuel: () => 0,
     damageAssessment: () => 0,
     distanceTravelled: () => 0,
+    warhead: () => undefined,
     locationFromCode: () => {
       throw new Error("the test-pilot test view answers no locationFromCode");
     },
@@ -367,6 +369,8 @@ function recordingControl(calls: Call[]): ShipControl {
       void calls.push(["notifyGroupOfWormhole", ...args]),
     startSelfDestruct: (...args) =>
       void calls.push(["startSelfDestruct", ...args]),
+    detonate: (...args) => void calls.push(["detonate", ...args]),
+    selfDestruct: (...args) => void calls.push(["selfDestruct", ...args]),
   };
 }
 

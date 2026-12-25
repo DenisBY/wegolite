@@ -42,6 +42,11 @@ import type { ShipEntry } from "./convert/glb.js";
 import { emitEquipment } from "./convert/equipment.js";
 import { emitExplosions } from "./convert/explosions.js";
 import { emitLabels } from "./convert/labels.js";
+import {
+  MISSILE_SHIP_KEYS,
+  emitMissileHulls,
+  emitMissiles,
+} from "./convert/missiles.js";
 import { NPC_SHIP_KEYS, emitNpcShips } from "./convert/npc-ships.js";
 import { emitRoleCategories } from "./convert/role-categories.js";
 import { computeShipMasses } from "./convert/ship-mass.js";
@@ -64,6 +69,7 @@ import {
 import { STATION_MODEL_FILES } from "./convert/stations.js";
 import { emitSystems } from "./convert/systems.js";
 import {
+  copyExhaustTextures,
   copyParticleTextures,
   copySkyTextures,
   emitTextures,
@@ -231,6 +237,10 @@ export async function generateContent({
   const debrisMasses = computeShipMasses(debrisKeys, catalogue, models);
   const debrisRadii = computeShipRadii(debrisKeys, catalogue, models);
 
+  // The two missiles (DATA-19), measured the same way.
+  const missileMasses = computeShipMasses(MISSILE_SHIP_KEYS, catalogue, models);
+  const missileRadii = computeShipRadii(MISSILE_SHIP_KEYS, catalogue, models);
+
   // The static hulls' solid subentities (DATA-15) carry their own masses,
   // computed once from the same parsed meshes.
   const staticMasses = computeShipMasses(
@@ -248,11 +258,13 @@ export async function generateContent({
     emitClientShips(catalogue, masses, clientRadii),
     emitNpcShips(catalogue, masses, radii, models),
     emitDebris(catalogue, debrisMasses, debrisRadii),
+    emitMissiles(catalogue, missileMasses, missileRadii),
     emitExplosions(explosions),
     emitAutoAiMap(autoAiMap),
     emitRoleCategories(roleCategories),
     emitComms(descriptions),
     emitShipHulls(catalogue, models),
+    emitMissileHulls(catalogue, models),
     emitStaticHulls(catalogue, models, staticMasses),
     ...emitStationHulls(catalogue, models, staticMasses),
     ...emitDockPorts(models),
@@ -306,12 +318,16 @@ export async function generateContent({
   // referenced by a ship material either, copied the same way.
   const particleTextures = await copyParticleTextures({ inputRoot, outRoot });
 
+  // The texture of the exhaust plumes (DATA-19), copied the same way.
+  const exhaustTextures = await copyExhaustTextures({ inputRoot, outRoot });
+
   return [
     ...emitted,
     ...textures,
     ...emissives,
     ...skyTextures,
     ...particleTextures,
+    ...exhaustTextures,
   ];
 }
 

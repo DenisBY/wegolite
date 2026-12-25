@@ -1,0 +1,68 @@
+[
+  {
+    "blastPower": 180,
+    "blastRadius": 32.5,
+    "blastShaping": 0.10000000149011612,
+    "ecmResponse": "explode",
+    "energyRechargeRate": 0,
+    "exhaust": [
+      {
+        "position": [0, 0.3258099853992462, -9.871540069580078],
+        "scale": [2, 2, 1.5]
+      }
+    ],
+    "explosionType": [
+      "oolite-builtin-slowcloud",
+      "oolite-builtin-fastspark",
+      "oolite-builtin-flash"
+    ],
+    "glb": "models/missile.glb",
+    "key": "missile",
+    "mass": 525.3114013671875,
+    "maxEnergy": 5,
+    "maxFlightPitch": 8,
+    "maxFlightRoll": 10,
+    "maxFlightSpeed": 750,
+    "missileType": "EQ_MISSILE",
+    "model": "oolite_missile.dat",
+    "name": "Missile",
+    "proximity": 25,
+    "radius": 10.50429916381836,
+    "range": 30000,
+    "scanClass": "CLASS_MISSILE",
+    "thrust": 250
+  },
+  {
+    "blastPower": 180,
+    "blastRadius": 32.5,
+    "blastShaping": 0.10000000149011612,
+    "ecmResponse": "hardened",
+    "energyRechargeRate": 0,
+    "exhaust": [
+      {
+        "position": [0, 0, -8.36242961883545],
+        "scale": [2, 2, 1.5]
+      }
+    ],
+    "explosionType": [
+      "oolite-builtin-slowcloud",
+      "oolite-builtin-fastspark",
+      "oolite-builtin-flash"
+    ],
+    "glb": "models/ecm-proof-missile.glb",
+    "key": "ecm-proof-missile",
+    "mass": 1015.2537841796875,
+    "maxEnergy": 5,
+    "maxFlightPitch": 8,
+    "maxFlightRoll": 10,
+    "maxFlightSpeed": 750,
+    "missileType": "EQ_HARDENED_MISSILE",
+    "model": "oolite_missile_hardhead.dat",
+    "name": "ECM Hardened Missile",
+    "proximity": 25,
+    "radius": 10.048323631286621,
+    "range": 30000,
+    "scanClass": "CLASS_MISSILE",
+    "thrust": 250
+  }
+]

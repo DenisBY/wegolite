@@ -655,6 +655,7 @@ export function npcStepFactsFor(
 ): NpcStepFacts {
   const flight = options?.npcFlight;
   const masses = options?.hyperspace?.shipMasses;
+  const warheads = options?.warheads;
   const system = options?.aiSystem;
   const identTarget = combat?.identTarget ?? NO_ENTITY;
   const score = combat?.standing.kills ?? 0;
@@ -673,6 +674,7 @@ export function npcStepFactsFor(
   return {
     ...(flight === undefined ? {} : { flight }),
     ...(masses === undefined ? {} : { masses }),
+    ...(warheads === undefined ? {} : { warheads }),
     ...(system === undefined ? {} : { system }),
     ...(identTarget === NO_ENTITY ? {} : { playerIdentTarget: identTarget }),
     ...(combat === undefined || alert === undefined

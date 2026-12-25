@@ -2,14 +2,15 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The trader, escort, pirate, law and shuttle trees and their starts (AI-02,
- * AI-03, AI-04, AI-05, AI-17; Phase 23 plans 23-23 and 23-33, Phase 23.1 plan
- * 23.1-15, Phase 25 plan 25-10, Phase 32 plan 32-06): Oolite's
+ * The trader, escort, pirate, law, shuttle and missile trees and their starts
+ * (AI-02, AI-03, AI-04, AI-05, AI-06, AI-17; Phase 23 plans 23-23 and 23-33,
+ * Phase 23.1 plan 23.1-15, Phase 25 plan 25-10, Phase 32 plan 32-06, Phase 35
+ * plan 35-09): Oolite's
  * `oolite-traderAI.js`, `oolite-escortAI.js`, `oolite-pirateAI.js`,
  * `oolite-pirateFighterAI.js`, `oolite-pirateFreighterAI.js`,
  * `oolite-pirateInterceptorAI.js`, `oolite-policeAI.js`,
- * `oolite-bountyHunterAI.js`, `oolite-defenseShipAI.js` and
- * `oolite-shuttleAI.js` (pin 7437f22) as frozen data.
+ * `oolite-bountyHunterAI.js`, `oolite-defenseShipAI.js`,
+ * `oolite-shuttleAI.js` and `oolite-missileAI.js` (pin 7437f22) as frozen data.
  *
  * ## The pirate start branches
  *
@@ -104,6 +105,16 @@
  * (`createShuttleAi`); the populator's shuttles do not (todo
  * `2026-12-19-population-shuttles-shuttle-tree`).
  *
+ * ## The missile tree (plan 35-09)
+ *
+ * `oolite-missileAI.js` under the tree id `missile`: one list (`:50-83`,
+ * `MISSILE_LIST`) for both missile types. The start (`:31-50`) differs from the
+ * script in one place: the launch adjust (`:42-45`) is not decided here but by
+ * the launch (`src/sim/world/missile-launch.ts`). Oolite runs `aiStarted` in
+ * the missile's first update, before that update moves it
+ * (`ShipEntity.m:2340-2360`); here the first think comes after the first move,
+ * where the cosine is another one.
+ *
  * The top level reads only the imported port functions and `TEMPLATES`, from
  * modules that never import this one (round-3 R3-M2); the composition root
  * `src/sim/ai/priority.ts` hands `TREES` and `TREE_STARTS` to the engine.
@@ -128,6 +139,10 @@ import {
   behaviourFineCurrentTarget,
   behaviourRespondToDistressCall,
 } from "./behaviours-law.js";
+import {
+  behaviourMissileInterceptTarget,
+  behaviourMissileSelfDestruct,
+} from "./behaviours-missile.js";
 import {
   behaviourCollectSalvage,
   behaviourFollowGroupLeader,
@@ -162,6 +177,11 @@ import {
   conditionScannerContainsSeriousOffender,
   conditionScannerContainsSuspiciousShip,
 } from "./conditions-law.js";
+import {
+  conditionHasTarget,
+  conditionMissileNeedsLaunchEvasion,
+  conditionMissileOutOfFuel,
+} from "./conditions-missile.js";
 import {
   conditionCargoDemandsMet,
   conditionCombatOddsExcellent,
@@ -221,6 +241,7 @@ import {
   configurationSetDestinationToScannedTarget,
   configurationSetHomeStationForDocking,
 } from "./configurations-law.js";
+import { configurationMissileAdjustLaunch } from "./configurations-missile.js";
 import {
   configurationAcquireHostileCombatTarget,
   configurationAppointGroupLeader,
@@ -321,10 +342,14 @@ export const SHUTTLE_TREE_ID = "shuttle";
 /** The shuttle script's tree ids: one list for every ship. */
 export const SHUTTLE_TREE_IDS = Object.freeze([SHUTTLE_TREE_ID] as const);
 
+/** The missile script's tree id (`oolite-missileAI.js`, plan 35-09). */
+export const MISSILE_TREE_ID = "missile";
+
 /**
  * Every tree id this module holds: the trader script's three, the escort
  * script's (plan 23-33), the pirate scripts' (plan 23.1-15), the law scripts'
- * (plan 25-10) and the shuttle script's (plan 32-06).
+ * (plan 25-10), the shuttle script's (plan 32-06) and the missile script's
+ * (plan 35-09).
  */
 export const TREE_IDS = Object.freeze([
   ...TRADER_TREE_IDS,
@@ -332,6 +357,7 @@ export const TREE_IDS = Object.freeze([
   ...PIRATE_TREE_IDS,
   ...LAW_TREE_IDS,
   ...SHUTTLE_TREE_IDS,
+  MISSILE_TREE_ID,
 ] as const);
 
 export type TreeId = (typeof TREE_IDS)[number];
@@ -1371,7 +1397,41 @@ const SHUTTLE_LIST: PriorityList = Object.freeze([
   }),
 ]);
 
-/** The trees by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts' and the shuttle script's. */
+/**
+ * The missile's priority list (`oolite-missileAI.js:50-83`): end when its range
+ * is spent; fly the evasion the launch asked for; home on the target; without
+ * one, end.
+ *
+ * Two entries of the script are left out, because neither can ever run here:
+ *
+ * - the spread of a salvo (`:55-61`), whose flag
+ *   `oolite_flag_autoSpreadMissiles` no stock file sets (`:41`, commented
+ *   out), with the scanner check that serves it;
+ * - the flight to the last known place of a target that has cloaked
+ *   (`:73-78`): nothing cloaks here.
+ */
+const MISSILE_LIST: PriorityList = Object.freeze([
+  Object.freeze({
+    condition: conditionMissileOutOfFuel,
+    behaviour: behaviourMissileSelfDestruct,
+  }),
+  Object.freeze({
+    condition: conditionMissileNeedsLaunchEvasion,
+    configuration: configurationMissileAdjustLaunch,
+    behaviour: behaviourApproachDestination,
+    reconsider: 2,
+  }),
+  Object.freeze({
+    condition: conditionHasTarget,
+    behaviour: behaviourMissileInterceptTarget,
+    reconsider: 5,
+  }),
+  Object.freeze({
+    behaviour: behaviourMissileSelfDestruct,
+  }),
+]);
+
+/** The trees by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts', the shuttle script's and the missile script's. */
 export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   trader: PLAIN_TRADER_LIST,
   "trader-courier": PLAIN_TRADER_LIST,
@@ -1397,6 +1457,7 @@ export const TREES: Readonly<Record<TreeId, PriorityList>> = Object.freeze({
   hunter: HUNTER_LIST,
   "defense-ship": DEFENSE_SHIP_LIST,
   shuttle: SHUTTLE_LIST,
+  missile: MISSILE_LIST,
 });
 
 /**
@@ -1628,7 +1689,22 @@ const shuttleStart: PriorityTreeStart = (ctx) => {
   setPriorities(ctx, "shuttle");
 };
 
-/** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts' and the shuttle script's. */
+/**
+ * The missile script's `aiStarted` after the constructor
+ * (`oolite-missileAI.js:31-50`): the constructor's assessment with its
+ * undefined return (`oolite-priorityai.js:63`), the full speed that keeps the
+ * missile from braking after its launch (`:47-48`), then the list. The script
+ * sets no comms role, and its launch adjust is the launch's (see the header).
+ */
+const missileStart: PriorityTreeStart = (ctx) => {
+  playerRoleAssessment(ctx);
+  setPlayerRoleKnown(ctx.ai, false);
+  const maxSpeed = ctx.view.ship(ctx.self)?.maxSpeed;
+  if (maxSpeed !== undefined) ctx.ctl.setDesiredSpeed(ctx.self, maxSpeed);
+  setPriorities(ctx, "missile");
+};
+
+/** The starts by tree id, frozen: the trader script's three, the escort's, the pirate scripts', the law scripts', the shuttle script's and the missile script's. */
 export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
   Object.freeze({
     trader: traderStart("trader"),
@@ -1673,4 +1749,5 @@ export const TREE_STARTS: Readonly<Record<TreeId, PriorityTreeStart>> =
     hunter: hunterStart,
     "defense-ship": defenseShipStart,
     shuttle: shuttleStart,
+    missile: missileStart,
   });

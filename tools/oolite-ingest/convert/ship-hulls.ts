@@ -75,6 +75,7 @@ function byCodeUnit(left: string, right: string): number {
 function groupByModel(
   catalogue: ShipCatalogue,
   keys: readonly string[],
+  path: string,
 ): { key: string; aliases: string[]; model: string }[] {
   const groups = new Map<string, string[]>();
   const listed = new Set<string>();
@@ -83,7 +84,7 @@ function groupByModel(
     if (listed.has(key)) {
       return fail(
         key,
-        SHIP_HULLS_PATH,
+        path,
         `the hull key "${key}" is listed twice, so it would repeat as an alias`,
       );
     }
@@ -121,7 +122,9 @@ function groupByModel(
 /**
  * Compile the hull records, one per distinct model among `keys` (default
  * {@link HULL_SHIP_KEYS}), ordered by the position of each entry key in `keys`.
- * A key that shares its model with the entry key is that entry's alias.
+ * A key that shares its model with the entry key is that entry's alias. A
+ * failure of the list or of the catalogue names `path`, the file the records go
+ * to (the missiles have their own, `missiles.ts`).
  *
  * @throws {ContentError} when a key or its mesh is missing, the mesh has no
  * triangle (`DAT_MESH`), or the record fails `ShipHullCatalogueSchema`.
@@ -130,8 +133,9 @@ export function compileShipHulls(
   catalogue: ShipCatalogue,
   models: Readonly<Record<string, ParsedMesh>>,
   keys: readonly string[] = HULL_SHIP_KEYS,
+  path: string = SHIP_HULLS_PATH,
 ): ShipHull[] {
-  const records = groupByModel(catalogue, keys).map(
+  const records = groupByModel(catalogue, keys, path).map(
     ({ key, aliases, model }) => {
       const file = `${MODELS_DIR}/${model}`;
       const mesh = models[model];
@@ -161,7 +165,7 @@ export function compileShipHulls(
     const issue = parsed.error.issues[0];
     return fail(
       issue === undefined ? "hulls" : `hulls.${issue.path.join(".")}`,
-      SHIP_HULLS_PATH,
+      path,
       issue === undefined ? "invalid hull catalogue" : issue.message,
     );
   }
@@ -201,8 +205,9 @@ export function emitShipHulls(
   catalogue: ShipCatalogue,
   models: Readonly<Record<string, ParsedMesh>>,
   keys: readonly string[] = HULL_SHIP_KEYS,
+  path: string = SHIP_HULLS_PATH,
 ): EmittedShips {
-  const records = compileShipHulls(catalogue, models, keys);
+  const records = compileShipHulls(catalogue, models, keys, path);
   const body = records
     .map(
       (hull) =>
@@ -219,7 +224,7 @@ export function emitShipHulls(
     )
     .join(",\n");
   return {
-    path: SHIP_HULLS_PATH,
+    path,
     bytes: Buffer.from(`[\n${body}\n]\n`, "utf8"),
   };
 }

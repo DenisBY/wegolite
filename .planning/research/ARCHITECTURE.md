@@ -1,12 +1,14 @@
-# Architecture Research: v2.5 Sun, Planet and Pod
+# Architecture Research: v2.6 Missiles and ECM
 
-**Domain:** stellar contact, cabin heat, sun fuel skimming, close-range sun rendering, the player's escape pod and NPC escape capsules, added to an existing deterministic fixed-step simulation (Wegolite, a browser reimplementation of Oolite)
-**Researched:** 2026-12-13. This file replaces the v2.4 file and covers only the v2.5 integration.
-**Confidence:** HIGH for the integration points. They were read in the repository at `main` / `5b7ee184` and in the Oolite checkout `/home/opencode/git/oolite` at pin `7437f22`. MEDIUM for the Oolite ordering details marked "research flag": those need phase-level research, not a different architecture.
+**Domain:** missiles, E.C.M., player fuel injectors, targeting equipment and exhaust plumes, added to an existing deterministic fixed-step simulation (Wegolite, a browser reimplementation of Oolite)
+**Researched:** 2026-12-23. This file replaces the v2.5 file and covers only the v2.6 integration.
+**Confidence:** HIGH for the integration points, MEDIUM for the design choices built on them, LOW where marked "measure".
 
-Scope: how the seven target features and four small todos plug into what exists. Out of scope: missiles and ECM, NPC sun-skimming (a recorded cut, see section 3.3), shuttles in the populator, the planet's low-altitude look (see section 9).
+Read at `main` / `609dc18a` and in the Oolite checkout at pin `7437f22`. The codebase-memory MCP tools were not available to this agent, so the code was explored with `rg` and file reads. No test, build or Oolite run was made.
 
-Tooling note: the codebase-memory MCP tools were not available to this agent, so the code was explored with `rg` and file reads. Every cited path was opened directly.
+**Tags.** `[R]` read in the source at the cited line. `[I]` inferred from what was read. `[A]` assumed. An untagged recommendation is design, not evidence. "Measure" means the answer depends on Oolite's run-time order or frame step and belongs in the headless reference (`tools/oolite-reference/`).
+
+**Paths.** Wegolite paths are relative to `src/` unless they start with another top directory. Oolite: `SE` = `src/Core/Entities/ShipEntity.m`, `PE` = `src/Core/Entities/PlayerEntity.m`, `PEC` = `src/Core/Entities/PlayerEntityControls.m`, `pAI` = `Resources/Scripts/oolite-priorityai.js`, `mAI` = `Resources/AIs/oolite-missileAI.js`, `shipdata` = `Resources/Config/shipdata.plist`.
 
 ---
 
@@ -14,413 +16,561 @@ Tooling note: the codebase-memory MCP tools were not available to this agent, so
 
 | # | Question | Recommendation | Confidence |
 |---|----------|----------------|------------|
-| 1 | Where is planet and sun contact decided? | A new **stellar contact pass**, `src/sim/combat/stellar.ts`, called from `resolveShots` (`src/sim/combat/step.ts:1208`) next to `resolveCollisions`. It runs a sphere test only (`d < r_body + r_ship`, `CollisionRegion.m:296-325`, `OOPlanetEntity.m:700-711`), with no octree. It queues one **`"stellar"` `HitRecord`** per contact for the one ledger. Do not add the planet and the sun as `Collider`s to `gatherColliders` (`collide.ts:449`): that stage is octree against octree and would send them through `collideWithShip`. | HIGH |
-| 2 | How does a stellar contact kill? | Through the existing paths. The ledger (`applyLedger`, `ledger.ts:251`) treats `"stellar"` as lethal regardless of shields: Oolite calls `getDestroyedBy:` directly (`ShipEntity.m:11007`). An NPC then goes through `killShip` with the static source, which credits nobody. The player goes through `outcome.playerDeath`, then `killPlayer` (`death.ts:75`) with the cause `damage: "planet" \| "sun"`. No second death path is added. | HIGH |
-| 3 | Where does heat live? | The player's cabin model stays in `src/sim/combat/shields.ts`. `coolCabin` becomes `stepCabinTemperature(state, facts, dt)` and reads three per-tick facts: the sun term `alt1 = R_sun^2 / d^2`, air friction from the planet altitude, and the insulation. **Heat damage is a ledger record `"heat"`** (half to each shield, then energy, `PlayerEntity.m:5755-5783`). So a lethal overheat reaches `killPlayer` through the same outcome. NPC temperature is a new hashed `Entity.temperature`. | HIGH (player), MEDIUM (NPC order) |
-| 4 | Who owns the fuel that skimming adds? | **The profile keeps owning fuel** (`step.ts:76-81`: "Fuel never enters `FlightState`"). The sim owns a hashed `PlayerCombatState.fuelAccumulator` and posts one `fuelScooped` event per whole unit. A new `fuelFlow` subscriber adds it to `profile.fuel`. The next step reads the new value, because `buildStepOptions` is built per step from `ctx.core.profile.fuel` (`sim-driver.ts:339-341`). This copies the `hyperspaceJumped.fuelCost` and `killRewarded` pattern. | HIGH |
-| 5 | Player escape pod state | A new **`FlightMode` `"escapePod"`** (`flight/state.ts:23`), Oolite's `STATUS_ESCAPE_SEQUENCE`, with a pristine-omitted `escape=` line in `serializeFlight`: the remaining ticks of the 10 s sequence and the doppelganger id. `stepFlight` owns the mode transition and emits the rescue `docked` event. `stepSim` owns the world side: it spawns the doppelganger and clears the hold and the standing. | HIGH |
-| 6 | Doppelganger | An ordinary NPC entity of kind `"ship"`: scan class `CLASS_NEUTRAL`, no AI (`nullAI`), drifting with the player's velocity, `ownerId = PLAYER_ID` (`PlayerEntity.m:5786-5804`, `5833-5843`). Its spec key needs a compiled NPC record of the player's Cobra Mk III (mass, octree, model). **Owner decision needed:** a new `cobra3-player` NPC record (faithful) or the existing `cobra3-trader` record (cheaper, same model). | MEDIUM |
-| 7 | NPC capsule entity | **Kind `"ship"`** with role `escape-capsule`, scan class `CLASS_CARGO`, `podCommodity "slaves"`, `podAmount 1`, a new hashed `crew` record and the shuttle priority AI. This is Oolite's model: a capsule is a `ShipEntity` (`ShipEntity.m:2048-2071`). Do **not** add a new `EntityKind`: `ENTITY_KINDS` (`ids.ts:151`) feeds the snapshot, the sanitiser, the views and the render layers. | HIGH |
-| 8 | Abandonment decision point | Inside the ledger's laser branch on a non-lethal hit, as Oolite's `takeEnergyDamage` does (`ShipEntity.m:11569-11572`, 25 % chance, `ranrot & 3`). It is collected as `outcome.abandons[]` and executed in `resolveShots` **before the kills loop**, with a stateless keyed draw. | HIGH (placement), MEDIUM (AI event delivery, section 6) |
-| 9 | Snapshot and save bumps | **One `WORLD_SNAPSHOT_VERSION` 5 → 6 bump** for every new per-entity field (`snapshot.ts:155`), following the Phase 15 v4 and Phase 21 v5 precedent. **No save format bump expected**: the saves are docked only (format 7, `save.ts:78`), `EQ_ESCAPE_POD` and `EQ_HEAT_SHIELD` are ordinary equipment keys, and capsules are settled at docking before the manifest merge. | HIGH |
-| 10 | Sun close-range geometry | Render only, `src/render/bodies/sun.ts` and `src/render/sync.ts`, per todo `2026-11-30-sun-close-range-corona-geometry`. It must land **before or with** the first heat token, or `tests/guards/sun-proximity-tripwire.test.ts` fails. | HIGH |
+| 1 | What is a missile? | An entity of the existing kind `"missile"` (`sim/world/ids.ts:155`) with `CLASS_MISSILE` (`:137`), not a `"ship"`. The kind is declared but nothing spawns it. | HIGH |
+| 2 | How does it think? | A new `missile` tree in the priority engine plus a port of `missileTrackPrimaryTarget`. No dedicated step. | HIGH |
+| 3 | When does it launch? | All requests, player and NPC, drain at one point in `stepWorld`: beside `stepNpcDumps` (`sim/world/step.ts:306`), before the first AI drain (`:325`). It first moves on the next tick. | HIGH |
+| 4 | How does the blast hurt? | The AI handler queues a detonation; `resolveShots` turns it into `HitRecord`s of a new kind `"missile"` for the one ledger. The missile dies through `killShip`. | HIGH |
+| 5 | What is ECM? | A hashed list of blasts on `World`, stepped at a fixed tick. Not an entity. | HIGH |
+| 6 | Who owns the pylons? | The profile owns the typed pylons; the combat state owns arming, active pylon and locks; events connect them, as `fuelScooped` does for fuel. | HIGH |
+| 7 | Injectors? | Speed in `stepSpeed`, burn in `stepPlayerCombat` on the existing `fuelAccumulator`, one new event per whole unit. | HIGH |
+| 8 | Snapshot? | One bump, 6 to 7, in the first phase, with the whole field set of section 7. | HIGH |
+| 9 | Save format? | 7 to 8, because `missiles` changes from a count to typed entries. Old saves are refused, as today. | HIGH |
+| 10 | Tripwire? | Amend (b), (e) and (f) early, retire all of it in the NPC phase together with `D29_MISSILE_TERM`. | HIGH |
 
 ---
 
-## 2. The tick after v2.5
+## Standard Architecture
+
+### System Overview
 
 ```
-stepSim (src/sim/sim.ts)
-├─ [dead → return]                                   unchanged (:127)
-├─ ShipField, fleeingStart, stationOctree, dockLaw   unchanged
-├─ stepFlight (src/sim/flight/step.ts)
-│    • new command ejectEscapePod (inFlight, EQ_ESCAPE_POD owned)
-│        → mode "escapePod", escapeTicks = 1200, drift = launch vector,
-│          hyperspace attempt cleared, event escapePodLaunched {rescueSeconds}
-│    • mode "escapePod": no controls, drift only, escapeTicks--
-│        → at 0: mode "docked", event docked {via: "escapePod", clockDelta}
-│    • torus nearest surface reads the live buoys (todo, ShipField)   MODIFIED
-├─ stepPlayerCombat (src/sim/combat/step.ts:260)
-│    • stepCabinTemperature replaces coolCabin (sun + air friction +
-│      insulation); over 256 → queues a "heat" HitRecord          MODIFIED
-│    • sun fuel skimming → fuelAccumulator, event fuelScooped     NEW
-│    • nothing heats or recharges in "escapePod" (PlayerEntity.m:2658)
-├─ stepPlayerEscape (NEW, src/sim/player/escape-pod.ts)
-│    • on escapePodLaunched: spawn the doppelganger (debrisAdmitted gate),
-│      clear combat.hold, standing.legalStatus = 0, drop ident lock
-├─ [world step when mode ∈ {launching, inFlight, escapePod}]      MODIFIED (:213)
-│    stepWorld (src/sim/world/step.ts)
-│      • update: NPC temperature + sun heat per ship (NEW stepShipHeat);
-│        an overheated ship queues a "heat" record (kept for the ledger)
-│      • capsules fly the shuttle priority tree (dock / land / flee)
-│      • departures: a capsule that docks or lands retires (retireShip)
-│      • a burnt-out wreck posts wreckExploded (render-only signal)   NEW
-├─ resolveShots (src/sim/combat/step.ts:1208)
-│    records = lasers → resolveCollisions → stellar contact (NEW) →
-│              station scrapes → heat records (NEW)
-│    applyLedger: "stellar" lethal, "heat" via shields; laser hits on
-│      ships roll abandonment → outcome.abandons (NEW)
-│    abandons → launch capsules + make hulks (before the kills)    NEW
-│    kills → killShip / destroyBuoy (unchanged)
-│    outcome.playerDeath → killPlayer (cause widened)              MODIFIED
-│    drainAiEventsNow, commitWorld, updateIdentTarget              unchanged
-└─ legalStatusChanged (escape pod clears it → event)              unchanged
+ input            ControlIntent (held: fire, ecm, inject)     Command (edge: arm, launch, next pylon, ...)
+                              |                                            |
+ app facts        StepOptions / CombatOptions: pylons, equipment, fuel, missile content (derived from the profile)
+                              |
+ ---------------- one tick of stepSim (sim/sim.ts) ------------------------------------------------------
+   stepFlight         :277   injector speed branch in stepSpeed                                    [mod]
+   stepPlayerCombat   :311   pylon state, locks, launch request, ECM drain, injector burn          [mod]
+   stepWorld          :378
+     steer loop       step.ts:257   NPC launch requests; missile steering posts achieved-range     [mod]
+     drift, debris    :280-300      a missile's launch velocity is braked here                     [mod]
+     stepNpcDumps     :306
+     stepMissileLaunches            spawn at index >= n, post the two launch events                [NEW]
+     stepEcm                        due NPC timers, then pulses; posts shipHitByECM                [NEW]
+     drainAiEvents    :325          handlers queue missile ends (blast or plain)                   [mod]
+     thinks, final drain :334-344
+     departures, proximity :352-376
+   resolveShots       :411   lasers -> missile blasts -> collisions -> ... -> applyLedger -> killShip [mod]
+ --------------------------------------------------------------------------------------------------------
+ events           missileLaunched, missileDetonated, ecmFired, fuelBurned, pylon messages
+                              |
+ app              event-router commits the profile (pylon, fuel) and prints messages, before the next step
+ render           missile contacts -> instanced hulls, scanner blips, plume batch, blast cloud
 ```
 
----
+### Component Responsibilities
 
-## 3. Feature by feature: what is touched
+| Component | Responsibility in v2.6 | Status |
+|-----------|------------------------|--------|
+| `sim/world/entity.ts` | NPC load, next launch tick, ECM fitting; fuse in `canCollide` | modified |
+| `sim/combat/missile/launch.ts` | Spawn pose, launch events, refusal rules, shared by player and NPC | new |
+| `sim/combat/missile/blast.ts` | `dealEnergyDamage` as pure record production | new |
+| `sim/combat/ecm.ts` | Blast list, pulses, NPC notice | new |
+| `sim/combat/pylons.ts` | Player arming, locking, selection, target memory | new |
+| `sim/npc/track-missile.ts` | `missileTrackPrimaryTarget` | new |
+| `sim/ai/priority/trees.ts`, `responses.ts`, `handlers.ts` | Missile tree, missile handlers, `fireECM` where it was cut | modified |
+| `sim/combat/ledger.ts`, `step.ts` | New damage kind, reactions, record order | modified |
+| `sim/world/kill.ts` | A missile branch: kill notices, explosion event, no blast | modified |
+| `sim/player/profile.ts`, `outfitting.ts`, `persistence/save.ts` | Typed pylons, sale of hardened missiles, save v8 | modified |
+| `app/session/event-router.ts` | Commits pylon removal and fuel burn; messages | modified |
+| `render/bodies/plumes.ts` | One batched plume layer | new |
 
-### 3.1 Planet and sun contact destroys ships (player and NPC)
-
-**Oolite:** each tick, entities in one collision chain are tested by sphere overlap. For a stellar body, `checkCloseCollisionWith:` answers YES unless the ship is landing (`OOPlanetEntity.m:700-711`; the sun answers YES, `OOSunEntity.m:227-233`; a ship asks no octree for a non-ship, `ShipEntity.m:1990-1999`). `manageCollisions` then calls `getDestroyedBy:ent damageType:kOODamageTypeHitASun / HitAPlanet` (`ShipEntity.m:11005-11009`). The player cannot collide while docked, docking, dead or in the escape sequence (`PlayerEntity.m:2243-2256`).
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `src/sim/combat/stellar.ts` | **NEW** | `stellarContacts(world, player, combat, layout)` → `HitRecord[]` of kind `"stellar"`, source `PLANET_ID` or `SUN_ID` (`ids.ts:38-39`). Candidates are the in-flight player and every live entity with `canCollide` (`entity.ts:327-333`): ships, pods and plates, never wrecks. Skips a ship whose `nav.behaviour === "LAND_ON_PLANET"` against the planet. The radii are `layout.planet.radius` (radius_km × 10, `layout.ts:150`) and `layout.sun.radius`. A ship's radius is `entity.radius`, the player's the compiled constant already used for steering. No chain gate is needed: overlapping spheres always share a z run of `collision-chain.ts`, because the ±2r extents overlap (research flag: confirm with one fixture). |
-| `src/sim/combat/ledger.ts` | MODIFIED | `HitRecord.kind` widens to `"laser" \| "scrape" \| "stellar" \| "heat"` (`:131-141`). `"stellar"` bypasses shields and is lethal for any live target: the energy is set to 0 and the victim collected with killer = source, which `killShip`'s `creditOf` turns into `NO_ENTITY`. It produces no `HitReaction` (not an offence). On the player it sets `outcome.playerDeath = { damage: "planet" \| "sun" }`. |
-| `src/sim/combat/step.ts` (`resolveShots`) | MODIFIED | Calls `stellarContacts` after `resolveCollisions` and before `stationScrapes` (`:1243-1253`), only when the world was stepped. It is **not** gated on `CombatOptions.collisions`, which is the octree opt-in: stellar contact must be on in every production bundle. The browser-test bundle keeps traffic off, so it is unaffected. |
-| `src/sim/events.ts` | MODIFIED | `PlayerDeathCause.damage` widens to `"laser" \| "scrape" \| "stellar-planet" \| "stellar-sun" \| "heat"` (the exact names are the plan's choice), `:63-66`. Not hashed. |
-| `src/app/session/event-router.ts`, game-over overlay | MODIFIED | The death text and cause per new kind. Oolite shows no culprit for a stellar or heat death. |
-| `src/sim/npc/behaviours/land.ts`, `src/sim/world/departure.ts` | Unchanged, but **pinned** | The landing stand-in retires at `distance + r < R` (`land.ts:20-23`), which lies inside the contact sphere. The landing exemption is what keeps planet landings alive. In Oolite the planet is always `e1` for the ships in its slab, because its lower edge sorts first, so the exemption always applies. |
-| `src/sim/world/population/repop-places.ts` | Unchanged, but **checked** | Planet launches spawn 250 m above the surface (`:44-47`). Any launched hull with a collision radius of 250 m or more would die on its first tick, as in Oolite. Pin it with a test over the catalogue. |
-
-**Burnt-out wreck explosion (todo):** in the same area. `killShip`'s wreck branch (`kill.ts:198-203`) pushes a new **render-only** `wreckExploded { position, radius, velocity }` event. It does not reuse `shipDestroyed`: `traffic-run.ts:605` counts `shipDestroyed`, and a kill event carries a killer and moves the tally. Route it to `dockFeedback` beside `shipDestroyed` (`event-router.ts:1020-1035`) and add it to `ROUTED_EVENT_KINDS` (ends at `:173`) and `EVENT_KIND_SUBSCRIBER` (`:183-217`).
-
-**Torus live buoys (todo):** `nearestSurfaceDistance` (`flight/torus.ts:53-71`) takes the `ShipField`, which `stepFlight` already receives, and reads `ShipField.buoy(key)`. Same flight-step area, no hash risk while the buoys are pristine.
-
-### 3.2 Cabin heat: sun, air friction, heat damage, Heat Shielding
-
-**Oolite** (`PlayerEntity.m:2468-2476`, `2627-2676`): `external_temp = SUN_TEMPERATURE (1250) × R²/d²`. `air_friction = 0.5 × airResistanceFactor`, where the factor is `1 − trueAlt` inside 5 km (`kMesosphere = 10 × ATMOSPHERE_DEPTH`, `OOPlanetEntity.m:82`, `515-568`) and 0 outside. Each update the cabin gains `flightSpeed × air_friction × dt / insulation`, then heats toward `external_temp` (factor `SHIP_INSULATION_FACTOR` 0.00175) or cools. Above 256 the ship takes `takeHeatDamage(dt × temp)`. The heat shield adds `oolite_heat_insulation_strength` while it is fitted and not damaged (`oolite-equipment-control.js:230-239`).
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `src/sim/combat/constants.ts` | MODIFIED | `EXTERNAL_TEMPERATURE = 0` (`:199`) goes. Add `SUN_TEMPERATURE`, `SHIP_INSULATION_FACTOR`, `MESOSPHERE_M`, and the heat-shield strength as a compiled fact, never a literal. **This fires the sun-proximity tripwire.** |
-| `src/sim/combat/shields.ts` | MODIFIED | `coolCabin` (`:226-237`) becomes the full port, with the facts `{ externalTemp, airFriction, insulation, speed }`. `routeDamage`'s laser heat (`:160-180`) reads the insulation fact in place of `PLAYER_HEAT_INSULATION`. A new `routeHeatDamage` splits half to each shield, then energy. |
-| `src/sim/combat/heat.ts` | **NEW** | Pure functions: `sunHeatFactor(position, layout)` (`alt1`), `airFriction(position, layout)`, `playerInsulation(equipment, damaged)`, `npcTemperatureStep(...)`. Shared by the player, the NPCs and the fuel scoop: sun heat and skimming both read `alt1`, and a skimming gate written on a different formula would drift. |
-| `src/sim/combat/step.ts` (`stepPlayerCombat`) | MODIFIED | Calls the new cabin step in `launching \| inFlight` (`:316-318`), **not** in `escapePod` (`PlayerEntity.m:2658`). Over 256 it pushes a `"heat"` record onto a new `heatRecords` output, which `stepSim` hands to `resolveShots`, as `stationScrapes` is handed today. |
-| `src/sim/flight/step.ts` `StepOptions` | MODIFIED | A per-step `heatInsulation` derived by the app from the equipment and damaged lists, read-only (pattern T-04-19). Or compute it in the sim from `options.equipment` plus a damaged set. The plan decides; the app-derived fact is the smaller change. |
-| `src/sim/world/entity.ts`, serialize, snapshot, sanitize | MODIFIED (v6) | `Entity.temperature` (pristine 60, segment `;tmp:`), heated by laser hits (`ShipEntity.m:11433-11439`, factor `mass > 400000 ? 200000/mass : 0.5`), by the sun and by nothing else. An NPC over 256 takes heat damage. FIDELITY row 262 ("NPC cabin temperature ... not compiled") is retired. |
-| `src/sim/world/step.ts` | MODIFIED | `stepShipHeat` in the update phase, per live ship over the length snapshot. Research flag: Oolite applies NPC heat damage immediately inside `update:` (`ShipEntity.m:2270-2273`), and the immediate kill there is `getDestroyedBy:nil` (`:11690-11697`). Recommended: queue a `"heat"` record for the tick's ledger (one damage path, FOUND-19). The one-tick-phase shift is invisible at 120 Hz. Record it in FIDELITY if the plan keeps it. |
-| `src/app/hud-model.ts`, `src/app/hints.ts` | MODIFIED | The CT gauge already reads `cabinTempGauge` (`shields.ts:250`), and the alert condition already reads the heat level (`sim.ts`, `playerAlertCondition`). New: the **ALT first-use hint** (todo `2026-11-18-wire-the-hud-altitude-bar`), which explains the bar once the altitude matters. |
-| `src/sim/player/outfitting.ts`, F3 screen | MODIFIED | `EQ_HEAT_SHIELD` purchasable (already in `equipment.json:193`). Check that it is damageable and repairable (Phase 19 sets). |
-
-### 3.3 Fuel Scoops skim fuel at the sun (player)
-
-**Oolite** (`PlayerEntity.m:2639-2651`): with a fuel scoop, `alt1 > 0.75` (d < 1.155 R) and fuel below capacity, `fuel_accumulator += dt × flightSpeed × 0.010 / fuelChargeRate`, with one unit per whole value and the message "Fuel Scoop active". The real time spent there is the heat budget.
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `src/sim/combat/state.ts` | MODIFIED | `PlayerCombatState.fuelAccumulator` (0..1, pristine 0, optional `\|fuel:` part in `serializeCombat` `:504-543`), reset on launch. |
-| `src/sim/combat/step.ts` or `heat.ts` | MODIFIED | The skimming step inside the bookkeeping, after recharge and before the cabin step, in Oolite's order. It reads `options.hyperspace.fuel` (current fuel) and the scoop fitting (`options.combat.scoop`, live from the profile, `sim-driver.ts:376-378`). It posts `fuelScooped { amount: 1 }` per unit and `fuelScoopActive` once per tick for the HUD countdown message. |
-| `src/sim/events.ts`, `event-router.ts` | MODIFIED | Two new event kinds. `fuelScooped` goes to a new `fuelFlow` subscriber (the profile commit, as `hyperspaceFlow` does at `hyperspace-controller.ts:280-316`). `fuelScoopActive` goes to `hudMessages`. |
-| `fuelChargeRate` | Constant | 1.0 for the player: `ShipEntity.m:7002-7014` returns 1.0 unless the mass differs from the player's own base mass (`MASS_DEPENDENT_FUEL_PRICES`), so it is a literal, not compiled data. |
-
-NPC sun-skimming stays a recorded cut (`configurations.ts:670-688`, FIDELITY row 241). With NPC heat ported, the populator's sun lane already keeps ships outside 3 R (`placement.ts:215-231`). Between 3 and 3.54 R an NPC heats toward at most 139, below 256, so no NPC dies of heat in ordinary play. It is still a hashed change: the acceptance runs move.
-
-### 3.4 Close-range sun rendering
-
-Render only. The todo `2026-11-30-sun-close-range-corona-geometry` gives the design: ring geometry pulled toward the eye by `r²/d`, the disc as a flat fan, `drawStarGlare` as a full-screen tint through rule P of `src/render/exposure.ts`.
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `src/render/bodies/sun.ts` | MODIFIED | Plane and sphere replaced by a `BufferGeometry` with the centre and five rings, rebuilt from `d` each frame or in a vertex shader. The basis is built by hand (no `lookAt` pole flip). |
-| `src/render/bodies/sun-glare.ts` or a new `star-glare.ts` | NEW or MODIFIED | The second overlay, drawn after the direct-vision glare (`Universe.m:4663-4664`). |
-| `src/render/sync.ts` | MODIFIED, **order pinned** | Placement before `scene.sun.update` (`:119-121`), now load-bearing. Add the test the todo asks for. |
-| `tests/render/sun.test.ts`, FIDELITY E-230 | MODIFIED | Re-pins. Validation against a headless-Oolite capture at 2, 3 and 4 R (`tools/oolite-reference/run-remote.sh`). |
-| `tests/guards/sun-proximity-tripwire.test.ts` | **RETIRED** | Retired in the change that ports the geometry, as the todo requires. If the geometry lands first, the heat phase meets no guard. |
-
-Load the `render-skills-pointer`, `threejs-shaders` and `threejs-postprocessing` skills when planning this phase (AGENTS.md "Agent skills").
-
-### 3.5 Player escape pod
-
-**Oolite** (`PlayerEntity.m:5806-5925`, `2678-2737`):
-
-- On a double press of Escape with `EQ_ESCAPE_POD`, the player launches. The rescue time is drawn at launch (`43200 + 5400 × (ranrot & 127)` s, up to 8 days). A doppelganger of the player's ship drifts on (nullAI, `CLASS_NEUTRAL`, roll `0.2 × (randf − 0.5)`). The player becomes the capsule: moved down and back, velocity = doppelganger velocity + 15 up − 90 forward, thrust 0. `EQ_ESCAPE_POD` is removed, the bounty set to 0, the cargo removed, the energy set to 25.
-- For 10 s (`ESCAPE_SEQUENCE_TIME`) the player is still a valid target (`ShipEntity.m:8638-8656`) but takes no damage (`PlayerEntity.m:5609`), cannot collide and does not heat.
-- Then the doppelganger explodes and the player `enterDock`s at the main station with the clock advanced. Equipment other than the pod stays: the "replacement ship" is the same ship.
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `src/sim/commands.ts` | MODIFIED | `{ kind: "ejectEscapePod" }`. |
-| `src/input/keyboard.ts` | MODIFIED | `eject` has no command today (`:73-76`). Add the double-press tracking at 0.20 s on the **input** clock (`KEY_REPEAT_INTERVAL`, `PlayerEntityControls.m:1439-1462`). The sim sees one command, so determinism holds. Gated in the app on owning the pod. |
-| `src/sim/flight/state.ts` | MODIFIED | `FlightMode` gains `"escapePod"` (`:23`). New optional fields `escapeTicks` and `escapeShip` (doppelganger id) are printed in `serializeFlight` (`:175`) only while not pristine (the module rule: existing lines never edited). |
-| `src/sim/flight/sanitize.ts` | MODIFIED | Repairs the new mode and fields. |
-| `src/sim/flight/step.ts` | MODIFIED | Drains `ejectEscapePod` only `inFlight` with `options.equipment.has("EQ_ESCAPE_POD")` (T-04-19 pattern). Moves the pose and sets the drift, posts `escapePodLaunched { rescueSeconds }`, steps `"escapePod"` (drift only, no attitude, speed, torus or dock), and at 0 sets `mode = "docked"` with the docked pose and posts `docked { via: "escapePod", clockDelta: rescueSeconds }`. Widen `via` at `events.ts:111`. |
-| `src/sim/player/escape-pod.ts` | **NEW** | `stepPlayerEscape(combat, world, player, events)`, called by `stepSim` after `stepPlayerCombat`, in the place where `stepPlayerJettison` puts pods into the world (`sim.ts:222`). On `escapePodLaunched` it spawns the doppelganger, clears `combat.hold`, sets `standing.legalStatus = 0`, drops the ident lock, sets energy to 25 and zeroes the shot timers. It is the only sim module that knows the sequence. The rescue draw is stateless, `forkSeed(worldSeed, tick, "rescue")`, as `dockFineDraw` is. |
-| `src/sim/sim.ts` | MODIFIED | The world step runs in `"escapePod"` too (`:213`). The jettison, fleeing and scoop steps stay `inFlight` only. |
-| `src/sim/combat/ledger.ts` | MODIFIED | A record on the player in `"escapePod"` is skipped, as for a dead player (`PlayerEntity.m:5609`). |
-| `src/sim/combat/collide.ts`, `stellar.ts` | Unchanged | `gatherColliders` takes the player only `inFlight` (`collide.ts:458-461`), so the pod is never a collider. |
-| `src/sim/world/view-impl.ts` | MODIFIED | `scannerBody` keeps the player in pod mode as a target (`:593-601`; Oolite: valid). The player's body radius becomes the capsule's while in the pod (research flag: what steering reads). |
-| `src/sim/combat/step.ts` (`stepPlayerCombat`) | MODIFIED | A `docked` with `via: "escapePod"` still runs `dockReset` (`:270-275`). |
-| `src/app/session/event-router.ts` stationFlow, `station-controller.ts` | MODIFIED | On `escapePodLaunched`: the HUD message (Oolite `escape-sequence`), the profile commit dropping `EQ_ESCAPE_POD` and the flight manifest (cargo lost). On `docked` via `"escapePod"`: the ordinary docked path (`:466-516`) with an empty hold, no fine (legal status 0), and the rescue message. The docked autosave writes the post-rescue state. |
-| `src/app/session/render-driver.ts`, `launch-camera.ts`, HUD | MODIFIED | Forward view locked, no laser HUD, ident off. The doppelganger is drawn as an NPC. |
-| `src/app/session/save-controller.ts`, `persistence/autosave.ts` | MODIFIED (guards) | `"escapePod"` is an in-flight mode: never saved (format 7 is docked only). A reload during the 10 s returns to the last docked save, as any in-flight reload does today. Drop the unused `SaveControllerDeps.syncEconomyProbe` here (todo, same file). |
-| Content | NEW | The `escape-capsule` hull (model `oolite_escape_capsule.dat` and four textures, not vendored yet), its octree and mass for the player's capsule radius, and the doppelganger record (decision 6). Provenance in `NOTICE`/`ASSETS.md`, `CHECKSUMS.sha256`. |
-
-Research flag: the doppelganger explodes on the rescue tick, but the world is torn down at docking (`worldLifecycle` handles `docked`). So the explosion has no observable effect: Oolite also docks the player in the same update. Recommended: kill it through `killShip` on the rescue tick before the world goes, or record in FIDELITY that it vanishes with the world. Either way, nothing is drawn.
-
-### 3.6 NPC escape capsules, rescue fee and bounty
-
-**Oolite:**
-
-- A non-lethal laser hit leaves a ship with `energy < max/8` (or `< 64` and `< 2 × hit`). If it carries `EQ_ESCAPE_POD` (from the record's fuzzy `has_escape_pod`, `ShipEntity.m:340-341`), it abandons with a 25 % chance (`:11569-11572`).
-- `launchEscapeCapsule` launches one pod with the crew, who inherit the ship's legal status (`:10808-10850`). Extra passenger pods follow when `has_escape_pod > 1`. The pod is `dumpItem`ed (the jettison kinematics), carries `slaves × 1` and runs `oolite-shuttleAI.js` (flee, dock at a station, land on the planet).
-- The abandoned ship becomes a hulk: nullAI, `CLASS_CARGO`, thrust halved (at most 5), out of its group, escorts released (`:11589-11625`), `isDerelict` true.
-- A scooped capsule's crew is settled at docking (`processEscapePods`, `PlayerEntityContracts.m:61-140`): an insurance fee of `10 × insuranceCredits`, a bounty of `(5 + government) × legalStatus` with a keyed government draw, or 1 t of slaves.
-
-| Module | New / modified | Change |
-|--------|----------------|--------|
-| `tools/oolite-ingest/convert/npc-ships.ts`, `ships-npc.json` | MODIFIED | Compile `has_escape_pod` (a fuzzy number), `escape_pod_role` and `escape_pod_model`, now cut (`npc-ships.ts:386`). Add the `escape-capsule` record (role, AI `oolite-shuttleAI.js`, `CLASS_CARGO`, energy 25, recharge 2, speed 50, thrust 5). The 20-seed run is needed after any change to `ships-npc.json` (AGENTS.md). |
-| `src/sim/world/entity.ts` + serialize, snapshot, sanitize, spawn | MODIFIED (v6) | `escapePods` (remaining count, pristine = the stateless roll, so print only when used; or a `podsUsed` bit), `derelict: boolean` (pristine false, `;hulk:`), `crew: Rescuee \| null` on a capsule (`{ legalStatus, insuranceCredits, nameSeed }`, `;crew:`). `podCommodity`/`podAmount` are now also set on a capsule ship (today "only on cargo entities", `entity.ts:225-234`). |
-| `src/sim/world/view-impl.ts` | MODIFIED | `equipment(id, "EQ_ESCAPE_POD")` answers from the roll and the remaining count (today `false`, `:1112-1115`, FIDELITY E-194). `isDerelict` reads `derelict`. |
-| `src/sim/ai/priority/helpers.ts` | MODIFIED | `isDerelict` = wreck **or** hulk (`:798-801`; Oolite `isHulk`). This changes `isAggressive` and the police scan (`conditions-law.ts:87`). |
-| `src/sim/combat/ledger.ts` | MODIFIED | The abandon roll in the laser branch for a non-lethal hit on a live ship with a pod left. It uses a stateless keyed draw, `forkSeed(worldSeed, id, tick, recordIndex)`, and never the entity's `combat` stream: a new consumer of an existing stream shifts every later draw of that ship. Output `outcome.abandons: EntityId[]` in ledger order. |
-| `src/sim/world/abandon.ts` | **NEW** | `abandonShip(world, id, events, debris)`: launches the capsule(s) through the `ejectPod` kinematics of `src/sim/world/eject.ts` under the `debrisAdmitted` gate (`debris.ts:282`). A refused spawn leaves the ship un-abandoned, as Oolite's `NO_TARGET` does. It then makes the hulk: `ai = null`, `scanClass = "CLASS_CARGO"`, `derelict = true`, `groupId = 0`, escorts released (`./group-members.ts`, `./escort-order.ts`). Called from `resolveShots` before the kills loop. It posts `shipLaunchedEscapePod` to the ship's own AI **before** its AI is removed (section 6, R5). |
-| `src/sim/ai/priority/trees.ts`, `conditions-*`, `configurations.ts`, `registry.ts` | MODIFIED | The shuttle tree (`oolite-shuttleAI.js`, 99 lines): `conditionHostileStationNearby`, `conditionHasSelectedStation`, `conditionSelectedStationNearby`, `conditionHasSelectedPlanet`, `configurationSelectShuttleDestination`, plus the existing `behaviourDockWithStation`, `behaviourLandOnPlanet` and `behaviourFleeCombat`. The `escapepod` comms role. `responseComponent_standard_shipLaunchedEscapePod` (`oolite-priorityai.js:5579-5589`). The cut `conditionScannerContainsEscapePods` (E-368) goes live. |
-| `tests/guards/ai-reachability.test.ts` | MODIFIED | The manifest lists `shipLaunchedEscapePod` with producer `none` (`:1059`). It gains a producer. |
-| `src/sim/combat/scoop.ts` | MODIFIED | `canScoop` accepts `scanClass === "CLASS_CARGO"` **and** a cargo type: kind `"cargo"`, or a capsule ship with a pod commodity (`:146-147`). A hulk has no cargo type and is never scoopable (`ShipEntity.m:11193-11196`). |
-| `src/sim/economy/cargo.ts` `HoldPod`, `combat/state.ts` | MODIFIED | `HoldPod.crew?: Rescuee`, printed in the `hold:` part only when present (pristine-omit). An NPC hold (`npc-hold.ts`) may hold a capsule too (police scoop). |
-| `src/sim/law/rescue.ts` | **NEW** | `settleRescuees(hold, government, draw)` → `{ credits, slaves, messages }` for the docking flow, a pure port of `processEscapePods`. |
-| `src/app/session/event-router.ts` (`docked`) | MODIFIED | Before `unloadHold()` (`:469`): take the capsules out of the hold, pay the fees and bounties to `profile.credits`, add the slaves, then merge the rest. The save never sees a crew record. |
-| Messages | MODIFIED | `scoop-captured-character`, `scoop-rescued-character`, `scoop-got-slave` at capture (`ShipEntity.m:11319-11336`). The capsule's `cargoScooped` event carries `rescue: "captured" \| "rescued" \| "slave"`. |
-| Character generation | NEW, data-heavy | The crew name (`%R` plus the `nom` key, `OOCharacter.m:150-180`), legal status and insurance (`:184-205`, `castInRole` `:220-260`). It needs the description RNG (`seed_RNG_only_for_planet_description`). Research flag: `nameSeed` stored, name derived at display time in the app (the name is UI text, the numbers are sim state). |
-
----
-
-## 4. Data flows that change
-
-### 4.1 Fuel (new direction: sim → profile in flight)
+## Recommended Project Structure
 
 ```
-profile.fuel ──(per step)──► buildStepOptions.fuel ──► stepPlayerCombat
-                                                         │ fuelAccumulator (hashed)
-                                                         ▼
-router.dispatch ◄── fuelScooped{1} ◄─────────────── events
-   │
-   └─► fuelFlow: profile.fuel += 1 (capped at 70) ──► next step reads it
+src/sim/combat/
+├── missile/
+│   ├── launch.ts        # requests -> spawn, one path for player and NPC
+│   ├── blast.ts         # detonation -> HitRecord[]
+│   └── constants.ts     # fuse ticks, launch speeds (values from compiled content where they exist)
+├── ecm.ts               # blast list, pulses, notices
+└── pylons.ts            # player missile state machine, target memory
+src/sim/npc/track-missile.ts
+src/render/bodies/plumes.ts
 ```
 
-Only hyperspace wrote fuel before, through `hyperspaceJumped.fuelCost`. The order is safe because the router dispatches after every step (`sim-driver.ts:394`) and the options are rebuilt every step.
+**Rationale.** The blast and the launch each have two producers (player, NPC) and one consumer, so they must not live in the player or NPC folders. Missile steering stays beside `track.ts` because `BEHAVIOUR_ROUTES` already routes `INTERCEPT_TARGET` there. Missile hulls need no new render file: `render/bodies/npc-ships.ts` instances any spec key with a loaded model.
 
-### 4.2 Escape pod (one command, two ends of the sequence)
+---
+
+## 2. The missile as an entity
+
+### 2.1 Kind and class
+
+Keep `"missile"` apart from `"ship"`. Escort, hold, departure, repopulation, recharge and heat code all filter on `kind === "ship"`, and a missile must stay out of nearly all of it. In several places the code already expects the kind:
+
+- hostile to its target by kind: `sim/combat/alert.ts:187`, `sim/world/view-impl.ts:802` `[R]`;
+- never avoids collisions: `sim/npc/avoid.ts:76`; accuracy 0 to 10: `sim/npc/enter.ts:228` `[R]`;
+- weighed in the docking corridor: `sim/world/departure.ts:984-999` `[R]`;
+- **mass-locks the torus** already, because `CLASS_MISSILE` is not in `NON_LOCKING_SCAN_CLASSES` (`sim/world/ship-field.ts:76-84`), as in Oolite (`PE:3057`) `[R]`.
+
+### 2.2 Data
+
+From `shipdata:2680-2721` (standard) and `:2053-2084` (hardened) `[R]`: energy 5, recharge 0, speed 750, thrust 250, pitch 8, roll 10, unpiloted. Script values: blast power 180, radius 32.5 m, shaping 0.1, proximity 25 m, range 30,000 m. The hardened one adds `_ecmProofMissileResponse`.
+
+`content/generated/ships.json` already holds both records with these values (`:6133-6138`, `:7611-7615`), but the models and textures are **not** in `third_party/oolite` `[R]`. Needed: `oolite_missile.dat`, `oolite_missile_hardhead.dat`, their two diffuse textures and `oolite-exhaust-blur.png`. All exist in the checkout. Each needs a `NOTICE`/`ASSETS.md` row and a checksum.
+
+### 2.3 References and existing fields it reuses
+
+| Need | Field | New? |
+|---|---|---|
+| Launcher | `ownerId` (`PLAYER_ID` allowed) | no |
+| Target | `nav.targetId` | no |
+| Range flown | `odometer`, written for trees that read it (`sim/npc/flight.ts:244-246`). It counts forward flight only, as Oolite's `distanceTravelled` does (`SE:2687-2697`) | no; the tree joins `readsOdometer` (`ai/priority/odometer.ts:59`) |
+| Fuse, 0.25 s | `spawnTick`: 30 ticks | no |
+| Launch velocity | `velocity` | no |
+| Aft-launch correction | one AI param entry | vocabulary only |
+
+The fuse belongs in `canCollide` (`sim/world/entity.ts:406-412`): Oolite's `canCollide` is false for a missile younger than 0.25 s (`SE:1858-1876`) `[R]`. The function takes only the entity today, so it needs the tick. Its callers are the laser candidates, the ident scan, the colliders and the collision chain, so an unfused missile also cannot be shot or locked, as in Oolite.
+
+### 2.4 Life in the tick
+
+| Step | Where | Note |
+|---|---|---|
+| Launch | after everything moved, before the first drain | Oolite adds the missile during the launcher's update and first updates it next frame `[I]`. An index at or above `n` (`step.ts:216`) gives the same |
+| Steering | steer loop | `behaviours/intercept.ts` already posts `shipAchievedDesiredRange` before it moves, as `SE:3817-3827` `[R]` |
+| Drift | `stepShipDrift` (`drift.ts:230`) | must accept the kind: the launch velocity is braked by 5 x thrust x dt |
+| Proximity | first drain (`:325`) | the handler asks for a blast |
+| Blast | `resolveShots` | section 3 |
+| Death | `killShip` in the kills loop | ascending victim id, as today |
+
+**Divergence D1.** Oolite detonates inside the missile's own update, before that frame's move. Wegolite's handler runs after the move, at most one tick of flight later (about 6 m at 750 m/s, against a 32.5 m blast radius). Take the blast position from the pose at the moment the range event was posted, or record the difference. Measure before choosing.
+
+### 2.5 The AI
+
+A `missile` tree with the six priorities of `mAI` `[R]`: out of fuel, self-destruct; spread (its flag is off by default, so it never runs); launch evasion; has target, intercept, reconsider 5; intercept coordinates (only after a cloak, which Wegolite does not have: cut); otherwise self-destruct.
+
+- Handlers: `shipAchievedDesiredRange`, `shipHitByECM`, `shipTargetLost` (`pAI:5669-5775`). `shipHitByECM` is **missing** from the event vocabulary in `sim/ai/types.ts`; append it.
+- `trackPrimaryTarget` must branch to `missileTrackPrimaryTarget` (`SE:9356-9466`). The cut is recorded at `sim/npc/track.ts:346-347` `[R]`.
+- A dedicated missile step was considered and rejected: it would have to repeat the event drains, the reconsider clocks, fault containment and the snapshot codec.
+- A launched missile needs a non-AI fallback. If its module faults, `invoke` sets `ai = null` (`step.ts:1070-1075`) and nothing would ever remove it. Kill a missile with no AI at the next tick.
+
+### 2.6 Every site that needs a decision
+
+The compiler will not find these, because they compare `kind` with a literal. The missile phase must walk the list and leave a test per "yes".
+
+| Site | Missile? | Why |
+|---|---|---|
+| `combat/step.ts:882` laser candidates | yes | it can be shot down (energy 5) |
+| `combat/collide.ts:522` colliders, `:724` corridor box | yes | ordinary `collideWithShip` `[R SE:11013]` |
+| `combat/ledger.ts:389` stellar, `:544` target gate, `:548` hit heat | yes | the ledger's comment at `:387` already asks for it |
+| `combat/ident.ts:109` `isTargetableEntity` | yes | the player may lock a missile |
+| `world/drift.ts:230` | yes | launch velocity |
+| `world/debris.ts:1163-1165` blast push | yes | a ship to Oolite |
+| `world/kill.ts:204` | own branch | section 3.4 |
+| `world/contacts.ts:71` | yes, new contact kind | cyan on the scanner (`SE` `missile_color`) `[R]` |
+| `world/retire.ts:53`, `departure.ts` (ship loops), `escort-order.ts`, `requests.ts:206` | no | not a pilot |
+| `departure.ts:1270` jump blockage | yes | Oolite tests every ship (`SE:12498-12531`); harmless, the mass is tiny |
+| `combat/step.ts:600, 657` recharge, cooling | no | recharge 0, no weapon |
+| `combat/ledger.ts` `creditedKiller`, `kill.ts` `creditOf` | no | the source is the launcher, a ship |
+
+---
+
+## 3. The blast, the ledger and the one kill path
+
+### 3.1 Formula `[R SE:7599-7665, src/Core/Universe.m:5862-5868]`
+
+- Reach: `min(32.5 * sqrt(180), 25,600)`, about 436 m, measured to the target's hull surface (the range test adds the collision radius).
+- `d = (distance - radius) / 32.5`; `local = 180 + 0.1 * v`, with `v` the relative speed times the cosine between the missile's velocity and the direction to the victim, capped at +1000; damage is `local`, divided by `d^2` when `d > 1`.
+- It hits every ship in reach except the missile itself: the launcher, other missiles, pods, buoys, the station and the player.
+
+### 3.2 Entry into the ledger
+
+`World.missileEnds` is a new transient queue: id, `blast` or `plain`, pose and velocity. It is empty at the tick boundary and never hashed, like `fireQueue`. **The first request per missile wins**, so a proximity detonation and an ECM hit in one tick give one end.
+
+`resolveShots` builds the records after the laser records and before `resolveCollisions` (`combat/step.ts:1541-1552`), in ascending missile id and then Oolite's sorted order of victims. A missile with a queued end is no collider in that pass. Which of a laser hit and a detonation comes first in Oolite depends on update order: measure.
+
+New `DamageKind` `"missile"` (`sim/events.ts:71`). A record carries `source` = launcher and `sourcePosition` = the missile, so the shield side is right.
+
+| Behaviour | Same as laser? | Evidence |
+|---|---|---|
+| Player: `routeDamage`, internal damage only while energy remains | yes | `PE:5599-5697` `[R]` |
+| NPC hit heat | yes | `takeEnergyDamage` heats for every energy hit, `SE:11431-11440` `[R]` |
+| Offence broadcast, owner filter, abandonment roll | yes | `SE:11452-11482` `[R]` |
+| `shipAttackedOther` when the player is hit | **no**: Oolite tells the missile, not the launcher | `PE:5630-5644` `[R]` |
+| `laserFired`, near miss, missed-shot counter | no | laser only |
+
+`HitReaction.kind` is the literal `"laser"` (`ledger.ts:215`) and `react()` drops every other kind, so this is a real change and not a new case label. `postCombatReactions` merges near misses by **ascending aggressor** (`combat/step.ts:1101-1115`). Blast reactions must be handled after that merge, or a launcher with a low id reorders the events.
+
+### 3.3 Who gets the kill
+
+The launcher, through the existing `creditedKiller`. A launcher that left the world credits nobody, matching Oolite's cleared owner `[I]`. The player's reward path needs nothing new. A missile shot down by the player **counts as a kill with no bounty**: `countsAsKill` defaults to yes (`SE:1529`) and `collectBountyFor` excludes only cargo, buoys and rocks (`PE:6042-6081`) `[R]`. Shooting one is no offence, because `CLASS_MISSILE` is not in the broadcast list (`SE:12289`, already so in `sim/world/offence.ts:68-75`) `[R]`.
+
+### 3.4 Death
+
+Every end goes through `killShip`, which today only marks a non-ship dead. Add a missile branch: `notifyKill`, one render event with the pose, the ordinary momentum blast. **Only a detonation deals energy damage.** A missile that is shot, rammed or hit by ECM just explodes, so there is no chain reaction.
+
+**Research flag.** Oolite's `becomeExplosion` can throw wreckage for any hull with a non-zero `n_alloys` (`SE:8040-8068`), and no missile override was found. A missile may therefore leave wrecks `[I]`. Settle it in the reference before porting or cutting it, because it also affects the entity count.
+
+---
+
+## 4. Launch
+
+### 4.1 One path `[R SE:10558-10676]`
+
+Refused before `missile_launch_time`, with no load, no target, or a target beyond scanner range. The missile starts at the launch position with the ship's orientation, `velocity = forward * (flightSpeed + 250)` and `speed = 150`. Then `shipFiredMissile` goes to the launcher and `shipAttackedWithMissile(missile, launcher)` to the target.
+
+- Drain order: the player first, then ascending launcher id.
+- Both events are posted before the first drain, so the target reacts in the same tick.
+- **A full store refuses the launch and keeps the missile.** `spawnEntity` returns a failure without consuming an id. The profile must lose the pylon only on the `missileLaunched` event.
+- Requests made by handlers in `drainAiEventsNow` are discarded, as for `fireQueue` (`step.ts:1192`). No Oolite handler launches a missile; the sites are all in steering. Self-destruct and ECM requests can come from handlers, so `missileEnds` and the ECM timer must **not** be cut back there. An end queued after `resolveShots` has built its records must survive to the next tick, or that drain needs its own flush. Decide in the plan.
+
+### 4.2 NPC decision `[R SE:10521-10531]`
+
+`considerFiringMissile` draws one random number per update at each site. With `rhs = 3.2 / dt` (384 at 120 Hz) it fires when `missiles > (1 + rand % rhs) * 16 * (energy/max)^4`. A ship at full energy never fires. Because `rhs` scales with `1/dt`, the rate per second barely depends on the frame step `[I]`; measure to confirm.
+
+Sites cut today: `npc/behaviours/attack-evade.ts:17,150,319`, `attack-close.ts:18,273,562`, `attack.ts:20`, `flee.ts:13`. Follow the `fire`/`fireAft` pattern: an optional `ctx.fireMissile` that exists only for an opted-in pilot (`step.ts:914-944`). **The draw comes from the ship's `combat` stream, so it shifts every later draw of that ship.** Take it only when the ship carries a missile; otherwise every golden moves for nothing.
+
+---
+
+## 5. ECM as a tick event
+
+**Oolite** `[R src/Core/Entities/OOECMBlastEntity.m]`: four pulses 0.5 s apart from the point where the ECM was fired, at 1/4, 2/4, 3/4 and 4/4 of 25,600 m. Pulses stop if the firing ship dies. Every ship in reach, the firing ship and its own missiles included, gets `shipHitByECM` and then `noticeECM`.
+
+**Design.** `World.ecmBlasts`: owner, position, start tick, pulses left. Hashed, omitted when empty, bounded. Integer ticks: pulses at +60, +120, +180, +240. Oolite counts down in floating point, so its pulse may fall one frame later: measure.
+
+**Order in the tick.** `stepEcm` runs after `stepMissileLaunches` and before the first drain:
+
+1. NPC and station timers that are due start a blast (ascending id, station first).
+2. Existing blasts pulse, in list order; victims in ascending id.
+3. The drain delivers. A standard missile explodes in the same tick; a hardened one draws from its own `ai` stream (10 % affected per pulse, half of those detonate, `mAI` `_ecmProofMissileResponse`).
+
+A missile launched in the tick of a pulse is already in the store, so it can be hit. A missile whose proximity event was posted by steering is ahead of the ECM event in the queue, so it detonates.
+
+**Deliver `shipHitByECM` only to missiles.** No other handler reads it `[R pAI, the only registration is :4967]`. Apply `noticeECM` directly: a ship with accuracy at or above `ISNT_AWFUL` whose first missile is a standard one waits at least 2 s before its next launch (`SE:10704-10713`). This keeps a pulse from spending the tick's shared AI event budget on ships that ignore it.
+
+**Reaction timers.** `fireECM` in the AI waits `(12 - accuracy) / 4` seconds, one timer at a time (`pAI:416-433`) `[R]`. The timer runs apart from the thinks, so store a due tick. The pattern exists: `launchEndTick` is a priority AI entry that a per-tick pass checks (`departure.ts:760-773`). Do the same with an `ecmDueTick` entry. The station has no AI component, so its due tick goes on `StationRecord`.
+
+**The player.** Needs `EQ_ECM`. A key press starts a blast when none is in operation. The drain is 20 energy per second for 2.5 s (`PE:2540-2551`, `src/Core/Entities/PlayerEntity.h:270-271`), about 50 units, and it stops with "ECM system deactivated (no energy left)." at zero energy. The 2.5 s drain outlives the 2 s of pulses; keep both numbers. The key is level-triggered (`PEC:1425-1433`), so holding it fires again when the last one ends.
+
+---
+
+## 6. Player state and ownership
+
+### 6.1 What lives where
+
+| State | Home | Why |
+|---|---|---|
+| Missile type per pylon | **profile** (`sim/player/profile.ts:67`) | bought, sold, saved |
+| Status (safe, armed, locked), active pylon, target per pylon | **PlayerCombatState** | flight only, holds entity ids |
+| Target memory: 16 ids and an index | **PlayerCombatState** | same |
+| ECM ticks left, injectors on | **PlayerCombatState** | flight only |
+| Equipment (`EQ_ECM`, injectors, targeting) | profile, passed as facts | existing rule |
+| Anything new in `FlightState` | **nothing** | `serializeFlight` is in every pinned golden |
+
+All new combat fields are optional segments after `hold:` in `serializeCombat` (`sim/combat/state.ts:604`), omitted when pristine, cleared by `dockReset`, `launchReset` and the jump. No entity id may survive a world boundary.
+
+### 6.2 Pylons
+
+`missiles: number` becomes four slots, each a missile key or empty. **Slots, not a compact list:** in Oolite a fired missile leaves a gap until the pylons are tidied at the dock (`PE:5028`, `:10386-10413`), and the HUD and the active index refer to positions `[R]`. Saves are docked only, so the save holds the tidied list.
+
+The flow copies fuel:
+
+1. `CombatOptions` carries the slots, built from the profile for each step (`app/session/step-options.ts:473`).
+2. The sim launches and posts `missileLaunched` with the slot.
+3. The router commits the profile right after that step (`sim-driver.ts:444`), so the next step already sees the empty slot.
+
+Count consumers to change: `outfitting.ts:266-293, 438-449, 549-590, 640-681`, `ui/station-model.ts:1067-1163`, `app/probe.ts:300`, `sim/sim.ts:724`, `persistence/autosave.ts:129, 210`. Removal refunds one `missilePrice` for all today (`station-controller.ts:234-241`); two types need a price per type.
+
+`EQ_ECM`, `EQ_FUEL_INJECTION` and the targeting items have damage probability 1 in `equipment.json`, so each joins `DAMAGEABLE_EQUIPMENT_KEYS` (`outfitting.ts:141`) in the phase that gives it an effect. `tests/guards/damageable-equipment.test.ts` and `damaged-equipment-in-use.test.ts` watch this.
+
+### 6.3 Targeting
+
+Oolite has one primary target shared by ident and missile mode. Keep `identTarget` as that target and add the missile status beside it; do not make a second lock.
+
+- `updateIdentTarget` (`combat/ident.ts:383`) acquires only while ident is engaged. It must also acquire while a missile is armed (`PE:3693-3747`).
+- `EQ_MULTI_TARGET`: selecting the next pylon keeps each pylon's own target; without it the old pylon loses its target (`PE:5051-5098`).
+- `EQ_TARGET_MEMORY`: `addTarget` stores 16 slots, `+` and `-` step through them (`PE:10794-10908`).
+- `EQ_SCANNER_SHOW_MISSILE_TARGET`: HUD only. It switches the frame around the target on (`drawTargetReticle:`, `equipment_required`, `Resources/Config/hud.plist:8`) `[R]` and seems to turn that frame red when the crosshair is on target `[I]`. **Conflict: Wegolite already draws a frame for every ident lock, free** (`app/session/render-driver.ts:1002`; PROJECT.md Key Decisions, "The ident frame", which names it a Wegolite addition). Sold as it is, the item would do almost nothing. Owner question: take the frame away from pilots without the item, as Oolite does, or keep it and sell only the red colour and the text. Recommended: Oolite's rule, decided before phase 40 and best in phase 36.
+- "Target lost." belongs in the same change, since it edits the same function. Oolite drops a destroyed or vanished target silently and prints only for one carried out of range and for an invalid pylon target (evidence in the todo). Two pinned cases in `tests/sim/combat/ident.test.ts` (`:435`, `:723`) name the todo.
+- **`EQ_INTEGRATED_TARGETING_SYSTEM`, out of scope:** it needs both of the last two items (`equipment.json` `requires_equipment`) and is read in one HUD place (`src/Core/HeadUpDisplay.m:2495`). Once those exist it is a HUD addition with no new sim state.
+
+### 6.4 Injectors
+
+`[R PEC:1110-1155, PE:2760-2800]` While the key is held, with injectors fitted, fuel above 0 and no torus: accelerate to 7 x maximum speed at 7 x the usual rate and burn 0.25 fuel units per second. The speed keys do nothing meanwhile.
+
+| Part | Where | Watch |
+|---|---|---|
+| Speed | new branch in `stepSpeed` (`flight/speed.ts:36-59`) before the "above maxSpeed" branch | the facts arrive through `StepOptions`; the held key is an optional `ControlIntent` field like `fire` |
+| Slowing down | the existing branch at `:43` | uses `torus.lastFactor`, which is 1 when no torus has run (`flight/state.ts:164`). Oolite brakes at factor 32 (`HYPERSPEED_FACTOR`), so the ramp would be 32 times too slow |
+| Drift brake | `flight/step.ts:444` | the factor above `maxSpeed` becomes 7 while injecting |
+| Burn | `stepPlayerCombat`, beside the skim (`combat/step.ts:383-394`) | shares `fuelAccumulator` with the skim; post one `fuelBurned` per unit |
+| Accumulator bound | `combat/state.ts:155-175` | the doc asks CBT-21 to revisit the lower bound 0 |
+| Fuel commit | router, mirror of `addScoopedFuel` (`outfitting.ts:255`) | also in the Node replay helpers that handle `fuelScooped` (`tests/helpers/tick-script.ts`) |
+| Readers of "faster than maxSpeed" | `app/session/render-driver.ts:749` (`atHyperspeed`), `combat/jettison.ts:66`, `ai/priority/helpers.ts:833` | each currently means torus; check one by one |
+
+---
+
+## 7. World snapshot v7 and save v8
+
+### 7.1 The complete field set, one bump
+
+| Owner | Field | Pristine | Used by phase |
+|---|---|---|---|
+| Entity | `missiles`: ordered keys, at most 32 (`max_missiles` cap) | empty | NPC |
+| Entity | `nextMissileTick` | 0 | NPC |
+| Entity | `hasEcm` | false | NPC |
+| World | `ecmBlasts[]` | empty | ECM |
+| StationRecord | `ecmDueTick` | absent | NPC |
+| Priority AI entries | `ecmDueTick`, `launchAdjust` | 0 | NPC, missile |
+| Vocabulary | tree id `missile`, event `shipHitByECM`, spec keys `missile`, `ecm-proof-missile` | none | missile |
+
+- `hasEcm` must be stored: pirates and others are **awarded** ECM by the populator (`oolite-populator.js:1832, 1974, 2007`), so a stateless roll like `npcHasScoop` cannot answer it `[R]`.
+- Entity segments go after `facc`, the last one today. World and station segments go at the end of their lines. A world without these fields then hashes byte for byte as before, and no golden moves in the bump phase.
+- `WORLD_SNAPSHOT_VERSION` is at `sim/world/snapshot.ts:178`. Its doc block (`:141-177`) records the rule: a field found missing later is an owner amendment inside version 7, never a second bump. World snapshots are not persisted, so nothing migrates.
+- Follow the v2.5 precedent and add a seams guard that names the phase owing each unused field (`tests/guards/v25-seams-tripwire.test.ts`).
+
+### 7.2 Save
+
+`SAVE_VERSION` 7 to 8 (`persistence/save.ts:79`). `missiles` becomes an array of at most four keys from {`EQ_MISSILE`, `EQ_HARDENED_MISSILE`}. Both keys stay forbidden inside `equipment` (`RETIRED_COUNT_KEYS`; add the hardened one).
+
+**Cost of the break:** there has been no migration since Phase 19, so a v7 save reads as `corrupt`, is backed up once and is cleared by New game (`:435-440`). The owner accepts this. Do it once, in the first phase: later phases add only ordinary equipment keys, which need no bump.
+
+---
+
+## 8. The NPC side
+
+### 8.1 Loads
+
+`missiles` and `maxMissiles` are compiled (`content/schemas/ship-npc.ts:280-284`). **Not compiled yet:** `has_ecm` (a probability; `yes` for the police Viper and all three station types), `missile_launch_position`, `missile_load_time`, `missile_role` `[R shipdata]`.
+
+At spawn Oolite chooses each missile with one draw: above 0.8 any ship with the role `missile`, otherwise `EQ_MISSILE` (`SE:3433-3487`) `[R]`. So about one in ten is hardened `[I]`. `_setMissiles` (`oolite-populator.js:2301-2318`) then removes or hardens some, one draw per standard missile.
+
+Give both their own appended tags in `population/streams.ts` (codes are append-only, `:33-41`). Other fields of the same ships then keep their values. Cut sites: `population/table.ts:214-220`, `traders.ts:128`, `pirates.ts:240, 300, 458, 566, 582`, `police.ts:121, 169, 196`. Repopulated and station-launched ships use the same draft (`spawn.ts:562, 1073`); check both.
+
+### 8.2 The tripwire, condition by condition
+
+`tests/guards/npc-missiles-tripwire.test.ts`:
+
+| Condition | First tripped by | Action |
+|---|---|---|
+| (b) member in `entity.ts` | snapshot v7 phase | amend: a declared member is allowed while no spawn path fills it |
+| (f) count declared while `D29_MISSILE_TERM` stands | snapshot v7 phase | same amendment |
+| (e) missile or ECM action named in `sim/ai/**` or the control | missile phase | amend: allow the missile tree's own calls by name |
+| (a) read of `missiles` in `sim/` | NPC phase; also the player's facts if they reuse the name | retire. Until then name the player's fact `pylons` |
+| (c), (d) view answers `EQ_MISSILE`, `EQ_ECM` | NPC phase | retire; `view-impl.ts:1158-1160` reads the entity |
+
+**Do not port the D-29 term early.** With the real test (capacity above 0 and none left, `OOJSShip.m:3779-3782`) and every load still 0, every armed ship would count as low on supplies and change its behaviour. The term, the loads and the retirement of FIDELITY E-194 and E-341 belong in one plan.
+
+### 8.3 Responses already cut and waiting
+
+| Handler | State | Site |
+|---|---|---|
+| `shipAttackedWithMissile`, standard | ported but for `fireECM` | `ai/priority/responses.ts:492-525` |
+| `helpRequestReceived`, standard and escort | ECM branch cut | `:405`, `:1053`, `:1076` |
+| `shipFiredMissile` | ported, no producer | `:533-543` |
+| Station `shipAttackedWithMissile`, `shipFiredMissile` | fall to `default` | `world/station-responder.ts:306-357` |
+| Station help request against a missile | cut | `:483-501` |
+| Fleeing a missile | ported | `conditions-combat.ts:79, 130-134` |
+
+FIDELITY E-373 covers the station cuts; it is only half retired, because the cascade part stays out.
+
+---
+
+## 9. Population, cap, scanner, compass, torus
+
+- **Cap.** `MAX_ENTITIES` 256, population ceiling 152 (`world/limits.ts:418, 433`). The 104 places between hold debris, launches and now missiles. A missile lives at most about 40 s (30 km at 750 m/s) `[I]`. No reserve is needed; the refusal rule of section 4.1 covers a full store. Measure the peak in the anarchy scene, because missiles also make the debris gate (`debris.ts:296`) close sooner.
+- **Scanner.** A new contact kind, cyan, checked before hostility (`SE` `scannerDisplayColorForShip`, `CLASS_MISSILE`) `[R]`. `npcContacts` must include the kind; `app/hud-model.ts:159` maps it.
+- **Compass.** No change: a missile is never a compass target.
+- **Mass lock.** Already right. An incoming missile will drop the player out of the torus, which players will notice.
+- **Alert.** Already red for a missile aimed at the player (`alert.ts:186`).
+- **Collisions.** Two missiles of one salvo can collide or kill each other by blast. Oolite says so itself (`mAI`, the comment on the spread flag) and leaves it.
+
+---
+
+## 10. Render, HUD and input
+
+**Hulls.** Two more spec keys in `bodies/npc-ships.ts`: one instanced draw per primitive each. The loader works by key (`app/npc-models.ts`), but `trafficModelGlb` looks only in the ship and debris catalogues, so the missile models need an entry there. `prefetch` must include them, or the first missile is invisible.
+
+**Draw calls.** Budget 80 (`tests/e2e/helpers/budgets.ts:25`); the largest measured scene is 42 and the analytic estimate is 55 (`docs/PERFORMANCE.md:174, 261`) `[R]`. Two hulls, one plume batch and one ECM or blast effect should stay near 60 `[I]`.
+
+**Variant instancing todo.** Its trigger, "a later phase adds render keys", fires in this milestone. It was written when the budget was 50. Recommend: re-measure `tests/e2e/anarchy.spec.ts` on the test machine in the missile phase, leave the work deferred if the count stays inside 80, and reword the trigger to "exceeds the budget".
+
+**Plumes.** One batched mesh for every plume in the scene. Exhaust positions are already in `ships-client.json`. `src/Core/Entities/OOExhaustPlumeEntity.m` samples a trail every 0.05 s, so the render layer needs a history per ship, but **contacts carry no entity id by rule** (`world/contacts.ts:8-14`). Either derive the trail from the current speed and turn rate, or add an opaque per-world key to the contact. This is the main open question of that phase. The contact also needs the ship's speed factor. The flicker uses random numbers: keep them in the render layer.
+
+**HUD.** `render/hud/draw.ts:1296-1298` draws four fixed icons, three loaded. Replace with the real slots, the active one and the status colours (`src/Core/HeadUpDisplay.m:2348-2480`). LT bar colours (`2026-12-17-lt-bar-colours`) touch the same file.
+
+**Keys.** No conflict in flight `[R input/actions.ts]`: `u` is already `untarget` on KeyU, `r` is `ident`, and KeyY is bound only in the dock and save screens.
+
+| Key | Action | Type |
+|---|---|---|
+| t | arm and lock mode | command |
+| Shift+T | target incoming missile | command; add to `SHIFT_REQUIRED_ACTIONS` as `rotateCargo` does. The brief does not list it, but Oolite has it (`PEC:1380-1390`) |
+| y, m | next pylon, launch | command |
+| u | existing `untarget`; now also safes the missiles | command |
+| + and - | target memory | command |
+| e, i | ECM, injectors | held, `ControlIntent` |
+
+New ids go at the end of `ACTION_IDS` so stored custom bindings win. With `precision` on Control, Ctrl with `+`, `-` or `t` reaches the browser (zoom, new tab).
+
+**Events and texts.** `missileLaunched`, `missileDetonated` and `ecmFired` are declared with no producer (`sim/events.ts:279-285`) `[R]`. `missileLaunched` carries the missile, shooter and target but **no pylon slot**: add an optional one for the player. Texts from `descriptions.plist:517-531`: "Incoming missile.", "Missile locked onto [target].", "[weaponName] armed.", "Missiles on safety.", "ECM system activated.", "Fuel injection engaged.", "Witchdrive fuel exhausted."
+
+---
+
+## Architectural Patterns
+
+### Pattern 1: Request now, act at one drain point
+
+**What:** steering, thinks and commands push onto a transient `World` queue; one step empties it in a fixed order.
+**When:** launches, missile ends. Already used by `fireQueue`.
+**Trade-off:** an action can land one step later than in Oolite, but the order never depends on who asked first.
+
+```typescript
+// after stepNpcDumps, before the first drainAiEvents
+const requests = [...world.launchQueue].sort((a, b) => a.launcher - b.launcher);
+world.launchQueue.length = 0;
+for (const request of requests) launchMissile(world, request, tick, events);
+```
+
+The sort puts the player first because `PLAYER_ID` is 100 and dynamic ids start at 101 (`sim/world/ids.ts:61-63`).
+
+### Pattern 2: The profile owns, the sim reports
+
+**What:** facts go in through `StepOptions`, an event comes out, the router commits before the next step.
+**When:** pylons and injector fuel.
+**Trade-off:** the sim cannot spend two units in one tick without tracking it. At 0.25 units per second and one launch per press this does not matter.
+
+### Pattern 3: Pristine-omit fields behind one bump
+
+**What:** every new field is optional in the hash text and absent at its default.
+**When:** all of section 7.
+**Trade-off:** the field list must be right in the first phase. A miss needs an owner amendment.
+
+## Data Flow
+
+### A player missile
 
 ```
-Escape ×2 (input clock) → ejectEscapePod → stepFlight: mode escapePod
-   → escapePodLaunched{rescueSeconds}
-       ├─ stepPlayerEscape: doppelganger spawn, hold cleared, standing 0
-       └─ app: drop EQ_ESCAPE_POD + flight manifest, HUD message
-1200 ticks of world stepping (the player is an untouchable target)
-   → docked{via:"escapePod", clockDelta}
-       ├─ stepPlayerCombat: dockReset
-       └─ app stationFlow: docked screen, no fine, autosave
+t -> armMissile -> pylons: ARMED -> updateIdentTarget finds a ship -> LOCKED
+m -> launchMissile -> stepPlayerCombat checks LOCKED -> World.launchQueue
+  -> stepMissileLaunches: spawn, missileLaunched{slot} -> router empties the slot
+  -> target hears shipAttackedWithMissile in the same tick
+  -> steering posts shipAchievedDesiredRange -> handler -> missileEnds{blast}
+  -> resolveShots: records -> applyLedger -> killShip(missile), killShip(victims)
 ```
 
-### 4.3 NPC capsule life cycle
+### An ECM answer
 
 ```
-laser hit (ledger) ─ roll ─► outcome.abandons ─► abandonShip
-    ├─ capsule(s): kind ship, role escape-capsule, crew, shuttle AI
-    └─ hulk: derelict, CLASS_CARGO, no AI (still a collider and a target)
-capsule ─► shuttle tree ─► dock (retireShip "docked") | land (retireShip "landed")
-        ─► scooped (player or police) ─► HoldPod{crew} ─► docking: settleRescuees
-        ─► shot / rammed / stellar ─► killShip (debris by the cargo rule)
+shipAttackedWithMissile -> handler -> ecmDueTick = tick + (12 - accuracy)/4 s
+  -> stepEcm at the due tick: World.ecmBlasts += blast
+  -> pulses at +60 .. +240: shipHitByECM to missiles, noticeECM to ships
+  -> missile handler -> missileEnds{plain} -> killShip, no damage around it
 ```
 
----
+## Scaling Considerations
 
-## 5. Hash, snapshot and save impacts
+| Scale | What matters |
+|---|---|
+| A duel | nothing |
+| Full anarchy, 152 ships | blast is a linear walk per detonation, ECM a linear walk per pulse: both small beside the collision pass |
+| Store near 256 | launches refused, debris gate closed; must be deterministic, not fast |
 
-| Artifact | Change | Bump? | What re-pins |
-|----------|--------|-------|--------------|
-| World snapshot (`WORLD_SNAPSHOT_VERSION`, `snapshot.ts:155`) | `temperature`, `derelict`, `escapePods`/`podsUsed`, `crew`; capsule `podCommodity` and `podAmount` on a ship | **5 → 6, once**, in a foundation phase (Phase 15 / 21 precedent; Key Decisions rows at PROJECT.md lines 319-320). Later phases add no field. | `tests/golden/world/inert-*.json` only if a pristine value prints; with pristine-omit and pristine 60 they should not move. Snapshot codec tests. |
-| Entity hash line (`serialize.ts:157`) | New optional segments `;tmp:`, `;hulk:`, `;pods:`, `;crew:` | Covered by the v6 bump | Pristine-omit keeps every existing golden. A golden moves only when a fight heats a ship (lasers now heat NPCs). |
-| Flight hash (`serializeFlight`) | Mode value `"escapePod"`, optional `escape=` line | No version (pinned text unchanged while pristine) | `tests/golden/world/flight-hash-pins.json` must stay green untouched: that proves the pristine-omit. |
-| Combat line (`serializeCombat`) | `\|fuel:` part, the `hold:` crew suffix, the insurance cabin facts (the facts themselves are not hashed) | No version | Combat goldens stay while pristine. Cabin temperature curves near the sun are new behaviour. |
-| Save (`SAVE_VERSION = 7`, `save.ts:78`) | None expected. `EQ_ESCAPE_POD` and `EQ_HEAT_SHIELD` are equipment keys, the clock bound is `MAX_SAVE_CLOCK_DELTA = 1e12` (`:157`), and the capsules are settled before the manifest | **No bump** | Check the equipment allow-list holds both keys. If the plan saves `escape_pod_rescue_time` (an OXP hook), that would be a bump: do not. |
-| Events (`SimEvent`) | `escapePodLaunched`, `fuelScooped`, `fuelScoopActive`, `wreckExploded`, `shipAbandoned`; widened `docked.via` and `PlayerDeathCause` | Not hashed | `ROUTED_EVENT_KINDS` / `EVENT_KIND_SUBSCRIBER` typecheck (`event-router.ts:157-217`). |
-| Content artifacts | `ships-npc.json` (+capsule, +doppelganger, +pod fields), hulls/octree, debris layer?, models and textures | Content drift check | `assets:check`, `check:dist`, CHECKSUMS, NOTICE/ASSETS. |
+1. **First limit:** draw calls and the plume history, not the simulation `[A]`.
+2. **Second:** AI events per tick, if every ECM pulse went to every ship. Section 5 avoids it.
 
----
+## Anti-Patterns
 
-## 6. Determinism and cadence risks
+### A missile as a `"ship"` with a special class
+**Why wrong:** `src/sim` compares `kind` with `"ship"` on 53 lines, and most would pick it up: escorts, holds, departures, repopulation counts. **Instead:** the `"missile"` kind and the list in 2.6.
 
-| # | Risk | Mitigation |
-|---|------|------------|
-| R1 | **Node replay vs live split on fuel.** The tick replay (`tests/helpers/tick-script.ts`) builds options with a fixed fuel and routes no events. In the sun the live session stops scooping at 70 while the replay keeps accumulating, so the combat line diverges. | The replay helper applies `fuelScooped` to its own fuel, as the router does. Add a parity test of live vs replay in the sun. |
-| R2 | **New draws shifting old streams.** The abandon roll, the rescue time, the doppelganger roll, the crew generation and the capsule launch kinematics would each move every later draw of a shared stream. | Stateless keyed forks only (`forkSeed`/`mix32`, the pattern of `npcHasScoop`, `dockFineDraw`, `stationRandomFor`). No new draw on `Entity.rng.combat` or `.ai`. A guard test: a fight with pods disabled hashes as before. |
-| R3 | **Entity id churn.** Every capsule and doppelganger takes the next id, so after the first abandonment all later ids shift. | Expected and deterministic. It explains why the traffic run's R8 seeds move, which is not a bug. Note it in the plan's acceptance record. |
-| R4 | **Lasers now heat NPCs.** Every fight writes the `;tmp:` segment. | Accept it: it is the reason for the bump. Re-pin any combat golden once, with measured cause (the standing approval for twin hash re-pins covers v2.4 only, so re-check whether it extends to v2.5). |
-| R5 | **AI event lost on abandonment.** Oolite delivers `shipLaunchedEscapePod` synchronously, before `setAITo:nullAI`. Wegolite queues AI events and drains later (`drainAiEventsNow` in `resolveShots`). If `abandonShip` nulls the AI first, the event is dropped, and the `oolite_eject` comms line and the self-destruct timer never run. | Deliver it inline (the D-21 inline self-delivery) or keep the AI until after the drain, with a `pendingNull` flag. Research flag for the capsule phase. |
-| R6 | **Ledger order.** Oolite applies NPC heat in `update:`, a stellar contact in `manageCollisions`, and lasers on the spot. Wegolite applies all of them in one ledger after the world step. | Fix one record order (laser, collision, stellar, station scrape, heat) and document it. Deterministic at every cadence because it is a per-tick order. |
-| R7 | **Discrete contact at torus speed.** At 1024× the player moves about 90 m per tick near the planet. | Tunnelling is impossible against a radius of tens of km. A ship crossing a 250 m launch band is covered by Oolite's same discrete test. No action. |
-| R8 | **Float precision of `alt1`.** `R²/d²` with d about 1e8 m is fine in float64. Oolite mixes double (`sun_zd`) and float (`ship_temperature`). | Follow the existing "exact port in float64" rule of `shields.ts`, and `Math.fround` where the C stores float (as `land.ts` does). Record which. |
-| R9 | **Heat-shield fact derived by the app.** A damaged shield changes the insulation in the next step. | Per-step read-only fact, as for `scoop` (`sim-driver.ts:376-378`). Same-tick changes come from the ledger's internal damage, which already defers to the next step for the scoop. |
+### Damage applied where the missile detonates
+**Why wrong:** it bypasses the ledger's order, reactions and death handling. **Instead:** records only.
+
+### A second lock for missiles
+**Why wrong:** Oolite's one primary target drives ident, missiles, alert and the threat assessment; two would drift apart. **Instead:** `identTarget` plus a status.
+
+### Reading pylons from the combat state
+**Why wrong:** two owners of the load; a refused commit would duplicate or lose a missile. **Instead:** the facts of the step.
+
+### Loads first, ECM later
+**Why wrong:** the supplies term, the responses and the station handlers all assume both. The tripwire exists for this. **Instead:** one phase.
 
 ---
 
-## 7. Which acceptance runs to rerun
+## Integration Points
 
-AGENTS.md rules: the 20-seed run after `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json`. The collisions variant after `src/sim/combat/**` or the collision and avoidance code. The traffic run (about 35 min) after `src/sim/npc/**` or `src/sim/world/**`. `test:oolite-src` at every phase close. The detectors and thresholds are frozen: changing them needs the `Detector-change-approved-by-owner` trailer.
+### Internal boundaries
 
-| Phase (section 8) | 20-seed | Collisions variant | Traffic | Notes |
-|-------------------|---------|--------------------|---------|-------|
-| Foundation (v6 fields, content) | **yes** (`ships-npc.json`, world) | yes (combat state types) | **yes** | Expect identical results: every field is pristine. That is the proof. |
-| Sun rendering | no | no | no | Render only. `verify-full` plus the remote GPU check. |
-| Stellar contact + wreck signal + torus | yes (world, kill) | **yes** (`src/sim/combat/**`) | **yes** (NPCs can now die at the planet: pirates launched from the planet, landers) | Check that R6/R7 have no new failure mode from planet deaths. Count `wreckExploded` separately from `shipDestroyed`. |
-| Heat (player + NPC) | yes (world step) | **yes** | **yes** (lasers heat NPCs) | R8 hash moves, which is expected. |
-| Sun skimming | no (player-only, combat state) | yes | no | Unit and parity tests (R1). |
-| Player escape pod | yes (world: doppelganger spawn) | **yes** (ledger skip, colliders) | yes | Browser story: eject, wait 10 s, docked, clock advanced. |
-| NPC capsules | **yes** | **yes** | **yes** (abandonment in every fight, the shuttle AI, police scoop) | The largest behaviour change of the milestone. Compare the abandonment and capsule counts against headless Oolite (`tools/oolite-reference/run-remote.sh`). |
+| Boundary | Communication | Note |
+|---|---|---|
+| Steering to launch | `ctx.fireMissile?.()` | optional; absent, nothing draws |
+| AI handler to blast | new control call, then `missileEnds` | first request wins |
+| World to combat step | `missileEnds`, `ecmBlasts` | transient; hashed |
+| Sim to profile | `missileLaunched`, `fuelBurned` | one commit per event |
+| World to render | contacts, no ids | plume history is open |
 
-The debris reserve: `POPULATION_DEBRIS_RESERVE = 104` (`limits.ts:402`) is measured per kill by `tests/sim/world/population/debris-reserve.test.ts`, with W = 21. A capsule is spawned at abandonment, not at the kill, but a fight now adds 1 to n capsules per ship. With W = 22, 13 + 4 × 22 = 101 still rounds to 104. Recompute it in the capsule phase; do not assume.
+`snapshotWorld` must refuse non-empty `launchQueue` and `missileEnds`, as it does `fireQueue`.
 
----
+### Frozen harness
 
-## 8. Suggested build order
+The 20-seed run never passes `collisions`, `internalDamage` or `ejection`. Missile content must arrive as another optional fact, so an absent one leaves the run identical. Decide in the NPC phase whether the run then turns missiles on. Changing thresholds or detectors needs the owner's trailer.
 
-```
-P27 Foundation ──┬──► P29 Stellar contact ──► P30 Heat ──► P31 Sun skimming
-                 │           ▲                   ▲
-P28 Sun render ──┼───────────┼───────────────────┘ (tripwire: P28 before P30)
-                 │           │
-                 └──► P32 Player escape pod (needs P29) ──► P33 NPC capsules
-                                                                   │
-                                          P34 Milestone acceptance ◄┘
-```
+### Where Wegolite diverges
 
-1. **Phase 27, Foundation: one snapshot v6 bump and the v2.5 content.**
-   - Builds: every new entity field, pristine and unused; `FlightMode "escapePod"` in the type, the sanitiser and the hash only; the widened `HitRecord.kind`, `PlayerDeathCause` and `docked.via`; the content compile (the `escape-capsule` record, model and textures vendored with provenance, `has_escape_pod`/`escape_pod_role`, the doppelganger record per decision 6, the heat-shield strength, and the player's capsule hull).
-   - Why first: the Phase 15 and Phase 21 lesson (pitfall C2). A field added piecemeal means a second bump and golden churn.
-   - Exit: every golden, the flight pins and all three acceptance runs green **unchanged**.
-
-2. **Phase 28, Close-range sun rendering.** Independent of the sim, so it can run in parallel with 27. It must close before Phase 30 starts, because the tripwire fires on the first heat token. It retires the tripwire.
-
-3. **Phase 29, Stellar contact.**
-   - Builds: `stellar.ts`, the `"stellar"` ledger record, the death causes and the game-over text, the landing exemption pin, the planet-launch radius check.
-   - Small todos in the same files: the **burnt-out wreck explosion** signal (`kill.ts`, `event-router.ts`) and the **torus live buoys** (`flight/torus.ts`, `flight/step.ts`).
-   - Why before heat: heat damage reuses the same ledger widening and the same death-cause plumbing. Dying at the planet and the sun is also the base case the pod exists for.
-
-4. **Phase 30, Heat.**
-   - Builds: `heat.ts`, the player cabin model (sun and air friction), the `"heat"` ledger record, the heat shield at F3, NPC temperature (laser heat, sun heat, heat damage), the HUD and the **ALT first-use hint** (the hint table, now that the altitude kills).
-   - Depends on: 28 (tripwire), 29 (record kinds, death causes), 27 (`Entity.temperature`).
-
-5. **Phase 31, Sun fuel skimming.**
-   - Builds: `fuelAccumulator`, `fuelScooped` and `fuelScoopActive`, `fuelFlow`, the replay parity (R1).
-   - Depends on: 30. Same `alt1` function, and skimming without heat would be a free refuel: the heat is the cost Oolite intends.
-   - Small enough to merge into Phase 30 if the roadmapper prefers fewer phases.
-
-6. **Phase 32, Player escape pod.**
-   - Builds: the input double press, the eject command, the `escapePod` mode in `stepFlight`, `escape-pod.ts`, the doppelganger, the rescue `docked`, the app flows (equipment and cargo loss, no fine, messages), purchase at F3, save guards. The **`syncEconomyProbe` drop** goes here (`save-controller.ts`).
-   - Depends on: 27 (mode, content), 29 (the threat the pod answers, and the pod and doppelganger behave correctly at the planet).
-   - Why before the NPC capsules: the capsule model, the hull, the `dumpItem` launch kinematics (shared with `eject.ts`) and the in-hold rescue record are first exercised by the player's own pod.
-
-7. **Phase 33, NPC escape capsules.**
-   - Builds: the abandon roll, `abandon.ts` (hulk), the shuttle priority tree and the comms role, the `isDerelict` widening, scoop acceptance, `HoldPod.crew`, character generation, `settleRescuees` at docking, police scoop (E-368 live), the AI-reachability guard update, the debris-reserve recompute.
-   - Depends on: 32 (shared capsule content and launch path), 29 (capsules land, dock or crash), 30 (a hit heats the hulk).
-
-8. **Phase 34, Milestone acceptance.** All three acceptance runs, `verify-full`, `test:oolite-src`, browser stories (death at the planet, overheat at the sun, skim to full, eject and rescue, scoop a capsule for a fee), and comparisons against headless Oolite.
-
-**Phase ordering rationale:**
-
-- Fields before consumers (one bump).
-- The render prerequisite before the heat (a tripwire, owner decision 2026-11-30).
-- Death plumbing before the things that die (heat, pod).
-- The player's pod before the NPC capsules (the shared content and launch path, with the simpler single-actor case first).
-
-**Research flags per phase:** P29 (chain-order proof for the landing exemption). P30 (Oolite's update order for NPC heat against collisions, R6; the low-altitude planet look, section 9). P32 (the player radius in the pod, the doppelganger record decision, the explosion on the rescue tick). P33 (R5 AI event delivery, character name generation with the description RNG, the capsule's debris on death, comparison against headless Oolite). P27, P28 and P31 follow standard patterns.
+| # | Divergence | Reason |
+|---|---|---|
+| D1 | Blast position up to one tick late | event drain after the move |
+| D2 | Launch when all ships have moved, in id order | one drain point |
+| D3 | ECM pulses on exact ticks | integer clock |
+| D4 | A full store refuses a launch | cap 256 against Oolite's 2,048 |
+| D5 | Spread and intercept-coordinate priorities cut | off by default; no cloaking |
+| D6 | `shipHitByECM` not delivered to ships | no handler reads it |
 
 ---
 
-## 9. Anti-patterns
+## Suggested build order
 
-### A1: Planet and sun as octree colliders
+Phase numbers continue from 33. Each phase is as small as its consumer allows.
 
-**What people do:** push them into `gatherColliders` so "collisions" covers everything.
-**Why it's wrong:** `collideWithShip` would apply mass and closing-speed damage and a rebound off a body of planetary mass, and there is no octree for a planet. Oolite destroys outright.
-**Do this instead:** a separate sphere pass that queues `"stellar"` records.
+| Phase | Content | Needs | Why here |
+|---|---|---|---|
+| **34. Snapshot v7, save v8, content** | Section 7 fields with no producer; typed pylons and hardened missile in profile, save and F3; vendored missile assets; `has_ecm`, launch position, load time; tripwire (b), (f) amended; seams guard | none | the only bump, both formats at once; goldens must not move |
+| **35. Missile flight and blast** | Entity, tree, tracking, launch path, blast records, kill branch, the 2.6 list, hull drawing and scanner blip; launched only by tests. Draw calls re-measured | 34 | everything else needs a working missile |
+| **36. Player missiles** | Pylon state, t, Shift+T, y, u, m, HUD icons, messages, "Target lost.", LT bar colours | 35 | first visible result; no NPC fires back |
+| **37. ECM and the player's E.C.M.** | Blast list, pulses, both missile responses, energy drain, key e | 35 | the NPC phase needs it; testable against the player's own missiles |
+| **38. NPC missiles and ECM** | Loads, launch decision, responses, station handlers, timers, D-29 term, tripwire retired | 35, 37 | must be one phase (8.2) |
+| **39. Player injectors** | Section 6.4 | 34 | independent; may run beside 35 to 38 |
+| **40. Targeting equipment** | Multi-targeting, scanner targeting, target memory | 36 | extends its state |
+| **41. Exhaust plumes** | Plume layer for player, NPCs and missiles | 35, 39 | missile hulls and the injector look |
+| **42. Milestone acceptance** | Reruns of the acceptance, traffic and ejection runs, browser stories, FIDELITY walk | all | |
 
-### A2: Fuel or legal status changed directly by the app in flight
+**Order constraints.** 34 first, always. 37 before 38, never after. 36 and 37 can swap or run side by side, but both edit `combat/step.ts` and `combat/state.ts`. 39 is the best filler if the missile chain waits.
 
-**What people do:** let the HUD flow add fuel or clear the bounty when it sees the pod launch.
-**Why it's wrong:** the NPC AI reads the standing in the same tick (`npc.playerLaw`), and the replay does not route events. A profile mirror would split the hash (v2.4 decision 3).
-**Do this instead:** the sim writes `standing`. The profile changes only through committed events (fuel, equipment, cargo).
+**Folded todos.**
 
-### A3: A new `EntityKind` for capsules or hulks
+| Todo | Phase | Reason |
+|---|---|---|
+| `v2.5-test-gaps` | 34 | the todo asks for the first phase that touches `sim/world/`; raise the `ai-cadence` timeout first |
+| `companion-run-docked-floor` | before 38 | the floor must be fixed and committed alone before any run, and 38 is the first phase likely to force one |
+| `target-lost`, `lt-bar-colours` | 36 | same files |
+| `ship-exhaust-plumes` | 41 | |
+| `npc-variant-family-instancing` | 35, measure only | trigger fires; see section 10 |
 
-**What people do:** add `"capsule"` and `"hulk"` kinds.
-**Why it's wrong:** it ripples through the snapshot, the sanitiser, the view kinds, the render layers and the pod-kind tripwire. Oolite models both as ships with a scan class and flags.
-**Do this instead:** kind `"ship"` with `role`, `scanClass`, `derelict` and `crew`.
+### Which phases need deeper research
 
-### A4: Killing the player from the heat step
-
-**What people do:** call `killPlayer` inside `stepPlayerCombat` when the energy reaches 0 through heat.
-**Why it's wrong:** it breaks DEATH-01's single call site after the kills and the push (`step.ts:1347-1352`).
-**Do this instead:** a `"heat"` record, so the ledger's outcome is the one place that decides death.
-
-### A5: Drawing gameplay from wall-clock input timing
-
-**What people do:** let the sim decide the double press of Escape by elapsed ticks between key events.
-**Why it's wrong:** frame cadence would change the outcome.
-**Do this instead:** keep the double press in the input layer (as Oolite uses `NSDate`), and send the sim one command.
-
-### A6: Exploding the doppelganger "for the player to see"
-
-**What people do:** delay the rescue so the explosion is visible.
-**Why it's wrong:** Oolite explodes it in the same update as `enterDock`. A visible explosion is a divergence that needs a FIDELITY row and reviewer agreement.
-**Do this instead:** keep Oolite's timing.
-
-Out of scope, but a risk to name for FEATURES and PITFALLS: flying low enough to feel air friction (below 5 km over a planet of 50-70 km collision radius) shows the planet at a range Wegolite has never been tuned for. Expect noise, atmosphere-shell and depth artefacts. Oolite also tints the sky inside the atmosphere (`setSkyColorRed`, `OOPlanetEntity.m:555-559`). This needs its own owner scope decision.
-
----
-
-## 10. Internal boundaries
-
-| Boundary | Communication | Notes |
-|----------|---------------|-------|
-| `stepFlight` ↔ world | read-only `ShipField` (now also the torus buoys) | `stepFlight` still never mutates the world. The doppelganger spawn is `stepSim`'s (`escape-pod.ts`). |
-| `stepPlayerCombat` → `resolveShots` | `ShotRequest[]`, `stationScrapes`, **new `heatRecords`** | Same hand-off pattern as the slot scrapes. |
-| `stepWorld` → `resolveShots` | NPC heat records via an accumulator (as `heatDeathPush` and `captures` are, `sim.ts`) | The world step never applies damage itself. |
-| ledger → `resolveShots` | `LethalHit[]`, `outcome.playerDeath`, **`outcome.abandons`** | Abandonments run before the kills. |
-| sim → app | `escapePodLaunched`, `docked{via:"escapePod"}`, `fuelScooped`, `fuelScoopActive`, `wreckExploded`, capsule `cargoScooped` | Routed through `EVENT_KIND_SUBSCRIBER`. A typecheck failure on a missing route is the guard. |
-| app → sim | per-step facts: `equipment` (pod, heat shield, scoop), `fuel`, `heatInsulation`, the damaged list | Read-only, never in a command (T-04-19). |
-| dock flow (app) ↔ `settleRescuees` (sim, pure) | function call before `unloadHold` | Credits and slaves go to the profile. The crew never reaches the save. |
-| render ↔ sim | events only (`wreckExploded`, `shipDestroyed`), the world view for the doppelganger and capsules (NPC model registry by spec key) | The sun geometry reads only the camera and the layout. |
+| Phase | Depth | Questions |
+|---|---|---|
+| 35 | **deep** | order of detonation against lasers and movement; missile wreckage (3.4); tracking oracle; a launcher hit by its own blast |
+| 38 | **deep** | launch rate against the reference; load and ECM draws per role; effect on the soak runs |
+| 41 | **medium** | trail history without entity ids; blending in the HDR route; cost at 152 ships |
+| 37 | light | pulse tick; order of pulse against launch |
+| 39 | light | slow-down ramp; readers of "above maximum speed" |
+| 34, 36, 40, 42 | none or light | known patterns |
 
 ---
 
-## 11. Open questions for the roadmapper and the owner
+## Not verified
 
-1. The doppelganger's spec key (decision 6): a new `cobra3-player` NPC record or `cobra3-trader`.
-2. Whether NPC heat damage is a ledger record (recommended) or Oolite's immediate in-update kill (FIDELITY row either way).
-3. Whether the standing twin-hash re-pin approval extends to v2.5 (it was granted for v2.4).
-4. Whether the planet's low-altitude look is in scope at all (section 9).
-5. How `has_escape_pod` reads. The shipdata values are fuzzy booleans (0.25 to 0.95, `yes`, `no`). The pod count comes from `oo_unsignedIntForKey` (`ShipEntity.m:10821`), so a fractional value probably counts no passenger pods and only the crew pod launches. Verify this in the capsule phase before porting passenger pods.
-
----
+- The red `target_sensitive_rgba` and the reticle's text were read in the plist and the declarations only, not in the drawing code.
+- A launcher hit by its own missile: Oolite's reaction was not traced.
+- Current draw calls are taken from `docs/PERFORMANCE.md`, not re-measured.
 
 ## Sources
 
-- Repository at `5b7ee184`:
-  - `src/sim/sim.ts`, `src/sim/flight/{state,step,torus}.ts`
-  - `src/sim/combat/{step,ledger,death,collide,shields,constants,scoop,state}.ts`
-  - `src/sim/world/{entity,ids,kill,limits,step,snapshot,serialize,view-impl,eject,debris,placement}.ts`
-  - `src/sim/world/population/repop-places.ts`, `src/sim/npc/{collision-chain.ts,behaviours/land.ts}`
-  - `src/sim/ai/priority/{helpers,configurations,trees}.ts`
-  - `src/persistence/save.ts`
-  - `src/app/session/{sim-driver,event-router,hyperspace-controller}.ts`, `src/input/keyboard.ts`
-  - `tests/guards/{sun-proximity-tripwire,ai-reachability,pod-kind-fallback}.test.ts`, `tests/acceptance/{thresholds-traffic,traffic-run}.ts`
-  - `.planning/PROJECT.md` (Current State, Key Decisions rows on snapshot v4 and v5 and save format 7), `AGENTS.md`
-  - todos `2026-11-10-add-planet-and-sun-collision`, `2026-11-30-sun-close-range-corona-geometry`, `2026-12-02-burnt-out-wreck-visible-explosion`, `2026-12-13-unused-save-controller-economy-probe-dep`, `2026-11-20-torus-nearest-surface-live-buoys`, `2026-11-18-wire-the-hud-altitude-bar`
-- Oolite checkout at `7437f22`:
-  - `src/Core/Entities/PlayerEntity.m` (2243-2256, 2419-2453, 2460-2476, 2627-2737, 5600-5612, 5755-5925)
-  - `src/Core/Entities/ShipEntity.m` (340-341, 697, 1944-1999, 2048-2071, 2230-2273, 8638-8656, 10808-10850, 10991-11015, 11183-11240, 11300-11345, 11428-11440, 11556-11636, 11678-11697)
-  - `src/Core/Entities/PlayerEntityContracts.m` (61-140), `src/Core/OOCharacter.m` (150-260)
-  - `src/Core/CollisionRegion.m` (270-365), `src/Core/Entities/OOPlanetEntity.m` (82, 189, 507-590, 700-711), `src/Core/Entities/OOSunEntity.m` (227-233)
-  - `src/Core/Entities/ShipEntity.h` (63-74), `src/Core/Entities/PlayerEntity.h` (304)
-  - `Resources/AIs/oolite-shuttleAI.js`, `Resources/Scripts/oolite-priorityai.js` (1036, 2150-2193, 4906, 5579-5589), `Resources/Scripts/oolite-equipment-control.js` (230-239)
-  - `Resources/Config/shipdata.plist` (`oolite_template_escape-capsule`, 2085-2130)
+- Wegolite at `609dc18a`: the files cited above; `docs/PERFORMANCE.md`; `FIDELITY.md` rows E-194, E-341, E-373; the todos in `.planning/todos/pending/`.
+- Oolite at `7437f22`: `ShipEntity.m`, `PlayerEntity.m`, `PlayerEntityControls.m`, `OOECMBlastEntity.m`, `OOExhaustPlumeEntity.m`, `HeadUpDisplay.m`, `Universe.m`, `oolite-priorityai.js`, `oolite-missileAI.js`, `oolite-populator.js`, `shipdata.plist`, `keyconfig.plist`, `descriptions.plist`.
 
 ---
-*Architecture research for: v2.5 Sun, Planet and Pod (Wegolite)*
-*Researched: 2026-12-13*
+*Architecture research for: Wegolite v2.6 Missiles and ECM*
+*Researched: 2026-12-23*

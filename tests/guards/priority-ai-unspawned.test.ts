@@ -5,7 +5,7 @@
  * A priority AI enters play only through the populator's spawn, behind the AI
  * flag (FOUND-20, AI-02; plan 21-07, threat T-21-14; plan 23-24, D-19).
  *
- * The scan is comment-stripped `src/**`, three rules:
+ * The scan is comment-stripped `src/**`, four rules:
  *
  * - The literal `"priority"` may appear only in the three files that define
  *   the key, its registry entry and its module. A record literal anywhere
@@ -29,6 +29,10 @@
  *   call, with its flag story: the abandonment behind `combat.ejection` (plan
  *   32-07, listed), the tow release (plan 32-08, listed), the jettison relaunch and
  *   the salvager-death release (plan 32-11, listed).
+ * - `createMissileAi(` (plan 35-02, AI-06: the AI of a launched missile) may be
+ *   called only from its defining module and the launch, the third way to a
+ *   priority record. A further caller is added to `MISSILE_BUILDER_FILES` on
+ *   purpose, with its flag story.
  *
  * Plan 23-24 lifted the Phase 21 rule ("nothing spawns a priority AI") after
  * the comms entity params resolve in the HUD (todo
@@ -94,6 +98,23 @@ const SHUTTLE_BUILDER_FILES: readonly string[] = [
 const SHUTTLE_BUILDER_RULE =
   "createShuttleAi is called outside its listed callers (plan 32-06, AI-17: the escape capsule's AI): a caller is added to SHUTTLE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story (the abandonment behind combat.ejection, plan 32-07; the tow release of a capsule, which exists only behind combat.ejection or the ?test=1 capsule hook, plan 32-08; the jettison relaunch, the NPC dump and the salvager-death release of a scooped capsule, which exists only behind the same two, plan 32-11)";
 
+/**
+ * The defining module and the one caller (plan 35-02), with its flag story:
+ * `src/sim/world/missile-launch.ts` gives a missile its AI when the world
+ * step serves a launch request. A launch exists only through a request
+ * (`requestMissileLaunch`), and no file under `src/` pushes one before plan
+ * 35-08's test launch, which is compiled in only behind its define; so no
+ * missile flies in ordinary play until Phase 36 gives the player the trigger
+ * and Phase 38 the NPCs.
+ */
+const MISSILE_BUILDER_FILES: readonly string[] = [
+  "src/sim/ai/priority.ts",
+  "src/sim/world/missile-launch.ts",
+];
+
+const MISSILE_BUILDER_RULE =
+  "createMissileAi is called outside the missile launch (plan 35-02, AI-06: the AI of a launched missile, which exists only through a launch request; no file under src/ pushes one before the define-gated test launch of plan 35-08): a caller is added to MISSILE_BUILDER_FILES in tests/guards/priority-ai-unspawned.test.ts on purpose, with its flag story";
+
 interface SourceFile {
   readonly path: string;
   readonly source: string;
@@ -122,6 +143,15 @@ function priorityViolations(files: readonly SourceFile[]): string[] {
     for (const match of cleaned.matchAll(/\bcreateShuttleAi\s*\(/g)) {
       found.push(
         `${path}:${lineOf(cleaned, match.index)}: ${SHUTTLE_BUILDER_RULE}`,
+      );
+    }
+  }
+  for (const { path, source } of files) {
+    if (MISSILE_BUILDER_FILES.includes(path)) continue;
+    const cleaned = withoutComments(source);
+    for (const match of cleaned.matchAll(/\bcreateMissileAi\s*\(/g)) {
+      found.push(
+        `${path}:${lineOf(cleaned, match.index)}: ${MISSILE_BUILDER_RULE}`,
       );
     }
   }
@@ -241,6 +271,51 @@ describe("a priority AI enters play only through the populator spawn (plan 23-24
       violationsOf(
         "src/sim/world/step.ts",
         "// the capsule gets createShuttleAi(tick)\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it("sees the missile builder's real definition and its real call, so its scan is not vacuous (plan 35-02)", () => {
+    for (const path of MISSILE_BUILDER_FILES) {
+      const source = readFileSync(join(REPO_ROOT, path), "utf8");
+      expect(withoutComments(source), path).toMatch(/\bcreateMissileAi\s*\(/);
+      // ... and the scan reports that very source anywhere else.
+      expect(
+        violationsOf("src/sim/world/capsule.ts", source).some((line) =>
+          line.endsWith(MISSILE_BUILDER_RULE),
+        ),
+        path,
+      ).toBe(true);
+    }
+  });
+
+  it("reports a createMissileAi call outside the launch, naming the plans", () => {
+    const path = "src/sim/world/population/spawn.ts";
+    const source = [
+      "const a = createMissileAi(tick);",
+      "const b = createMissileAi (tick + 1);",
+      "",
+    ].join("\n");
+
+    const found = violationsOf(path, source);
+    expect(found).toEqual([
+      `${path}:1: ${MISSILE_BUILDER_RULE}`,
+      `${path}:2: ${MISSILE_BUILDER_RULE}`,
+    ]);
+    for (const plan of ["35-02", "35-08"]) {
+      expect(found[0]).toContain(plan);
+    }
+  });
+
+  it("allows createMissileAi in the launch and ignores it in comments", () => {
+    const call = "const ai = createMissileAi(tick);\n";
+    for (const path of MISSILE_BUILDER_FILES) {
+      expect(violationsOf(path, call)).toEqual([]);
+    }
+    expect(
+      violationsOf(
+        "src/sim/world/step.ts",
+        "// the missile gets createMissileAi(tick)\n",
       ),
     ).toEqual([]);
   });

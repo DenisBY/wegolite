@@ -1048,7 +1048,7 @@ describe("createExplosionLayer: the flash (OOFlashEffectEntity.m)", () => {
 });
 
 describe("createExplosionLayer: a fixed number of draw objects", () => {
-  it("has two draw objects before any add (the flash and the capsule's collapse, Phase 32) and the cloud after the first, all hidden with nothing live", () => {
+  it("has three draw objects before any add (the flash, the capsule's collapse of Phase 32 and the missile's bursts of Phase 35) and the cloud after the first, all hidden with nothing live", () => {
     const meshesOf = (layer: ExplosionLayer): number => {
       let meshes = 0;
       layer.root.traverse((object) => {
@@ -1057,11 +1057,11 @@ describe("createExplosionLayer: a fixed number of draw objects", () => {
       return meshes;
     };
     const { layer } = recorded();
-    expect(meshesOf(layer)).toBe(2);
+    expect(meshesOf(layer)).toBe(3);
     layer.update(ORIGIN, FACING, 1);
     expect(drawObjects(layer)).toBe(0);
     layer.add(ORIGIN, 10, DEFAULT, 1);
-    expect(meshesOf(layer)).toBe(3);
+    expect(meshesOf(layer)).toBe(4);
     layer.update(ORIGIN, FACING, 3);
     expect(drawObjects(layer)).toBe(0);
   });
@@ -1414,8 +1414,8 @@ describe("createExplosionLayer: one cloud mesh per particle texture (Phase 32, D
 describe("createExplosionLayer: the draw-call bound and no per-frame allocation (Phase 32, D-07, T-32-12)", () => {
   /**
    * A ship's explosion, a wreckage-component wreck (the cloud and the
-   * fragments), a more-wreckage5 wreck (the fragments b) and a capsule's
-   * collapse, all added at `at`.
+   * fragments), a more-wreckage5 wreck (the fragments b), a capsule's
+   * collapse and a missile's detonation, all added at `at`.
    */
   function everything(layer: ExplosionLayer, at: number): void {
     layer.add(vec(0, 0, -500), 10, DEFAULT, at);
@@ -1426,13 +1426,14 @@ describe("createExplosionLayer: the draw-call bound and no per-frame allocation 
     });
     layer.add(vec(-100, 0, -500), 22, FRAGMENTS_B, at, { flash: false });
     layer.addCollapse(vec(0, 100, -500), at);
+    layer.addMissileBurst(vec(0, -100, -500), vec(0, 0, -1), "detonation", at);
   }
 
-  it("draws exactly five meshes with every texture, the flash and the collapse live: cloud2, fragments, fragments b, flash, collapse", () => {
+  it("draws exactly six meshes with every texture, the flash, the collapse and a missile's burst live: cloud2, fragments, fragments b, flash, collapse, burst", () => {
     const { layer } = recorded();
     everything(layer, 0);
     layer.update(ORIGIN, FACING, 0.1);
-    expect(drawObjects(layer)).toBe(5);
+    expect(drawObjects(layer)).toBe(6);
     expect(cloudMeshes(layer).map((mesh) => mesh.name)).toEqual([
       "explosionCloud:oolite-particle-cloud2.png",
       "explosionCloud:oolite-particle-fragments.png",
@@ -1445,7 +1446,7 @@ describe("createExplosionLayer: the draw-call bound and no per-frame allocation 
     // A second wave of the same adds makes no further mesh.
     everything(layer, 0.1);
     layer.update(ORIGIN, FACING, 0.2);
-    expect(drawObjects(layer)).toBe(5);
+    expect(drawObjects(layer)).toBe(6);
     expect(cloudMeshes(layer)).toHaveLength(3);
   });
 

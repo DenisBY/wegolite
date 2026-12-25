@@ -27,6 +27,7 @@ import {
   purchase,
 } from "../../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../../src/sim/player/profile.js";
+import { plainRack } from "../../helpers/missile-rack.js";
 
 function profileWith(overrides: Partial<PlayerProfile> = {}): PlayerProfile {
   return { ...newProfile(), ...overrides };
@@ -125,7 +126,7 @@ describe("applyEquipmentDamaged", () => {
       equipment: ["EQ_DOCK_COMP"],
       cargo: setCargo(emptyCargo(), "food", 3),
       fuel: 33,
-      missiles: 2,
+      missiles: plainRack(2),
       passengerBerths: 1,
     });
 
@@ -134,7 +135,7 @@ describe("applyEquipmentDamaged", () => {
     expect(next.credits).toBe(777);
     expect(next.cargo).toBe(profile.cargo);
     expect(next.fuel).toBe(33);
-    expect(next.missiles).toBe(2);
+    expect(next.missiles).toEqual(plainRack(2));
     expect(next.passengerBerths).toBe(1);
     expect(next.laserMounts).toBe(profile.laserMounts);
   });

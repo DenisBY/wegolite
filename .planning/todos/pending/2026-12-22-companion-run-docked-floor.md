@@ -3,6 +3,7 @@ created: 2026-12-22
 title: The companion ejection run's docked floor rests on one capsule
 area: testing
 origin: Phase 33 plan 33-10 (the run missed the floor at 5fef093d); already named in 32-14-SUMMARY.md, "Design finding for a future plan"
+resolves_phase: 38
 files:
   - tests/measure/ejection-soak-rules.ts (`EJECTION_SOAK_WORLDS`, `EJECTION_SOAK_FLOORS.placedDocked`)
   - tests/measure/ejection-soak.measure.ts

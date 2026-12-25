@@ -40,7 +40,7 @@ import {
   encodeSave,
   parseSave,
 } from "../../../src/persistence/save.js";
-import type { SaveInputs, SaveV7 } from "../../../src/persistence/save.js";
+import type { SaveInputs, SaveV8 } from "../../../src/persistence/save.js";
 import type {
   SaveReadResult,
   SaveStatus,
@@ -192,7 +192,7 @@ interface HarnessOptions {
   readonly docked?: boolean;
   readonly hook?: boolean;
   /** The validated save boot read, as `start-session.ts` hands it over. */
-  readonly bootSave?: SaveV7;
+  readonly bootSave?: SaveV8;
   /** The galaxy the controller resolves system ids through; Lave alone by default. */
   readonly galaxy?: readonly System[];
   /**
@@ -2354,7 +2354,7 @@ function storedInputsAt(
 function storedSaveAt(
   target: System | undefined,
   clockSeconds: number,
-): SaveV7 {
+): SaveV8 {
   const inputs = storedInputsAt(target, clockSeconds);
   const parsed = parseSave(
     encodeSave(inputs),

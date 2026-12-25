@@ -219,6 +219,25 @@ describe("createNpcLayer", () => {
     );
   });
 
+  it("answers how many hulls of a key the last update drew (plan 35-22)", () => {
+    const model = syntheticModel();
+    const layer = createNpcLayer();
+    const models = new Map([["missile", model.gltf]]);
+    expect(layer.drawnCount("missile"), "before the first update").toBe(0);
+
+    layer.update(
+      [contact(1, "missile"), contact(2, "adder"), contact(3, "missile")],
+      ORIGIN,
+      models,
+    );
+    expect(layer.drawnCount("missile")).toBe(2);
+    expect(layer.drawnCount("adder"), "its model has not arrived").toBe(0);
+    expect(layer.drawnCount("toString"), "an unknown key").toBe(0);
+
+    layer.update([contact(2, "adder")], ORIGIN, models);
+    expect(layer.drawnCount("missile"), "no contact of the key").toBe(0);
+  });
+
   it("disposes its instance buffers and never the shared geometry or material", () => {
     const model = syntheticModel();
     const layer = createNpcLayer();

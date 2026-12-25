@@ -142,6 +142,8 @@ export const MODEL_BOUNDS: Readonly<Record<string, Vec3>> = {
   "oolite_ico_hull.dat": { x: 1286.006, y: 1286.006, z: 1278.767 },
   "oolite_krait.dat": { x: 94.4076, y: 21.7931, z: 82.815 },
   "oolite_mamba.dat": { x: 63.5724, y: 15.5016, z: 67.1162 },
+  "oolite_missile.dat": { x: 3.18038, y: 2.9166, z: 20.8948 },
+  "oolite_missile_hardhead.dat": { x: 4.2744, y: 4.2744, z: 18.73431 },
   "oolite_moray.dat": { x: 59.3566, y: 28.7094, z: 69.7014 },
   "oolite_python.dat": { x: 73.9416, y: 40.3051, z: 142.764 },
   "oolite_python_trader.dat": { x: 77.6174, y: 45.3925, z: 133.888 },

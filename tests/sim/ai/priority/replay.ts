@@ -122,7 +122,13 @@ import type {
   WorldView,
   WormholeView,
 } from "../../../../src/sim/world/view.js";
-import { identity, length, scale, sub } from "../../../../src/sim/math.js";
+import {
+  identity,
+  length,
+  rotate,
+  scale,
+  sub,
+} from "../../../../src/sim/math.js";
 import type { Vec3 } from "../../../../src/sim/math.js";
 import type { LocationCode } from "../../../../src/sim/world/placement.js";
 import {
@@ -447,6 +453,7 @@ export function fakeView(
       orientation: identity(),
       speed: f.speed,
       totalSpeed: f.speed,
+      velocity: { x: 0, y: 0, z: -f.speed },
       radius: f.collisionRadius ?? 0,
       behaviour: behaviourOf(f.behaviour),
       targetId: f.target ?? NO_ENTITY,
@@ -484,6 +491,7 @@ export function fakeView(
         orientation: identity(),
         speed: p.speed,
         totalSpeed: p.speed,
+        velocity: { x: 0, y: 0, z: -p.speed },
         radius: p.collisionRadius ?? 0,
       };
     }
@@ -498,6 +506,7 @@ export function fakeView(
         orientation: { w, x, y, z },
         speed: 0,
         totalSpeed: 0,
+        velocity: { x: 0, y: 0, z: 0 },
         radius: st.collisionRadius,
       };
     }
@@ -510,6 +519,7 @@ export function fakeView(
         orientation: identity(),
         speed: 0,
         totalSpeed: 0,
+        velocity: { x: 0, y: 0, z: 0 },
         radius: facts.planet.radius,
       };
     }
@@ -522,6 +532,7 @@ export function fakeView(
         orientation: identity(),
         speed: 0,
         totalSpeed: 0,
+        velocity: { x: 0, y: 0, z: 0 },
         radius: facts.sun.radius,
       };
     }
@@ -820,6 +831,7 @@ export function fakeView(
     fuel: (id) => (ship(id)?.fuel ?? 0) * 10,
     damageAssessment,
     distanceTravelled,
+    warhead: () => undefined,
     locationFromCode,
     heatInsulation,
     randomSpatial,
@@ -1934,12 +1946,13 @@ export function mirrorList(v: readonly number[]): number[] {
   return [x, y, -z];
 }
 
-/** `body` in the other frame: its position mirrored, its rotation seen in the mirror. */
+/** `body` in the other frame: its position and velocity mirrored, its rotation seen in the mirror. */
 export function mirrorBody<T extends BodyView>(body: T): T {
   const q = body.orientation;
   return {
     ...body,
     position: mirror(body.position),
+    velocity: mirror(body.velocity),
     orientation: { w: q.w, x: -q.x, y: -q.y, z: q.z },
   };
 }
@@ -1961,7 +1974,13 @@ function timelineView(
   const pose = <T extends BodyView>(id: EntityId, body: T): T => {
     if (body.kind !== "ship") return mirrorBody(body);
     const [w = 1, x = 0, y = 0, z = 0] = orientationOf(id) ?? [];
-    return mirrorBody({ ...body, orientation: { w, x, y, z } });
+    const orientation = { w, x, y, z };
+    const nose = rotate(orientation, { x: 0, y: 0, z: 1 }); // Oolite's forward
+    return mirrorBody({
+      ...body,
+      orientation,
+      velocity: scale(nose, body.speed),
+    });
   };
   return {
     ...view,
@@ -3173,6 +3192,13 @@ export function replayTimeline(
       // no recorded oracle has a hulk, so it is only logged.
       startSelfDestruct: (id) => {
         if (id === s.id) log.calls.push("startSelfDestruct");
+      },
+      // Phase 35: the ends of a missile; no recorded oracle has one.
+      detonate: (id) => {
+        if (id === s.id) log.calls.push("detonate");
+      },
+      selfDestruct: (id) => {
+        if (id === s.id) log.calls.push("selfDestruct");
       },
     };
     return { self: s.id, view, ctl, ai: s.ai, random: s.stream.random };

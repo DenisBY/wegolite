@@ -13,6 +13,8 @@
  * reads them.
  */
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { createSessionState } from "../../../src/app/session/context.js";
@@ -27,6 +29,7 @@ import {
   loadSessionContent,
 } from "../../../src/app/session/start-session.js";
 import { createWorldLifecycle } from "../../../src/app/session/world-lifecycle.js";
+import { MissileCatalogueSchema } from "../../../src/content/schemas/ship-missile.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
 import type { SimEvent } from "../../../src/sim/events.js";
@@ -43,6 +46,11 @@ const lave = laveFixture();
 
 /** The sender's hull: a pirate's Sidewinder, named from the catalogue. */
 const SENDER_KEY = "sidewinder";
+
+/** The compiled missiles, read from the generated catalogue. */
+const MISSILES = MissileCatalogueSchema.parse(
+  JSON.parse(readFileSync("src/content/generated/ships-missiles.json", "utf8")),
+);
 
 describe("the commsMessage subscriber (tracer)", () => {
   it("should show the sender's name, then the wrapped pirate demand, for 4.5 s", async () => {
@@ -68,6 +76,23 @@ describe("the commsMessage subscriber (tracer)", () => {
     expect(h.texts(4.49)).toHaveLength(3);
     expect(h.texts(4.5)).toEqual([]);
   });
+
+  it.each(["missile", "ecm-proof-missile"])(
+    "should name a sender that is the missile %s as its compiled record does",
+    async (key) => {
+      // Arrange
+      const h = await inFlight();
+      const name = MISSILES.find((record) => record.key === key)?.name;
+      expect(name).toBeDefined();
+      const sender = h.spawnSender(key);
+
+      // Act
+      h.dispatch(comms(sender, "oolite-comms-surrender", {}));
+
+      // Assert
+      expect(h.texts(0)[0]).toBe(`${name}:`);
+    },
+  );
 
   it("should draw the comms rows in the comms tone", async () => {
     // Arrange
@@ -304,14 +329,14 @@ async function inFlight(random: () => number = () => 0.5) {
         ctx.core.state = { ...ctx.core.state, mode: "docked" };
       }
     },
-    spawnSender: (): EntityId => {
+    spawnSender: (specKey: string = SENDER_KEY): EntityId => {
       const world = lifecycle.world;
       if (world === undefined) throw new Error("no world");
       const spawned = spawnEntity(
         world,
         {
           kind: "ship",
-          specKey: SENDER_KEY,
+          specKey,
           scanClass: "CLASS_NEUTRAL",
           position: { x: 0, y: 0, z: 20_000 },
           orientation: { w: 1, x: 0, y: 0, z: 0 },

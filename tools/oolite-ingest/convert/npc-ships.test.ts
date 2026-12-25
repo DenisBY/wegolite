@@ -6,13 +6,14 @@
  *
  * The expected values live in `tests/golden/content/ships-npc.json`, which was
  * written by hand from `shipdata.plist` and is never generated. The compiled
- * records (forty-seven fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
+ * records (fifty fields: the Phase 9 six, the Phase 10 `mass`, the Phase 12
  * `radius`, the five Phase 13 combat fields, the four Phase 14 flight fields,
  * the ten Phase 15 DATA-14 fields, the Phase 16 `boundingBox`, the quick
  * 261119-i9g `laserColor`, the twelve plan 21-05 DATA-17 role fields, the
  * plan 22-05 `hyperspaceMotor`, the plan 23-37 `weaponFacings` and
- * `turretCount`, the plan 24-12 `aftEjectPosition` and the plan 27-07 DATA-10
- * `hasEscapePod` and `heatInsulation`)
+ * `turretCount`, the plan 24-12 `aftEjectPosition`, the plan 27-07 DATA-10
+ * `hasEscapePod` and `heatInsulation` and the plan 34-12 DATA-19 `hasEcm`,
+ * `missileLaunchPosition` and `exhaust`)
  * are compared with it, with the resolved template parents, and with the committed generated
  * file, so a drift in any one of the four fails.
  */
@@ -29,7 +30,7 @@ import { isContentError } from "../content-error.js";
 import type { ContentError } from "../content-error.js";
 import { parseOpenStep } from "../openstep/parser.js";
 import type { PlistValue } from "../openstep/plist-value.js";
-import { getEntry } from "../openstep/plist-value.js";
+import { getEntry, getString } from "../openstep/plist-value.js";
 import { parseDat } from "./dat.js";
 import type { ParsedMesh } from "./dat.js";
 import {
@@ -49,6 +50,7 @@ import {
   DEFAULT_ESCORTS,
   DEFAULT_ESCORT_ROLES,
   DEFAULT_FUEL,
+  DEFAULT_HAS_ECM,
   DEFAULT_HAS_ESCAPE_POD,
   DEFAULT_HAS_FUEL_INJECTION,
   DEFAULT_HAS_SCOOP,
@@ -70,6 +72,7 @@ import {
   DEFAULT_THRUST,
   DEFAULT_WEAPON_FACINGS,
   FORWARD_WEAPON_KEYS,
+  MISSILE_ASSUMED_ABSENT_KEYS,
   NPC_SHIP_KEYS,
   NPC_SHIPS_PATH,
   OOCOLOR_NAMED_RGB,
@@ -161,6 +164,7 @@ interface Golden {
     readonly missiles: number;
     readonly hasEscapePod: number;
     readonly heatInsulation: number;
+    readonly hasEcm: number;
   };
   readonly examples: NpcShip[];
   readonly sources: string[];
@@ -293,10 +297,10 @@ describe("NPC ship records", () => {
     }
   });
 
-  it("carries exactly the golden's forty-seven fields and passes the strict schema", () => {
+  it("carries exactly the golden's fifty fields and passes the strict schema", () => {
     for (const record of records) {
       expect(Object.keys(record).sort()).toEqual(golden.fields);
-      expect(golden.fields).toHaveLength(47);
+      expect(golden.fields).toHaveLength(50);
       expect(NpcShipSchema.safeParse(record).success).toBe(true);
     }
   });
@@ -337,6 +341,7 @@ describe("NPC ship records", () => {
     expect(DEFAULT_MISSILES).toBe(golden.defaults.missiles);
     expect(DEFAULT_HAS_ESCAPE_POD).toBe(golden.defaults.hasEscapePod);
     expect(DEFAULT_HEAT_INSULATION).toBe(golden.defaults.heatInsulation);
+    expect(DEFAULT_HAS_ECM).toBe(golden.defaults.hasEcm);
   });
 
   it.each(golden.examples.map((example) => [example.key, example] as const))(
@@ -2078,6 +2083,196 @@ describe("escape pod and heat insulation as data (DATA-10, plan 27-07)", () => {
       expect(error.excerpt).toContain("heat_insulation");
     }
   });
+});
+
+describe("E.C.M. chance, launch position and exhaust as data (DATA-19, plan 34-12)", () => {
+  const edited = (
+    field: string,
+    value: unknown,
+    key = "viper",
+  ): ShipCatalogue =>
+    withExtras(key, (extras) => ({ ...extras, [field]: value }));
+  const refusal = (source: ShipCatalogue): ContentError =>
+    capture(() => compileNpcShips(source, masses, radii, meshes));
+
+  type ReadField = "has_ecm" | "missile_launch_position" | "exhaust";
+
+  /**
+   * The value of `field` in the raw plist, from the nearest entry of the
+   * `like_ship` chain that authors it; undefined when none does. It is this
+   * test's own reading: neither `like-ship.ts` nor the converter is asked. Only
+   * the three fields are read through the chain, so the `is_template` of a
+   * parent, which a child does not inherit, can never come back as a value.
+   */
+  function nearestAuthored(
+    root: PlistValue,
+    key: string,
+    field: ReadField,
+  ): PlistValue | undefined {
+    if (root.kind !== "dict") throw new Error("the plist root is not a dict");
+    const seen = new Set<string>();
+    let at: string | undefined = key;
+    while (at !== undefined) {
+      if (seen.has(at)) throw new Error(`like_ship cycle at "${at}"`);
+      seen.add(at);
+      const ship = getEntry(root, at)?.value;
+      if (ship?.kind !== "dict") throw new Error(`no plist entry "${at}"`);
+      const own = getEntry(ship, field);
+      if (own !== undefined) return own.value;
+      at = getString(ship, "like_ship");
+    }
+    return undefined;
+  }
+
+  /** An authored string of numbers as float32, negative zero as zero. */
+  function numbers(value: PlistValue | undefined): number[] {
+    if (value?.kind !== "string") throw new Error("not an authored string");
+    return value.value
+      .trim()
+      .split(/\s+/)
+      .map((part) => Math.fround(Number(part)) + 0);
+  }
+
+  function plumes(value: PlistValue | undefined): NpcShip["exhaust"] {
+    if (value?.kind !== "array") throw new Error("not an authored list");
+    return value.values.map((line) => {
+      const [x = NaN, y = NaN, z = NaN, width = NaN, height = NaN, ...rest] =
+        numbers(line);
+      const [length = NaN] = rest;
+      expect(rest).toHaveLength(1);
+      return { position: [x, y, z], scale: [width, height, length] };
+    });
+  }
+
+  it("compiles each record's launch position and plumes as shipdata.plist authors them", () => {
+    for (const record of records) {
+      const read = (field: ReadField): PlistValue | undefined =>
+        nearestAuthored(shipdata, record.key, field);
+      expect(record.missileLaunchPosition, record.key).toEqual(
+        numbers(read("missile_launch_position")),
+      );
+      expect(record.exhaust, record.key).toEqual(plumes(read("exhaust")));
+      expect(record.exhaust.length, record.key).toBeGreaterThanOrEqual(1);
+      expect(record.exhaust.length, record.key).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("takes a child's own values over its template's, and the template's for the rest", () => {
+    const own = parseOpenStep(
+      '{ has_ecm = 0.5; missile_launch_position = "1.0 -2.0 3.0"; }',
+      "own.plist",
+    );
+    if (shipdata.kind !== "dict" || own.kind !== "dict") {
+      throw new Error("not a dictionary");
+    }
+    const overridden: PlistValue = {
+      ...shipdata,
+      entries: shipdata.entries.map((ship) =>
+        ship.key === "viper" && ship.value.kind === "dict"
+          ? {
+              ...ship,
+              value: {
+                ...ship.value,
+                entries: [...ship.value.entries, ...own.entries],
+              },
+            }
+          : ship,
+      ),
+    };
+    const record = compiled(compileShips(overridden, load(OVERRIDES)), "viper");
+    expect(record.hasEcm).toBe(0.5);
+    expect(record.missileLaunchPosition).toEqual([1, -2, 3]);
+    expect(record.exhaust).toEqual(requireRecord("viper").exhaust);
+    // The test's reader, which the case above relies on, agrees.
+    expect(nearestAuthored(overridden, "viper", "has_ecm")).toMatchObject({
+      value: 0.5,
+    });
+    expect(
+      numbers(nearestAuthored(overridden, "viper", "missile_launch_position")),
+    ).toEqual([1, -2, 3]);
+    expect(plumes(nearestAuthored(overridden, "viper", "exhaust"))).toEqual(
+      requireRecord("viper").exhaust,
+    );
+  });
+
+  it("compiles has_ecm as a probability: a boolean as 1 or 0, a number as float32, absent as 0", () => {
+    const chance = (value: unknown): number =>
+      compiled(edited("has_ecm", value), "viper").hasEcm;
+    expect(chance(true)).toBe(1);
+    expect(chance(false)).toBe(0);
+    expect(chance(0.95)).toBe(Math.fround(0.95));
+    expect(chance(undefined)).toBe(0);
+  });
+
+  it("fails the build naming has_ecm on a value outside 0..1 or of another type", () => {
+    for (const value of [1.5, -0.1, "maybe", Number.NaN]) {
+      const error = refusal(edited("has_ecm", value));
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("has_ecm");
+    }
+  });
+
+  it("fails the build on a missing launch position, on one Oolite calls illegal and on a malformed one", () => {
+    const without = withExtras("viper", (extras) => {
+      const rest = { ...extras };
+      delete rest["missile_launch_position"];
+      return rest;
+    });
+    for (const source of [
+      without,
+      // On the axis and not ahead of the origin (ShipEntity.m:10548-10554).
+      edited("missile_launch_position", "0.0 0.0 0.0"),
+      edited("missile_launch_position", "0.0 -0.0 -12.5"),
+      edited("missile_launch_position", "0.0 -8.5"),
+      edited("missile_launch_position", "0.0 -8.5 ahead"),
+    ]) {
+      const error = refusal(source);
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain("missile_launch_position");
+    }
+  });
+
+  it("keeps a launch position behind the origin that is off the axis, or ahead of it on the axis", () => {
+    const position = (value: string): readonly number[] =>
+      compiled(edited("missile_launch_position", value), "viper")
+        .missileLaunchPosition;
+    expect(position("0.0 -8.5 -11.0")).toEqual([0, -8.5, -11]);
+    expect(position("2.0 0.0 -11.0")).toEqual([2, 0, -11]);
+    expect(position("0.0 0.0 4.5")).toEqual([0, 0, 4.5]);
+  });
+
+  it("fails the build naming exhaust when a record has no plume or a line without six numbers", () => {
+    const without = withExtras("viper", (extras) => {
+      const rest = { ...extras };
+      delete rest["exhaust"];
+      return rest;
+    });
+    for (const source of [without, edited("exhaust", [])]) {
+      expect(refusal(source).construct).toBe("viper.exhaust");
+    }
+    const short = refusal(edited("exhaust", ["0.0 1.0 -20.0 3.6 2.4"]));
+    expect(short.code).toBe("SCHEMA");
+    expect(short.construct).toBe("viper");
+    expect(short.excerpt).toContain("exhaust");
+  });
+
+  it.each([
+    ["missile_role", "EQ_THARGON"],
+    ["missile_load_time", 1.5],
+  ])(
+    "fails the build when a record authors %s, and says why",
+    (field, value) => {
+      expect(MISSILE_ASSUMED_ABSENT_KEYS).toContain(field);
+      const error = refusal(edited(field, value));
+      expect(error.code).toBe("SCHEMA");
+      expect(error.construct).toBe("viper");
+      expect(error.excerpt).toContain(field);
+      expect(error.excerpt).toContain("missile the ship launches");
+      expect(error.excerpt).not.toContain("steering");
+    },
+  );
 });
 
 describe("the model pattern (plan 21-05)", () => {

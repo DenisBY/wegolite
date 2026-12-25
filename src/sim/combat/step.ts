@@ -78,7 +78,7 @@ import { abandonShip, shouldAbandon } from "../world/abandon.js";
 import type { EjectionFacts } from "../world/abandon.js";
 import type { CapsuleModel } from "../world/capsule.js";
 import { liveDoppelgangerId } from "../world/doppelganger.js";
-import { canCollide } from "../world/entity.js";
+import { canCollide, isCraftKind } from "../world/entity.js";
 import type { Entity, WeaponComponent } from "../world/entity.js";
 import { MAIN_STATION_ID, NO_ENTITY, PLAYER_ID } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -104,8 +104,11 @@ import type {
   DebrisContent,
   DebrisContext,
 } from "../world/debris.js";
+import { shipVelocity } from "../world/drift.js";
 import { destroyBuoy, killShip } from "../world/kill.js";
 import type { SystemLayout } from "../world/layout.js";
+import { restoreMissilePose, takeMissileEnds } from "../world/missile-ends.js";
+import type { MissileEnd } from "../world/missile-ends.js";
 import { broadcastOffence } from "../world/offence.js";
 import {
   hitMainStation,
@@ -122,10 +125,13 @@ import {
 import type { AiRegistry, ImmediateDelivery } from "../world/step.js";
 import type { WorldView } from "../world/view.js";
 import { stepView } from "../world/view-impl.js";
+import { warheadFor } from "../world/warheads.js";
+import type { WarheadTable } from "../world/warheads.js";
 import { commitWorld, postAiEvent } from "../world/world.js";
 import type { FireRequest, World } from "../world/world.js";
 import { PLAYER_HULL_KEY, npcLaserRay, playerLaserRay } from "./aim.js";
 import type { NpcWeapon, NpcWeapons } from "./aim.js";
+import { missileBlastRecords } from "./blast.js";
 import { resolveCollisions } from "./collide.js";
 import { LASER_STATS, PLAYER_MASS_KG } from "./constants.js";
 import { killPlayer } from "./death.js";
@@ -144,8 +150,8 @@ import type { HitPart, HitTarget, HullTable, LaserRay } from "./hit.js";
 import type { InternalDamageFacts } from "./internal-damage.js";
 import { advanceCargoDumpClock } from "./jettison.js";
 import { killVictimOf, settleKill } from "./kill-credit.js";
-import { applyLedger } from "./ledger.js";
-import type { HitReaction, HitRecord } from "./ledger.js";
+import { applyLedger, missilesSpentBy } from "./ledger.js";
+import type { HitReaction, HitRecord, LedgerEntry } from "./ledger.js";
 import {
   DEFAULT_LASER_MOUNTS,
   FACINGS,
@@ -156,7 +162,12 @@ import {
 import type { Facing, LaserKey, LaserMounts } from "./mounts.js";
 import { rechargeEnergyAndShields } from "./shields.js";
 import type { ScoopFitting } from "./scoop.js";
-import { dockReset, launchReset, sanitizeCombat } from "./state.js";
+import {
+  clearMissileState,
+  dockReset,
+  launchReset,
+  sanitizeCombat,
+} from "./state.js";
 import type { PlayerCombatState } from "./state.js";
 import {
   advanceLastShotClock,
@@ -276,11 +287,18 @@ function hasEvent(
  *
  * The air of the system left behind ends there too (`Universe.m:1219`); the
  * cabin and the partial fuel unit stay (Phase 30, D-14).
+ *
+ * The missile status and the pylon targets (`:6498`) and the target memory
+ * (`:6981`) are cleared, as their ids name ships of the system left behind
+ * (`clearMissileState`). The active pylon, the running E.C.M. and the
+ * injector switch stay: neither `witchStart` (`:6488-6529`) nor
+ * `leaveWitchspace` (`:6913-6981`) touches them.
  */
 function arriveInSystem(combat: PlayerCombatState): void {
   combat.standing.legalStatus = halveOnArrival(combat.standing.legalStatus);
   delete combat.markedForFines;
   combat.airResistanceFactor = 0;
+  clearMissileState(combat);
 }
 
 /**
@@ -736,7 +754,7 @@ function shipMassOf(
  * and tumble, unless destroyed, D-05; Oolite lists every entity that `isShip`
  * and `canCollide`, `Universe.m:5575-5585`), the player
  * (id 100, the Cobra's hull) when a combat state is passed and the player is
- * launching or in flight, and the live, non-dead dynamic ships of the world
+ * launching or in flight, and the live, non-dead ships and missiles of the world
  * together with its pods and plates (kind `cargo`, D-07, plan 18-15; candidates
  * only when their `barrel` or `alloy` hull is in the table), in one ascending
  * pass; a wreck or a pod in tow never (`canCollide`). A
@@ -749,11 +767,11 @@ function shipMassOf(
  * attached subentity's energy (`rechargeStatics`), and every live ship then
  * cools its forward weapon; the cooling
  * runs on every stepped tick, ahead of the empty-shot return. Before the
- * recharge, every live ship takes its heat step (`stepShipHeat`, `./heat.ts`,
- * AI-16): its temperature is written there, and its `"heat"` records lead the
- * returned list, ahead of every laser record, on a tick without a shot too. A shot moves its
- * NPC shooter's `missedShots` (-1 on a hit, a static target included; +1 on a
- * miss), and an NPC shot's `laserFired`
+ * recharge, every live ship and missile takes its heat step (`stepShipHeat`,
+ * `./heat.ts`, AI-16): its temperature is written there, and its `"heat"`
+ * records lead the returned list, ahead of every laser record, on a tick
+ * without a shot too. A shot moves its NPC shooter's `missedShots` (-1 on a
+ * hit, a static target included; +1 on a miss), and an NPC shot's `laserFired`
  * carries the shooter's `specKey` (the app maps it to a shot colour; the
  * player's shot carries none). A non-finite or non-positive damage is never
  * queued (T-13-15).
@@ -793,7 +811,7 @@ function resolveShotHits(
   dt: number,
   layout: SystemLayout,
   npc: NpcStepFacts | undefined,
-): { events: SimEvent[]; records: HitRecord[]; nearMisses: NearMiss[] } {
+): { events: SimEvent[]; records: LedgerEntry[]; nearMisses: NearMiss[] } {
   const events: SimEvent[] = [];
   const nearMisses: NearMiss[] = [];
   const npcShots =
@@ -870,12 +888,12 @@ function resolveShotHits(
     });
   }
   if (world !== undefined && worldStepped) {
-    // Ships, and pods and plates (D-07); never a wreck or a pod in tow
-    // (`Universe.m:5578`). A piece whose spec key has no hull is "not loaded"
-    // in `firstShipHit` and cannot be hit.
+    // Ships, missiles (Phase 35, AI-06), and pods and plates (D-07); never a
+    // wreck or a pod in tow (`Universe.m:5578`). A body whose spec key has no
+    // hull is "not loaded" in `firstShipHit` and cannot be hit.
     for (const entity of world.store.live) {
-      if (!canCollide(entity)) continue;
-      if (entity.kind !== "ship" && entity.kind !== "cargo") continue;
+      if (!canCollide(entity, player.tick)) continue;
+      if (!isCraftKind(entity.kind) && entity.kind !== "cargo") continue;
       targets.push({
         id: entity.id,
         specKey: entity.specKey,
@@ -1070,6 +1088,22 @@ function nearMissOf(
  *   no energy test, so a lethal hit on the player still tells its attacker and
  *   the police. The player has no AI to tell.
  *
+ * A missile's blast (`HitReaction.kind` `"blast"`, Phase 35, plan 35-10) is
+ * answered as a hit of its launcher, the `aggressor`, by the rules above, but:
+ *
+ * - The order: the blasts follow every laser hit and near miss of the tick, in
+ *   ledger order. The merge above relies on the ascending shooters of the
+ *   laser hits, and a blast's launcher can have any id.
+ * - The player's own blast on the player (D-04) is no offence: a divergence
+ *   from Oolite, which broadcasts it as any hit on the player (FIDELITY.md,
+ *   E-464). The damage stays, and the blast's other victims are answered.
+ * - A blast on the player tells its launcher nothing: Oolite sends that
+ *   `shipAttackedOther` to the missile (`PlayerEntity.m:5631-5632`), which has
+ *   no handler for it.
+ * - An NPC in its own blast (D-05) does not turn on itself: the victim that is
+ *   the launcher counts as hit by its own owner, as the missile's owner is the
+ *   ship itself (`ShipEntity.m:11454-11465`). Only the abandonment is tested.
+ *
  * A near miss posts `shipBeingAttackedUnsuccessfully` to its victim with the
  * shooter as `a` (`ShipEntity.m:10234`, `:10450`).
  *
@@ -1106,10 +1140,14 @@ function postCombatReactions(
     }
   };
   for (const hit of hits) {
+    if (hit.kind !== "laser") continue;
     postMissesBefore(hit.aggressor);
     postHitReaction(context, hit, abandonment);
   }
   postMissesBefore(Number.POSITIVE_INFINITY);
+  for (const hit of hits) {
+    if (hit.kind === "blast") postHitReaction(context, hit, abandonment);
+  }
 }
 
 /** What the abandonment test of one `postCombatReactions` call reads. */
@@ -1178,9 +1216,12 @@ function postHitReaction(
 ): void {
   const { world } = context;
   const { victim, aggressor } = hit;
+  const isBlast = hit.kind === "blast";
   if (victim === PLAYER_ID) {
+    // Not Oolite's: the player's own blast is no offence (D-04, E-464).
+    if (isBlast && aggressor === PLAYER_ID) return;
     // PlayerEntity.m:5630-5644: before the damage, no owner or energy test.
-    if (hasAi(world, aggressor)) {
+    if (!isBlast && hasAi(world, aggressor)) {
       postAiEvent(world, {
         to: aggressor,
         name: "shipAttackedOther",
@@ -1197,7 +1238,9 @@ function postHitReaction(
   // The owner filter (ShipEntity.m:11454-11465).
   const ship = world.store.get(victim);
   const owner = ship?.ownerId ?? NO_ENTITY;
-  const byOwner = owner !== NO_ENTITY && owner === aggressor;
+  const byOwner =
+    (owner !== NO_ENTITY && owner === aggressor) ||
+    (isBlast && victim === aggressor);
   // Firing on an innocent ship is an offence (ShipEntity.m:11477-11478).
   if (!byOwner) broadcastOffenceNow(context, hit);
   // respondToAttackFrom only while energy > 0 after the damage (11481-11483).
@@ -1404,19 +1447,55 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
 }
 
 /**
+ * The ledger entries of the missiles that end in this step, step 8 of the order
+ * in `../world/missile-ends.ts`. All of them stand at their kept poses before
+ * the first blast is measured, because in Oolite none of them has moved yet. A
+ * missile without a warhead row has nothing to detonate and just ends.
+ */
+function missileEndEntries(
+  world: World,
+  player: FlightState,
+  layout: SystemLayout,
+  ends: readonly MissileEnd[],
+  warheads: WarheadTable | undefined,
+): LedgerEntry[] {
+  for (const end of ends) restoreMissilePose(world, end);
+  return ends.flatMap(({ id, blast }): LedgerEntry[] => {
+    const missile = world.store.get(id);
+    if (missile === undefined) return [];
+    const facts = blast ? warheadFor(warheads, missile.specKey) : undefined;
+    const end = { kind: "missileEnd", target: id } as const;
+    if (facts === undefined) return [{ ...end, detonated: false }];
+    const { position } = missile;
+    const origin = { id, position, velocity: shipVelocity(missile) };
+    return [
+      ...missileBlastRecords(world, player, layout, origin, facts),
+      { ...end, detonated: true },
+    ];
+  });
+}
+
+/**
  * Resolve the tick's shots, apply the damage, destroy what reached 0 energy and
  * update the ident lock, after `stepWorld`.
  *
  * 1. `resolveShotHits` draws the beams and queues the hits, after the heat
- *    records of the NPC ships that burn (`stepShipHeat`, AI-16).
+ *    records of the NPC ships and missiles that burn (`stepShipHeat`, AI-16).
+ *    The missiles that asked for their end in the world step follow (Phase 35,
+ *    `missileEndEntries`; `../world/missile-ends.ts` holds the order of the
+ *    whole tick): each is put back to its pose from before its move, then by
+ *    ascending id the blast records of a detonation and one `missileEnd` entry
+ *    join after the laser records.
  * 1a. With `options.combat.collisions` (the app's opt-in), a stepped world
  *    and a hull table, the collision stage (`./collide.ts`,
  *    `resolveCollisions`, CBT-18) resolves every octree contact of the tick
  *    in Oolite's update order: it applies each rebound to the velocities and
  *    positions at once and queues the damage as `"scrape"` records after the
- *    laser records (A5). With the blast push of step 3 it is one of the two
- *    places the world side writes the player's `FlightState` (the stage its
- *    `drift` and `position`, the blast its `drift`).
+ *    laser records (A5). A missile that the records of step 1 have destroyed
+ *    (`missilesSpentBy`) is no collider. With the blast push of step 3 the
+ *    stage is one of the two places the world side writes the player's
+ *    `FlightState` (the stage its `drift` and `position`, the blast its
+ *    `drift`).
  * 1b. The tick's contacts with the planet or the sun (`stellarRecords`, DEATH-03)
  *    join after the collision records. `stepSim` read them before this call, so
  *    the pushes of step 1a cannot undo one (D-18).
@@ -1442,6 +1521,9 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  *    destroyed buoy blast too (its attached subentity first), and a buoy
  *    subentity that this tick's records brought to 0 blasts once, before the
  *    kills, from the buoy's centre; the event order below is unchanged.
+ *    A missile that had asked for its end is put back to its kept pose once
+ *    more directly before its own kill, because the blast of an earlier one may
+ *    have pushed it.
  *    The player's share of the blasts is accumulated and added to its drift
  *    once, after the kills (`applyPlayerPush`), only while it is in flight.
  * 4. `drainAiEventsNow` (`../world/step.ts`) delivers the AI events the hits
@@ -1462,13 +1544,15 @@ export function applyPlayerPush(player: FlightState, push: BlastPush): void {
  * reports it through its `outcome`; `killPlayer` (`./death.ts`) is called once,
  * after the kills and the player's push (step 3) and before the AI drain
  * (step 4), whether or not the world was stepped. A dead player (mode `"dead"`)
- * makes the whole call return no events before anything runs (D-01). The AI
+ * makes the whole call return no events before anything runs (D-01); it only
+ * empties the two missile queues of the world step (Phase 35). The AI
  * drain of the lethal tick sees the dead player once; that is deterministic and
  * harmless, because the world freezes from the next step.
  *
  * Event order: `laserFired*`, `shipHit*` (each player record's
  * `equipmentDamaged*` / `cargoDestroyed*` follow its own `shipHit`),
- * `shipDestroyed*`, `playerDestroyed` (after every `shipDestroyed`), `aiFaulted*` (a
+ * `shipDestroyed*` (for a missile `missileDetonated` or `missileDestroyed` in
+ * its place), `playerDestroyed` (after every `shipDestroyed`), `aiFaulted*` (a
  * handler that faults during the immediate drain), `entityRemoved*`, the
  * ident events, then `killRewarded*`: Oolite delays the bounty line so that it
  * follows the kill's own messages (`PlayerEntity.m:6082-6092`).
@@ -1526,7 +1610,13 @@ export function resolveShots(
 ): SimEvent[] {
   // A dead player freezes every entry point (D-01): nothing fires, recharges,
   // collides or dies, so a second call on a dead state changes no hash.
-  if (player.mode === "dead") return [];
+  if (player.mode === "dead") {
+    if (world !== undefined) {
+      world.missileLaunches.length = 0;
+      world.missileEnds.length = 0;
+    }
+    return [];
+  }
   const { events, records, nearMisses } = resolveShotHits(
     world,
     worldStepped,
@@ -1538,6 +1628,13 @@ export function resolveShots(
     layout,
     npc,
   );
+  const ends =
+    world !== undefined && worldStepped ? takeMissileEnds(world) : [];
+  if (world !== undefined && ends.length > 0) {
+    records.push(
+      ...missileEndEntries(world, player, layout, ends, npc?.warheads),
+    );
+  }
   if (
     world !== undefined &&
     worldStepped &&
@@ -1545,10 +1642,19 @@ export function resolveShots(
     options.combat.hulls !== undefined
   ) {
     // The collision records join the one ledger after the laser records (A5),
-    // the corridor's band scrapes on NPC ships among them (plan 23-28).
+    // the corridor's band scrapes on NPC ships among them (plan 23-28). A
+    // missile that the entries so far have destroyed is no collider.
     records.push(
-      ...resolveCollisions(world, player, combat, options, layout, dt, npc)
-        .records,
+      ...resolveCollisions(
+        world,
+        player,
+        combat,
+        options,
+        layout,
+        dt,
+        npc,
+        () => missilesSpentBy(world, records),
+      ).records,
     );
   }
   // The contacts with the planet or the sun (DEATH-03), read before this call.
@@ -1653,7 +1759,11 @@ export function resolveShots(
       }
       const row = staticTargetById(hit.victim);
       if (row === undefined) {
-        killShip(world, hit.victim, hit.killer, events, debris);
+        const end = ends.find(({ id }) => id === hit.victim);
+        // A blast earlier in this loop may have pushed it.
+        if (end !== undefined) restoreMissilePose(world, end);
+        const detonated = hit.detonated === true;
+        killShip(world, hit.victim, hit.killer, events, debris, detonated);
       } else {
         destroyBuoy(world, row, hit.killer, events, layout, debris);
       }

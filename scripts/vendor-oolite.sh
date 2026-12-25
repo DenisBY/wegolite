@@ -119,6 +119,8 @@ Models/oolite_ico_dock.dat
 Models/oolite_ico_hull.dat
 Models/oolite_krait.dat
 Models/oolite_mamba.dat
+Models/oolite_missile.dat
+Models/oolite_missile_hardhead.dat
 Models/oolite_moray.dat
 Models/oolite_shuttle.dat
 Models/oolite_sidewinder.dat
@@ -137,6 +139,7 @@ Models/oolite_python.dat
 Models/oolite_python_trader.dat
 Models/oolite_sidewinder_escort.dat
 Models/oolite_viper_interceptor.dat
+Textures/oolite-exhaust-blur.png
 Textures/oolite-nebula-1.png
 Textures/oolite-nebula-2.png
 Textures/oolite-nebula-3.png
@@ -210,6 +213,8 @@ Textures/oolite_mamba_normal.png
 Textures/oolite_mamba_specular.png
 Textures/oolite_mamba_subents.png
 Textures/oolite_mamba_subents_normal.png
+Textures/oolite_missile_diffuse.png
+Textures/oolite_missile_hardhead_diffuse.png
 Textures/oolite_moray_diffuse.png
 Textures/oolite_moray_normal.png
 Textures/oolite_moray_specular.png

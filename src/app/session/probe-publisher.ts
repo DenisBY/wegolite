@@ -28,6 +28,8 @@
  * Plan 21-16 adds `spawnTestAnarchy` (one inert ship of every catalogue record).
  * Plan 24-17 adds `spawnTestPods` (cargo pods at rest ahead of the scoop).
  * Plan 32-04 adds `spawnTestCapsules` (escape capsules at rest ahead of the player).
+ * Plan 35-08 adds `launchTestMissile` (a missile launch), in the test bundles only.
+ * Plan 35-22 adds `stageTestBursts` and `missileCounts` beside it, there only too.
  */
 
 import type * as THREE from "three";
@@ -69,7 +71,21 @@ import type { LaunchSequence } from "../launch-sequence.js";
 import type { RedrawGate } from "../redraw-gate.js";
 import type { SceneManager } from "../scene-manager.js";
 import type { SessionState } from "./context.js";
+import {
+  countMissilesForTest,
+  launchMissileForTest,
+  stageBurstsForTest,
+} from "./missile-launch-seam.js";
 import { testFlyerRecords } from "./traffic.js";
+
+/**
+ * Whether the bundle carries the browser tests' missile launch (Phase 35, plan
+ * 35-08), replaced by a literal at build time: `false` in every deployed bundle
+ * (vite.config.ts), so the hook member and the seam fold away, and `true` in
+ * the browser-test bundles (vite.e2e.config.ts, vite.seams.config.ts) and under
+ * Vitest (vitest.config.ts).
+ */
+declare const __WEGOLITE_MISSILE_LAUNCH__: boolean;
 
 /** What the publisher calls outside the probe. */
 export interface ProbePublisherDeps {
@@ -170,7 +186,7 @@ export function createProbePublisher(
         stock: good.stock,
       })),
       fuel: ctx.core.profile.fuel,
-      missiles: ctx.core.profile.missiles,
+      missiles: ctx.core.profile.missiles.length,
       passengerBerths: ctx.core.profile.passengerBerths,
       holdPods:
         hold.length +
@@ -428,6 +444,60 @@ export function createProbePublisher(
     spawnTestCapsules: spawnCapsules,
   };
 
+  // The hook's missile launch (plan 35-08): one launch between any two ships,
+  // served by the next world step. It needs a ship in flight, a live world and
+  // the warhead table, which loads with the traffic content; anything else
+  // returns false and changes nothing, taint included. While the player is
+  // docked the world is not stepped, so a request made then would stay queued.
+  // The session is tainted before the world is touched, so no autosave can keep
+  // a missile. The seam checks the request, which may be anything.
+  if (__WEGOLITE_MISSILE_LAUNCH__) {
+    simHook.launchTestMissile = (request) => {
+      const liveState = ctx.core.state;
+      if (
+        liveState === undefined ||
+        ctx.runtime.disposed ||
+        liveState.mode !== "inFlight"
+      ) {
+        return false;
+      }
+      const world = ctx.core.worldLifecycle?.world;
+      if (world === undefined || ctx.core.npcTraffic?.warheads === undefined) {
+        return false;
+      }
+      markHookMutation();
+      return launchMissileForTest(world, liveState, request);
+    };
+    // Missile bursts before the player (plan 35-22), through the scene's own
+    // layer. The world is only required, never touched; the taint and the
+    // redraw are the ones of every other member that changes something.
+    simHook.stageTestBursts = (look, offsets) => {
+      const liveState = ctx.core.state;
+      if (
+        liveState === undefined ||
+        ctx.runtime.disposed ||
+        liveState.mode !== "inFlight"
+      ) {
+        return false;
+      }
+      const scene = ctx.core.scene;
+      if (ctx.core.worldLifecycle?.world === undefined || scene === undefined) {
+        return false;
+      }
+      markHookMutation();
+      return stageBurstsForTest(scene, liveState, look, offsets);
+    };
+    // A read, like the world hash: no taint, no redraw request.
+    simHook.missileCounts = () => {
+      const world = ctx.core.worldLifecycle?.world;
+      const scene = ctx.core.scene;
+      if (world === undefined || scene === undefined || ctx.runtime.disposed) {
+        return null;
+      }
+      return countMissilesForTest(world, scene);
+    };
+  }
+
   /**
    * Point the `?test=1` hook at `activeState`. Called at boot and after every
    * in-session Load, so a hook never mutates a replaced state object (G-8).
@@ -548,10 +618,15 @@ export function createProbePublisher(
     if (ctx.runtime.gameOver && deathCause !== undefined) {
       probe.death = {
         dead: true,
-        cause:
-          deathCause.culprit === undefined
-            ? { damage: deathCause.damage }
-            : { damage: deathCause.damage, culprit: deathCause.culprit },
+        cause: {
+          damage: deathCause.damage,
+          ...(deathCause.culprit === undefined
+            ? {}
+            : { culprit: deathCause.culprit }),
+          ...(deathCause.missile === undefined
+            ? {}
+            : { missile: deathCause.missile }),
+        },
       };
     } else {
       delete probe.death;

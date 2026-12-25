@@ -66,6 +66,7 @@ import {
   STATION_RECORDS,
 } from "../../src/content/stations.js";
 import { systemByName } from "./helpers/chart.js";
+import { missileAssetPaths } from "./helpers/missile-assets.js";
 import { dockedSaveAt } from "./helpers/save-fixtures.js";
 import { writeRaw } from "./helpers/save-store.js";
 import {
@@ -559,12 +560,26 @@ test("a cold start to the first in-flight frame stays under the first-load bytes
     requested.filter((path) => debrisPaths.has(path)),
     "debris models, debris textures and particle textures requested on a cold start",
   ).toEqual([]);
-  // The debris and explosion catalogues load with traffic on only (plan 16-06).
+  // Phase 34 D-14 (plan 34-13): no missile model, missile texture or exhaust
+  // texture in the request log, and the first-load models reference none.
+  const missilePaths = missileAssetPaths();
+  expect(
+    missilePaths.filter((path) => firstLoadTextures.has(path)),
+    "missile textures and the exhaust texture referenced by a first-load model",
+  ).toEqual([]);
+  expect(
+    requested.filter((path) => missilePaths.includes(path)),
+    "missile models, missile textures and the exhaust texture requested on a traffic-off cold start (D-14: none)",
+  ).toEqual([]);
+  // The debris and explosion catalogues load with traffic on only (plan 16-06),
+  // and so do the missile records and hulls (plan 35-06, D-14).
   expect(
     requested.filter((path) =>
-      /\/assets\/(ships-debris|explosions)-[^/]+\.js$/.test(path),
+      /\/assets\/(ships-debris|explosions|ships-missiles|ships-missile-hulls)-[^/]+\.js$/.test(
+        path,
+      ),
     ),
-    "the debris and explosion chunks requested by a traffic-off cold start",
+    "the debris, explosion and missile chunks requested by a traffic-off cold start",
   ).toEqual([]);
   // The hull chunk (plan 13-11, D-01) joins the boot load only with traffic on:
   // a traffic-off session never fetches it.

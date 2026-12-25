@@ -243,3 +243,7 @@ slow there and does not hang: on the remote test machine, held to two cores, the
 4.0 s, the longest of nine (the others 2.0 to 3.3 s). It runs beside the first scene of `scene.spec.ts`. The wait after New
 game and Continue is now `START_WAIT_MS`, 30 s, at 12 places in ten specs (pull request 12). Other `toBeVisible` waits
 on `#docked`, after a reload or a docking, keep the 5 s.
+
+**2026-12-25, plan 35-15.** New spec `missile.spec.ts`: its longest test, the 26 pictures, takes about 70 s on the test
+machine and 102 s with another browser beside it, 450 s scaled to 4.4, 50 % of its 900 s timeout. `anarchy.spec.ts` has
+two more readings and takes about 75 s, 330 s scaled; its timeout went from 480 s to 600 s, a share of 55 %.

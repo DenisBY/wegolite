@@ -28,6 +28,7 @@ import {
 import { chartScreenPoint, systemByName } from "./helpers/chart.js";
 import { readRaw } from "./helpers/save-store.js";
 import { startNewGame } from "./helpers/title.js";
+import { SAVE_VERSION } from "../../src/persistence/save.js";
 
 // The sim advances at roughly 0.15 to 0.3 of wall-clock time under headless
 // SwiftShader with two workers (measured: 10.5 sim seconds in 44 wall seconds),
@@ -280,7 +281,7 @@ test("chart target, countdown, abort, refusal, arrival and reload", async ({
     system: { id: string };
     targetSystem?: string;
   };
-  expect(anchorBlob.version).toBe(7);
+  expect(anchorBlob.version).toBe(SAVE_VERSION);
   expect(anchorBlob.system.id).toBe(LAVE.id);
   expect(anchorBlob.targetSystem).toBe(DISO.id);
 

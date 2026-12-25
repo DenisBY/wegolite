@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Wegolite contributors
 
 /**
- * The save format 7 contract (Phase 26.1, D-02, D-10; plan 26.1-11) and the
+ * The save format 8 contract (Phase 34, D-10, D-12, D-13; plan 34-09) and the
  * historical classification.
  *
  * The file began as the v4 suite (Phase 13, CBT-05; plan 13-06: `laserMounts`,
@@ -11,9 +11,11 @@
  * damage order; v6 (Phase 24, SAVE-11) added the legal status, the kill tally
  * and the held pods; format 7 holds a docked state only, so the mode, the
  * flight pose, the held pods, the seed-only market and the entity counter
- * went, and the market snapshot is required. Since Phase 19 there is no
- * migration: every checked-in historical save older than `SAVE_VERSION`, and
- * every format-6 blob docked or in flight, is `corrupt`; the goldens in
+ * went, and the market snapshot is required; format 8 types the missile rack,
+ * an ordered list of missile keys in place of the count. Since Phase 19 there
+ * is no migration: every checked-in historical save older than `SAVE_VERSION`,
+ * every format-6 blob docked or in flight and every format-7 blob is `corrupt`;
+ * the goldens in
  * `tests/golden/save/` are the real saves that prove it. Expected values come
  * from the Cobra's stock fit (`forward_weapon_type = WEAPON_PULSE_LASER`, no
  * other facing), from the schema rules and from the decisions, never from
@@ -49,7 +51,7 @@ import {
   MAX_SAVE_STATION_KEY_CHARS,
   MAX_SAVE_SYSTEM_ID_CHARS,
   SAVE_VERSION,
-  SaveV7Schema,
+  SaveV8Schema,
   encodeSave,
   equipmentAllowLists,
   isEncodedSaveValid,
@@ -59,7 +61,7 @@ import {
 import type {
   SaveAllowLists,
   SaveInputs,
-  SaveV7,
+  SaveV8,
 } from "../../src/persistence/save.js";
 import { DEFAULT_LASER_MOUNTS, NO_LASER } from "../../src/sim/combat/mounts.js";
 import type { LaserMounts } from "../../src/sim/combat/mounts.js";
@@ -71,13 +73,19 @@ import {
 import { CLOCK_START, initFlightState } from "../../src/sim/flight/state.js";
 import { DAMAGEABLE_EQUIPMENT_KEYS } from "../../src/sim/player/outfitting.js";
 import { applyEquipmentDamaged } from "../../src/sim/player/damage.js";
-import { newProfile } from "../../src/sim/player/profile.js";
+import { NEW_GAME_RACK, newProfile } from "../../src/sim/player/profile.js";
 import type { PlayerProfile } from "../../src/sim/player/profile.js";
 import { loadEquipment } from "../../src/content/equipment.js";
 import { createPlayerCombatState } from "../../src/sim/combat/state.js";
-import { MAX_BOUNTY, MAX_KILL_TALLY } from "../../src/sim/world/limits.js";
+import {
+  MAX_BOUNTY,
+  MAX_KILL_TALLY,
+  MISSILE_KEYS,
+} from "../../src/sim/world/limits.js";
+import type { MissileKey } from "../../src/sim/world/limits.js";
 import { commoditiesFixture } from "../helpers/commodities.js";
 import { laveFixture } from "../helpers/lave.js";
+import { plainRack } from "../helpers/missile-rack.js";
 
 const lave = laveFixture();
 const catalogue = commoditiesFixture();
@@ -105,7 +113,7 @@ function snapshot(profile: PlayerProfile) {
   );
 }
 
-describe("laser mounts and damaged equipment through a format-7 save (tracer)", () => {
+describe("laser mounts and damaged equipment through a format-8 save (tracer)", () => {
   it("a new game carries the Cobra's stock fit: a pulse laser fore, nothing elsewhere", () => {
     const mounts = newProfile().laserMounts;
     expect(mounts).toEqual(DEFAULT_LASER_MOUNTS);
@@ -120,8 +128,8 @@ describe("laser mounts and damaged equipment through a format-7 save (tracer)", 
     expect(newProfile().laserMounts).not.toBe(mounts);
   });
 
-  it("the version this build writes is 7", () => {
-    expect(SAVE_VERSION).toBe(7);
+  it("the version this build writes is 8", () => {
+    expect(SAVE_VERSION).toBe(8);
   });
 
   it("a beam laser on aft survives encodeSave, parseSave and profileFromSave", () => {
@@ -187,11 +195,11 @@ describe("laser mounts and damaged equipment through a format-7 save (tracer)", 
 });
 
 /**
- * The keys a format-7 save carries (D-02): a docked state and nothing else, so
+ * The keys a format-8 save carries (D-02): a docked state and nothing else, so
  * no `mode`, `flight`, `pods`, `marketSeed` or `nextEntityId`. A fresh profile
  * writes every optional hold field and no committed target.
  */
-const FORMAT_7_KEYS: readonly string[] = [
+const FORMAT_8_KEYS: readonly string[] = [
   "cargo",
   "clockSeconds",
   "credits",
@@ -229,8 +237,8 @@ const REMOVED_KEYS: ReadonlyArray<readonly [string, unknown]> = [
   ["nextEntityId", 101],
 ];
 
-describe("format 7 round-trips a docked save (tracer, D-02)", () => {
-  it("should write version 7 with exactly the format-7 keys", () => {
+describe("format 8 round-trips a docked save (tracer, D-02)", () => {
+  it("should write version 8 with exactly the format-8 keys", () => {
     // Arrange
     const encoded = encodeSave(snapshot(newProfile()));
 
@@ -240,8 +248,8 @@ describe("format 7 round-trips a docked save (tracer, D-02)", () => {
     // Assert
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    expect(parsed.save.version).toBe(7);
-    expect(Object.keys(parsed.save).sort()).toEqual([...FORMAT_7_KEYS].sort());
+    expect(parsed.save.version).toBe(8);
+    expect(Object.keys(parsed.save).sort()).toEqual([...FORMAT_8_KEYS].sort());
   });
 
   it("should restore a docked state at the saved clock with the saved market", () => {
@@ -293,28 +301,28 @@ describe("format 7 round-trips a docked save (tracer, D-02)", () => {
   });
 
   it.each(REMOVED_KEYS)(
-    "should read a format-7 blob carrying %s as corrupt (strict schema)",
+    "should read a format-8 blob carrying %s as corrupt (strict schema)",
     (key, value) => {
-      expectRead(validV7());
-      expectCorrupt(validV7({ [key]: value }));
+      expectRead(validV8());
+      expectCorrupt(validV8({ [key]: value }));
     },
   );
 
-  it("should read a format-7 blob without a market as corrupt", () => {
-    const blob = validV7();
+  it("should read a format-8 blob without a market as corrupt", () => {
+    const blob = validV8();
     delete blob["market"];
     expectCorrupt(blob);
   });
 
   it("should read a market of another system as corrupt", () => {
-    expectCorrupt(validV7({ market: { ...laveMarket, systemId: "g0-s1" } }));
+    expectCorrupt(validV8({ market: { ...laveMarket, systemId: "g0-s1" } }));
   });
 
   it("should accept the epoch 0xfffffffd and refuse 0xfffffffe and 0xffffffff (D-10 SAVE-R5)", () => {
-    expectRead(validV7({ epoch: 0 }));
-    expectRead(validV7({ epoch: 0xfffffffd }));
-    expectCorrupt(validV7({ epoch: 0xfffffffe }));
-    expectCorrupt(validV7({ epoch: 0xffffffff }));
+    expectRead(validV8({ epoch: 0 }));
+    expectRead(validV8({ epoch: 0xfffffffd }));
+    expectCorrupt(validV8({ epoch: 0xfffffffe }));
+    expectCorrupt(validV8({ epoch: 0xffffffff }));
   });
 
   it("should give the same string after encode, parse and encode for any standing and saved epoch", () => {
@@ -352,8 +360,9 @@ describe("a format-6 blob is corrupt, never loaded (D-02)", () => {
   /** A docked format-6 save as the 24-01 writer wrote it, seed-only. */
   function format6Docked(): Record<string, unknown> {
     const blob: Record<string, unknown> = {
-      ...validV7(),
+      ...validV8(),
       version: 6,
+      missiles: 3,
       mode: "docked",
       marketSeed: LAVE_SEED,
       nextEntityId: 101,
@@ -366,8 +375,9 @@ describe("a format-6 blob is corrupt, never loaded (D-02)", () => {
   /** An in-flight format-6 save: a pose, an anchor counter and a held pod. */
   function format6InFlight(): Record<string, unknown> {
     return {
-      ...validV7(),
+      ...validV8(),
       version: 6,
+      missiles: 3,
       mode: "inFlight",
       flight: {
         position: [1000, 0, 2000],
@@ -390,9 +400,160 @@ describe("a format-6 blob is corrupt, never loaded (D-02)", () => {
     expectCorrupt(format6InFlight());
   });
 
-  it("should read a format-6 blob relabelled as version 7 as corrupt", () => {
+  it("should read a format-6 blob relabelled as version 8 as corrupt", () => {
     expectCorrupt({ ...format6InFlight(), version: SAVE_VERSION });
     expectCorrupt({ ...format6Docked(), version: SAVE_VERSION });
+  });
+});
+
+describe("a format-7 blob is corrupt, never loaded (D-12)", () => {
+  /** A docked format-7 save: the same keys, with the rack as a count. */
+  function format7Docked(missiles: number): Record<string, unknown> {
+    return { ...validV8(), version: 7, missiles };
+  }
+
+  it("should read a docked format-7 blob as corrupt", () => {
+    expectCorrupt(format7Docked(3));
+  });
+
+  it("should read a format-7 blob with a count of 0 as corrupt", () => {
+    expectCorrupt(format7Docked(0));
+  });
+
+  it.each([3, 0])(
+    "should read a format-7 blob with the count %i relabelled as version 8 as corrupt, for its count alone",
+    (count) => {
+      const relabelled = { ...format7Docked(count), version: SAVE_VERSION };
+      expectCorrupt(relabelled);
+      expectRead({ ...relabelled, missiles: plainRack(count) });
+    },
+  );
+
+  it("should read the captured format-7 save relabelled as version 8 as corrupt, for its count alone", () => {
+    const golden = JSON.parse(readGolden("v7-docked.json")) as Record<
+      string,
+      unknown
+    >;
+    const relabelled = { ...golden, version: SAVE_VERSION };
+    expectCorrupt(relabelled, GOLDEN_ALLOW);
+    expectRead({ ...relabelled, missiles: plainRack(3) }, GOLDEN_ALLOW);
+  });
+});
+
+/**
+ * The typed rack (D-10, D-13): at most four keys of `MISSILE_KEYS`, in pylon
+ * order. F3 sells the hardened missile only from Phase 37 on, but a save that
+ * holds one is valid now.
+ */
+describe("the missile rack in a format-8 save (D-10, D-13)", () => {
+  const PLAIN = "EQ_MISSILE";
+  const HARDENED = "EQ_HARDENED_MISSILE";
+
+  /** The rack a Continue gives back for a player who saved `rack`. */
+  function continuedRack(
+    rack: PlayerProfile["missiles"],
+  ): PlayerProfile["missiles"] {
+    const encoded = encodeSave(snapshot({ ...newProfile(), missiles: rack }));
+    expect(isEncodedSaveValid(encoded, ALLOW)).toBe(true);
+    const parsed = parseSave(encoded, ALLOW);
+    if (!parsed.ok) throw new Error("the rack did not parse");
+    return profileFromSave(parsed.save).missiles;
+  }
+
+  it("should give back the missiles in pylon order, whatever the order", () => {
+    expect(continuedRack([HARDENED, PLAIN, PLAIN])).toEqual([
+      HARDENED,
+      PLAIN,
+      PLAIN,
+    ]);
+    expect(continuedRack([PLAIN, HARDENED, PLAIN])).toEqual([
+      PLAIN,
+      HARDENED,
+      PLAIN,
+    ]);
+  });
+
+  it("should write two orders of the same missiles as two different saves", () => {
+    const first = encodeSave(
+      baseInputs({ missiles: [HARDENED, PLAIN, PLAIN] }),
+    );
+    const second = encodeSave(
+      baseInputs({ missiles: [PLAIN, HARDENED, PLAIN] }),
+    );
+    expect(first).toContain(
+      '"missiles":["EQ_HARDENED_MISSILE","EQ_MISSILE","EQ_MISSILE"]',
+    );
+    expect(second).not.toBe(first);
+  });
+
+  it("should save an empty rack as an empty list and give it back empty", () => {
+    expect(encodeSave(baseInputs({ missiles: [] }))).toContain('"missiles":[]');
+    expect(continuedRack([])).toEqual([]);
+  });
+
+  it("should give the new-game rack, a list of its own, when the save has no missiles field", () => {
+    const parsed = parseOf(validV8());
+    if (!parsed.ok) throw new Error("the control save did not parse");
+    expect(parsed.save).not.toHaveProperty("missiles");
+
+    const restored = profileFromSave(parsed.save).missiles;
+
+    expect(restored).toEqual([PLAIN, PLAIN, PLAIN]);
+    expect(restored).not.toBe(NEW_GAME_RACK);
+  });
+
+  it("should accept four entries of either type and refuse five", () => {
+    const four = [HARDENED, HARDENED, PLAIN, HARDENED];
+    expectRead(validV8({ missiles: four }));
+    expectCorrupt(validV8({ missiles: [...four, PLAIN] }));
+  });
+
+  it.each<readonly [string, unknown]>([
+    ["an unknown key", [PLAIN, "EQ_UNKNOWN"]],
+    ["a key in lower case", ["eq_missile"]],
+    ["an item that is not a missile", ["EQ_ECM"]],
+    ["a number in place of the list", 3],
+    ["a number as an entry", [1]],
+    ["a nested list", [[PLAIN]]],
+    ["an empty pylon", [PLAIN, null]],
+    ["null", null],
+    ["a key in place of the list", PLAIN],
+    ["an object in place of the list", { 0: PLAIN }],
+  ])("should read a rack with %s as corrupt", (_name, missiles) => {
+    expectCorrupt(validV8({ missiles }));
+  });
+
+  it.each([PLAIN, HARDENED])(
+    "should refuse %s in equipment, even when allow-listed: the rack is its one place",
+    (key) => {
+      const allow: SaveAllowLists = {
+        ...ALLOW,
+        equipment: new Set([...ALLOW.equipment, key]),
+      };
+      expectRead(validV8({ missiles: [key] }), allow);
+      expectCorrupt(validV8({ equipment: [key] }), allow);
+    },
+  );
+
+  it("should always give back the saved rack, entry by entry, and write the same text again", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom(...MISSILE_KEYS), {
+          maxLength: MAX_SAVE_MISSILES,
+        }),
+        (rack) => {
+          const encoded = encodeSave(
+            snapshot({ ...newProfile(), missiles: rack }),
+          );
+          const parsed = parseSave(encoded, ALLOW);
+          expect(parsed.ok).toBe(true);
+          if (!parsed.ok) return;
+          const restored = profileFromSave(parsed.save);
+          expect(restored.missiles).toEqual(rack);
+          expect(encodeSave(snapshot(restored))).toBe(encoded);
+        },
+      ),
+    );
   });
 });
 
@@ -445,11 +606,11 @@ describe("snapshotForSave saves a docked state only (D-02)", () => {
 });
 
 /**
- * The docked hold rules of a format-7 save (T-24-01, T-24-03): the same bytes
+ * The docked hold rules of a format-8 save (T-24-01, T-24-03): the same bytes
  * go through the reader (`parseSave`) and the writer gate
  * (`isEncodedSaveValid`), which share `validateSaveSemantics`.
  */
-describe("the docked manifest in a format-7 save", () => {
+describe("the docked manifest in a format-8 save", () => {
   /** A Cobra with the Large Cargo Bay: 35 t. */
   const BAY_ALLOW: SaveAllowLists = {
     ...ALLOW,
@@ -461,15 +622,15 @@ describe("the docked manifest in a format-7 save", () => {
   });
 
   it("a docked manifest keeps the capacity rule: 20 t of food is read, 21 t is corrupt", () => {
-    expectRead(validV7(food(20)));
-    expectCorrupt(validV7(food(21)));
+    expectRead(validV8(food(20)));
+    expectCorrupt(validV8(food(21)));
   });
 
   it("the Large Cargo Bay takes the hold to 35 t", () => {
     const bay = { equipment: ["EQ_CARGO_BAY"] };
-    expectRead(validV7({ ...food(35), ...bay }), BAY_ALLOW);
-    expectCorrupt(validV7({ ...food(36), ...bay }), BAY_ALLOW);
-    expectCorrupt(validV7({ ...food(35), ...bay }));
+    expectRead(validV8({ ...food(35), ...bay }), BAY_ALLOW);
+    expectCorrupt(validV8({ ...food(36), ...bay }), BAY_ALLOW);
+    expectCorrupt(validV8({ ...food(35), ...bay }));
   });
 
   it("EQ_FUEL_SCOOPS listed twice is corrupt; once it is read", () => {
@@ -477,9 +638,9 @@ describe("the docked manifest in a format-7 save", () => {
       ...ALLOW,
       equipment: new Set(["EQ_DOCK_COMP", "EQ_FUEL_SCOOPS"]),
     };
-    expectRead(validV7({ equipment: ["EQ_FUEL_SCOOPS"] }), scoops);
+    expectRead(validV8({ equipment: ["EQ_FUEL_SCOOPS"] }), scoops);
     expectCorrupt(
-      validV7({ equipment: ["EQ_FUEL_SCOOPS", "EQ_FUEL_SCOOPS"] }),
+      validV8({ equipment: ["EQ_FUEL_SCOOPS", "EQ_FUEL_SCOOPS"] }),
       scoops,
     );
   });
@@ -535,25 +696,25 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
       ...equipmentAllowLists(catalogue),
     };
     expectRead(
-      validV7({
+      validV8({
         equipment: ["EQ_HEAT_SHIELD"],
         damagedEquipment: ["EQ_ESCAPE_POD"],
       }),
       allow,
     );
     expectRead(
-      validV7({
+      validV8({
         equipment: ["EQ_ESCAPE_POD"],
         damagedEquipment: ["EQ_HEAT_SHIELD"],
       }),
       allow,
     );
     expectCorrupt(
-      validV7({ equipment: ["EQ_HEAT_SHIELD", "EQ_HEAT_SHIELD"] }),
+      validV8({ equipment: ["EQ_HEAT_SHIELD", "EQ_HEAT_SHIELD"] }),
       allow,
     );
     expectCorrupt(
-      validV7({ damagedEquipment: ["EQ_ESCAPE_POD", "EQ_ESCAPE_POD"] }),
+      validV8({ damagedEquipment: ["EQ_ESCAPE_POD", "EQ_ESCAPE_POD"] }),
       allow,
     );
   });
@@ -581,6 +742,7 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
     "EQ_WEAPON_PULSE_LASER",
     "EQ_FUEL",
     "EQ_MISSILE",
+    "EQ_HARDENED_MISSILE",
     "EQ_PASSENGER_BERTH",
   ])(
     "under the production lists a blob with %s in equipment, or in damagedEquipment, is corrupt",
@@ -590,12 +752,12 @@ describe("the equipment allow-lists of the boot (D-03)", () => {
         ...ALLOW,
         ...equipmentAllowLists(catalogue),
       };
-      expect(parseSave(JSON.stringify(validV7()), allow).ok).toBe(true);
+      expect(parseSave(JSON.stringify(validV8()), allow).ok).toBe(true);
       expect(
-        parseSave(JSON.stringify(validV7({ equipment: [key] })), allow),
+        parseSave(JSON.stringify(validV8({ equipment: [key] })), allow),
       ).toEqual({ ok: false, reason: "corrupt" });
       expect(
-        parseSave(JSON.stringify(validV7({ damagedEquipment: [key] })), allow),
+        parseSave(JSON.stringify(validV8({ damagedEquipment: [key] })), allow),
       ).toEqual({ ok: false, reason: "corrupt" });
     },
   );
@@ -681,16 +843,17 @@ function goldens(): ReadonlyArray<{
     });
 }
 
-// The eleven goldens are REGRESSION snapshots of real saves (the v1 shapes of
-// Phases 4 and 5, the captured v2 writer blob, and the v2 to v4 steps generated
-// once while the chain existed). They are read, never regenerated: with the
-// chain gone they are the rejection fixtures, and each blob stays byte for byte
-// what an older release wrote.
+// The goldens are REGRESSION snapshots of real saves (the v1 shapes of Phases 4
+// and 5, the captured v2 writer blob, the v2 to v4 steps generated once while
+// the chain existed, and a docked save of the format-7 writer, captured in plan
+// 34-09). They are read, never regenerated: with the chain gone they are the
+// rejection fixtures, and each blob keeps the content an older release wrote
+// (Prettier lays the files out).
 describe("every historical save older than SAVE_VERSION is corrupt (D-11)", () => {
   const all = goldens();
 
   it("reads every golden, none is newer than the current version, and at least one is older (not vacuous)", () => {
-    expect(all.length).toBe(11);
+    expect(all.length).toBe(12);
     expect(all.every((golden) => golden.version <= SAVE_VERSION)).toBe(true);
     expect(
       all.filter((golden) => golden.version < SAVE_VERSION).length,
@@ -712,8 +875,8 @@ describe("every historical save older than SAVE_VERSION is corrupt (D-11)", () =
   }
 });
 
-/** A valid format-7 blob as a plain record, for the edge tables. */
-function validV7(
+/** A valid format-8 blob as a plain record, for the edge tables. */
+function validV8(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
@@ -740,18 +903,18 @@ function parseOf(value: Record<string, unknown>) {
 /**
  * `validateSaveSemantics` is exported and documented to keep a hand-built
  * value honest on its own: a caller that skips the schema still meets the
- * format-7 market and manifest rules the schema enforces.
+ * format-8 market and manifest rules the schema enforces.
  */
-describe("validateSaveSemantics on a hand-built format-7 value", () => {
-  const control = SaveV7Schema.parse(validV7(food3()));
+describe("validateSaveSemantics on a hand-built format-8 value", () => {
+  const control = SaveV8Schema.parse(validV8(food3()));
 
   function food3(): Record<string, unknown> {
     return { cargo: [{ key: "food", quantity: 3 }] };
   }
 
   function withGood(
-    change: Partial<SaveV7["market"]["goods"][number]>,
-  ): SaveV7 {
+    change: Partial<SaveV8["market"]["goods"][number]>,
+  ): SaveV8 {
     const [first, ...rest] = control.market.goods;
     if (first === undefined) throw new Error("expected a market good");
     return {
@@ -775,7 +938,7 @@ describe("validateSaveSemantics on a hand-built format-7 value", () => {
   });
 
   it("should refuse a market of fewer than the 17 goods", () => {
-    const short: SaveV7 = {
+    const short: SaveV8 = {
       ...control,
       market: { ...control.market, goods: control.market.goods.slice(1) },
     };
@@ -783,7 +946,7 @@ describe("validateSaveSemantics on a hand-built format-7 value", () => {
   });
 
   it("should refuse a cargo entry of 0 t", () => {
-    const empty: SaveV7 = {
+    const empty: SaveV8 = {
       ...control,
       cargo: [{ key: "food", quantity: 0 }],
     };
@@ -791,9 +954,9 @@ describe("validateSaveSemantics on a hand-built format-7 value", () => {
   });
 });
 
-describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () => {
+describe("format-8 refusals (T-13-10, T-13-11): a forged mount is corrupt", () => {
   it("the control blob is accepted", () => {
-    const result = parseOf(validV7());
+    const result = parseOf(validV8());
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.save.laserMounts).toStrictEqual(STOCK_MOUNTS);
   });
@@ -806,7 +969,7 @@ describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () =
     "EQ_WEAPON_NONE",
   ])("%s is a valid mount on every facing", (key) => {
     const result = parseOf(
-      validV7({
+      validV8({
         laserMounts: { fore: key, aft: key, port: key, starboard: key },
       }),
     );
@@ -839,21 +1002,21 @@ describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () =
   ];
 
   it.each(corruptMounts)("%s is corrupt", (_name, laserMounts) => {
-    expect(parseOf(validV7({ laserMounts }))).toEqual({
+    expect(parseOf(validV8({ laserMounts }))).toEqual({
       ok: false,
       reason: "corrupt",
     });
   });
 
-  it("a format-7 blob without laserMounts is corrupt", () => {
-    const blob = validV7();
+  it("a format-8 blob without laserMounts is corrupt", () => {
+    const blob = validV8();
     delete blob.laserMounts;
     expect(parseOf(blob)).toEqual({ ok: false, reason: "corrupt" });
   });
 
   it("a blob that carries every current field under an older version is corrupt (no silent re-labelling)", () => {
     for (const version of [3, SAVE_VERSION - 1]) {
-      expect(parseOf(validV7({ version }))).toEqual({
+      expect(parseOf(validV8({ version }))).toEqual({
         ok: false,
         reason: "corrupt",
       });
@@ -861,12 +1024,12 @@ describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () =
   });
 
   it("the boundary: the previous version is corrupt, SAVE_VERSION parses, SAVE_VERSION + 1 is future-version", () => {
-    expect(parseOf(validV7({ version: SAVE_VERSION - 1 }))).toEqual({
+    expect(parseOf(validV8({ version: SAVE_VERSION - 1 }))).toEqual({
       ok: false,
       reason: "corrupt",
     });
-    expect(parseOf(validV7({ version: SAVE_VERSION })).ok).toBe(true);
-    expect(parseOf(validV7({ version: SAVE_VERSION + 1 }))).toEqual({
+    expect(parseOf(validV8({ version: SAVE_VERSION })).ok).toBe(true);
+    expect(parseOf(validV8({ version: SAVE_VERSION + 1 }))).toEqual({
       ok: false,
       reason: "future-version",
     });
@@ -888,7 +1051,7 @@ describe("format-7 refusals (T-13-10, T-13-11): a forged mount is corrupt", () =
         ...ALLOW,
         equipment: new Set([...ALLOW.equipment, key]),
       };
-      const blob = validV7({ equipment: [key] });
+      const blob = validV8({ equipment: [key] });
       expect(parseSave(JSON.stringify(blob), allow)).toEqual({
         ok: false,
         reason: "corrupt",
@@ -917,7 +1080,7 @@ function baseInputs(overrides: Partial<SaveInputs> = {}): SaveInputs {
     damagedEquipment: [],
     cargo: [],
     fuel: 70,
-    missiles: 3,
+    missiles: plainRack(3),
     passengerBerths: 0,
     market: laveMarket,
     systemId: "g0-s7",
@@ -932,14 +1095,14 @@ function baseInputs(overrides: Partial<SaveInputs> = {}): SaveInputs {
 
 describe("classification: future versions stay inert", () => {
   it("the next version is future-version and is never classified as corrupt", () => {
-    expect(parseOf(validV7({ version: SAVE_VERSION + 1 }))).toEqual({
+    expect(parseOf(validV8({ version: SAVE_VERSION + 1 }))).toEqual({
       ok: false,
       reason: "future-version",
     });
   });
 
   it("an oversized next-version blob is future-version and JSON.parse never runs", () => {
-    const oversized = `${JSON.stringify(validV7({ version: SAVE_VERSION + 1 }))}${" ".repeat(MAX_SAVE_CHARS)}`;
+    const oversized = `${JSON.stringify(validV8({ version: SAVE_VERSION + 1 }))}${" ".repeat(MAX_SAVE_CHARS)}`;
     expect(oversized.length).toBeGreaterThan(MAX_SAVE_CHARS);
     const parse = vi.spyOn(JSON, "parse");
     try {
@@ -953,18 +1116,19 @@ describe("classification: future versions stay inert", () => {
     }
   });
 
-  it("a format-7 blob with a forged mount is corrupt, the one reason that is backed up", () => {
+  it("a format-8 blob with a forged mount is corrupt, the one reason that is backed up", () => {
     expect(
-      parseOf(validV7({ laserMounts: { ...STOCK_MOUNTS, aft: "x" } })),
+      parseOf(validV8({ laserMounts: { ...STOCK_MOUNTS, aft: "x" } })),
     ).toEqual({ ok: false, reason: "corrupt" });
   });
 });
 
 /**
- * The worst-case format-7 save: every field at its bound, every string made only of
+ * The worst-case format-8 save: every field at its bound, every string made only of
  * code units that JSON.stringify escapes to six characters (U+0000 to U+0007,
  * U+000B, U+000E to U+001F; U+0008, U+0009, U+000A, U+000C and U+000D escape to
- * two and are excluded), and four military lasers, the longest mount key.
+ * two and are excluded), four military lasers, the longest mount key, and four
+ * hardened missiles, the longest missile key.
  */
 const SIX_CHAR_UNITS: readonly string[] = [
   ...Array.from({ length: 8 }, (_, index) => String.fromCharCode(index)),
@@ -997,7 +1161,10 @@ const WORST_CASE_INPUTS: SaveInputs = {
     quantity: MAX_SAVE_CARGO_QUANTITY,
   })),
   fuel: MAX_SAVE_FUEL,
-  missiles: MAX_SAVE_MISSILES,
+  missiles: Array.from(
+    { length: MAX_SAVE_MISSILES },
+    (): MissileKey => "EQ_HARDENED_MISSILE",
+  ),
   passengerBerths: MAX_SAVE_BERTHS,
   targetSystem: worstKey(5, MAX_SAVE_SYSTEM_ID_CHARS),
   market: {
@@ -1024,17 +1191,17 @@ const WORST_CASE_INPUTS: SaveInputs = {
 
 const WORST_CASE_ENCODED = encodeSave(WORST_CASE_INPUTS);
 
-describe("worst-case format-7 save", () => {
+describe("worst-case format-8 save", () => {
   it(`the schema bound (not a save that parses: the combined 64-key rule rejects 64 plus 16 keys) encodes under MAX_SAVE_CHARS (measured ${String(WORST_CASE_ENCODED.length)} characters), is schema-valid, and is not vacuous`, () => {
     expect(WORST_CASE_ENCODED.length).toBeLessThan(MAX_SAVE_CHARS);
-    // The format-7 figure the limit is sized against (46,513 at plan 26.1-11,
-    // 50,274 at v6, 46,796 at v5): the limit keeps at least the v5 headroom
-    // of 28.6%.
+    // The format-8 figure the limit is sized against (46,601 at plan 34-09,
+    // 46,513 at format 7, 50,274 at v6, 46,796 at v5): the limit keeps at
+    // least the v5 headroom of 28.6%.
     expect(WORST_CASE_ENCODED.length).toBeGreaterThanOrEqual(46_000);
     expect(
       (MAX_SAVE_CHARS - WORST_CASE_ENCODED.length) / MAX_SAVE_CHARS,
     ).toBeGreaterThanOrEqual((65_536 - 46_796) / 65_536);
-    expect(SaveV7Schema.safeParse(JSON.parse(WORST_CASE_ENCODED)).success).toBe(
+    expect(SaveV8Schema.safeParse(JSON.parse(WORST_CASE_ENCODED)).success).toBe(
       true,
     );
     const parsed = JSON.parse(WORST_CASE_ENCODED) as Record<string, unknown>;
@@ -1046,6 +1213,10 @@ describe("worst-case format-7 save", () => {
     expect(
       (WORST_CASE_ENCODED.match(/EQ_WEAPON_MILITARY_LASER/gu) ?? []).length,
     ).toBe(4);
+    // So are the four pylons.
+    expect(
+      (WORST_CASE_ENCODED.match(/EQ_HARDENED_MISSILE/gu) ?? []).length,
+    ).toBe(MAX_SAVE_MISSILES);
   });
 
   it("the combined 64-key rule rejects the schema bound: 64 plus 16 keys is not a save", () => {
@@ -1065,7 +1236,7 @@ describe("worst-case format-7 save", () => {
         worstKey(40, MAX_SAVE_EQUIPMENT_KEY_CHARS),
       ],
     });
-    expect(SaveV7Schema.safeParse(JSON.parse(over)).success).toBe(false);
+    expect(SaveV8Schema.safeParse(JSON.parse(over)).success).toBe(false);
   });
 });
 
@@ -1100,7 +1271,7 @@ function olderBuildIsFuture(raw: string): boolean {
   return false;
 }
 
-describe("older builds keep a format-7 save inert", () => {
+describe("older builds keep a format-8 save inert", () => {
   const docked = encodeSave(baseInputs());
   const paddedWorst = `${WORST_CASE_ENCODED}${" ".repeat(MAX_SAVE_CHARS)}`;
 
@@ -1115,7 +1286,7 @@ describe("older builds keep a format-7 save inert", () => {
 
   it("the frozen classifier does not call a v4 blob future (it is not vacuous)", () => {
     expect(
-      olderBuildIsFuture(JSON.stringify({ ...validV7(), version: 4 })),
+      olderBuildIsFuture(JSON.stringify({ ...validV8(), version: 4 })),
     ).toBe(false);
     expect(olderBuildIsFuture("not json")).toBe(false);
   });
@@ -1140,8 +1311,8 @@ describe("the damaged-equipment list (SAVE-09)", () => {
   const parseWith = (value: Record<string, unknown>) =>
     parseSave(JSON.stringify(value), allow);
 
-  it("a format-7 blob without damagedEquipment is corrupt", () => {
-    const blob = validV7();
+  it("a format-8 blob without damagedEquipment is corrupt", () => {
+    const blob = validV8();
     delete blob.damagedEquipment;
     expect(parseWith(blob)).toEqual({ ok: false, reason: "corrupt" });
   });
@@ -1207,7 +1378,7 @@ describe("the damaged-equipment list (SAVE-09)", () => {
   ];
 
   it.each(refusals)("%s is corrupt", (_name, overrides) => {
-    expect(parseWith(validV7(overrides))).toEqual({
+    expect(parseWith(validV8(overrides))).toEqual({
       ok: false,
       reason: "corrupt",
     });
@@ -1220,7 +1391,7 @@ describe("the damaged-equipment list (SAVE-09)", () => {
     };
     expect(
       parseSave(
-        JSON.stringify(validV7({ damagedEquipment: ["EQ_FUEL"] })),
+        JSON.stringify(validV8({ damagedEquipment: ["EQ_FUEL"] })),
         forged,
       ),
     ).toEqual({ ok: false, reason: "corrupt" });
@@ -1237,7 +1408,7 @@ describe("the damaged-equipment list (SAVE-09)", () => {
       damageableEquipment: new Set(keys),
     };
     const at = (total: number): Record<string, unknown> =>
-      validV7({
+      validV8({
         equipment: keys.slice(0, total - 4),
         damagedEquipment: keys.slice(total - 4, total),
       });
@@ -1316,10 +1487,10 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
     Array.from({ length: count }, (_, index) => `${prefix}${String(index)}`);
 
   it("the controls are accepted under the production lists (so no refusal below is vacuous)", () => {
-    expectAccepted(validV7());
-    expectAccepted(validV7({ damagedEquipment: ["EQ_DOCK_COMP"] }));
+    expectAccepted(validV8());
+    expectAccepted(validV8({ damagedEquipment: ["EQ_DOCK_COMP"] }));
     expectAccepted(
-      validV7({
+      validV8({
         equipment: ["EQ_CARGO_BAY"],
         damagedEquipment: ["EQ_DOCK_COMP", "EQ_GAL_DRIVE"],
       }),
@@ -1390,11 +1561,11 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
     ];
 
     it.each(forged)("%s", (_name, overrides) => {
-      expectRefused(validV7(overrides));
+      expectRefused(validV8(overrides));
     });
 
     it("damagedEquipment missing", () => {
-      const blob = validV7();
+      const blob = validV8();
       delete blob.damagedEquipment;
       expectRefused(blob);
     });
@@ -1412,17 +1583,17 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
     it("16 distinct damaged keys are accepted and 17 are corrupt (the schema bound)", () => {
       expect(damageKeys).toHaveLength(17);
       expectAccepted(
-        validV7({
+        validV8({
           damagedEquipment: damageKeys.slice(0, MAX_SAVE_DAMAGED_EQUIPMENT),
         }),
         wide(),
       );
-      expectRefused(validV7({ damagedEquipment: damageKeys }), wide());
+      expectRefused(validV8({ damagedEquipment: damageKeys }), wide());
     });
 
     it("equipment plus damagedEquipment of 64 is valid and 65 is corrupt", () => {
       const at = (total: number): Record<string, unknown> =>
-        validV7({
+        validV8({
           equipment: equipmentKeys.slice(0, total - MAX_SAVE_DAMAGED_EQUIPMENT),
           damagedEquipment: damageKeys.slice(0, MAX_SAVE_DAMAGED_EQUIPMENT),
         });
@@ -1431,7 +1602,7 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
     });
 
     it("a blob of exactly MAX_SAVE_CHARS characters is parsed and one more character is unreadable", () => {
-      const base = JSON.stringify(validV7());
+      const base = JSON.stringify(validV8());
       expect(base.length).toBeLessThan(MAX_SAVE_CHARS);
       // JSON.parse tolerates trailing whitespace, so the padded blob is the
       // same save at exactly the cap.
@@ -1453,17 +1624,17 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
   });
 
   describe("the version boundary", () => {
-    it.each([0, -1, 1, 2, 3, 4, 4.5, 5, 6])(
+    it.each([0, -1, 1, 2, 3, 4, 4.5, 5, 6, 7])(
       "version %s is corrupt on read and refused on write",
       (version) => {
-        expectRefused(validV7({ version }));
-        expectRefused(validV7({ version, damagedEquipment: ["EQ_DOCK_COMP"] }));
+        expectRefused(validV8({ version }));
+        expectRefused(validV8({ version, damagedEquipment: ["EQ_DOCK_COMP"] }));
       },
     );
 
     it("the current version is read and written, and the next one is future-version", () => {
-      expectAccepted(validV7({ version: SAVE_VERSION }));
-      const future = JSON.stringify(validV7({ version: SAVE_VERSION + 1 }));
+      expectAccepted(validV8({ version: SAVE_VERSION }));
+      const future = JSON.stringify(validV8({ version: SAVE_VERSION + 1 }));
       expect(parseSave(future, production)).toEqual({
         ok: false,
         reason: "future-version",
@@ -1471,9 +1642,9 @@ describe("the damaged-list contract (SAVE-09, D-11)", () => {
       expect(isEncodedSaveValid(future, production)).toBe(false);
     });
 
-    it("a current-version blob relabelled as version 4 is corrupt, and a format-7 blob with an extra key is corrupt", () => {
-      expectRefused({ ...validV7(), version: 4 });
-      expectRefused(validV7({ unexpected: true }));
+    it("a current-version blob relabelled as version 4 is corrupt, and a format-8 blob with an extra key is corrupt", () => {
+      expectRefused({ ...validV8(), version: 4 });
+      expectRefused(validV8({ unexpected: true }));
     });
 
     it("every checked-in save older than SAVE_VERSION stays corrupt under the production lists", () => {

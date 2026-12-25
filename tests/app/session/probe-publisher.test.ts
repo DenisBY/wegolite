@@ -30,6 +30,7 @@ import {
 } from "../../../src/render/frame-counters.js";
 import type { ProbePublisher } from "../../../src/app/session/probe-publisher.js";
 import type {
+  WegoliteMissileLaunch,
   WegoliteProbe,
   WegoliteSaveProbe,
 } from "../../../src/app/probe.js";
@@ -50,6 +51,7 @@ import {
 } from "../../../src/sim/world/ids.js";
 import { spawnDoppelganger } from "../../../src/sim/world/doppelganger.js";
 import { killShip } from "../../../src/sim/world/kill.js";
+import type { ExplosionLayer } from "../../../src/render/bodies/explosions.js";
 import type { Hud } from "../../../src/render/hud/hud.js";
 import { createMessageQueue } from "../../../src/render/hud/messages.js";
 import type { MessageQueue } from "../../../src/render/hud/messages.js";
@@ -61,7 +63,15 @@ import { ZERO_INTENT } from "../../../src/sim/flight/controller.js";
 import { initFlightState } from "../../../src/sim/flight/state.js";
 import type { FlightState } from "../../../src/sim/flight/state.js";
 import { stepFlight } from "../../../src/sim/flight/step.js";
-import { identity, length, rotate, sub, vec } from "../../../src/sim/math.js";
+import {
+  add,
+  identity,
+  length,
+  rotate,
+  scale,
+  sub,
+  vec,
+} from "../../../src/sim/math.js";
 import {
   generateMarket,
   marketSeedForSystem,
@@ -77,8 +87,10 @@ import { commoditiesFixture } from "../../helpers/commodities.js";
 import { debrisFixture, FIXTURE_POD } from "../../helpers/debris-fixture.js";
 import { fullHullTable } from "../../helpers/hull-table.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { missileWarheads } from "../../helpers/missile-scenario.js";
 import { realNpcFlightTable } from "../../helpers/npc-flight.js";
 import { realNpcWeapons } from "../../helpers/npc-weapons.js";
+import { spawnShip } from "../../sim/npc/world-support.js";
 
 const { system, layout, config } = laveFixture();
 
@@ -1726,6 +1738,246 @@ describe("the spawnTestPods hook (plan 24-17, CBT-11, T-24-28)", () => {
   });
 });
 
+describe("the launchTestMissile hook (plan 35-08, AI-06, T-35-23 to T-35-26)", () => {
+  const REQUEST: WegoliteMissileLaunch = {
+    launcher: 0,
+    target: 1,
+    missile: "standard",
+  };
+
+  function launchHarness() {
+    const h = harness();
+    const state = flyingState();
+    const world = createWorld(7);
+    for (const x of [2_000, 4_000]) {
+      spawnShip(world, {
+        specKey: "viper",
+        position: add(state.position, vec(x, 0, 0)),
+        radius: 30,
+      });
+    }
+    h.ctx.core.state = state;
+    h.ctx.core.worldLifecycle = lifecycleOf(world);
+    h.ctx.core.npcTraffic = {
+      ...trafficContent([]),
+      warheads: missileWarheads(),
+    };
+    h.publisher.bindTestHook(state);
+    const hook = h.probe.test;
+    if (hook === undefined) throw new Error("no hook");
+    const launch = (request: WegoliteMissileLaunch) =>
+      hook.launchTestMissile?.(request);
+    return { ...h, state, world, hook, launch };
+  }
+
+  it("queues one launch from the first ship at the second and taints the session", () => {
+    const { ctx, world, hook, launch } = launchHarness();
+    expect(ctx.runtime.testTainted).toBe(false);
+
+    expect(launch(REQUEST)).toBe(true);
+
+    const [first, second] = world.store.live;
+    expect(world.missileLaunches).toEqual([
+      {
+        launcherId: first?.id,
+        targetId: second?.id,
+        missileKey: "EQ_MISSILE",
+      },
+    ]);
+    expect(ctx.runtime.testTainted).toBe(true);
+    expect(hook.tainted).toBe(true);
+  });
+
+  it("taints before it touches the world", () => {
+    const { ctx, world, launch } = launchHarness();
+    let taintedAtRead: boolean | undefined;
+    const original = world.store.live;
+    Object.defineProperty(world.store, "live", {
+      get() {
+        taintedAtRead ??= ctx.runtime.testTainted;
+        return original;
+      },
+    });
+
+    launch(REQUEST);
+
+    expect(taintedAtRead).toBe(true);
+  });
+
+  it("refuses without touching anything outside flight, a session, a world, the warheads or while disposed", () => {
+    const refusals: [string, (h: ReturnType<typeof launchHarness>) => void][] =
+      [
+        ["docked", (h) => void (h.state.mode = "docked")],
+        ["launching", (h) => void (h.state.mode = "launching")],
+        ["dead", (h) => void (h.state.mode = "dead")],
+        ["in the pod", (h) => void (h.state.mode = "escapePod")],
+        ["no state", (h) => void (h.ctx.core.state = undefined)],
+        ["no world", (h) => void (h.ctx.core.worldLifecycle = undefined)],
+        ["no traffic content", (h) => void (h.ctx.core.npcTraffic = undefined)],
+        [
+          "no warheads",
+          (h) => void (h.ctx.core.npcTraffic = trafficContent([])),
+        ],
+        ["disposed", (h) => void (h.ctx.runtime.disposed = true)],
+      ];
+    for (const [name, arrange] of refusals) {
+      const h = launchHarness();
+      arrange(h);
+
+      expect(h.launch(REQUEST), name).toBe(false);
+
+      expect(h.ctx.runtime.testTainted, name).toBe(false);
+      expect(h.hook.tainted, name).toBe(false);
+      expect(h.world.missileLaunches, name).toEqual([]);
+    }
+  });
+
+  it("queues nothing for a request the page must not make", () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    for (const request of [undefined, {}, { ...REQUEST, target: 2 }]) {
+      const { world, launch } = launchHarness();
+
+      expect(
+        launch(request as WegoliteMissileLaunch),
+        JSON.stringify(request),
+      ).toBe(false);
+
+      expect(world.missileLaunches).toEqual([]);
+    }
+    warn.mockRestore();
+  });
+
+  it("publishes no entity id: the probe and the hook's return are values only", () => {
+    const h = launchHarness();
+
+    const result = h.launch(REQUEST);
+    h.publisher.updateProbe();
+
+    expect(typeof result).toBe("boolean");
+    expect(JSON.stringify(h.probe)).not.toMatch(/"(entityId|ids?)"\s*:/);
+  });
+});
+
+describe("the stageTestBursts and missileCounts hooks (plan 35-22, T-35-61 to T-35-63)", () => {
+  /** In flight, with a world and a scene whose layers record or answer. */
+  function burstHarness() {
+    const h = harness();
+    const state = flyingState();
+    const world = createWorld(7);
+    const explosions = {
+      addMissileBurst: vi.fn<ExplosionLayer["addMissileBurst"]>(),
+      loadMissileBurst: vi.fn<ExplosionLayer["loadMissileBurst"]>(),
+      missileBurstCounts: () => ({ detonation: 4, breakup: 1 }),
+    };
+    h.ctx.core.state = state;
+    h.ctx.core.worldLifecycle = lifecycleOf(world);
+    h.ctx.core.scene = {
+      explosions,
+      npcs: { drawnCount: (key: string) => (key === "missile" ? 2 : 3) },
+    } as unknown as SessionState["core"]["scene"];
+    h.publisher.bindTestHook(state);
+    const hook = h.probe.test;
+    if (hook === undefined) throw new Error("no hook");
+    return { ...h, state, world, hook, explosions };
+  }
+  type BurstHarness = ReturnType<typeof burstHarness>;
+
+  const GONE: readonly [string, (h: BurstHarness) => void][] = [
+    ["no world", (h) => void (h.ctx.core.worldLifecycle = undefined)],
+    ["no scene", (h) => void (h.ctx.core.scene = undefined)],
+    ["disposed", (h) => void (h.ctx.runtime.disposed = true)],
+  ];
+
+  it("stages a burst at the present flight time and place, tainted first, and leaves the world as it was", () => {
+    const { ctx, gate, state, hook, explosions } = burstHarness();
+    state.flightTime = 42;
+    state.position = add(state.position, vec(500, 0, 0));
+    const before = hook.worldHash();
+    const keys = [state];
+    while (gate.next(true, keys)) gate.drawn(keys);
+    let taintedAtAdd: boolean | undefined;
+    explosions.addMissileBurst.mockImplementation(() => {
+      taintedAtAdd = ctx.runtime.testTainted;
+    });
+
+    expect(hook.stageTestBursts?.("detonation", [[0, 0, 150]])).toBe(true);
+
+    const nose = rotate(state.orientation, vec(0, 0, -1));
+    const [call, ...others] = explosions.addMissileBurst.mock.calls;
+    if (call === undefined) throw new Error("nothing was staged");
+    const [position, forward, look, flightTime] = call;
+    expect(others).toEqual([]);
+    expect(
+      length(sub(position, add(state.position, scale(nose, 150)))),
+    ).toBeLessThan(1e-6);
+    expect(length(sub(forward, nose))).toBeLessThan(1e-12);
+    expect([look, flightTime]).toEqual(["detonation", 42]);
+    expect(taintedAtAdd).toBe(true);
+    expect(hook.tainted).toBe(true);
+    expect(hook.worldHash()).toBe(before);
+    expect(gate.next(true, keys), "asks for a frame").toBe(true);
+  });
+
+  it("stages nothing and taints nothing outside flight, without a session, a world or a scene, or while disposed", () => {
+    const refusals: readonly [string, (h: BurstHarness) => void][] = [
+      ["docked", (h) => void (h.state.mode = "docked")],
+      ["launching", (h) => void (h.state.mode = "launching")],
+      ["dead", (h) => void (h.state.mode = "dead")],
+      ["in the pod", (h) => void (h.state.mode = "escapePod")],
+      ["no state", (h) => void (h.ctx.core.state = undefined)],
+      ...GONE,
+    ];
+    for (const [name, arrange] of refusals) {
+      const h = burstHarness();
+      arrange(h);
+
+      expect(h.hook.stageTestBursts?.("breakup", []), name).toBe(false);
+
+      expect(h.explosions.loadMissileBurst, name).not.toHaveBeenCalled();
+      expect(h.ctx.runtime.testTainted, name).toBe(false);
+      expect(h.hook.tainted, name).toBe(false);
+    }
+  });
+
+  it("returns false for arguments the page must not pass", () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    const { hook, explosions } = burstHarness();
+    const before = hook.worldHash();
+
+    expect(hook.stageTestBursts?.("detonation", [[0, 0, Infinity]])).toBe(
+      false,
+    );
+
+    expect(explosions.addMissileBurst).not.toHaveBeenCalled();
+    expect(hook.worldHash()).toBe(before);
+    warn.mockRestore();
+  });
+
+  it("answers five counts, no id, and taints nothing", () => {
+    const { ctx, hook } = burstHarness();
+
+    expect(hook.missileCounts?.()).toEqual({
+      live: 0,
+      standardHulls: 2,
+      hardenedHulls: 3,
+      detonations: 4,
+      breakups: 1,
+    });
+
+    expect(ctx.runtime.testTainted).toBe(false);
+    expect(hook.tainted).toBe(false);
+  });
+
+  it("answers null without a world or a scene, or once disposed", () => {
+    for (const [name, arrange] of GONE) {
+      const h = burstHarness();
+      arrange(h);
+
+      expect(h.hook.missileCounts?.(), name).toBeNull();
+    }
+  });
+});
+
 describe("the HUD gauge values (G-17-4)", () => {
   /** A HUD double with only what the probe's hud block reads. */
   const stubHud = {
@@ -1882,6 +2134,22 @@ describe("the death key (Phase 20, DEATH-01, D-01)", () => {
     expect(probe.death?.cause).not.toBe(cause);
     expect(Object.keys(probe.death?.cause ?? {})).toEqual(["damage"]);
   });
+
+  it.each(["own", "other"] as const)(
+    "publishes the %s side of a missile's death and no further key (D-09)",
+    (missile) => {
+      const { ctx, probe, publisher } = harness();
+      ctx.runtime.gameOver = true;
+      ctx.runtime.gameOverCause = { damage: "blast", missile };
+
+      publisher.updateProbe();
+
+      expect(probe.death).toStrictEqual({
+        dead: true,
+        cause: { damage: "blast", missile },
+      });
+    },
+  );
 
   it("leaves the key absent, not undefined, while not latched", () => {
     const { ctx, probe, publisher } = harness();

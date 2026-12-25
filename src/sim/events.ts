@@ -66,9 +66,12 @@ export type LegalStatus = "clean" | "offender" | "fugitive";
  * - `"heat"`: the damage of a cabin above 256 degrees, Oolite's
  *   `kOODamageTypeHeat` (`ShipEntity.m:11693-11697`), produced since Phase 30
  *   (`./combat/heat.ts`), the culprit naming the planet or the sun the ship
- *   burns near, or nothing far from both.
+ *   burns near, or nothing far from both;
+ * - `"blast"`: a missile's detonation, Oolite's `dealEnergyDamage`
+ *   (`ShipEntity.m:7599-7658`), produced since Phase 35
+ *   (`./combat/blast.ts`), the culprit left out.
  */
-export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
+export type DamageKind = "laser" | "scrape" | "stellar" | "heat" | "blast";
 
 /**
  * What killed the player (D-04): the kind of the lethal damage record and its
@@ -80,6 +83,12 @@ export type DamageKind = "laser" | "scrape" | "stellar" | "heat";
 export interface PlayerDeathCause {
   readonly damage: DamageKind;
   readonly culprit?: string;
+  /**
+   * Whose missile killed the player (Phase 35, D-09): the player's own or
+   * another's; absent for a death without a missile. `playerDeathCause`
+   * (`./combat/death.ts`) sets it from plan 35-19 on.
+   */
+  readonly missile?: "own" | "other";
 }
 
 /**
@@ -281,7 +290,17 @@ export type SimEvent =
       shooter: EntityId;
       target: EntityId;
     }
-  | { kind: "missileDetonated"; missile: EntityId; position: Vec3 }
+  /**
+   * A missile's blast (Phase 35, AI-06). `position` and `forward`, the unit
+   * vector of its nose, are value copies of its pose at the blast. Posted once,
+   * by `killShip`, instead of a `missileDestroyed`.
+   */
+  | {
+      kind: "missileDetonated";
+      missile: EntityId;
+      position: Vec3;
+      forward: Vec3;
+    }
   | { kind: "ecmFired"; source: EntityId; position: Vec3 }
   /**
    * Phase 24, CBT-11: the player's scoop put one pod into the hold (`stepSim`,
@@ -440,6 +459,19 @@ export type SimEvent =
       /** The wreck model's spec key, for the render's fragments (D-08). */
       specKey: string;
       velocity: Vec3;
+    }
+  /**
+   * A missile ended without a blast (Phase 35, D-02, D-06): posted once, by
+   * `killShip`. Render-only: the break-up it asks the app to draw stays where
+   * the missile ended, so the event carries no velocity (D-06a). It carries no
+   * entity id, nobody to credit and no UI text. `position` and `forward`, the
+   * unit vector of the missile's nose, are value copies of its pose at that
+   * moment, never aliases. Not a reserved kind.
+   */
+  | {
+      kind: "missileDestroyed";
+      position: Vec3;
+      forward: Vec3;
     };
 
 /**
@@ -450,9 +482,9 @@ export type SimEvent =
  * destruction (`shipDestroyed`, through `killShip`, and a second group of
  * `entityRemoved` after the ledger's commit, `combat/step.ts`); the player's
  * death (`playerDestroyed`, posted by `killPlayer`); later, comms
- * (`commsMessage`), spawning (`shipSpawned`) and missiles and ECM
- * (`missileLaunched`, `missileDetonated`, `ecmFired`); `energyLow` and
- * `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
+ * (`commsMessage`), spawning (`shipSpawned`) and missiles (`missileLaunched`,
+ * by the launch drain of `stepWorld`, and `missileDetonated`, by `killShip`,
+ * since Phase 35); `ecmFired`, `energyLow` and `proximityWarning` have no producer yet. `cargoScooped` and `podEjected`
  * (Phase 24) and `legalStatusChanged` (plan 25-05) were reserved too and left
  * the list when they got their producers and their router arms.
  *

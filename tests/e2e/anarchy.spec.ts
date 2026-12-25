@@ -13,9 +13,11 @@
  * and drawn, reads `probe.calls` and `probe.triangles`, then runs a fight (the
  * player's lasers on the `?test=1` cargo shooter) and reads both again with the
  * kill's debris and explosion live. The third reading adds ten cargo pods in the
- * forward view to that scene (`test.spawnTestPods(10)`, plan 24-17).
+ * forward view to that scene (`test.spawnTestPods(10)`, plan 24-17). The
+ * fourth looks back at the ring from its other side, with two missiles of each
+ * type in flight, and the fifth adds one burst of each look (plan 35-15).
  *
- * The six counts are attached to the report and printed, and compared with
+ * The ten counts are attached to the report and printed, and compared with
  * the shared budgets of `helpers/budgets.ts` (plan 21-19): all triangle counts
  * must be within `TRIANGLE_BUDGET` (250,000; no authorisation covers a triangle
  * raise), and all call counts within `DRAW_CALL_BUDGET` (80, set by the owner on
@@ -41,12 +43,19 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import type {
+  WegoliteMissileCounts,
+  WegoliteMissileLaunch,
+} from "../../src/app/probe.js";
+import { ANARCHY_RING_AHEAD_M } from "../../src/sim/ai/test-spawn.js";
+import { add, mul, quat, rotate, vec } from "../../src/sim/math.js";
 import {
   DRAW_CALL_BUDGET,
   TRIANGLE_BUDGET,
   withinBudget,
 } from "./helpers/budgets.js";
 import { waitForReady } from "./helpers/probe.js";
+import { ringOrdinals } from "./helpers/ring.js";
 import { startNewGame } from "./helpers/title.js";
 
 /** A correctness bound, not a performance claim (the SwiftShader loop is slow). */
@@ -71,6 +80,18 @@ const KILL_BOUND_TICKS = 2_400;
 const AFTER_KILL_TICKS = 60;
 /** The pods the third reading adds, 200 to 380 m ahead (the hook's most). */
 const POD_COUNT = 10;
+/**
+ * Two missiles of each type from four ships around the ring, at the player
+ * about 2,800 m away: the launchers by their places on the ring.
+ */
+const MISSILE_LAUNCHES = [
+  { place: 4, missile: "standard" },
+  { place: 12, missile: "hardened" },
+  { place: 20, missile: "standard" },
+  { place: 28, missile: "hardened" },
+] as const;
+/** Ticks after the launches at which the scene is read, long before a hit. */
+const MISSILE_FLIGHT_TICKS = 60;
 /** Loop frames a settled read waits for, so the counters describe the scene. */
 const SETTLE_FRAMES = 3;
 /** Consecutive equal draw-call reads that count as settled. */
@@ -78,7 +99,9 @@ const STABLE_READS = 3;
 /** The loop frames between two settle reads. */
 const STABLE_READ_FRAMES = 10;
 
-test.setTimeout(480_000);
+// About 75 s on the test machine with the two readings of plan 35-15: about
+// 330 s on the slowest CI runner seen (4.4 times slower), 55 % of this bound.
+test.setTimeout(600_000);
 
 /** One committed NPC record: the ship key and its model path. */
 interface NpcRecord {
@@ -221,6 +244,13 @@ async function cargoContacts(page: Page): Promise<number> {
         (contact) => contact === "cargo",
       ).length,
   );
+}
+
+/** What the last frame drew of the missiles, and how many of them are live. */
+async function missileCounts(
+  page: Page,
+): Promise<WegoliteMissileCounts | null | undefined> {
+  return page.evaluate(() => window.__wegolite?.test?.missileCounts?.());
 }
 
 test("a full anarchy of the 31 hulls and a fight with its debris and explosion: draw calls and triangles measured", async ({
@@ -404,6 +434,86 @@ test("a full anarchy of the 31 hulls and a fight with its debris and explosion: 
     "the pods are drawn: they add triangles to the after-kill scene",
   ).toBeGreaterThan(afterKill.triangles);
 
+  // 6. The missiles: the player goes to the far side of the ring, the side its
+  //    ships look at, and turns round; four of them launch at the player.
+  const pose = await page.evaluate(() => ({
+    position: window.__wegolite?.position,
+    orientation: window.__wegolite?.orientation,
+  }));
+  if (pose.position === undefined || pose.orientation === undefined) {
+    throw new Error("the probe has no pose of the player");
+  }
+  const facing = quat(...pose.orientation);
+  await page.evaluate(
+    ({ position: p, orientation: q }) => {
+      window.__wegolite?.test?.setPosition(p.x, p.y, p.z);
+      window.__wegolite?.test?.setOrientation(q.w, q.x, q.y, q.z);
+    },
+    {
+      position: add(
+        vec(...pose.position),
+        rotate(facing, vec(0, 0, -2 * ANARCHY_RING_AHEAD_M)),
+      ),
+      // Half a turn about the ship's own up axis.
+      orientation: mul(facing, quat(0, 0, 1, 0)),
+    },
+  );
+  const ordinals = ringOrdinals(records.map(({ key }) => key));
+  const launches = MISSILE_LAUNCHES.map(
+    ({ place, missile }): WegoliteMissileLaunch => ({
+      launcher: entitiesBefore + ordinals.at(place),
+      target: "player",
+      missile,
+    }),
+  );
+  expect(
+    await page.evaluate(
+      (list) =>
+        list.map((each) => window.__wegolite?.test?.launchTestMissile?.(each)),
+      launches,
+    ),
+    "the hook queued the four missiles",
+  ).toEqual(launches.map(() => true));
+  await advance(page, MISSILE_FLIGHT_TICKS);
+  // The two hull models may still be on their way: wait with frames, not ticks.
+  await expect
+    .poll(() => missileCounts(page), { timeout: DOWNLOAD_BOUND })
+    .toEqual({
+      live: 4,
+      standardHulls: 2,
+      hardenedHulls: 2,
+      detonations: 0,
+      breakups: 0,
+    });
+  const withMissiles = await settledCounters(page);
+
+  // 7. The same scene with both looks of the explosion 500 m ahead.
+  expect(
+    await page.evaluate(() => [
+      window.__wegolite?.test?.stageTestBursts?.("detonation", [[-60, 0, 500]]),
+      window.__wegolite?.test?.stageTestBursts?.("breakup", [[60, 0, 500]]),
+    ]),
+    "the hook staged both looks",
+  ).toEqual([true, true]);
+  const burstTextures = [
+    ...particleTextures,
+    "/textures/oolite-particle-blur.png",
+  ];
+  await expect
+    .poll(() => burstTextures.filter((path) => !finished.has(path)), {
+      timeout: SLOW,
+    })
+    .toEqual([]);
+  await advance(page, 6);
+  expect(await missileCounts(page), "four missiles and both looks").toEqual({
+    live: 4,
+    standardHulls: 2,
+    hardenedHulls: 2,
+    detonations: 1,
+    breakups: 1,
+  });
+  const withBursts = await settledCounters(page);
+
   const report = {
     worstCaseCalls: worst.calls,
     worstCaseTriangles: worst.triangles,
@@ -411,6 +521,10 @@ test("a full anarchy of the 31 hulls and a fight with its debris and explosion: 
     afterKillTriangles: afterKill.triangles,
     withPodsCalls: withPods.calls,
     withPodsTriangles: withPods.triangles,
+    withMissilesCalls: withMissiles.calls,
+    withMissilesTriangles: withMissiles.triangles,
+    withBurstsCalls: withBursts.calls,
+    withBurstsTriangles: withBursts.triangles,
     keys: records.length,
     debrisEntities,
   };
@@ -428,8 +542,16 @@ test("a full anarchy of the 31 hulls and a fight with its debris and explosion: 
       description: `${withPods.calls} calls, ${withPods.triangles} triangles (the after-kill scene and ${POD_COUNT} pods in view)`,
     },
     {
+      type: "anarchy-with-missiles",
+      description: `${withMissiles.calls} calls, ${withMissiles.triangles} triangles (seen from the ring's other side, two missiles of each type in flight)`,
+    },
+    {
+      type: "anarchy-with-bursts",
+      description: `${withBursts.calls} calls, ${withBursts.triangles} triangles (the scene with missiles, one detonation and one break-up)`,
+    },
+    {
       type: "anarchy-calls-within-budget",
-      description: `worst case ${withinBudget(worst.calls, DRAW_CALL_BUDGET)}, after kill ${withinBudget(afterKill.calls, DRAW_CALL_BUDGET)}, with pods ${withinBudget(withPods.calls, DRAW_CALL_BUDGET)} (budget ${DRAW_CALL_BUDGET})`,
+      description: `worst case ${withinBudget(worst.calls, DRAW_CALL_BUDGET)}, after kill ${withinBudget(afterKill.calls, DRAW_CALL_BUDGET)}, with pods ${withinBudget(withPods.calls, DRAW_CALL_BUDGET)}, with missiles ${withinBudget(withMissiles.calls, DRAW_CALL_BUDGET)}, with both looks ${withinBudget(withBursts.calls, DRAW_CALL_BUDGET)} (budget ${DRAW_CALL_BUDGET})`,
     },
   );
   await test.info().attach("anarchy-counts", {
@@ -466,6 +588,20 @@ test("a full anarchy of the 31 hulls and a fight with its debris and explosion: 
     withinBudget(withPods.triangles, TRIANGLE_BUDGET),
     `triangles with pods ${withPods.triangles} within the ${TRIANGLE_BUDGET} triangle budget`,
   ).toBe(true);
+
+  for (const [scene, { calls, triangles }] of [
+    ["missiles", withMissiles],
+    ["missiles and both looks", withBursts],
+  ] as const) {
+    expect(
+      withinBudget(calls, DRAW_CALL_BUDGET),
+      `calls with ${scene} ${calls} within the ${DRAW_CALL_BUDGET}-call budget`,
+    ).toBe(true);
+    expect(
+      withinBudget(triangles, TRIANGLE_BUDGET),
+      `triangles with ${scene} ${triangles} within the ${TRIANGLE_BUDGET} triangle budget`,
+    ).toBe(true);
+  }
 
   expect(errors).toEqual([]);
 });

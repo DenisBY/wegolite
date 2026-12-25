@@ -1,0 +1,157 @@
+src/sim/world/limits.ts: * 26-13's soak (`248aa2ac`, docs/PERFORMANCE.md): with a kill every two minutes
+tests/acceptance/traffic-run.test.ts:    observer.judgeHashes("aaaaaaaa", "bbbbbbbb");
+tests/app/session/flight-start-parity.test.ts:    flightHash: "047f08c4",
+tests/app/session/flight-start-parity.test.ts:    flightHash: "2459d6a5",
+tests/app/session/flight-start-parity.test.ts:    flightHash: "471af4af",
+tests/app/session/flight-start-parity.test.ts:    flightHash: "922a651e",
+tests/app/session/flight-start-parity.test.ts:    worldHash: "39283c27",
+tests/app/session/flight-start-parity.test.ts:    worldHash: "67a13a9c",
+tests/app/session/flight-start-parity.test.ts:    worldHash: "80de6e2e",
+tests/app/session/flight-start-parity.test.ts:    worldHash: "b48004ad",
+tests/app/session/flight-start-parity.test.ts:// "3b0ae2aa" to "e770c38a", Onisqu "1a6bfe3c" to "67a13a9c" and "ed6561f3" to
+tests/app/session/flight-start-parity.test.ts:// "3fc856d8" and Onisqu "e4d3e45b" to "88677759", and no other field (the start
+tests/app/session/flight-start-parity.test.ts:// "3fc856d8" to "80de6e2e" and Onisqu "88677759" to "39283c27", and no other
+tests/app/session/flight-start-parity.test.ts:// "e4d3e45b", and no other field. Cause, measured by switching the plan's two
+tests/app/session/flight-start-parity.test.ts:// the four `worldHash` values, death ram "30e2f8a7" to "b48004ad" and
+tests/app/session/flight-start-parity.test.ts:// the two `worldHash` values after 240 ticks, death ram "e770c38a" to
+tests/app/session/repop-session.test.ts: * "0ec035a1". Cause, measured by switching the plan's two insulation writes
+tests/app/session/repop-session.test.ts: * "6f092112" again): a courier short of fuel flies to the sun
+tests/app/session/repop-session.test.ts: * "Phase 30 extends the standing re-pin approval"), from "647b38b4" to
+tests/app/session/repop-session.test.ts: * "a63361a4", with the cause of `REPOP_HASH` and the same fields of `e112`
+tests/app/session/repop-session.test.ts: * 30-08, Task 1, from "c38eece1" to "6f092112", with the cause of
+tests/app/session/repop-session.test.ts: * 32-10, Task 2, from "a63361a4" to "38ea483a", with the cause of
+tests/app/session/repop-session.test.ts: * Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval), from "0ec035a1"
+tests/app/session/repop-session.test.ts: * Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval), from "f4955389"
+tests/app/session/repop-session.test.ts: * `configurations.ts` back as before the task (which gives "0ec035a1" and
+tests/app/session/repop-session.test.ts: * check without the cache write (which gives "f4955389" and "a63361a4" again):
+tests/app/session/repop-session.test.ts: * copy compares it. Re-pinned in plan 30-09, Task 1, from "6f092112" to
+tests/app/session/repop-session.test.ts: * task, which gives "647b38b4" and "c38eece1" again): the courier carries
+tests/app/session/repop-session.test.ts: * to "109b5495". Cause, measured by answering the police capsule scan's scoop
+tests/app/session/repop-session.test.ts: * to "f4955389". Cause, measured by putting `conditions-route.ts` and
+tests/app/session/repop-session.test.ts:const PLAIN_HASH = "38ea483a";
+tests/app/session/repop-session.test.ts:const REPOP_HASH = "109b5495";
+tests/app/session/tick-parity.test.ts: * "4ea094bb", and it cools toward the sun's outside temperature (about 11
+tests/app/session/tick-parity.test.ts: * "dd10b7ec". Cause, measured on its own by diffing the world text against the
+tests/app/session/tick-parity.test.ts: * (which gives "1409bbda" again): the player's launch with traffic on blocks the
+tests/app/session/tick-parity.test.ts: * 613, 13 entities, hash60 "5028fc8f") to delay 2 (first damage 612, 29
+tests/app/session/tick-parity.test.ts: * Re-pinned a third time in plan 25-14, Task 3, from "bef0508f". Cause,
+tests/app/session/tick-parity.test.ts: * Re-pinned again in plan 25-14, Task 2, from "0bdbb632". Cause, measured by
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 23.1-10 (Phase 21 D-04 standing approval) from "7bb254ef",
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-01 (D1, the standing v2.4 approval) from "8cae0853", with
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-12 (the standing v2.4 approval) from "b4773a16". Cause,
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-12 (the standing v2.4 approval) from "d7cb5521", with
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-13 (the standing v2.4 approval) from "142c8d10". Cause,
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-14 (the standing v2.4 approval) from "1409bbda". Cause,
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 25-15, Task 2, from "ddf9b300" to "d12b7c97". Cause,
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 26.1-04, Task 3, from "d12b7c97" to "f454d865". Cause, measured by switching each
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "f454d865"
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "bef7e8f0"
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 30-09, Task 1 (the standing v2.5 approval), from "a14d03ec"
+tests/app/session/tick-parity.test.ts: * Re-pinned in plan 32-10, Task 2 (the standing v2.5 approval), from "885ccf0a"
+tests/app/session/tick-parity.test.ts: * `configurations.ts` back as before the task (which gives "a14d03ec" again and
+tests/app/session/tick-parity.test.ts: * `treeOfAiFile`) switched off (which gives "ddf9b300" again, all 32 tests of
+tests/app/session/tick-parity.test.ts: * back to 0 the hash is "8cae0853" again. The browser twin follows it.
+tests/app/session/tick-parity.test.ts: * before the task, which gives "bef7e8f0" again and all of this file green):
+tests/app/session/tick-parity.test.ts: * degrees at Lave's station) instead of toward 0, which alone gives "5bd26611";
+tests/app/session/tick-parity.test.ts: * entities, hash60 "7bb254ef"). Cause, measured by the plan's scan over the
+tests/app/session/tick-parity.test.ts: * port switched off (which gives "0bdbb632" again): the red station's
+tests/app/session/tick-parity.test.ts: * station's `abortAllDockings` switched off (which gives "bef0508f" again):
+tests/app/session/tick-parity.test.ts: * station's offence handler switched off (which gives "142c8d10" again): the
+tests/app/session/tick-parity.test.ts: * the cache write (which gives "885ccf0a" again and all of this file green):
+tests/app/session/tick-parity.test.ts: * to "885ccf0a". Cause, measured by putting `conditions-route.ts` and
+tests/app/session/tick-parity.test.ts: * to "a14d03ec". Cause, measured by switching the plan's two insulation writes
+tests/app/session/tick-parity.test.ts: * to "bef7e8f0". Cause, measured by switching each half of the change off on its
+tests/app/session/tick-parity.test.ts: * to "e313afa8". Cause, measured by answering the scan's scoop check without
+tests/app/session/tick-parity.test.ts: * with both off the hash is "f454d865" again. Diffing the world text at N
+tests/app/session/tick-parity.test.ts:// "9107c952", both off "9c90e249"; the world text 60 ticks after the kill
+tests/app/session/tick-parity.test.ts:// "abcb50e0". Cause, measured on its own by diffing the world text against the
+tests/app/session/tick-parity.test.ts:// "b3d01257". Cause, measured on its own by diffing the world text against the
+tests/app/session/tick-parity.test.ts:// "f6550283", both off "62b24238"; only the player's `cabin:80.575948`, now
+tests/app/session/tick-parity.test.ts:// D-04 standing approval) from "14a8a453", together with `DEBRIS_AT_KILL` (2 pods,
+tests/app/session/tick-parity.test.ts:// D-11 off gives "62b24238", both off "ee442d26"; only the 28 populated ships'
+tests/app/session/tick-parity.test.ts:// D-11 off gives "9c90e249", both off "e37407d7"; the world text 60 ticks after
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 17-12 (G-17-1) from "a545cb4b": the literal beam period
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 23.1-10 (Phase 21 D-04 standing approval) from "e0a3e3dc".
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 24-06 (D-08, the standing v2.4 approval) from "9f2d8666".
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-01 (D1, the standing v2.4 approval) from "f91d0c80".
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-12 (the standing v2.4 approval) from "230ee518". Cause,
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-13 (the standing v2.4 approval) from "06cb1534". Cause,
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-13 (the standing v2.4 approval) from "f4bde9ab", with
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-14 (the standing v2.4 approval) from "09be344f". Cause,
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 25-14 (the standing v2.4 approval) from "f1d3b87e", with
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 26.1-04, Task 3, from "e37407d7" to "9c90e249", with the
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 26.1-04, Task 3, from "ee442d26" to "62b24238", with the
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "62b24238"
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 30-01, Task 1 (the standing v2.5 approval), from "9c90e249"
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "5574ee2d"
+tests/app/session/tick-parity.test.ts:// Re-pinned in plan 30-08, Task 1 (the standing v2.5 approval), from "e7cbdb18"
+tests/app/session/tick-parity.test.ts:// Re-pinned in quick task 261117-pij from "a10b2dfc": a new game's clock now
+tests/app/session/tick-parity.test.ts:// Re-pinned in quick task 261118-mb5 from "ca59f800": the launch now applies
+tests/app/session/tick-parity.test.ts:// With both put back to 0 the hash is "f91d0c80" again, so nothing else moved.
+tests/app/session/tick-parity.test.ts:// approval) from "f6927215", the one move of this twin in Phase 21: the kill's
+tests/app/session/tick-parity.test.ts:// entities and "34393ce1": the shooter's own combat stream now also serves the
+tests/app/session/tick-parity.test.ts:// float32 cabin alone gives "0135d460", the sun's outside temperature alone
+tests/app/session/tick-parity.test.ts:// float32 cabin alone gives "1553bf45", the sun's outside temperature alone
+tests/app/session/tick-parity.test.ts:// insulation writes off give "5574ee2d" again; only the two courier mother
+tests/app/session/tick-parity.test.ts:// insulation writes off give "e7cbdb18" again; the world text 60 ticks after
+tests/app/session/tick-parity.test.ts:// same measured cause as `POPULATED_AI_HASH`: D-09 off gives "e37407d7" again,
+tests/app/session/tick-parity.test.ts:// same measured cause as `POPULATED_AI_HASH`: D-09 off gives "ee442d26" again,
+tests/app/session/tick-parity.test.ts:// station's offence handler switched off (which gives "06cb1534" again): the
+tests/app/session/tick-parity.test.ts:// text (which gives "09be344f" again): the player's launch with traffic on
+tests/app/session/tick-parity.test.ts:// to "364cc94d", with the same measured cause as `POPULATED_AI_HASH`: the
+tests/app/session/tick-parity.test.ts:// to "5574ee2d", with the same measured cause as `POPULATED_AI_HASH`: the
+tests/app/session/tick-parity.test.ts:// to "de08d4f8", with the same measured cause as `POPULATED_AI_HASH`: the
+tests/app/session/tick-parity.test.ts:// to "e7cbdb18", with the same measured cause as `POPULATED_AI_HASH`: the
+tests/app/session/tick-parity.test.ts:const DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
+tests/app/session/tick-parity.test.ts:const HASH_60_AFTER_KILL = "de08d4f8";
+tests/app/session/tick-parity.test.ts:const POPULATED_AI_HASH = "e313afa8";
+tests/e2e/combat.spec.ts:// "7bb254ef": the same refused aft writes as `TWIN_HASH_60_AFTER_KILL`, the
+tests/e2e/combat.spec.ts:// "e0a3e3dc": the populator no longer writes the aft mount of a hull without
+tests/e2e/combat.spec.ts:// "f6927215": the two surviving pods now carry contents (`pod:"furs",1`), the
+tests/e2e/combat.spec.ts:// (G-17-1), from "a545cb4b".
+tests/e2e/combat.spec.ts:// Follows it again in plan 17-05 (D-08), from "34393ce1", and in plan 17-12
+tests/e2e/combat.spec.ts:// Follows it again in plan 25-01 (D1), from "8cae0853": the same settled kill as
+tests/e2e/combat.spec.ts:// Follows it again in plan 25-12, from "d7cb5521": the station patrol's group
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 24-06 (D-08), from "9f2d8666": a
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-01 (D1), from "f91d0c80": the kill
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-12, from "230ee518": the station
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-13, from "06cb1534": the station's
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-13, from "f4bde9ab": the same mark
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-14, from "09be344f": the player's
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 25-14, from "f1d3b87e": the same
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 26.1-04, from "e37407d7": the world is
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 26.1-04, from "ee442d26": the same
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 30-01, from "62b24238": the same
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 30-01, from "9c90e249": the player's
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 30-08, from "5574ee2d": the same
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in plan 30-08, from "e7cbdb18": the two
+tests/e2e/combat.spec.ts:// Follows the Node twin's re-pin in quick task 261117-pij (from "a10b2dfc"):
+tests/e2e/combat.spec.ts:// Phase 21 D-04), from "14a8a453": the populated Lave replaces the 12-ship inert
+tests/e2e/combat.spec.ts:// again in quick task 261118-mb5 (from "ca59f800"): the launch applies Oolite's
+tests/e2e/combat.spec.ts:// entities (28 ships + the one wreck), hash "7bb254ef" (was "5028fc8f"). The
+tests/e2e/combat.spec.ts:const TWIN_DAMAGE_HASH_60_AFTER_KILL = "364cc94d";
+tests/e2e/combat.spec.ts:const TWIN_HASH_60_AFTER_KILL = "de08d4f8";
+tests/e2e/repopulation.spec.ts:// Follows the Node twin's re-pin in plan 30-08, from "647b38b4": the courier
+tests/e2e/repopulation.spec.ts:// Follows the Node twin's re-pin in plan 30-09, from "0ec035a1": the courier
+tests/e2e/repopulation.spec.ts:// Follows the Node twin's re-pin in plan 32-10, from "f4955389": the station
+tests/e2e/repopulation.spec.ts:const REPOP_HASH = "109b5495";
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 25-12, from "b4773a16": the station
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 25-13, from "142c8d10": the station's
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 25-14, from "1409bbda": the player's
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 25-15, from "ddf9b300": the light
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 26.1-04, from "d12b7c97": the world is
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 30-01, from "f454d865": the player's
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 30-08, from "bef7e8f0": the two
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 30-09, from "a14d03ec": the two
+tests/e2e/traffic.spec.ts:// Follows the Node twin's re-pin in plan 32-10, from "885ccf0a": the police
+tests/e2e/traffic.spec.ts:// Follows the Node twin's second re-pin in plan 25-14, from "0bdbb632": the
+tests/e2e/traffic.spec.ts:// Follows the Node twin's third re-pin in plan 25-14, from "bef0508f": the
+tests/e2e/traffic.spec.ts:const POPULATED_AI_HASH = "e313afa8";
+tests/guards/dead-mode-gates.test.ts: * `330c334e`, read again in Phase 33; find a moved one by its expression.
+tests/guards/dead-mode-gates.test.ts: * was of commit `ec12eb54`, before the plan. The lines are those of
+tests/sim/world/abandon.test.ts:const HASH_WITHOUT_EJECTION = "2a4d2ddb";
+tests/sim/world/inert-isolation.test.ts:    expect(first?.hashWorldFnv).toBe("c5949d60");
+tests/sim/world/populate.test.ts:    expect(fnv1a32(stripV4(golden.section))).toBe("c1068643");
+tests/sim/world/populate.test.ts:    expect(fnv1a32(withoutEnergy)).toBe("b23d11d8");
+tests/sim/world/populate.test.ts:    expect(fnv1a32(withoutSteer)).toBe("ab72eedf");
+tests/sim/world/v5-hash.test.ts:      "c5949d60",

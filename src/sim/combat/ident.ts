@@ -17,10 +17,11 @@
  * (`Universe.m:5689-5707`, plan 18-06, CBT-17): the main station and the two
  * buoys (the static targets of `../world/statics.ts`, ids 3 to 5, at their
  * live position, PD-02, and their layout radius, the collision radius), the
- * dynamic ships, and the pods and plates (kind `cargo`, D-07). A wreck or a
- * pod in tow cannot collide and is never locked (`canCollide`); a destroyed
- * buoy is no target (D-05); a buoy's frangible subentity is no entity of its
- * own in Oolite's list and is never a target either.
+ * dynamic ships and missiles, and the pods and plates (kind `cargo`, D-07). A
+ * wreck, a pod in tow or a missile whose fuse is not yet live cannot collide
+ * and is never locked (`canCollide`); a destroyed buoy is no target (D-05); a
+ * buoy's frangible subentity is no entity of its own in Oolite's list and is
+ * never a target either.
  *
  * The combat step runs it in two halves, both inside `./step.ts` so `../sim.ts`
  * is unchanged:
@@ -41,7 +42,7 @@ import type { SimEvent } from "../events.js";
 import type { FlightState } from "../flight/state.js";
 import { add, dot, lengthSquared, rotate, scale, sub, vec } from "../math.js";
 import type { Vec3 } from "../math.js";
-import { canCollide } from "../world/entity.js";
+import { canCollide, isCraftKind } from "../world/entity.js";
 import type { Entity } from "../world/entity.js";
 import { NO_ENTITY } from "../world/ids.js";
 import type { EntityId } from "../world/ids.js";
@@ -102,17 +103,18 @@ function staticSphere(
 }
 
 /**
- * Whether a store entity can be the target a lock holds: a live ship, pod or
- * plate (D-07). A pod taken in tow under the lock stays its target; a new lock
- * also asks `canCollide`.
+ * Whether a store entity can be the target a lock holds: a live ship, missile,
+ * pod or plate (D-07). A pod taken in tow under the lock stays its target; a
+ * new lock also asks `canCollide`.
  */
 function isTargetableEntity(entity: Entity): boolean {
-  return !entity.dead && (entity.kind === "ship" || entity.kind === "cargo");
+  return !entity.dead && (isCraftKind(entity.kind) || entity.kind === "cargo");
 }
 
 /**
  * The target `id` names now, or undefined when it names no target of this
- * world: a static row (a buoy not destroyed) or a live ship, pod or plate.
+ * world: a static row (a buoy not destroyed) or a live ship, missile, pod or
+ * plate.
  */
 function targetSphere(
   world: World,
@@ -257,7 +259,8 @@ function firstEntityTargetedByPlayer(
     if (sphere !== undefined) consider(row.id, sphere.position, sphere.radius);
   }
   for (const entity of world.store.live) {
-    if (!isTargetableEntity(entity) || !canCollide(entity)) continue;
+    if (!isTargetableEntity(entity) || !canCollide(entity, player.tick))
+      continue;
     if (entity.scanClass === "CLASS_NO_DRAW") continue;
     consider(entity.id, entity.position, entity.radius);
   }

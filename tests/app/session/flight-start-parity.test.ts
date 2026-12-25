@@ -25,6 +25,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { SAVE_VERSION } from "../../../src/persistence/save.js";
 import type { PlayerCombatState } from "../../../src/sim/combat/state.js";
 import type { Market } from "../../../src/sim/economy/market.js";
 import { hashFlight } from "../../../src/sim/flight/state.js";
@@ -179,7 +180,7 @@ const FROZEN_DEATH_RAM: FrozenOldContinue = {
       damagedEquipment: ["EQ_DOCK_COMP"],
       cargo: {},
       fuel: 70,
-      missiles: 0,
+      missiles: [],
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",
@@ -313,7 +314,7 @@ const FROZEN_ONISQU: FrozenOldContinue = {
       damagedEquipment: [],
       cargo: {},
       fuel: 70,
-      missiles: 0,
+      missiles: [],
       passengerBerths: 0,
       laserMounts: {
         fore: "EQ_WEAPON_PULSE_LASER",
@@ -427,7 +428,7 @@ const CASES: readonly ParityCase[] = [
 
 describe("the flight-start seam against the in-flight Continue (D-14)", () => {
   describe.each(CASES)("$name", ({ system, pose, target, options, frozen }) => {
-    it("should build a docked format-7 fixture that keeps the case's target", () => {
+    it("should build a docked current-format fixture that keeps the case's target", () => {
       // Arrange
       const seam = flightStartAt(system, pose, target, options);
 
@@ -435,7 +436,7 @@ describe("the flight-start seam against the in-flight Continue (D-14)", () => {
       const blob = JSON.parse(seam.save) as Record<string, unknown>;
 
       // Assert
-      expect(blob.version).toBe(7);
+      expect(blob.version).toBe(SAVE_VERSION);
       expect(blob).not.toHaveProperty("mode");
       expect(blob).not.toHaveProperty("flight");
       expect(blob.targetSystem).toBe(

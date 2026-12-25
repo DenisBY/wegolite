@@ -54,6 +54,7 @@ import {
 import { createPlayerCombatState } from "../../../src/sim/combat/state.js";
 import { labelsFixture } from "../../helpers/labels.js";
 import { laveFixture } from "../../helpers/lave.js";
+import { plainRack } from "../../helpers/missile-rack.js";
 import { saveAllowLists } from "../../helpers/save-builders.js";
 
 const { system, layout } = laveFixture();
@@ -1606,7 +1607,7 @@ describe("F3 lists only what can be fitted (quick task 261118-emk)", () => {
     });
     press(h, "stationConfirm");
 
-    expect(h.ctx.core.profile.missiles).toBe(4);
+    expect(h.ctx.core.profile.missiles).toEqual(plainRack(4));
     const rows = h.controller.outfittingModel()?.rows ?? [];
     expect(rows.map((row) => row.key)).not.toContain("EQ_MISSILE");
     expect(h.ctx.station.stationSelection).toBe("EQ_MISSILE_REMOVAL");

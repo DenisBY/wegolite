@@ -4,6 +4,7 @@ title: Check "Target lost." for a destroyed or vanished ident lock against Oolit
 source: Phase 24 cross-AI plan review round 6 (R6-10), a known HEAD divergence recorded, not a Phase 24 change
 area: sim
 severity: minor
+resolves_phase: 36
 files:
   - src/sim/combat/ident.ts
   - src/app/session/event-router.ts

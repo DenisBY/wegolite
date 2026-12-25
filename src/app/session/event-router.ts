@@ -194,6 +194,11 @@ export const ROUTED_EVENT_KINDS = [
   "escapePodLaunched",
   // Phase 31 (D-09): a double press without a working pod, to the HUD.
   "ejectRefused",
+  // Phase 35 (D-07): a missile's launch and its two ends, to the explosion
+  // layer: the detonation look, or the break-up look for any other end.
+  "missileLaunched",
+  "missileDetonated",
+  "missileDestroyed",
 ] as const satisfies readonly SimEvent["kind"][];
 
 export type RoutedKind = (typeof ROUTED_EVENT_KINDS)[number];
@@ -243,6 +248,9 @@ export const EVENT_KIND_SUBSCRIBER: Readonly<
   wreckExploded: ["dockFeedback"],
   escapePodLaunched: ["stationFlow"],
   ejectRefused: ["hudMessages"],
+  missileLaunched: ["dockFeedback"],
+  missileDetonated: ["dockFeedback"],
+  missileDestroyed: ["dockFeedback"],
 };
 
 /** Whether `kind` is one of the routed kinds; a reserved or unknown kind is not. */
@@ -840,19 +848,19 @@ export function formatIdentLocked(
 
 /**
  * The display name of an ident lock's spec key (plan 18-06, CBT-17): the NPC
- * traffic catalogue's name, else the compiled target name (the station, the
- * buoys, pods and plates, from the static artifact), else the key itself.
- * Every name comes from compiled content; with traffic off neither table is
- * loaded and the key is the name.
+ * traffic catalogue's name, else a missile's, else the compiled target name
+ * (the station, the buoys, pods and plates, from the static artifact), else the
+ * key itself. Every name comes from compiled content; with traffic off no table
+ * is loaded and the key is the name.
  */
 export function identName(
   specKey: string,
-  catalogue:
-    readonly { readonly key: string; readonly name: string }[] | undefined,
+  traffic: SessionState["core"]["npcTraffic"],
   targetNames: ReadonlyMap<string, string> | undefined,
 ): string {
   return (
-    catalogue?.find((record) => record.key === specKey)?.name ??
+    traffic?.catalogue.find((record) => record.key === specKey)?.name ??
+    traffic?.missileNames?.get(specKey) ??
     targetNames?.get(specKey) ??
     specKey
   );
@@ -875,8 +883,8 @@ export function formatCommsLine(senderName: string, text: string): string {
 
 /**
  * The display name of a comms sender, read from the world at the event: the
- * entity's spec key through `identName` (the NPC catalogue's name, else the
- * compiled target name, else the key). The live list still holds a ship that
+ * entity's spec key through `identName` (the NPC's or the missile's name, else
+ * the compiled target name, else the key). The live list still holds a ship that
  * died this tick until the tick-end commit; a sender no longer in the world
  * has no name to show (undefined). The sender's id is read from the event
  * during its dispatch and never stored (per-world id scope, CONTEXT D-06 as
@@ -890,11 +898,7 @@ function commsSenderName(
     (candidate) => candidate.id === event.from,
   );
   if (entity === undefined) return undefined;
-  return identName(
-    entity.specKey,
-    ctx.core.npcTraffic?.catalogue,
-    ctx.core.targetNames,
-  );
+  return identName(entity.specKey, ctx.core.npcTraffic, ctx.core.targetNames);
 }
 
 /**
@@ -969,7 +973,7 @@ function commsEntityNames(
   if (entity === undefined) return undefined;
   const name = identName(
     entity.specKey,
-    ctx.core.npcTraffic?.catalogue,
+    ctx.core.npcTraffic,
     ctx.core.targetNames,
   );
   return { className: name, name, crew: name };
@@ -1115,12 +1119,12 @@ export function createHudMessages(
           // The event carries the spec key only; the name comes from the
           // session's compiled catalogues (`identName`) and the class from the
           // NPC record, each falling back to the key (never an id).
-          const catalogue = ctx.core.npcTraffic?.catalogue;
-          const ship = catalogue?.find(
+          const traffic = ctx.core.npcTraffic;
+          const ship = traffic?.catalogue.find(
             (candidate) => candidate.key === event.specKey,
           );
           return formatIdentLocked(IDENT_LOCKED_TEMPLATE, {
-            name: identName(event.specKey, catalogue, ctx.core.targetNames),
+            name: identName(event.specKey, traffic, ctx.core.targetNames),
             scanClass: ship?.scanClass ?? event.specKey,
           });
         });
@@ -1299,7 +1303,9 @@ export interface DockFeedbackDeps {
  * the drift: the arm never reads the destroyed ship's id or its killer, and
  * writes nothing to the world. A burnt-out wreck's clouds go there too, with
  * the settings its model lists in Oolite (Phase 32, D-08) and no flash, as the
- * event holds no id and nobody to credit.
+ * event holds no id and nobody to credit. A missile's burst goes to the same
+ * layer as the position and the nose of its end, with no velocity, so it stays
+ * where the missile ended (D-06a), and no id is read.
  */
 export function createDockFeedbackFlow(
   ctx: SessionState,
@@ -1401,6 +1407,20 @@ export function createDockFeedbackFlow(
         });
         break;
       }
+      case "missileLaunched":
+        // D-08: asked for while the missile flies, because the detonation's
+        // flash lasts 0.16 s. The layer asks once.
+        ctx.core.scene?.explosions.loadMissileBurst();
+        break;
+      case "missileDetonated":
+      case "missileDestroyed":
+        ctx.core.scene?.explosions.addMissileBurst(
+          event.position,
+          event.forward,
+          event.kind === "missileDetonated" ? "detonation" : "breakup",
+          ctx.core.state?.flightTime ?? 0,
+        );
+        break;
       case "bounce":
         ctx.core.dockFeedback.trigger(
           "bounce",

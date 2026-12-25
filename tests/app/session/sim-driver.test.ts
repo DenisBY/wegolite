@@ -61,6 +61,7 @@ import { applyEquipmentDamaged } from "../../../src/sim/player/damage.js";
 import { newProfile } from "../../../src/sim/player/profile.js";
 import type { FlightRecord } from "../../../src/sim/npc/stats.js";
 import { deriveSystemLayout } from "../../../src/sim/world/layout.js";
+import type { WarheadTable } from "../../../src/sim/world/warheads.js";
 import { spawnEntity } from "../../../src/sim/world/world.js";
 import type { InputFrame } from "../../../src/sim/state.js";
 import { MAX_STEPS_PER_FRAME } from "../../../src/sim/step.js";
@@ -1106,6 +1107,23 @@ describe("combat wiring (plan 13-11, CBT-04 to CBT-07)", () => {
     built.driver.stepOnce([], IDLE);
     const [options] = seen as { combat?: { debris?: unknown } }[];
     expect(options?.combat?.debris).toBe(debris);
+  });
+
+  it("hands a traffic-on step the content's warhead table, and no key without it (plan 35-06)", () => {
+    const built = parked({});
+    const warheads: WarheadTable = new Map();
+    const seen: unknown[] = [];
+    hooks.onOptions = (options) => {
+      seen.push(options);
+    };
+
+    built.driver.stepOnce([], IDLE);
+    built.ctx.core.npcTraffic = { ...committedAiTrafficContent(), warheads };
+    built.driver.stepOnce([], IDLE);
+
+    const [without, withTable] = seen as { warheads?: unknown }[];
+    expect(without).not.toHaveProperty("warheads");
+    expect(withTable?.warheads).toBe(warheads);
   });
 
   it("without the hull chunk (traffic off) a shot is drawn but hits nothing", () => {

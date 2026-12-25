@@ -166,8 +166,11 @@ const POLICE: TreeConstants = Object.freeze({
  * `sendsDistressCalls` and `allowPlanetaryLanding` and the friendly roles
  * `oolite-pirate-victim` (`oolite-shuttleAI.js:34-35`, `:46`).
  *
- * The tree ids are the ones plans 23-23, 23-33, 23.1-15, 25-10 and 32-06 give
- * the trees.
+ * The missile script (plan 35-09) sets no flag and no role: the only flag it
+ * names is commented out (`oolite-missileAI.js:41`).
+ *
+ * The tree ids are the ones plans 23-23, 23-33, 23.1-15, 25-10, 32-06 and 35-09
+ * give the trees.
  */
 export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
   Object.freeze({
@@ -270,6 +273,13 @@ export const TREE_CONSTANTS: Readonly<Record<string, TreeConstants>> =
         "allowPlanetaryLanding",
       ]),
       friendlyRoles: Object.freeze(["oolite-pirate-victim"]),
+      personalityMatchesLeader: null,
+      escortRole: null,
+      leaderRole: null,
+    }),
+    missile: Object.freeze({
+      flags: Object.freeze<TreeFlag[]>([]),
+      friendlyRoles: null,
       personalityMatchesLeader: null,
       escortRole: null,
       leaderRole: null,

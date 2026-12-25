@@ -199,6 +199,7 @@ describe("shipdata catalogue", () => {
       "cobramk1-player",
       "coriolis-station",
       "dodecahedron-station",
+      "ecm-proof-missile",
       "escape-capsule",
       "ferdelance",
       "ferdelance-player",
@@ -207,6 +208,7 @@ describe("shipdata catalogue", () => {
       "krait",
       "mamba",
       "mamba-escort",
+      "missile",
       "moray",
       "moray-player",
       "morayMED",
@@ -249,9 +251,10 @@ describe("shipdata catalogue", () => {
 
     expect([...VENDORED_MODEL_FILES]).toEqual(expected);
     // 33 NPC, buoy, debris and Coriolis meshes (the escape capsule's from
-    // plan 27-08; the doppelganger reuses oolite_cobra3.dat) plus the six
-    // Dodecahedron and Icosahedron station meshes (Phase 22.1 plan 10).
-    expect(VENDORED_MODEL_FILES).toHaveLength(39);
+    // plan 27-08; the doppelganger reuses oolite_cobra3.dat), the six
+    // Dodecahedron and Icosahedron station meshes (Phase 22.1 plan 10) and the
+    // two missiles (plan 34-11).
+    expect(VENDORED_MODEL_FILES).toHaveLength(41);
   });
 
   it("keeps every remaining resolved key in extras", () => {

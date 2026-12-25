@@ -1,131 +1,305 @@
 # Stack Research
 
-**Domain:** Browser port of Oolite, milestone v2.5 "Sun, Planet and Pod" (collisions with the planet and the sun, atmospheric and solar cabin heat, Heat Shielding, sun fuel skimming, close-range sun geometry and star glare, the player's escape pod with rescue and insurance, NPC escape capsules the player can scoop, four small todos)
-**Milestone type:** Subsequent. The v1.0 to v2.4 stack is validated and is not re-researched (flight, docking, trading, hyperspace, the 29-record NPC catalogue and priority AI, populator, lasers, shields, damage ledger and kill path, debris and wrecks, equipment damage and repair, death path, cargo scooping and Fuel Scoops, legal status, rating, save format 7, per-system stations, Oolite's lighting and tone map, the direct-vision sun glare).
-**Researched:** 2026-12-13
-**Confidence:** HIGH for every Oolite behaviour, data value and integration point: each `file:line` was read in `/home/opencode/git/oolite`, whose HEAD is the pin `7437f22a543c442830774dea0f2cad4e59c04cbb` with a clean tree under `Resources/` and `src/` (`git diff --stat` empty), and `Resources/Config/shipdata.plist` and `descriptions.plist` are byte-identical to the vendored copies, so checkout line numbers are vendored line numbers. MEDIUM for the Three.js API notes (Context7 `/mrdoob/three.js` served current docs, not an r187-specific index; the classifier tier for context7 is MEDIUM). Nothing here is LOW.
+**Domain:** Browser port of Oolite, milestone v2.6 "Missiles and ECM": content pipeline, assets and tooling for missiles, ECM, player injectors, targeting equipment and exhaust plumes
+**Milestone type:** Subsequent. The v1.0 to v2.5 stack is validated and is not re-researched.
+**Researched:** 2026-12-23
+**Confidence:** HIGH unless a line says otherwise.
 
-Oolite cites are relative to `/home/opencode/git/oolite`; Wegolite cites to the repository root.
+Oolite cites are relative to `/home/opencode/git/oolite` (HEAD is the pin `7437f22a543c442830774dea0f2cad4e59c04cbb`, clean tree). Its `Resources/Config` is identical to `third_party/oolite/Config`, so checkout line numbers are vendored line numbers. Wegolite cites are relative to the repository root. A bare `:NNNN` in a data table is a line of `Resources/Config/shipdata.plist` or, in the equipment table, of `equipment.plist`. Claims are **read** in the cited source unless marked **inferred** or **measure** (needs a run in the headless reference). No build or test was run for this research.
 
 ## Verdict
 
-**Add zero runtime dependencies and zero dev dependencies. Change no Docker image, Compose service or pinned version.** `three` 0.187.0, `zod` 4.6.7 and the existing dev tooling (`package.json`) cover everything. The new work is:
+**Add no npm package, change no pinned version, Docker image or Compose service.** Checked against `package.json` (version 0.11.0): the runtime dependencies are `three` 0.187.0 and `zod` 4.6.7 only. The existing ingest code already parses `.dat` models, writes GLB, encodes WebP, bakes emission maps and computes mass, radius and octree hulls. The plume is one additive `InstancedBufferGeometry` with a `ShaderMaterial`, a pattern already used in `src/render/bodies/collapse.ts:332-370` and `src/render/bodies/flashers.ts:335-378`. Missile flight, the blast and the ECM pulse are plain simulation code.
 
-| New capability | Answer | New vendored input | New generated output | New package |
-|---|---|---|---|---|
-| Player and NPC collide with planet and sun | Sim math over the existing `SystemLayout` radii; Oolite destroys on any stellar contact (`src/Core/Entities/ShipEntity.m:11004-11009`, damage types `hit a planet` / `hit a sun`, `src/Core/Tables/OOShipDamageType.tbl:5-6`) | none | none | none |
-| Atmospheric friction heat | Sim port of `airResistanceFactor` (`OOPlanetEntity.m:82, 189, 513-568, 586`) and the cabin integrator (`PlayerEntity.m:2471-2476, 2659-2676`) | none | none | none |
-| Sun heat, overheating damage | Port `external_temp = SUN_TEMPERATURE * R^2/d^2` (`PlayerEntity.m:2627-2635`; NPC `ShipEntity.m:2254-2272`), heat damage (`ShipEntity.m:11680-11697`) | none | NPC `heatInsulation` field | none |
-| Heat Shielding at F3 | Record already compiled; F3 allow-list and the `script_info` insulation strength (`Resources/Scripts/oolite-equipment-control.js:229-239`) | none | none (already in `equipment.json`) | none |
-| Sun fuel skimming | Existing Fuel Scoops key; `alt1 > 0.75` rule (`PlayerEntity.m:2643-2653`) | none | none | none |
-| Close-range sun geometry, star glare | One indexed `BufferGeometry` (1,801 vertices, 3,240 triangles) and a second full-screen overlay; all Three.js core | none | none | none |
-| Player escape pod, rescue, insurance | Port `launchEscapeCapsule` (`PlayerEntity.m:5806-5927`) and the sequence end (`PlayerEntity.m:2678-2736`) | **escape capsule model and 3 textures** | capsule client record | none |
-| NPC escape capsules, scoop for reward | Compile `has_escape_pod`; port `launchEscapeCapsule`/`launchPodWithCrew` (`ShipEntity.m:10808-10850, 2048-2071`), `OOCharacter` (`src/Core/OOCharacter.m:132-300`), `processEscapePods` (`PlayerEntityContracts.m:61-130`) and the shuttle AI tree (`Resources/AIs/oolite-shuttleAI.js:31-99`) | (same capsule files) | `escape-capsule` NPC record + GLB + hull octree; rescue text closure | none |
-| Burnt-out wreck explosion | Compile `oolite-wreckage-explosion` (`Resources/Config/explosions.plist:14-22`), whose texture is already vendored | none | one more `explosions.json` entry | none |
-| ALT hint, `syncEconomyProbe`, torus live buoys | Code only (Wegolite-authored hint text, a dead dependency, a sim reader) | none | none | none |
+| Capability | New vendored input | Content build change |
+|---|---|---|
+| Missile entity and models | 2 models, 2 textures | missile records, 2 GLBs, 2 hulls |
+| Exhaust plumes | 1 texture | `exhaust` lists on NPC and missile records |
+| NPC missiles and ECM | none | `hasEcm`, launch position; station `hasEcm` |
+| Player equipment (all seven keys) | none | none: all are in `equipment.json` |
+| HUD, keys, messages | none | none: hand-ported constants with plist cites |
 
 ## Findings the roadmap must absorb first
 
-Each is verified against the source and changes scope, ordering or a recorded decision.
-
-1. **The capsule is needed in two compiled catalogues, because the NPC catalogue is not loaded with traffic off.** `src/content/ships-npc.ts:5-12` loads `ships-npc.json` lazily and only when traffic is on, and the browser-test bundle runs with traffic off. Oolite gives the ejecting player the capsule's mesh (`PlayerEntity.m:5856-5860`, `setMesh:[escapePod mesh]`), so the player's collision radius and bounding box become the capsule's while it flies. Put `escape-capsule` into `CLIENT_SHIP_KEYS` (`tools/oolite-ingest/convert/ships.ts:552-558`, eager `ships-client.json`) for the player's pod geometry, **and** into `NPC_SHIP_KEYS` (`tools/oolite-ingest/convert/npc-ships.ts:86-116`) for NPC capsules that fly, take hits and are scooped. Both records come from the same vendored entry, so they cannot drift apart.
-2. **Two guards forbid the capsule today and must be revised by decision, not edited quietly.** `tools/oolite-ingest/convert/npc-ships.test.ts:400-420` fails the build if any NPC record has the role `escape-capsule`, and `tests/measure/oolite-comparison-thresholds.ts:170-181` excludes `escape-capsule` from the repopulation comparison as "not ships". The schema comments `src/content/schemas/ship-npc.ts:273-276` and FIDELITY E-195 (`has_escape_pod`) and E-196 (`heat_insulation`) record both fields as not compiled. All four move in the same plan that compiles the fields.
-3. **A capsule needs the shuttle AI tree, which is not ported.** `escape-capsule` uses `oolite-shuttleAI.js` (`shipdata.plist:2087`; `launchPodWithCrew` switches to it, `ShipEntity.m:2066`). The tree (`oolite-shuttleAI.js:47-99`) reaches flee, leave hostile station, dock with station, approach, `behaviourLandOnPlanet` and witchspace-jump-anywhere, with `oolite_flag_allowPlanetaryLanding` (`:35`). Wegolite has no shuttle tree (`src/sim/world/population/repop-table.ts:130-134`, `CUT_SHUTTLE`, FIDELITY E-390). Landing completes when the ship is wholly inside the planet (`ShipEntity.m:4981-4985`) and removes it (`ShipEntity.m:12219-12232`), which shares its geometry test with the new planet collision. The tree is ported as code, like the other trees; the script is never vendored, and its oracle comes from `tools/ai-harness` with `OOLITE_SRC` (`tools/ai-harness/ai-reach.test.ts:45`). The comms role `escapepod` (`oolite-shuttleAI.js:38-40`) has no strings of its own and falls back to `generic` (`Resources/Scripts/oolite-priorityai.js:6681-6716`), which `comms.json` already holds.
-4. **Heat Shielding needs no new data.** `EQ_HEAT_SHIELD` (TL 4, 1,500 Cr, `available_to_all`, `script_info.oolite_heat_insulation_strength = 1.0`; `equipment.plist:417-428`) and `EQ_ESCAPE_POD` (TL 6, 1,000 Cr; `equipment.plist:52-60`) are already in `src/content/generated/equipment.json` (keys at lines 103 and 193) with `damageProbability` 1. Oolite adds the strength to the player's base insulation 1.0 (`PlayerEntity.m:1531`) through `oolite-equipment-control.js:229-239`; read it from the compiled `conditions.script_info`, not from a hand constant. The escape pod is not `available_to_all` but is on the Cobra's `optional_equipment` (`Resources/Config/shipyard.plist:178-204`); `shipyard.plist` is not compiled, and F3 is the hand allow-list `VISIBLE_EQUIPMENT_KEYS` (`src/sim/player/outfitting.ts:84-96`), so both keys join that list, `SINGLE_INSTANCE_KEYS` (`:102-109`) and, after a decision, `DAMAGEABLE_EQUIPMENT_KEYS` (`:120-126`). Both are damageable in Oolite (`OOEquipmentType.m:511-521`), and a damaged pod cannot eject, because `hasEscapePod` asks `hasEquipmentItemProviding:` (`ShipEntity.m:3613-3616`).
-5. **Air resistance lives in Oolite's planet render update; Wegolite's sim must own it.** Oolite sets `airResistanceFactor = clamp(1 - trueAlt)` with `trueAlt = (|ship - planet| - R) / kMesosphere`, `kMesosphere = 10 * ATMOSPHERE_DEPTH = 5000 m`, but only inside the branch where the camera is below the mesopause (`OOPlanetEntity.m:82, 189, 513-516, 568`); otherwise 0 (`:586`). The friction is `0.5 * factor`, zeroed below 0.005 (`PlayerEntity.m:2471-2476`). `ATMOSPHERE_DEPTH` (500, `src/Core/Entities/OOStellarBody.h:48`) exists in Wegolite only as `src/render/bodies/atmosphere.ts:36`, which `src/sim/` may not import. Move the constant to a sim module that the renderer imports, so the sim and the drawn atmosphere share one value.
-6. **The capsule's own explosion uses Oolite builtins that Wegolite does not draw.** The capsule authors `explosion_type = (oolite-builtin-slowcloud, oolite-builtin-fastspark, oolite-builtin-flash)` (`shipdata.plist:2096`), which dispatch to `OOBigFragmentBurstEntity`, `OOSmallFragmentBurstEntity` and the flash (`ShipEntity.m:7966-7978`; bursts at `OOParticleSystem.m:244-340`, texture `oolite-particle-blur.png`, `OOLightParticleEntity.m:290`). The bursts are already a recorded gap for the player's own death (FIDELITY E-173). Recommended minimum: draw the flash with the existing effect, record the bursts in a FIDELITY row beside E-173, and do **not** vendor `oolite-particle-blur.png`. Vendor it only if a plan ports the bursts (which would close E-173 too).
-7. **The burnt-out wreck explosion needs one more explosion entry and no new texture.** The five wrecks author `oolite-wreckage-explosion` and `oolite-fragment-explosion`/`-b` (`shipdata.plist:4232, 4564, 4570, 4576, 4582`). `EXPLOSION_KEYS` compiles only `oolite-default-ship-explosion` (`tools/oolite-ingest/convert/explosions.ts:38-47`). Add `oolite-wreckage-explosion` (`explosions.plist:14-22`, texture `oolite-particle-cloud2.png`, already vendored and copied by `PARTICLE_TEXTURES`, `tools/oolite-ingest/convert/textures.ts:424-427`). The fragment entries need `oolite-particle-fragments.png` and `oolite-particle-fragments2.png` (`explosions.plist:24-46`), which are not vendored; leave them out and keep FIDELITY E-84's "no fragment sprites".
-8. **Everything for the rescued characters is already vendored.** Names use `%R` plus `nom` (`OOCharacter.m:169-178`; `descriptions.plist:935`), the short description uses `character-generic-description` (`OOCharacter.m:182`; `descriptions.plist:2122`) with the species from the system inhabitants (`OOCharacter.m:132-146`, already in `labels.json` `inhabitants` and the systems' `inhabitant`), and the legal status and insurance come from `gen_rnd_number` draws (`OOCharacter.m:184-300`). The `%R` digrams are in `comms.json` already (Phase 23).
+1. **Five files are missing from `third_party/oolite`, all CC BY-NC-SA 3.0.** Nothing else needs vendoring.
+2. **All seven equipment rows are already compiled.** Selling them is app work: F3 lists, the save allow-list and typed pylons.
+3. **No stock ship in the roster carries hardened missiles by data.** Each missile has a 10 % chance to be hardened at spawn (inferred, see "Missile role resolution"). The populator then removes some.
+4. **Police never get hardened missiles from the populator.** It calls `_setMissiles(ship, 1)` for police at tech level 14 and above, but the function does nothing without `autoWeapons` (`Resources/Scripts/oolite-populator.js:2301-2303`), and the three Vipers compile `autoWeapons` 0. Port the calls as no-ops; do not "fix" them.
+5. **Stock Oolite says nothing when an NPC fires or notices a missile.** `oolite_incomingMissile` and `oolite_firedMissile` are sent (`Resources/Scripts/oolite-priorityai.js:5273, 5540, 5909`) but have no text in `_setCommunications` (`:6681-6716`). `COMMS_ROOT_KEYS` stays unchanged.
+6. **A proximity detonation draws two effects.** `dealEnergyDamage` adds an `oolite-default-ship-explosion` cloud of size `range * 3` (`src/Core/Entities/ShipEntity.m`, end of the method that starts at :7599), then `explode()` runs (`oolite-priorityai.js:5768-5769`) and adds the three builtins of `explosion_type`. The plist comment "not for detonation mode" (`:2686`) does not match the code path (inferred). The cloud setting is already compiled; the builtins are not drawn as such in Wegolite.
+7. **The headless reference has no missile, ECM, injector or exhaust probe.** Each measurement below needs a new one.
 
 ## Assets to vendor
 
-Exactly four files, all at the pin, all CC BY-NC-SA 3.0 (Oolite's artwork clause, `LICENSE.md:17-22`; its only third-party exceptions are three laser sounds, `LICENSE.md:149-157`, out of scope).
+All are under `Resources/`, author "Oolite contributors", licence CC BY-NC-SA 3.0. The working-tree blobs equal those at the pin (checked).
 
-| Path under `Resources/` | Size | SHA-256 at `7437f22` (`git show <pin>:<path> \| sha256sum`) | Why |
+| Path | Bytes | Content | sha256 |
 |---|---|---|---|
-| `Models/oolite_escape_capsule.dat` | 117,256 B; 1,172 vertices, 788 faces, one material `Hull`; extents 7.15892 x 7.55275 x 6.16592 (header `oolite_escape_capsule.dat:6`, measured from the VERTEX block) | `56c6b70c868aed4a0e0490b085555645c69e1ca76acbffa9d928b562d5552a61` | `model` of the template (`shipdata.plist:2123`) |
-| `Textures/oolite_escape_capsule_diffuse.png` | 1,236,346 B, 1024x1024 RGBA | `43367f5770c90f756f5557a6f96a6b1aa55067034f8f8b9351516f6d4a720a6a` | `diffuse_map`, and the emission map from its alpha channel (`shipdata.plist:2104-2112`, `extract_channel = "a"`, `emission_modulate_color = (0.9926, 0.9686, 0.7325, 1.0)`) |
-| `Textures/oolite_escape_capsule_normal.png` | 743,966 B, 1024x1024 RGBA | `15629fb022ed56bc2cb36b9d11f4b950ee192534a93820cdffd0720bd714cc3d` | `normal_map` (`shipdata.plist:2113`) |
-| `Textures/oolite_escape_capsule_specular.png` | 1,703,701 B, 1024x1024 RGBA | `44f91c85e95150075a6672cb9f3afa7d055977c9b5cda22c08419084a0580b28` | `specular_map` (`shipdata.plist:2114`) |
+| `Models/oolite_missile.dat` | 25,714 | 219 vertices, 190 faces, one material `Hull`, normals | `7fc15d62e4f7fc2e90eb78e46768d9fffe8bb1c7e020732123ed8066061644c0` |
+| `Models/oolite_missile_hardhead.dat` | 49,639 | 491 vertices, 358 faces, one material, normals | `e0a492a6ed37143d573963bc3cb3ba4ce7ec92e7e8d39bb2f4ea3abe340f953e` |
+| `Textures/oolite_missile_diffuse.png` | 217,103 | 512x256 RGBA; alpha is the emission map | `7af4425374192e193bebebe9e66af9721c831c9d096e59923349497cc7e1ee8b` |
+| `Textures/oolite_missile_hardhead_diffuse.png` | 536,896 | 512x512 RGBA; alpha is the emission map | `717c00a7dc7565ec80f45b4cfb7f13973dcc1c2329e3b1b8de9091df9207ac02` |
+| `Textures/oolite-exhaust-blur.png` | 187,832 | 512x512 8-bit greyscale, no alpha | `4cf6edd5d8d69b98a0889c939d3527c69f3b84a55836a3d39eb79bafb0162774` |
 
-No config file is added: `shipdata.plist`, `equipment.plist`, `descriptions.plist`, `explosions.plist`, `characters.plist` and `shipyard.plist` are all vendored already (`third_party/oolite/Config/`).
+- The hashes are for checking the result. The vendor script writes them; never type one by hand.
+- The missiles have no normal or specular map. `missile.dat` and `missile.png` are legacy files with no stock reference found: do not vendor them.
+- Measured spans for `MODEL_BOUNDS` (confirm the exact floats against the parser): `oolite_missile.dat` x 3.18038, y 2.9166, z 20.8948; `oolite_missile_hardhead.dat` x 4.2744, y 4.2744, z 18.73431.
+- The exhaust texture is loaded as an alpha mask with repeat wrapping on S and T, plus mipmaps (`src/Core/Entities/OOExhaustPlumeEntity.m:650`). The greyscale value is the alpha.
 
-**Route.** Use the local route of `scripts/vendor-oolite.sh` (owner decision D16-02, script header lines 17-34): append the four paths to `FILES` (the script's own rule, "Later plans append to this list; nothing else decides what is vendored"), add one `ASSETS.md` row per path first (the script refuses a vendored path with no row, header lines 41-42), then run `sh scripts/vendor-oolite.sh --export-pin /home/opencode/git/oolite <out-dir>` on the host and the `docker compose run --rm -v <out-dir>:/oolite-pin:ro -e OOLITE_LOCAL=... -e OOLITE_PINNED_SHA256=... assets sh scripts/vendor-oolite.sh` step, then prettier on `ASSETS.md`. The script rewrites `CHECKSUMS.sha256` (213 lines today) and every `third_party/oolite/` SHA cell, including the `CHECKSUMS.sha256` row's own cell (`ASSETS.md:15`). Never type a hash. No network is needed.
+**Route** (header of `scripts/vendor-oolite.sh`):
 
-## Content build integration points
+1. Add the `ASSETS.md` rows first; the script refuses a vendored path without a row.
+2. Append the five paths to `FILES`.
+3. On the host: `sh scripts/vendor-oolite.sh --export-pin /home/opencode/git/oolite <out-dir>`.
+4. `docker compose run --rm -v <out-dir>:/oolite-pin:ro -e OOLITE_LOCAL=/oolite-pin/Resources -e OOLITE_PINNED_SHA256=/oolite-pin/pinned.sha256 assets sh scripts/vendor-oolite.sh`. It rewrites `CHECKSUMS.sha256` (220 lines today), `pin.json` and the SHA cells.
+5. `docker compose run --rm lint npx prettier --write ASSETS.md`.
 
-The generator is `tools/oolite-ingest/generate.ts` (reads only under `third_party/oolite/`, writes only under `src/content/generated/` and `public/`, `--check` for drift). Wire the capsule beside the existing hulls; every list below is a hand list that the build cross-checks, so a missed one fails loudly.
+**Provenance.** Generated files (2 GLBs, 2 WebP diffuse maps, 2 `_emissive.png` maps, the copied exhaust texture) need `generated-asset` rows in `ASSETS.md`. `NOTICE` needs one paragraph modelled on the escape capsule's (from `NOTICE:97`), and the exhaust texture named beside the byte-identical particle textures (`NOTICE:72-81`). `tests/compliance-assets.test.ts` holds the file walk, `ASSETS.md` and `CHECKSUMS.sha256` equal.
+
+**Precedent, in two commits:** `a47862bc` vendored the capsule with no generated diff, `7735b114` compiled it (48 files), and `03f2a47b` vendored particle textures.
+
+## Missile records
+
+Both keys are already in the full `src/content/generated/ships.json` with `modelVendored: false`; the client does not load that file.
+
+| Field | `missile` (:4445, template :2680-2721) | `ecm-proof-missile` (:4410, template :2054-2084) |
+|---|---|---|
+| Name | "Missile" (:2707) | "ECM Hardened Missile" (:2073) |
+| Roles | `missile EQ_MISSILE` (:2708) | `missile EQ_HARDENED_MISSILE` (:2083) |
+| Model | :2706 | :2072 |
+| Exhaust | `0.0 0.32581 -9.87154 2.0 2.0 1.5` (:2685) | `0.0 0.0 -8.36243 2.0 2.0 1.5` (:2057) |
+| Shininess; emission tint | 60 (:2696); 1.0, 0.1, 0.0 (:2698) | 65 (:2067); 0.2, 0.8, 1.0 (:2069) |
+| Gloss; specular colour | 0.62 (:2694); 0.25 x3 (:2695) | 0.62 (:2065); 0.25 x3 (:2066) |
+| `oolite_missile_ecmResponse` | absent: explodes | `_ecmProofMissileResponse` (:2079) |
+
+Values from the `missile` template that the hardened one inherits (`like_ship`, :2056):
+
+| Key | Value | Line |
+|---|---|---|
+| `max_energy`; `energy_recharge_rate` | 5; 0 | :2701; :2684 |
+| `max_flight_pitch`; `max_flight_roll` | 8; 10 | :2702; :2703 |
+| `max_flight_speed`; `thrust` | 750; 250 | :2704; :2718 |
+| `weapon_energy` | 4500 | :2720 |
+| `scan_class`; `cargo_type` | `CLASS_MISSILE`; `CARGO_NOT_CARGO` | :2709; :2683 |
+| `missiles`; `unpiloted`; `forward_weapon_type` | 0; yes; `WEAPON_NONE` | :2705; :2719; :2687 |
+| `explosion_type` | builtin slowcloud, fastspark, flash | :2686 |
+
+`script_info`, same numbers in both records:
+
+| Key | Value | Lines (standard; hardened) | Read at (`oolite-priorityai.js`) |
+|---|---|---|---|
+| `oolite_missile_blastPower` | 180 | :2712; :2076 | :5756-5758 |
+| `oolite_missile_blastRadius` | 32.5 | :2713; :2077 | :5760-5762 |
+| `oolite_missile_blastShaping` | 0.1 | :2714; :2078 | :5764-5766 |
+| `oolite_missile_proximity` | 25 | :2715; :2080 | :3738, :3762 |
+| `oolite_missile_range` | 30000 | :2716; :2081 | :2690 |
+
+- Compile the authored blast values. The script's fallbacks differ (170 / 32.5 / 0.25, just above the reads).
+- Compile `ecmResponse` as an enum (`explode` or `hardened`), never as a function name. The hardened rule per pulse (`Resources/AIs/oolite-missileAI.js:87-105`): 90 % unaffected; otherwise half detonate and half explode.
+- `oolite_missile_detonation` is an OXP hook that no stock record authors. Refuse it if authored; do not support it.
+
+**Recommendation (inferred): a separate catalogue, not `NPC_SHIP_KEYS`.** Add `convert/missiles.ts`, `schemas/ship-missile.ts` and `src/content/generated/ships-missiles.json`, like the debris records. `NPC_SHIP_KEYS` is the traffic roster, pinned at 31 (`tools/oolite-ingest/convert/npc-ships.test.ts:283`) and feeding the draw-call specs and the populator oracle. Counterpoint: `escape-capsule` did join that list, so the ARCHITECTURE decision on the entity kind has the last word.
+
+## Files to change in the content build
 
 | File | Change |
 |---|---|
-| `tools/oolite-ingest/convert/dat.ts:118` `MODEL_BOUNDS` | Add `"oolite_escape_capsule.dat": { x: 7.15892, y: 7.55275, z: 6.16592 }` (the build asserts it before conversion, `generate.ts:331-342`). Confirm the exact float the parser measures. |
-| `tools/oolite-ingest/convert/glb.ts` `EMITTED_ENTRIES` (`:131-171`), `MODEL_SOURCE_FILES` (`:174-210`) and `NPC_SHIP_GLBS` (`:221`) | `"escape-capsule.glb": ["escape-capsule"]` and `"escape-capsule.glb": ["oolite_escape_capsule.dat"]`; add `escape-capsule.glb` to `NPC_SHIP_GLBS`, which `npcGlbFile` (`:285`) checks. One material, so the merged-atlas planner has nothing to merge, but the emission tint bake applies (`src/render/emissive.ts`, PROJECT.md "Emission tint on every hull"). |
-| `tools/oolite-ingest/convert/npc-ships.ts:86-116` `NPC_SHIP_KEYS` | Add `escape-capsule` (30 records). Its mass (`MASS_SHIP_KEYS`, `generate.ts:100-108`), collision radius (`computeShipRadii`) and laser-hit octree (`emitShipHulls`) follow automatically. Check the schema accepts `scanClass` `CLASS_CARGO`, `forward_weapon_type` `WEAPON_NONE`, `hyperspace_motor = no`, `cargo_type` `CARGO_SLAVES`, `missiles = 0`, thrust 5, speed 50, energy 25, recharge 2, pitch/roll 0.5 (`shipdata.plist:2085-2131`). |
-| `tools/oolite-ingest/convert/npc-ships.ts:386-395` and `src/content/schemas/ship-npc.ts:273-276` | Compile `has_escape_pod` as the fuzzy probability Oolite reads (`OOFuzzyBooleanFromObject`, `src/Core/OOCollectionExtractors.m:1143-1163`: a number is a probability, `yes`/`no` are 1/0; authored values in core shipdata are `yes`, `no`, 0.25, 0.75, 0.85, 0.95, e.g. `shipdata.plist:296, 550, 721, 2208`) and `heat_insulation` (default 1.0, or 2.0 with a heat shield, `ShipEntity.m:697`; no roster record authors it). Note that `launchEscapeCapsule` reads the same key with `oo_unsignedIntForKey` for the passenger count (`ShipEntity.m:10821-10826`); the crew pod launches from `crew` regardless (`:10828-10840`). |
-| `tools/oolite-ingest/convert/ships.ts:552-558` `CLIENT_SHIP_KEYS` | Add `escape-capsule` for the player pod's collision radius and bounding box (finding 1). |
-| `tools/oolite-ingest/convert/explosions.ts:45-47` `EXPLOSION_KEYS` | Add `oolite-wreckage-explosion` (finding 7). |
-| `tools/oolite-ingest/convert/comms.ts:55-69` `COMMS_ROOT_KEYS` | Add the rescue texts that carry alternatives or bracket expansion: `rescue-reward-for-@@-@-credits`, `capture-reward-for-@@-@-credits` and both `-@-alt` lists (`descriptions.plist:2127-2136`), `nom` (`:935`, closure takes `nom1` and the rest) and `character-generic-description` (`:2122`). The transitive closure already handles `[name]` references. Rename the concept from "comms" only if a reviewer asks; the emitter is the existing home for expanded `descriptions.plist` strings. |
-| Literals pinned by a test (existing convention, e.g. `src/ui/station-model.ts:988-997`) | The single fixed strings: `escape-sequence` "Escape sequence active." (`descriptions.plist:538`), `fuel-scoop-active` "Fuel scoop active." (`:545`), `scoop-captured-character`, `scoop-rescued-character`, `scoop-got-slave` (`:542-544`). `gameoverscreen-escape-pod` "Life Support Failure!" (`:1990`) is shown only when the pod has no station to dock at (`PlayerEntity.m:2715-2735`); every Wegolite system has a main station, so it is unreachable unless a later milestone adds interstellar space. Do not add it. |
-| `src/content/generated/manifest.json`, `texture-encodings.json` | Regenerated by the build; commit them with the outputs. |
+| `tools/oolite-ingest/convert/dat.ts` | two `MODEL_BOUNDS` entries |
+| `tools/oolite-ingest/convert/glb.ts` | `EMITTED_ENTRIES`, `MODEL_SOURCE_FILES`, a missile GLB list; `emission_modulate_color` is supported already (:1299-1317) |
+| `tools/oolite-ingest/convert/textures.ts` | two diffuse maps in `VENDORED_TEXTURES`; a new list such as `EXHAUST_TEXTURES` for the byte copy |
+| `tools/oolite-ingest/convert/npc-ships.ts` and `src/content/schemas/ship-npc.ts` | `hasEcm`, `missileLaunchPosition`, `exhausts`; refuse `missile_role` and `missile_load_time` if authored |
+| `tools/oolite-ingest/convert/ship-hulls.ts` | missile hulls, if missiles are hit by lasers through octrees |
+| `tools/oolite-ingest/generate.ts` | mass and radius key lists, new emitters |
+| `src/app/npc-models.ts` | `trafficModelGlb` must find the missile models |
+| `src/content/generated/`, `tests/golden/content/` | regenerated in the same commit; `docker compose run --rm assets npm run assets:check` proves no drift |
 
-The encoded textures (`public/textures/oolite_escape_capsule_{diffuse,normal,specular}.webp` and `oolite_escape_capsule_diffuse_emissive.png`) and `public/models/escape-capsule.glb` are produced by the existing encoders (`encodeTextures`, `emitTextures`; shuttle example: `public/textures/oolite_shuttle_*`). Add one `generated-asset` row each in `ASSETS.md` in the existing format (e.g. `ASSETS.md:234, 320-322`). The capsule GLB loads lazily with the NPC models; the first-load ceiling `FIRST_LOAD_BYTES_CEILING` 9 MiB (`tests/e2e/helpers/budgets.ts:35-44`) is not touched as long as the capsule is not in the eager set (the player pod needs no GLB: the player sees out of it, and the abandoned hull is the Cobra, `PlayerEntity.m:5785-5800, 5834-5843`, whose model is already eager).
+Do not add the exhaust texture to `PARTICLE_TEXTURES` (`textures.ts:439`). Its name fails `PARTICLE_TEXTURE_PATTERN` (`src/content/schemas/explosion.ts:54`), and `explosions.ts:189` treats that list as the allowed explosion textures.
 
-## Sun geometry and star glare: Three.js primitives (no new dependency)
+## NPC keys not compiled yet
 
-Everything is `three` core at 0.187.0. No addon, no post-processing pass, no new loader.
+`missiles`, `maxMissiles` and `hasFuelInjection` are compiled; the load is repeated here for planning. `has_ecm` is a fuzzy boolean: a probability rolled once per ship at spawn. Use the stateless-fork pattern of `src/sim/world/pod-fit.ts:56`.
 
-| Oolite element | Oolite source | Three.js primitive | Notes |
+| Record(s) | `has_ecm` | missiles / max | `missile_launch_position` |
 |---|---|---|---|
-| Vertex array: centre plus 5 rings x 360 | `sunVertices[1801*3]`, `sunColors[1801*4]`, `sunTriangles[3240*3]` (`OOSunEntity.h:65-67`); positions `OOSunEntity.m:455-490` | one `THREE.BufferGeometry`, `position` (or a lateral-radius attribute) itemSize 3, an RGBA colour attribute itemSize 4, `setIndex` with Oolite's 9,720 indices | Ring vertex lateral radius `r * rm`, z pulled toward the eye by `r^2 rm^2 / z_distance` (`OOSunEntity.m:481-487`). Either recompute z on the CPU each frame (`setUsage(THREE.DynamicDrawUsage)` and `needsUpdate = true`, 1,801 vertices) or, better, keep the lateral layout static and compute z in the vertex shader from a uniform eye distance: no upload per frame. |
-| Disc: flat fan to ring 0, opaque | `calculateGLArrays`, `glDisable(GL_BLEND)`, `glDrawElements(GL_TRIANGLES, 3 * 360, ...)` (`OOSunEntity.m:399-411`; the `reducedDetail` branch at `:360-397` is not Wegolite's detail level) | geometry group 0 (indices 0..1079) with a `ShaderMaterial`, `blending: THREE.NoBlending` | Oolite already draws the fan as indexed triangles, so no `TriangleFanDrawMode` and no `BufferGeometryUtils.toTrianglesDrawMode` addon are needed (Context7: that addon rewrites the index in place since r186). Replaces the `SphereGeometry` at `src/render/bodies/sun.ts:339-341`. |
-| Corona bands | `drawTranslucentParts`, `OPENGL_STATE_ADDITIVE_BLENDING`, `glDrawElements(GL_TRIANGLES, 24 * 360, ...)` from offset `3 * 360` (`OOSunEntity.m:419-434`) | geometry group 1 (indices 1080..9719), second material, `THREE.AdditiveBlending`, `transparent: true`, `depthWrite: false` | Ring colours and alphas at their time means as vertex attributes, as `coronaProfile` models today (FIDELITY E-230). Replaces the `PlaneGeometry` plus `DataTexture` at `src/render/bodies/sun.ts:280-371`. One mesh with two groups is two draw calls; update the scene census (SCENE_CALLS, PROJECT.md WORLD-28 row). |
-| Billboard orientation | `OOMatrixForBillboard(position, viewpointPosition)` (`OOSunEntity.m:243`; `src/Core/OOMatrix.m:186`) | set the mesh quaternion from a basis built by hand each frame | Do not use `Object3D.lookAt`: the todo records its pole flip (`.planning/todos/pending/2026-11-30-sun-close-range-corona-geometry.md`, "lookAt roll near the pole"). Keep the placement-before-update order of `src/render/sync.ts:119-121`. |
-| Star glare | `drawStarGlare`, `OPENGL_STATE_OVERLAY`, full-screen quad in `discColor` with alpha from altitude inside `cor16k / SUN_GLARE_CORONA_FACTOR` (`OOSunEntity.m:584-614`; factor 0.5, `OOSunEntity.h:36-46`), drawn right after the direct-vision glare (`Universe.m:4663-4664`) | a second instance of the existing overlay: one full-screen triangle, `ShaderMaterial`, `NormalBlending` + `premultipliedAlpha`, depth off, `forceSinglePass` (`src/render/bodies/sun-glare.ts:349-372`) | Generalise `createSunGlareOverlay` to take a name and a render order, or add a sibling factory; draw after `sun-glare`. One conditional draw call; the census names it. Goes through the output contract (rule P, `src/render/exposure.ts`) and the tone-map guard `tests/guards/tone-map-coverage.test.ts`. |
+| adder | 0.01 (:121) | 1/1 | 0.0 -5.1 19.2374 (:149) |
+| anaconda, anaconda-pirate | 0.95 (:295) | 7/7 | 0.0 -11.2 71.0 (:350) |
+| asp | 0.85 (:462) | 1/1 | 0.0 -5.9 17.5 (:498) |
+| boa, boa-pirate | 0.75 (:720) | 4/4 | 0.0 2.322665 56.223506 (:760) |
+| boa-mk2, boa-mk2-pirate | 0.95 (:881) | 5/5 | 0.0 -4.888735 48.6764 (:924) |
+| cobra3-alternate | 0.95 (:1365) | 3/4 | 0.0 -15.5 -24.5 (:1338) |
+| cobra3-pirate | 0.1 (:1403) | 1/4 | same (:1338) |
+| cobra3-player, cobra3-trader | 0.15 (:1305) | 3/4 | same (:1338) |
+| cobramk1, cobramk1-alt | absent (0) | 1/1 | 0.0 -6.4 27.3215 (:1548) |
+| escape-capsule | absent | 0/0 | 0.0 0.0 4.5 (:2121) |
+| ferdelance | yes (:2207) | 2/2 | 0.0 -12.3 40.05 (:2253) |
+| gecko | absent | 1/1 | 0.0 -8.08 19.14 (:2323) |
+| krait | absent | 0/0 | 0.0 -7.65 33.34 (:2554) |
+| mamba, mamba-escort | absent | 0/0 | 0.0 -4.5 21.7 (:2634) |
+| moray, morayMED | absent | 2/2 | 0.0 -7.75 0.5 (:2837) |
+| python, python-trader | absent | 2/2 | 0.0 -2.2 63.5 (:3065) |
+| python-blackdog | 0.75 (:3092) | 2/2 | 0.0 -2.2 63.5 (:3065) |
+| shuttle | absent | 0/0 | 0.0 -7.25 15.0 (:3536) |
+| sidewinder, sidewinder-escort | absent | 0/0 | 0.0 -8.0 13.17 (:3592) |
+| viper, viper-pursuit | yes (:3844) | 1/1 | 0.0 -8.5 -11.0 (:3881) |
+| viper-interceptor | yes (:3984) | 3/3 | 0.0 -10.5 -9.0 (:4021) |
 
-Load the `threejs-shaders`, `threejs-materials` and `threejs-performance` skills (render-skills-pointer) in the plans that write this code.
+- 24 of the 31 records carry missiles; 17 author `has_ecm`.
+- **Stations:** `has_ecm = yes` on the Coriolis (:1698), Dodecahedron (:1887) and Icosahedron (:2344), with 0 missiles. The value is present in the `extras` of `ships-client.json`; expose it as a typed station field.
+- **Threat assessment:** `src/sim/world/view-impl.ts:728` answers `hasEcm: false` for every NPC, and `src/sim/world/threat.ts:189` scores it. Compiling the key changes NPC odds, so AI goldens will move.
+- **Launch position:** when none is authored Oolite uses x 0, y `min.y - 4`, z `max.z + 1` (`ShipEntity.m:10533-10543`). All 31 author a valid one, so make the field required.
+- **`missile_role`, `missile_load_time`:** authored only on the Thargoid (:3749, :3750). Keep them out of the data.
+- **Load time is a rule, not data.** The default is 0, but `setAccuracy` raises it to 2.0 s once accuracy is at least 0 (`ShipEntity.m:1140-1141`). `missile_launch_time` starts at spawn time plus the load time (`:332`).
+
+### Exhaust values
+
+Each string is `x y z width height length`. Some hold double spaces, so split on whitespace. Compile a list of numeric tuples; at most three plumes per ship.
+
+| Record(s) | Plumes | Line | Record(s) | Plumes | Line |
+|---|---|---|---|---|---|
+| adder | 1 | :118 | krait | 2 | :2518 |
+| anaconda (both) | 3 | :286 | mamba (both) | 2 | :2592 |
+| asp | 1 | :458 | moray (both) | 1 | :2793 |
+| boa (both) | 1 | :716 | python, python-blackdog | 2 | :3010 |
+| boa-mk2 (both) | 2 | :873 | python-trader | 2 | :3186 |
+| cobra3 (all four) | 2 | :1297 | shuttle | 2 | :3506 |
+| cobramk1 (both) | 2 | :1514 | sidewinder (both) | 1 | :3567 |
+| escape-capsule | 3 | :2090 | viper, viper-pursuit | 2 | :3837 |
+| ferdelance | 1 | :2203 | viper-interceptor | 3 | :3975 |
+| gecko | 1 | :2284 | | | |
+
+- The player's Cobra already has its values in `ships-client.json` (`extras.exhaust`).
+- `exhaust_emissive_color` and the `injector_*` keys appear nowhere in stock shipdata. The defaults are colour 0.7, 0.9, 1.0, 0.9 (`ShipEntity.m:430-437`), injector speed factor 7.0 and burn rate 0.25 (`ShipEntity.m:273-274`, `ShipEntity.h:47`). Wegolite already has the injector pair as `INJECTOR_SPEED_FACTOR` and `AFTERBURNER_BURN_RATE` (`src/sim/npc/constants.ts:62, 70`); reuse them for the player.
+- A plume follows a 16-frame history of the ship's pose (`OOExhaustPlumeEntity.h:38, 47`), so its shape depends on the frame rate: **measure**. Keep the history in the renderer.
+- Batch all plumes into one draw call. The budget is 80 calls (`tests/e2e/helpers/budgets.ts`). Each missile model adds up to one more call per type (inferred).
+
+## Missile role resolution
+
+Source: `ShipEntity.m:642-657` (load loop) and `ShipEntity.m:3356-3480` (`verifiedMissileTypeFromRole:`, `selectMissile`).
+
+1. Each missile draws `chance = randf()`. No roster ship has a `missile_role`, so that branch is skipped.
+2. `chance <= 0.8` selects the role `EQ_MISSILE`: the standard missile.
+3. `chance > 0.8` selects the role `missile`. In stock data only the two missile records carry it (:2083, :2708), with equal weight.
+4. So P(hardened) = 0.2 x 0.5 = **10 % per missile**, for every ship type alike (inferred from the source; **measure**).
+
+The populator then adjusts loads through `_setMissiles(ship, bias)` (`oolite-populator.js:2301-2318`). With chance 0.5^|bias|, it walks the list from the last index and removes each `EQ_MISSILE` when `chance < random`; a positive bias awards a hardened missile instead.
+
+| Call (`oolite-populator.js`) | Bias | Ship |
+|---|---|---|
+| :1405 | -1 | freighter that may have used some already |
+| :1647, :1689 | -1 | returning hunter pack: leader, wingmen |
+| :1729 | -1 | independent pirates, more often in safer systems |
+| :1838 | -1 | returning pirate freighter leader |
+| :1846 | thug - 0.5 | outbound pirate freighter leader, only when thug > 0 |
+| :2072, :2097, :2120 | +1 | police at tech level 14 and above: no effect (finding 4) |
+
+- ECM awards are at :1832, :1974 and :2007; injector awards at :1560, :1766, :1972, :2006 and :2040.
+- Wegolite records these as cuts in `src/sim/world/population/table.ts:212-222`, `tools/ai-harness/populator-host.ts:361-364` and `tools/ai-harness/ai-reach.ts:483-487, 520-541`. Lifting them changes the oracle fixtures in the same plan.
+- **List order matters.** `fireMissile` picks a random entry (`ShipEntity.m:10598-10601`), `noticeECM` looks at entry 0 (`:10714-10720`), and removal compacts the list (`:3338-3352`). Store an ordered, typed list, not two counters.
+
+## Equipment
+
+All rows are compiled. Prices are in tenths of a credit and tech levels are raw plist values (the game shows one more).
+
+| Key | TL | Price | Lines | For all ships | Conditions |
+|---|---|---|---|---|---|
+| `EQ_MISSILE` | 1 | 300 | :14-15 | yes | needs an empty pylon; never damaged |
+| `EQ_ECM` | 2 | 6000 | :36-37 | no | damageable |
+| `EQ_MISSILE_REMOVAL` | 1 | 200 | :267-268 | yes | needs a mounted pylon |
+| `EQ_HARDENED_MISSILE` | 9 | 3500 | :277-278 | yes | needs an empty pylon; never damaged |
+| `EQ_FUEL_INJECTION` | 10 | 6000 | :293-294 | no | damageable |
+| `EQ_SCANNER_SHOW_MISSILE_TARGET` | 11 | 4500 | :301-302 | no | damageable |
+| `EQ_MULTI_TARGET` | 5 | 3250 | :309-310 | no | damageable |
+| `EQ_TARGET_MEMORY` | 8 | 12500 | :335-336 | yes | damageable |
+
+- `Resources/Scripts/oolite-conditions.js` restricts none of them.
+- The four rows not for all ships are allowed because the player's Cobra lists them as optional (`shipyard.plist:184, 196, 197, 198`). `shipyard.plist` is vendored; do not compile it for one ship.
+- The only `weapon_info` in scope is the hardened missile's launch sound name (:288). Ignore it.
+- **Integrated Targeting System** (`EQ_INTEGRATED_TARGETING_SYSTEM`, TL 11, 15000, :344-350): the row is compiled. It needs Target Memory and Scanner Targeting fitted first, so F3 would need a "requires equipment" rule, plus reticles for remembered targets. Defer.
+
+**App lists to change.** `src/sim/player/outfitting.ts`: `VISIBLE_EQUIPMENT_KEYS` (:89), `SINGLE_INSTANCE_KEYS` (:114) and `DAMAGEABLE_EQUIPMENT_KEYS` (:138, kept in plist order). `src/persistence/save.ts:327-360`: the allow-list; `missiles` is a bare count there and must become typed pylons. The missile-removal refund uses one missile price (`outfitting.ts:640-673`), while Oolite sums each pylon's own price (`src/Core/Entities/PlayerEntity.m:9410-9427`).
+
+## Texts, HUD and keys: hand-ported constants
+
+**Messages** (`Resources/Config/descriptions.plist`): target-lost :517, ecm-on :519, ecm-out-of-juice :520, fuel-inject-on :522, fuel-out :523, missile-locked-onto-target :526, missile-armed :528, missile-safe :530 (already used), incoming-missile :531.
+
+**HUD** (`Resources/Config/hud.plist`): missile display :182-190, `MISS` legend after :302, targeting reticle :7-14 (sensitive mode needs `EQ_SCANNER_SHOW_MISSILE_TARGET`). `src/render/hud/draw.ts:1296-1299` draws a placeholder of three filled pylons. It needs the real state, the hardened icon polygon (`descriptions.plist:905-913`) and the colours of `src/Core/HeadUpDisplay.m:2348-2459`: safe green, armed yellow, locked red. Stock has no ECM dial.
+
+**Keys** (`Resources/Config/keyconfig2.plist`):
+
+| Oolite key | Action | Line | In `src/input/actions.ts` |
+|---|---|---|---|
+| i | fuel injectors, held | :138 | free |
+| m | launch missile | :149 | free |
+| y | next missile | :152 | `KeyY` is used only in docked contexts (:220, :272) |
+| e | ECM | :155 | free |
+| T | target incoming missile | :183 | free |
+| t | arm missile | :187 | free |
+| u | make missile safe, drop target | :190 | `KeyU` is `untarget` (:241): one action does both |
+| + and - | next, previous remembered target | :399, :405 | no `NumpadAdd` or minus binding found |
+
+## Test tooling
+
+**What exists.** `tools/oolite-reference/` runs Oolite 1.93.1-255, 14 commits after the pin. Its README records that the missile AI, priority AI and populator scripts have the pin's hashes (`README.md:1416-1457`). It does not record hashes for `oolite-default-ship-script.js` or `shipdata.plist`; check those before the first missile run. The later commits touch key mapping, so check player-control results against the source. Only the `steps/*.steps` files and README sections are committed; probe OXPs stay outside the repository.
+
+**What a probe can use** (`src/Core/Scripting/OOJSShip.m`): `fireMissile()` (:2761), `fireECM()` (:2375), `selectNewMissile`, `missiles`, `missileLoadTime`, `accuracy`, `awardEquipment`, `dealEnergyDamage` (:2228), `fuel`, `exhausts`, and the events `shipFiredMissile`, `shipAttackedWithMissile` and `shipHitByECM`. The steps grammar can hold a key for 0.5 s, so it can press t, m, e and i.
+
+| Suggested probe | Question |
+|---|---|
+| Missile flight | launch speed, turn, and detonation distance against a still and a moving target |
+| Blast | damage by distance and closing speed; which effects a detonation draws (finding 6) |
+| Missile type draw | hardened share over many `selectNewMissile` calls; expect 10 % |
+| ECM | pulse times and radii; survival of standard and hardened missiles |
+| Player injectors | top speed and fuel used per second |
+| Plume pictures | low speed, full speed, injectors; effect of the frame rate |
+| Lock loss | the cases of the "Target lost." todo |
+| NPC launch rate | `considerFiringMissile` scales a random test by the frame time (`ShipEntity.m:10521-10531`); compare Oolite's frame rate with 120 ticks/s |
+
+**In-repository oracles.** `tools/ai-harness` can record the missile branches of the priority AI once the cuts above are lifted. `tests/oracles/population` already has a `missiles` draw kind (`tests/oracles/population/schema.ts:81`). A new test file that reads `OOLITE_SRC` must be listed in `tests/oolite-src-manifest.json`.
+
+**Tripwire.** `tests/guards/npc-missiles-tripwire.test.ts` lists conditions (a) to (f). The first consumer rewrites it together with `D29_MISSILE_TERM` (`src/sim/world/view-impl.ts:247`) and FIDELITY E-194, E-341 and E-373.
+
+## Places where Wegolite would diverge
+
+| Topic | Oolite | Proposal |
+|---|---|---|
+| Destroyed or detonating missile | builtin slowcloud, fastspark and flash | Draw with the existing explosion or collapse body and record a FIDELITY row, as for the capsule |
+| Plume history | 16 rendered frames | Sample by time so the shape does not depend on the display rate; FIDELITY row |
+| NPC launch chance | per-frame random test | Convert to a per-tick rate after measuring |
+| `ecmResponse`, detonation hook | script function names | An enum; no OXP hook |
 
 ## What NOT to add
 
-| Avoid | Why | Use instead |
-|---|---|---|
-| Any npm package (physics engine, particle library, `three-stdlib`, postprocessing) | Planet and sun contact is a sphere test; the corona is one indexed geometry; the glare is the existing overlay pattern | Plain TypeScript in `src/sim/` and Three.js core in `src/render/` |
-| `Models/escpod_redux.dat`, `Textures/pod2_redux.png` | Legacy files no shipdata entry references (no hit for either in `Resources/Config/*.plist`) | The four files above |
-| `Textures/oolite-particle-blur.png`, `oolite-particle-fragments.png`, `oolite-particle-fragments2.png` | Only the unported fragment bursts and fragment sprites use them (E-173, E-84) | The flash and the wreckage cloud with already vendored textures; vendor these only with a plan that ports the effect |
-| `oolite-star-*.png`, nova textures | Background stars and nova are not in scope | Existing sky |
-| `Resources/AIs/oolite-shuttleAI.js` or `oolite-priorityai.js` in `third_party/` | AI scripts are ported as code and read for oracles through `OOLITE_SRC`; vendoring them adds a licence row for no runtime use | Hand port under `src/sim/ai/priority/`, oracle via `tools/ai-harness` |
-| Compiling `shipyard.plist` for F3 | One ship is sold; F3 is a deliberate hand allow-list (`outfitting.ts:79-96`) | Add the two keys to `VISIBLE_EQUIPMENT_KEYS` in `equipment.plist` order (pod at `:52-60` before the heat shield at `:417-428`) |
-| A hand constant for the heat shield strength | It is data (`script_info`) already compiled | Read `equipment.json` `conditions.script_info.oolite_heat_insulation_strength` |
-| `gameoverscreen-escape-pod` text, `escape_pod_rescue_time` save field | Unreachable without interstellar space; the rescue time is set only by scripts (`PlayerEntity.m:944, 1421, 5825-5828`) | Oolite's default clock advance `43200 + 5400 * (ranrot_rand() & 127)` s (`PlayerEntity.m:5830`) with the existing `src/sim/economy/ranrot.ts` |
-| Sound for ejection, scoop or heat warnings | Out of scope by the milestone brief | none |
-| A new docking-report surface | Phase 25 already has one (`FineReport`, `src/ui/station-model.ts:1390-1410`); Oolite reports the pods before the fines (`PlayerEntity.m:6333-6334`) | Add the rescue sentences to that report, in Oolite's order |
-
-## Licence and provenance
-
-- **Licence class.** The capsule model and textures, and every derivative the build writes (GLB, WebP, emissive PNG), are CC BY-NC-SA 3.0, never GPL. `NOTICE` section 3 already states this for every mesh under `public/models/` and every texture under `public/textures/` in general terms (`NOTICE`, "Every generated mesh ...", "The baked greyscale emissive maps ...", "The ship, station and navigation buoy textures ..."), so `NOTICE` needs no new paragraph. Check that the "ship, station and navigation buoy textures" wording still covers a capsule; if a reviewer reads "ship" narrowly, add "escape capsule".
-- **ASSETS.md.** Four `vendored-input` rows (author "Oolite contributors", licence `CC BY-NC-SA 3.0`, modifications `none`, origin `Oolite 1.93.1-241 @ 7437f22`, source URL in the existing raw.githubusercontent form) and five `generated-asset` rows. Three sources must agree, the filesystem, `ASSETS.md` and `CHECKSUMS.sha256` (`tests/compliance-assets.test.ts:4-16`); `tests/compliance.test.ts` pins the eight-column table.
-- **CHECKSUMS.sha256 and pin.json.** Rewritten only by `scripts/vendor-oolite.sh`; the pin (`third_party/oolite/pin.json`, 1.93.1-241, `7437f22`) does not change. The local route refuses any change to an already committed digest, so a stray edit to an existing vendored file is caught.
-- **Code.** The ports (shuttle tree, `OOCharacter`, pod launch, heat, collisions, sun geometry) are GPL-2.0-or-later Wegolite code citing Oolite's GPL source; no licence change.
-- **Docs.** Every divergence (the fragment bursts, anything left out of the shuttle tree, the sun's time-mean ring colours) gets a `FIDELITY.md` row; E-195, E-196, E-230 and the sun-proximity tripwire `tests/guards/sun-proximity-tripwire.test.ts` are rewritten or retired in the plans that change them.
+| Avoid | Why |
+|---|---|
+| Any npm package (physics, particles, trails) | Existing code and Three.js core cover it |
+| `missile.dat`, `missile.png` | Legacy, unreferenced |
+| Compiling `hud.plist`, `keyconfig2.plist` or `shipyard.plist` | A few constants for one ship; the convention is a hand port with a cite |
+| `EQ_QC_MINE`, `EQ_THARGON`, Thargoid missile data | Out of scope |
+| Comms texts for fired or incoming missiles | Stock sends none |
+| Launch and ECM sounds | Sound is out of scope |
+| A pin change | Nothing in scope needs it |
 
 ## Alternatives considered
 
-| Recommended | Alternative | When the alternative would be better |
+| Recommended | Alternative | When the alternative is better |
 |---|---|---|
-| Capsule as a 30th NPC record plus a client record | Capsule as a debris entry (`DEBRIS_ENTRIES`, `tools/oolite-ingest/convert/debris.ts:41-51`) | Never here: debris records have no AI, flight limits or crew, and a capsule flies to the station or lands (`oolite-shuttleAI.js:47-99`) |
-| Capsule as a 30th NPC record plus a client record | Load the NPC catalogue on ejection when traffic is off | Only if the client record would duplicate many fields; it needs the radius and bounding box only, so the async load path is not worth it |
-| Ring z in the vertex shader | Per-frame CPU rewrite of 1,801 positions | If the shader route complicates the tone-map guard; the CPU cost is negligible either way |
-| Two groups on one geometry | Two meshes sharing one geometry | Equivalent in draw calls; pick whichever the render order and the census code handle more simply |
-| Rescue texts through the comms closure | Literal strings pinned by tests | For the five single fixed strings, literals are the existing convention; the alternative lists and `nom` need the closure and seeded expansion |
+| Separate missile catalogue | Two more `NPC_SHIP_KEYS` records | If missiles become ordinary ship entities that need most NPC fields |
+| Byte copy of the exhaust texture | A plume shape computed in the shader | Only if the texture costs too much of the first load; it would need a FIDELITY row |
+| One instanced draw call for plumes | One mesh per ship | Never at the current draw-call budget |
 
-## Version compatibility
+## Confidence and gaps
 
-| Package | Compatible with | Notes |
+| Area | Confidence | Note |
 |---|---|---|
-| `three@0.187.0` | `@types/three@0.187.0` | `BufferGeometry` groups, `setIndex`, `DynamicDrawUsage`, `ShaderMaterial` blending options and `forceSinglePass` are all in use already (`src/render/bodies/sun-glare.ts:343-372`); nothing new is required from the library |
-| `zod@4.6.7` | the content schemas | New optional or defaulted fields (`hasEscapePod`, `heatInsulation`) are plain `z.number()` additions to `NpcShipSchema` |
+| No new library | HIGH | `package.json` read; the patterns exist in the tree |
+| Assets, records, NPC keys, equipment | HIGH | plist lines read; hashes compared with the pin |
+| Hardened share of 10 % | MEDIUM | derived from source, not run |
+| Double effect on detonation | MEDIUM | derived from source, not run |
+| Draw-call cost of missiles and plumes | MEDIUM | estimated, not measured |
+| Frame-rate dependence of launches and plumes | LOW until measured | probes listed above |
 
 ## Sources
 
-- Oolite checkout at the pin (HIGH): `Resources/Config/shipdata.plist:2085-2131, 4414-4417, 4227-4235, 4555-4600`; `Resources/Config/equipment.plist:52-60, 417-428`; `Resources/Config/shipyard.plist:178-212`; `Resources/Config/descriptions.plist:538, 541-545, 935, 1990, 2122, 2126-2136`; `Resources/Config/explosions.plist:1-46`; `Resources/AIs/oolite-shuttleAI.js:31-99`; `Resources/Scripts/oolite-equipment-control.js:229-239`; `Resources/Scripts/oolite-priorityai.js:6681-6716`; `src/Core/Entities/PlayerEntity.m:1531, 2471-2476, 2627-2736, 5785-5927, 6333-6334`; `src/Core/Entities/PlayerEntityContracts.m:61-130`; `src/Core/Entities/ShipEntity.m:340-341, 697, 2048-2071, 2240-2272, 3613-3616, 4981-4985, 7966-7978, 10808-10850, 11004-11009, 11300-11335, 11680-11697, 12219-12232`; `src/Core/OOCharacter.m:132-300`; `src/Core/Entities/OOPlanetEntity.m:82, 189, 505-586`; `src/Core/Entities/OOSunEntity.m:243, 395-434, 438-545, 584-614`; `src/Core/Entities/OOSunEntity.h:36-46, 65-67`; `src/Core/Entities/OOStellarBody.h:48`; `src/Core/Entities/ShipEntity.h:63-74`; `src/Core/OOEquipmentType.m:503-521`; `src/Core/OOCollectionExtractors.m:1053-1069, 1143-1163`; `src/Core/Entities/OOParticleSystem.m:244-340`; `LICENSE.md:17-22, 149-157`.
-- Wegolite tree as read today (HIGH): `tools/oolite-ingest/generate.ts`, `convert/{npc-ships,ships,glb,dat,debris,explosions,comms,textures}.ts`, `scripts/vendor-oolite.sh`, `third_party/oolite/{pin.json,SOURCE.md,CHECKSUMS.sha256}`, `ASSETS.md`, `NOTICE`, `src/content/ships-npc.ts`, `src/content/schemas/ship-npc.ts`, `src/sim/player/outfitting.ts`, `src/render/bodies/{sun,sun-glare,atmosphere}.ts`, `tests/e2e/helpers/budgets.ts`, `package.json`, `FIDELITY.md` (E-84, E-150, E-173, E-195, E-196, E-230, E-390).
-- Context7 `/mrdoob/three.js` (MEDIUM, current docs): `BufferAttribute.setUsage`/`needsUpdate`, `BufferGeometry.setIndex`, `BufferGeometryUtils.toTrianglesDrawMode` (r185 to r186 migration note). Digest cached under research key `382b964e...`.
+- Oolite checkout at the pin: the plists, scripts and Objective-C files cited inline.
+- Wegolite tree at `609dc18a`: the files cited inline, plus commits `a47862bc`, `7735b114` and `03f2a47b`.
+- No web source and no Context7 lookup was used: the milestone adds no library API.

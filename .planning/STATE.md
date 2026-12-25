@@ -1,43 +1,46 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.5
-milestone_name: Sun, Planet and Pod
-status: completed
-stopped_at: Phase 33 complete — all phases complete
-last_updated: "2026-12-22T13:39:50.546Z"
-last_activity: 2026-12-22
-last_activity_desc: Milestone v2.5 completed and archived
-state_head: d1f1e9ae6455b86a1b3ceeb0eabf17aa4d44c466
+milestone: v2.6
+milestone_name: Missiles and ECM
+current_phase: 35
+current_phase_name: Missile Flight and Blast
+status: executing
+stopped_at: Phase 35 planned (23 plans, 9 waves); cross-AI plan review closed after round 3; ready to execute
+last_updated: "2026-12-24T14:59:08.059Z"
+last_activity: 2026-12-24
+last_activity_desc: Phase 35 execution started
+state_head: ece711cc13ce88dfe58667180373dc20fdf50920
 progress:
-  total_phases: 7
-  completed_phases: 7
-  total_plans: 64
-  completed_plans: 64
-  percent: 100
-current_phase: 33
+  total_phases: 9
+  completed_phases: 1
+  total_plans: 37
+  completed_plans: 14
+  percent: 11
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-22)
+See: .planning/PROJECT.md (updated 2026-12-23)
 
 **Core value:** A player can launch, fly, dock, and complete a profitable trade run between two star systems entirely in the browser — faithful to Oolite's rules, data, and feel.
-**Current focus:** Planning next milestone
+**Current focus:** Phase 35 — Missile Flight and Blast
 
 ## Current Position
 
-Phase: Milestone v2.5 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-22 — Milestone v2.5 completed and archived
+Phase: 35 (Missile Flight and Blast) — EXECUTING
+Plan: 1 of 23
+Status: Executing Phase 35
+Last activity: 2026-12-24 — Phase 35 execution started
+
+Progress: [█░░░░░░░░░] 11%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 487
+- Total plans completed: 501
 - Average duration: 5.3 min
 - Total execution time: 3.9 hours
 
@@ -82,6 +85,7 @@ Last activity: 2026-12-22 — Milestone v2.5 completed and archived
 | 31 | 8 | - | - |
 | 32 | 14 | - | - |
 | 33 | 10 | - | - |
+| 34 | 14 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: 01-03 3 min, 01-04 5 min, 01-05 9 min, 01-06 2 min, 01-07 6 min
@@ -262,6 +266,9 @@ Last activity: 2026-12-22 — Milestone v2.5 completed and archived
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [v2.6 Roadmap, 2026-12-23]: Nine phases, 34 to 42 (no reset), the research's cut and order kept; 22 of 22 requirements mapped, each to the phase that completes it. Phase 34 Snapshot v7, Save v8 and Content (FOUND-23, DATA-19, QUAL-20); Phase 35 Missile Flight and Blast (AI-06, CBT-22); Phase 36 Player Missiles (CBT-09, CBT-23, LAW-10, QUAL-17, QUAL-18); Phase 37 E.C.M. and Hardened Missiles (CBT-10, CBT-24); Phase 38 NPC Missiles and E.C.M. (CBT-26, AI-18, CBT-25, QUAL-19); Phase 39 Player Fuel Injectors (CBT-21); Phase 40 Targeting Equipment (CBT-27, CBT-28, CBT-29); Phase 41 Exhaust Plumes (WORLD-31); Phase 42 Milestone Acceptance (QUAL-21). In order; Phase 39 depends only on 34 and is the filler if the missile chain waits.
+- [v2.6 Roadmap, 2026-12-23]: Changes inside the research's phases: the missile's own response to an E.C.M. pulse is ported with its AI in Phase 35, driven by a posted event; the refund per missile moves from Phase 36 to Phase 34, which replaces the count; Phase 37 does not swap with 36, because it sells the hardened missile.
+- [v2.6 Roadmap, 2026-12-23]: Fixed rules: one snapshot bump and one save bump, both in Phase 34, no golden moved; the missiles tripwire is amended where it trips and retired only in Phase 38 with `D29_MISSILE_TERM`; E.C.M. never after NPC launches; the companion run's floor (QUAL-19) is committed alone as Phase 38's first plan and the switch-on is its last; missile facts reach the frozen runs through `AiStepContent`, with a floor on missiles launched; one batched owner request for the frozen test files in Phase 34; draw calls re-measured in Phases 35 and 41 (budget 80). Research flags: 35 and 38 deep, 41 medium, the rest light or none.
 - [Phase 31, 2026-12-19]: The player's escape pod follows Oolite's `launchEscapeCapsule` and the end of the escape sequence: F3 sells the pod (1,000 Cr, TL6); a double Escape in flight ejects; the abandoned ship explodes in front of the pod on tick E+1200 with nobody credited and the rescue docks on E+1380 through the shared `enterDocked` path, keeping ship, equipment, credits, fuel and the safe and losing the hold, the pod and the legal status; the escape sequence is never saved. Five owner divergences (D-01, D-03, D-06, D-07, D-09) and the tick-order rows are FIDELITY E-430 to E-445. Code review in three rounds, all 18 findings fixed (31-REVIEW-DISPOSITION.md); a pod in tow at the eject keeps being pulled and may be scooped (Oolite), and the rescue line names the hold cargo only when the eject lost some.
 - [Phase 29, 2026-12-16]: The planet and the sun destroy every ship and pod that touches them, through one `"stellar"` ledger record and the one player death path, with nobody credited; the planet spares a landing ship (owner, D-01) and one that broke off its landing only to dodge another ship (owner, D-01a), the sun spares nobody. The game-over line names the body, a burnt-out wreck shows its wreckage cloud, the torus drive reads the live buoys. The soak has a class of its own for these deaths (vote 3:0); its one failure is the known `d28OutsideShape` of Phase 25. `verify-full` exit 0 at 92a9694c.
 - [Phase 28, 2026-12-16]: Close to the sun the player sees Oolite's sun: one mesh with a flat disc and corona rings pulled toward the eye, Oolite's shimmer (owner, D-03) and the star glare; the comparison rule was pinned before the port, the sun-proximity tripwire went with the geometry, and the capture replay runs as a second, uncovered stage of `npm test`. Render-only: no `src/sim/` change. All review findings closed but IN-06 (todo 2026-12-16-paused-frame-draws-the-previous-tick); `verify-full` exit 0 at f8c45b51.
@@ -642,6 +649,20 @@ Recent decisions affecting current work:
 
 ### Pending Todos
 
+v2.6 roadmap (2026-12-23): the pending todos the phases consume (70 files in `.planning/todos/pending/`; the milestone triage is in REQUIREMENTS.md, and each phase sorts the rest at its own triage, AGENTS.md).
+
+- [2026-12-22] [testing] The test gaps of the v2.5 audit — done in Phase 34, plan 34-02 — [todo file](.planning/todos/completed/2026-12-22-v2.5-test-gaps.md)
+- [2026-11-26] [render] Variant family instancing: re-measure the draw calls only, build only over budget — Phase 35, again in 41 — [todo file](.planning/todos/pending/2026-11-26-npc-variant-family-instancing.md)
+- [2026-12-22] [simulation] A new ship's destination default: check that the missile sets its own — Phase 35 — [todo file](.planning/todos/pending/2026-12-22-new-ship-destination-default.md)
+- [2026-12-07] [sim] "Target lost." as in Oolite — Phase 36 (QUAL-17) — [todo file](.planning/todos/pending/2026-12-07-target-lost-on-destroyed-or-vanished-lock.md)
+- [2026-12-17] [hud] The LT bar's colours — Phase 36 (QUAL-18) — [todo file](.planning/todos/pending/2026-12-17-lt-bar-colours.md)
+- [2026-12-22] [testing] The companion run's docked floor — Phase 38, first plan (QUAL-19) — [todo file](.planning/todos/pending/2026-12-22-companion-run-docked-floor.md)
+- [2026-11-25] [combat] Missiles and ECM — Phases 34 to 38, closed in 38 — [todo file](.planning/todos/pending/2026-11-25-missiles-and-ecm.md)
+- [2026-12-01] [render] Exhaust plumes — Phase 41 (WORLD-31) — [todo file](.planning/todos/pending/2026-12-01-ship-exhaust-plumes.md)
+- Before the repopulation soak is rerun (Phase 38 or 42): `2026-12-16-repop-soak-contact-class.md`
+- Deferred by the owner, not consumed: `2026-12-23-quirium-cascade-mine.md`, `2026-12-23-energy-unit-and-shield-boosters.md`, `2026-12-23-integrated-targeting-system.md`, `2026-12-13-world-13-faithful-station-queue.md`
+- Standing in every phase: `2026-11-16-phase-14-review-followups.md` (by-hand acceptance reruns), `2026-11-16-ci-e2e-timeout-margins.md` (60 % rule)
+
 v2.5 roadmap (2026-12-13): the pending todos the phases consume (61 files in `.planning/todos/pending/`; each phase sorts the rest at its own triage, AGENTS.md).
 
 - [2026-11-18] [ui] The altitude bar's first-use hint — Phase 30 (QUAL-15) — [todo file](.planning/todos/pending/2026-11-18-wire-the-hud-altitude-bar.md)
@@ -699,6 +720,7 @@ Refreshed from `.planning/todos/pending/` at v2.3 roadmap creation (2026-11-16).
 - [v2.3 start] REQUIREMENTS.md is fresh for v2.3 (16 requirements, all mapped to Phases 15-20). Open items for the phases that own them: whether the Coriolis octree fits the hull caps or needs its own file (Phase 18, measured first); what a destroyed buoy means for the scanner, the witchpoint beacon and `hyperspace-failure.spec.ts` (Phase 18); the wreckage lifetime formula, LOW confidence (Phase 16); what a pod holds, count-only against market-driven (Phase 16); whether the cargo-pod-loss branch that opens Oolite's `takeInternalDamage` roll is ported or recorded as a divergence, since the requirements name equipment only (Phase 19); whether a death with a pending save write is safe, i.e. that `store.read()` waits for a queued write (Phase 20). The frozen acceptance run throws on any flyer death, so fire and collisions must stay opt-in for the frozen worlds. `verify-full` is owner-gated per phase (render, input and persistence phases 16, 19 and 20).
 - [v2.4 start] REQUIREMENTS.md is fresh for v2.4 (25 requirements, all mapped to Phases 21-26; owner scope decisions D1-D13 of 2026-11-25). Open items for the phases that own them: whether the Phase 18 standing approval to re-pin twin hashes covers v2.4's re-pins (ask once in Phase 21's first plan; the inert world must stay byte-identical); the draw-call cost of about 28 hull keys against the 50-call budget, unmeasured (Phase 21 spike, completed in Phase 22; a raise is an owner decision); population size and the entity budget, sources disagree (about 40 to 65 ships on average, up to about 110 in an anarchy; Phase 22 computes all 2,048 systems, Phase 26 sets the ceiling); the owner's edit of Phase 15 criterion 1 if the kill-time `shipTargetLost` is narrowed, before the priority AI defines `onEvent` (Phase 23); recorder stub cost per role AI, one stub session per role with a hand-trace fallback (Phases 23 and 25); real-Oolite census feasibility LOW and the reference scripts not yet hashed against the checkout (boxed spike in Phase 22, comparison in Phase 26); whether the new traffic acceptance run closes the collisions-on variant todo (owner, Phase 26). The frozen 20-seed run stays manual on the remote machine after every plan touching `src/sim/npc/**`, `src/sim/world/**` or `ships-npc.json` (D12).
 - [Phase 22.2] Code review: WR-01 (unreachable station pose fallback in `positionOf`/`orientationOf`) and IN-01..IN-05 (stale FIDELITY anchors, no CHANGELOG entry for the hull retry, four-place station-contact decision, positional optionals, hard-coded e2e contact distance) are open in 22.2-REVIEW-DISPOSITION.md (advisory); `/gsd-code-review 22.2 --fix` to apply.
+- [v2.6 start] REQUIREMENTS.md is fresh for v2.6 (22 requirements, all mapped to Phases 34-42; owner scope decisions S1-S7 of 2026-12-23). The research read sources only; nothing is measured yet. Open items for the phases that own them: the owner's answer to the one request for edits to frozen test files, whether the v2.5 standing re-pin approval extends to v2.6, and whether the populator oracle is re-recorded for the missile awards (Phase 34); the order of a detonation against lasers and movement, missile wreckage, and the player's own blast as an offence (Phase 35); the "Target lost." cases (Phase 36; the ident box is settled: drawn, CBT-23); the scanner blur against the full bad-signal effect (Phase 37); the launch rate and volley interval, and the phase's size (Phase 38); a plume trail without entity ids (Phase 41). The companion ejection run exits 1 on its one known floor until Phase 38's first plan.
 - [v2.5 start] REQUIREMENTS.md is fresh for v2.5 (19 requirements, all mapped to Phases 27-33; owner scope decisions S1-S10 of 2026-12-13). Open items for the phases that own them: whether the owner extends the v2.4 standing re-pin approval to v2.5 (Phase 27; otherwise model consensus with a measured cause, and Phase 30's NPC hit heat moves the combat goldens); where the NPC fuel accumulator lives for ships without injectors (Phase 27, inside the v6 bump); no close-range sun reference capture exists yet (Phase 28 measures first); the landing exemption is unmeasured in headless Oolite (Phase 29); the game-over wording for planet, sun and heat deaths (Phase 29 and 30); the low-altitude planet look below 5 km, never tuned (Phase 30); the doppelganger on the rescue tick and what the docked path autosaves (Phase 31); `has_escape_pod`'s integer reading, crew RNG and the debris reserve of 104 (Phase 32); whether Phase 32 is split. The 20-seed, collisions and traffic runs stay manual on the remote after every touching plan.
 - [Phase 27] Follow-ups for later v2.5 phases: Phase 28 imports the atmosphere constants from `src/sim/world/atmosphere.ts`; Phase 30 persists or resets the player's `fuelAccumulator` and `airResistanceFactor` (todo 2026-12-14-player-heat-fuel-persistence, tripwire guard); Phase 32 must carry the pod crew through the hold copies at `npc-hold.ts:87`, `internal-damage.ts:190` and `probe-publisher.ts:182`, and pick the capsule explosion type (todo 2026-12-13-capsule-explosion-type); stale FIDELITY anchors `ship-npc.ts:137` (row 106) and `:211` (row 238).
 - [Phase 26] GPU paced frame p95 16.8 ms at the 152-entity ceiling against a 16.7 budget (the 60 Hz frame grain; unpaced 3.3 ms), owner kept 152; repopulation robustness follow-ups (six unreachable edges) wait in todo 2026-12-12-repopulation-robustness-followups
@@ -939,11 +961,13 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-21T17:32:00.386Z
-Stopped at: Phase 33 complete — all phases complete
-Resume file: .planning/phases/33-milestone-acceptance/33-CONTEXT.md
+Last session: 2026-12-24T11:25:12.773Z
+Stopped at: Phase 35 context complete, missile explosion chosen (Fireball); ready to plan
+Resume file: .planning/phases/35-missile-flight-and-blast/35-CONTEXT.md
 
 ## Operator Next Steps
 
 
-- Start the next milestone with /gsd-new-milestone
+- Phase 35: `/gsd-plan-phase --research-phase 35`, then the todo triage (AGENTS.md "Todo triage before planning"), `/gsd-discuss-phase 35` and `/gsd-plan-phase 35`
+- Phase 35 starts from `34-PHASE35-TABLES.md`; its line numbers are pinned to `d208efdd`, so search again
+- Draft pull request 14 (`ci/v2.6-draft`) stays open for the CI runs of the later phases

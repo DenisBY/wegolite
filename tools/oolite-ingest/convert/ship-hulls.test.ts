@@ -31,6 +31,7 @@ import {
   compileShipHulls,
   emitShipHulls,
 } from "./ship-hulls.js";
+import { emitMissileHulls } from "./missiles.js";
 import { NPC_SHIP_KEYS } from "./npc-ships.js";
 import { MODELS_DIR, compileShips } from "./ships.js";
 import type { ShipCatalogue } from "./ships.js";
@@ -315,5 +316,24 @@ describe("emitShipHulls", () => {
     expect(JSON.parse(shared)).toEqual(
       compileShipHulls(fake, fakeMeshes, ["a-one", "a-two"]),
     );
+  });
+});
+
+describe("emitMissileHulls (plan 34-11)", () => {
+  const emitted = emitMissileHulls(catalogue, meshes);
+  const text = Buffer.from(emitted.bytes).toString("utf8");
+
+  it("writes a file of its own, equal to the committed one", () => {
+    expect(emitted.path).toBe("src/content/generated/ships-missile-hulls.json");
+    expect(text).toBe(readText(emitted.path));
+  });
+
+  it("holds one hull per missile, and no missile is in ships-hulls.json", () => {
+    const keys = ["missile", "ecm-proof-missile"];
+    expect(JSON.parse(text)).toEqual(compileShipHulls(catalogue, meshes, keys));
+    expect(
+      (JSON.parse(text) as { key: string }[]).map((hull) => hull.key),
+    ).toEqual(keys);
+    for (const key of keys) expect(HULL_SHIP_KEYS).not.toContain(key);
   });
 });
