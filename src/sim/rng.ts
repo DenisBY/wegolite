@@ -133,7 +133,7 @@ export function mix32(a: number, b: number): number {
  *
  * The four purposes of milestone v2.6 (Phase 34, plan 34-06) are reserved now
  * so later phases only add call sites. Each is stateless (never stored on an
- * entity, never in `ENTITY_RNG_PURPOSES`) and has no consumer yet:
+ * entity, never in `ENTITY_RNG_PURPOSES`); the first three have no consumer yet:
  *  - "ecmfit" (code 21): does this ship fit an E.C.M., the `has_ecm` roll
  *    (`ShipEntity.m:336`), forked per read like "podfit" (Phase 38);
  *  - "missilefit" (code 22): the type of each missile a ship starts with
@@ -145,6 +145,8 @@ export function mix32(a: number, b: number): number {
  *    needs no purpose of its own (Phase 38);
  *  - "ecmproof" (code 24): how a hardened missile answers an E.C.M. pulse
  *    (`_ecmProofMissileResponse`, `oolite-missileAI.js:88-105`; Phase 35).
+ *    Its one consumer is `ecmProofAnswer` (`./world/ecm-proof.ts`, plan
+ *    35-12), which mixes in the tick and the source of the pulse.
  * `tests/guards/v26-seams-tripwire.test.ts` fails on a fork of any of them
  * outside this file until its phase gives it a home.
  */

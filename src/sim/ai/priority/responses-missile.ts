@@ -8,18 +8,42 @@
  * spreads into the response table. The handler set `missile` alone names them
  * (`./handlers.ts`).
  *
- * Not here: the answer to an E.C.M. pulse (`:5669-5715`, plan 35-12), and the
- * one to a target that cloaks (`:5718-5724`), because nothing cloaks here.
+ * Not here: the answer to a target that cloaks (`:5718-5724`), because nothing
+ * cloaks here.
  */
 
+import { NO_ENTITY } from "../../world/ids.js";
 import type { AiContext } from "../types.js";
 import { noteCommsHeard } from "./comms.js";
 import { reconsiderNow } from "./engine.js";
-import type { PriorityResponse, ResponseId } from "./handlers.js";
+import type {
+  PriorityResponse,
+  ResponseArgument,
+  ResponseId,
+} from "./handlers.js";
 
 /** `responseComponent_missile_commsMessageReceived` (`:5663-5666`). */
 function missileCommsMessageReceived(ctx: AiContext): void {
   noteCommsHeard(ctx);
+}
+
+/**
+ * `responseComponent_missile_shipHitByECM` (`:5669-5715`) with the source of
+ * the pulse: a standard missile ends without a blast, a hardened one as it
+ * draws (`WarheadView.ecmAnswer`). A missile without facts is no hardened one
+ * and ends (`:5714`). Then a new look in every case, as after the response
+ * function of the hardened missile (`:5674-5679`); a missile that ends no
+ * longer needs it.
+ */
+function missileShipHitByEcm(
+  ctx: AiContext,
+  [source]: readonly ResponseArgument[],
+): void {
+  const from = typeof source === "number" ? source : NO_ENTITY;
+  const answer = ctx.view.warhead(ctx.self)?.ecmAnswer(from) ?? "destroy";
+  if (answer === "detonate") ctx.ctl.detonate(ctx.self);
+  else if (answer === "destroy") ctx.ctl.selfDestruct(ctx.self);
+  reconsiderNow(ctx);
 }
 
 /**
@@ -44,6 +68,7 @@ function missileShipAchievedDesiredRange(ctx: AiContext): void {
 /** The missile's responses by response id, frozen. */
 export const MISSILE_RESPONSES = Object.freeze({
   missile_commsMessageReceived: missileCommsMessageReceived,
+  missile_shipHitByECM: missileShipHitByEcm,
   missile_shipTargetLost: missileShipTargetLost,
   missile_shipAchievedDesiredRange: missileShipAchievedDesiredRange,
 } satisfies Partial<Record<ResponseId, PriorityResponse>>);

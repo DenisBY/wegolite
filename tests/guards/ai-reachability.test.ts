@@ -297,6 +297,7 @@ const OUTSIDE_MANIFEST: Readonly<Record<string, string>> = {
   behaviourMissileInterceptTarget: "oolite-priorityai.js:3733",
   behaviourMissileSelfDestruct: "oolite-priorityai.js:3787",
   responseComponent_missile_commsMessageReceived: "oolite-priorityai.js:5663",
+  responseComponent_missile_shipHitByECM: "oolite-priorityai.js:5669",
   responseComponent_missile_shipTargetLost: "oolite-priorityai.js:5727",
   responseComponent_missile_shipAchievedDesiredRange:
     "oolite-priorityai.js:5733",

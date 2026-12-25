@@ -12,7 +12,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import { PRIORITY_TABLES } from "../../../../src/sim/ai/priority.js";
+import {
+  createPriorityAi,
+  PRIORITY_TABLES,
+} from "../../../../src/sim/ai/priority.js";
 import { MISSILE_BEHAVIOURS } from "../../../../src/sim/ai/priority/behaviours-missile.js";
 import { MISSILE_CONDITIONS } from "../../../../src/sim/ai/priority/conditions-missile.js";
 import { MISSILE_CONFIGURATIONS } from "../../../../src/sim/ai/priority/configurations-missile.js";
@@ -48,10 +51,15 @@ import { escortCoordinates } from "../../../../src/sim/npc/escort.js";
 import { npcStepFactsFor } from "../../../../src/sim/sim.js";
 import { DT } from "../../../../src/sim/time.js";
 import { createShipControl } from "../../../../src/sim/world/control-impl.js";
+import { ecmProofAnswer } from "../../../../src/sim/world/ecm-proof.js";
 import type { Entity } from "../../../../src/sim/world/entity.js";
 import { NO_ENTITY } from "../../../../src/sim/world/ids.js";
+import type { EntityId } from "../../../../src/sim/world/ids.js";
+import type { MissileKey } from "../../../../src/sim/world/limits.js";
 import { missilePoseOf } from "../../../../src/sim/world/missile-ends.js";
 import type { MissilePose } from "../../../../src/sim/world/missile-ends.js";
+import { hashWorld } from "../../../../src/sim/world/serialize.js";
+import type { EcmAnswer } from "../../../../src/sim/world/view.js";
 import { stepView } from "../../../../src/sim/world/view-impl.js";
 import type {
   MissileFacts,
@@ -94,6 +102,7 @@ function duel(
   offset: Vec3 = vec(0, 0, 3_000),
   warheads?: WarheadTable,
   worldSeed = 1,
+  missileKey: MissileKey = "EQ_MISSILE",
 ): Duel {
   const scene = missileWorld({
     worldSeed,
@@ -113,7 +122,7 @@ function duel(
   const { missile } = launchAndStep(scene, {
     launcherId: launcher.id,
     targetId: target.id,
-    missileKey: "EQ_MISSILE",
+    missileKey,
   });
   return { scene, launcher, target, missile };
 }
@@ -306,6 +315,7 @@ describe("the handler set of the missile", () => {
   it("should answer its own events and none of the standard ones (oolite-priorityai.js:4965-4971)", () => {
     expect(HANDLER_SETS.missile).toEqual({
       commsMessageReceived: "missile_commsMessageReceived",
+      shipHitByECM: "missile_shipHitByECM",
       shipTargetLost: "missile_shipTargetLost",
       shipAchievedDesiredRange: "missile_shipAchievedDesiredRange",
     });
@@ -621,6 +631,188 @@ describe("what a missile hears of other ships", () => {
     hearOthers(flight);
 
     expect(courseOf(scene, missile)).toEqual(course);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An E.C.M. pulse
+
+/** A source whose pulse in `tick` gives the hardened `missile` the answer `wanted`. */
+function sourceWith(
+  { world }: MissileScene,
+  missile: Entity,
+  tick: number,
+  wanted: EcmAnswer,
+): EntityId {
+  for (let source = 1; source <= 1_000; source += 1) {
+    if (ecmProofAnswer(world.worldSeed, missile.id, tick, source) === wanted)
+      return source;
+  }
+  throw new Error(`no source gives ${wanted}`);
+}
+
+/** The next step of `scene`, with a pulse of `source` at `ship`. */
+function pulse(
+  scene: MissileScene,
+  ship: Entity,
+  source: EntityId,
+): SimEvent[] {
+  postAiEvent(scene.world, { to: ship.id, name: "shipHitByECM", a: source });
+  return stepMissiles(scene, 1);
+}
+
+describe("the answer to an E.C.M. pulse (oolite-priorityai.js:5669-5715)", () => {
+  const BLASTS: Readonly<Record<EcmAnswer, readonly boolean[]>> = {
+    none: [],
+    detonate: [true],
+    destroy: [false],
+  };
+
+  describe.each(["none", "detonate", "destroy"] as const)(
+    "of a hardened missile that answers %s",
+    (answer) => {
+      it.each([
+        ["accuracy 5, a look in 4 s", 5, 4, 0.6],
+        ["accuracy 0, a look in 4 s", 0, 4, 1.1],
+        ["accuracy 5, no look pending", 5, 0, 0.6],
+        ["accuracy 5, a look in 0.2 s", 5, 0.2, 0.2],
+        ["accuracy 0, a look in 0.2 s", 0, 0.2, 0.2],
+      ])(
+        "should ask for its end and look again in time: %s",
+        (_name, accuracy, pending, expected) => {
+          const { scene, missile } = duel(
+            undefined,
+            undefined,
+            1,
+            "EQ_HARDENED_MISSILE",
+          );
+          stepMissiles(scene, 1);
+          const { tick } = scene.player;
+          missile.steer.accuracy = accuracy;
+          aiOf(missile).wakeTick =
+            pending === 0 ? 0 : tick + pending * TICKS_PER_SECOND;
+
+          MISSILE_RESPONSES.missile_shipHitByECM(contextOf(scene, missile), [
+            sourceWith(scene, missile, tick, answer),
+          ]);
+
+          expect(scene.world.missileEnds.map(({ blast }) => blast)).toEqual(
+            BLASTS[answer],
+          );
+          // `reconsiderNow` (:459-468): 0.1 + (10 - accuracy) / 10 s, unless an
+          // earlier look is pending. A wake that falls on a tick fires on the
+          // next one (`wakeTickAfter`).
+          const wait = aiOf(missile).wakeTick - tick;
+          const ticks = Math.round(expected * TICKS_PER_SECOND);
+          if (pending === expected) expect(wait).toBe(ticks);
+          else expect([ticks, ticks + 1]).toContain(wait);
+        },
+      );
+    },
+  );
+
+  it.each([
+    ["a standard missile", true],
+    ["a missile of an unknown type", false],
+  ])(
+    "should end %s without a blast, whoever sends the pulse",
+    (_name, known) => {
+      for (const source of [1, 2, 3, 50, 999]) {
+        const { scene, missile } = duel();
+
+        MISSILE_RESPONSES.missile_shipHitByECM(
+          contextOf(scene, missile, known),
+          [source],
+        );
+
+        expect(scene.world.missileEnds.map(({ blast }) => blast)).toEqual([
+          false,
+        ]);
+      }
+    },
+  );
+
+  it("should leave a homing hardened missile on its course, with an earlier look", () => {
+    const { scene, missile } = duel(
+      undefined,
+      undefined,
+      1,
+      "EQ_HARDENED_MISSILE",
+    );
+    stepMissiles(scene, 1);
+    lookNow(scene, missile);
+    const course = courseOf(scene, missile);
+    const { tick } = scene.player;
+
+    pulse(scene, missile, sourceWith(scene, missile, tick + 1, "none"));
+
+    const wake = aiOf(missile).wakeTick;
+    expect(wake).toBeLessThanOrEqual(tick + 1 + 1.6 * TICKS_PER_SECOND + 1);
+    expect(courseOf(scene, missile)).toEqual({ ...Object(course), wake });
+  });
+
+  /** A missile that has not looked at itself yet, or that flies its evasion. */
+  const DEAF: Readonly<Record<string, (flight: Duel) => string | null>> = {
+    "before its first look": ({ missile }) => {
+      aiOf(missile).wakeTick += 30;
+      return null;
+    },
+    "during its evasion": ({ scene, missile }) => {
+      setLaunchAdjust(aiOf(missile), true);
+      lookNow(scene, missile);
+      return "approachDestination";
+    },
+  };
+
+  it.each(
+    Object.keys(DEAF).flatMap((when) =>
+      (["EQ_MISSILE", "EQ_HARDENED_MISSILE"] as const).map(
+        (missileKey) => [when, missileKey] as const,
+      ),
+    ),
+  )("should change nothing %s: %s (D-03)", (when, missileKey) => {
+    const flown = (pulsed: boolean): readonly string[] => {
+      const flight = duel(undefined, undefined, 1, missileKey);
+      const { scene, missile } = flight;
+      stepMissiles(scene, 1);
+      const handlerSet = DEAF[when]?.(flight);
+      expect(readSlot(aiOf(missile).params, "hs")).toBe(handlerSet);
+      const { tick } = scene.player;
+      return Array.from({ length: 20 }, (_, i) => {
+        // Each pulse would end the missile if it heard it.
+        const source = sourceWith(scene, missile, tick + 1 + i, "destroy");
+        if (pulsed) pulse(scene, missile, source);
+        else stepMissiles(scene, 1);
+        expect(scene.world.store.get(missile.id)).toBe(missile);
+        return hashWorld(scene.player, scene.world, scene.combat);
+      });
+    };
+
+    expect(flown(true)).toEqual(flown(false));
+  });
+
+  it("should be the missile's alone: no other ship hears a pulse", () => {
+    for (const [id, set] of Object.entries(HANDLER_SETS)) {
+      expect(Object.hasOwn(set, "shipHitByECM"), id).toBe(id === "missile");
+    }
+    const flown = (pulsed: boolean): string => {
+      const scene = missileWorld();
+      const pirate = spawnShip(scene.world, {
+        specKey: "viper",
+        position: LAUNCHER_AT,
+        radius: hullRadius("viper"),
+        steered: true,
+      });
+      pirate.ai = createPriorityAi("pirate", scene.player.tick);
+      stepMissiles(scene, 200);
+      // It runs its tree, with handlers of its own.
+      expect(readSlot(aiOf(pirate).params, "hs")).not.toBeNull();
+      if (pulsed) pulse(scene, pirate, 1);
+      else stepMissiles(scene, 1);
+      return hashWorld(scene.player, scene.world, scene.combat);
+    };
+
+    expect(flown(true)).toBe(flown(false));
   });
 });
 
