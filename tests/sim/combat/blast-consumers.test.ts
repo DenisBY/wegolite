@@ -52,6 +52,7 @@ import { killEntity, spawnEntity } from "../../../src/sim/world/world.js";
 import { committedCrewContent } from "../../helpers/crew-content.js";
 import { laveFixture } from "../../helpers/lave.js";
 import {
+  launchAndStep,
   missileWorld,
   placeMissile,
   stepMissiles,
@@ -107,6 +108,9 @@ beforeEach(() => {
 
 /** `markAsOffender:` with "seen by police" (`oolite-priorityai.js:5172`). */
 const SEEN = 7;
+
+/** The desired range of the launch evasion (`oolite-priorityai.js:4378`). */
+const EVADING = 100_000;
 
 /** The free hull distance of a body in reach: it survives, and is not pushed. */
 const GAP = 150;
@@ -610,6 +614,60 @@ it("a missile that a blast hurts flies on as beside a missile that ends without 
   expect(hurt.told).toEqual(spared.told);
   expect(hurt.told.filter(({ name }) => name === "shipAttacked")).toEqual([]);
   expect(hurt.flight).toEqual(spared.flight);
+});
+
+it("a missile that another launcher's blast hurts in its launch evasion keeps its target and its evasion (E-466)", () => {
+  const run = (verb: "detonate" | "selfDestruct") => {
+    const play = place({ police: false });
+    const { scene, centre } = play;
+    const launcher = npcLauncher(play);
+    // Dead astern of the player's ship: its missile evades for 2 s first.
+    const target = ship(
+      scene,
+      "python",
+      add(scene.player.position, vec(0, 0, 4_000)),
+      "trader",
+    );
+    const { missile } = launchAndStep(scene, {
+      launcherId: PLAYER_ID,
+      targetId: target.id,
+      missileKey: "EQ_MISSILE",
+    });
+    const other = missileOf(play, launcher.id, {
+      position: add(centre, vec(0, 5_000, 0)),
+    });
+    for (let i = 0; i < 240 && missile.nav.desiredRange !== EVADING; i += 1) {
+      stepMissiles(scene, 1);
+    }
+    expect(missile.nav.desiredRange).toBe(EVADING);
+    other.position = add(missile.position, vec(300, 0, 0));
+    heard.length = 0;
+    stepWithEnds(scene, new Map([[other.id, verb]]));
+    const { energy } = missile;
+    const told = heard.filter(({ to }) => to === missile.id);
+    const flight = Array.from({ length: 300 }, () => {
+      stepMissiles(scene, 1);
+      const { targetId, desiredRange } = missile.nav;
+      const { orientation } = missile;
+      return { targetId, desiredRange, orientation };
+    });
+    expect(missile.dead).toBe(false);
+    expect(new Set(flight.map(({ targetId }) => targetId))).toEqual(
+      new Set([target.id]),
+    );
+    return { energy, told, flight };
+  };
+
+  const hurt = run("detonate");
+  const spared = run("selfDestruct");
+
+  expect(hurt.energy).toBeLessThan(spared.energy);
+  expect(hurt.energy).toBeGreaterThan(0);
+  expect(hurt.told).toEqual(spared.told);
+  expect(hurt.flight).toEqual(spared.flight);
+  // The evasion went on after the hit, and then ended.
+  expect(hurt.flight[0]?.desiredRange).toBe(EVADING);
+  expect(hurt.flight.at(-1)?.desiredRange).not.toBe(EVADING);
 });
 
 /** A dying target 8 km off, taken into the blast's reach behind the missile. */
